@@ -85,8 +85,12 @@ def test_step_async_threads_local_runtime_dependencies():
         thinking_stream_enabled_fn=lambda: True,
         prompt_progress_stream_enabled_fn=lambda: False,
         write_run_event_fn=lambda *args: callback_calls.append(("write", args)),
-        emit_tool_events_from_line_fn=lambda run, line, **kwargs: callback_calls.append(("emit", run, line, kwargs)),
-        stream_process_output_fn=lambda run, **kwargs: callback_calls.append(("stream", run, kwargs)),
+        emit_tool_events_from_line_fn=lambda run, line, **kwargs: callback_calls.append(
+            ("emit", run, line, kwargs)
+        ),
+        stream_process_output_fn=lambda run, **kwargs: callback_calls.append(
+            ("stream", run, kwargs)
+        ),
         wait_for_process_fn=lambda run, **kwargs: callback_calls.append(("wait", run, kwargs)),
     )
 
@@ -114,13 +118,24 @@ def test_step_async_threads_local_runtime_dependencies():
 def test_backend_handlers_delegate_to_injected_lifecycle_functions():
     calls = []
     parts = _parts(
-        managed_backend_status_fn=lambda **kwargs: calls.append(("status", kwargs)) or {"status": "external"},
-        managed_backend_start_fn=lambda payload: calls.append(("start", payload)) or {"status": "started"},
-        managed_backend_stop_fn=lambda payload: calls.append(("stop", payload)) or {"status": "stopped"},
-        managed_backend_restart_fn=lambda payload: calls.append(("restart", payload)) or {"status": "restarted"},
+        managed_backend_status_fn=lambda **kwargs: (
+            calls.append(("status", kwargs)) or {"status": "external"}
+        ),
+        managed_backend_start_fn=lambda payload: (
+            calls.append(("start", payload)) or {"status": "started"}
+        ),
+        managed_backend_stop_fn=lambda payload: (
+            calls.append(("stop", payload)) or {"status": "stopped"}
+        ),
+        managed_backend_restart_fn=lambda payload: (
+            calls.append(("restart", payload)) or {"status": "restarted"}
+        ),
     )
 
-    assert parts["handle_backend_status_fn"]({"mode": "external", "workdir": "/tmp"})["status"] == "external"
+    assert (
+        parts["handle_backend_status_fn"]({"mode": "external", "workdir": "/tmp"})["status"]
+        == "external"
+    )
     assert parts["handle_backend_start_fn"]({"mode": "managed-local"})["status"] == "started"
     assert parts["handle_backend_stop_fn"]({"mode": "managed-local"})["status"] == "stopped"
     assert parts["handle_backend_restart_fn"]({"mode": "managed-local"})["status"] == "restarted"

@@ -5,6 +5,7 @@ Result nodes are transient projected output — durable history lives in the gra
 
 Extracted from step.py (674) as part of the 400 decomposition arc.
 """
+
 from __future__ import annotations
 
 RESULT_ORIGIN_KINDS = {"tool_call", "slash_command", "user_shell"}

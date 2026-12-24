@@ -54,11 +54,15 @@ class TcpRpcServer:
                             parsed = decode_message(line)
                         except RpcProtocolError:
                             pass
-                        request_id = parsed.get("request_id") if isinstance(parsed, dict) else "unknown"
+                        request_id = (
+                            parsed.get("request_id") if isinstance(parsed, dict) else "unknown"
+                        )
                         writer.write(
                             encode_message(
                                 make_error_response(
-                                    request_id if isinstance(request_id, str) and request_id else "unknown",
+                                    request_id
+                                    if isinstance(request_id, str) and request_id
+                                    else "unknown",
                                     code="protocol_error",
                                     message=str(exc),
                                 )

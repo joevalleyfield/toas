@@ -47,7 +47,7 @@ def stream_flags_for_workdir(workdir: str | Path) -> tuple[bool, bool]:
         operator_config = load_operator_config_for_workdir(workdir)
     except Exception:
         operator_config = OperatorConfig()
-    
+
     return PolicyResolver().resolve_stream_flags(operator_config)
 
 
@@ -82,11 +82,7 @@ def _toml_literal(value: object) -> str:
     if isinstance(value, (list, tuple)):
         return "[" + ", ".join(_toml_literal(v) for v in value) + "]"
     if isinstance(value, dict):
-        entries = [
-            f"{key} = {_toml_literal(val)}"
-            for key, val in value.items()
-            if val is not None
-        ]
+        entries = [f"{key} = {_toml_literal(val)}" for key, val in value.items() if val is not None]
         return "{ " + ", ".join(entries) + " }"
     return _toml_literal(str(value))
 
@@ -137,23 +133,42 @@ def _endpoint_toml_lines(config: OperatorConfig) -> list[str]:
 
 
 def _wire_toml_lines(wire: dict) -> list[str]:
-    lines = ["[llm.wire]", f"reasoning_roundtrip_destinations = {_toml_literal(wire['reasoning_roundtrip_destinations'])}", ""]
+    lines = [
+        "[llm.wire]",
+        f"reasoning_roundtrip_destinations = {_toml_literal(wire['reasoning_roundtrip_destinations'])}",
+        "",
+    ]
     for group, routes in wire["native_lanes"].items():
         for route_id, profile in routes.items():
-            lines.extend([f"[llm.wire.native_lanes.{group}.{_toml_table_key(route_id)}]", *(f"{key} = {_toml_literal(value)}" for key, value in profile.items()), ""])
+            lines.extend(
+                [
+                    f"[llm.wire.native_lanes.{group}.{_toml_table_key(route_id)}]",
+                    *(f"{key} = {_toml_literal(value)}" for key, value in profile.items()),
+                    "",
+                ]
+            )
     return lines
 
 
 def serialize_operator_config_toml(config: OperatorConfig) -> str:
     nested = asdict(config)
     lines: list[str] = []
-    for section in ("extraction", "generation", "llm", "runtime", "storage", "capability_advertisement", "backend", "backend_startup"):
+    for section in (
+        "extraction",
+        "generation",
+        "llm",
+        "runtime",
+        "storage",
+        "capability_advertisement",
+        "backend",
+        "backend_startup",
+    ):
         values = nested[section]
         lines.append(f"[{section}]")
         for key, value in values.items():
-            if (section == "llm" and key in {"endpoints", "targets", "effort_mappings", "wire"}) or (
-                section in {"capability_advertisement", "generation"} and value is None
-            ):
+            if (
+                section == "llm" and key in {"endpoints", "targets", "effort_mappings", "wire"}
+            ) or (section in {"capability_advertisement", "generation"} and value is None):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
         lines.append("")
@@ -164,12 +179,14 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
             for endpoint, models in config.llm.effort_mappings.items():
                 for model, mapping in models.items():
                     key_path = ".".join(_toml_table_key(key) for key in (endpoint, model))
-                    lines.extend([
-                        f"[llm.effort_mappings.{key_path}]",
-                        f"path = {_toml_literal(mapping.path)}",
-                        f"values = {_toml_literal(mapping.values)}",
-                        "",
-                    ])
+                    lines.extend(
+                        [
+                            f"[llm.effort_mappings.{key_path}]",
+                            f"path = {_toml_literal(mapping.path)}",
+                            f"values = {_toml_literal(mapping.values)}",
+                            "",
+                        ]
+                    )
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -188,7 +205,10 @@ def build_config_sources(
     for key in dict.fromkeys([*valid_config_keys(), *flatten_endpoint_fields(operator_config)]):
         lookup_key = (
             "shell.allowed_commands"
-            if (key == "shell.allowed" and (not policy_sources or "shell.allowed" not in policy_sources))
+            if (
+                key == "shell.allowed"
+                and (not policy_sources or "shell.allowed" not in policy_sources)
+            )
             else key
         )
         if policy_sources and lookup_key in policy_sources:
@@ -196,7 +216,9 @@ def build_config_sources(
             scope = entry.get("scope", "session") if isinstance(entry, dict) else str(entry)
             source_id = entry.get("source_id") if isinstance(entry, dict) else None
             sources[key] = f"{scope} ({source_id})" if source_id else scope
-        elif has_nested_key(session_overrides, lookup_key) or has_nested_key(session_overrides, key):
+        elif has_nested_key(session_overrides, lookup_key) or has_nested_key(
+            session_overrides, key
+        ):
             sources[key] = "session_override"
         elif file_key_sources and (key in file_key_sources or lookup_key in file_key_sources):
             sources[key] = file_key_sources.get(key) or file_key_sources[lookup_key]
@@ -238,7 +260,14 @@ def extract_node_policy_updates(node: dict) -> list[dict]:
             if action == "unset":
                 updates.append({"key": "llm.target", "scope": "session", "action": "unset"})
             elif isinstance(target_id, str) and target_id.strip():
-                updates.append({"key": "llm.target", "scope": "session", "action": "set", "value": target_id.strip()})
+                updates.append(
+                    {
+                        "key": "llm.target",
+                        "scope": "session",
+                        "action": "set",
+                        "value": target_id.strip(),
+                    }
+                )
 
     legacy_shell = node.get("shell_scope_update")
     if isinstance(legacy_shell, dict):
@@ -250,9 +279,15 @@ def extract_node_policy_updates(node: dict) -> list[dict]:
             if action == "reset":
                 updates.append({"key": "shell.allowed", "scope": scope, "action": "reset"})
             elif action in {"add", "remove", "unset"}:
-                values = list(grants) if isinstance(grants, (list, tuple)) else ([grant] if isinstance(grant, str) and grant else [])
+                values = (
+                    list(grants)
+                    if isinstance(grants, (list, tuple))
+                    else ([grant] if isinstance(grant, str) and grant else [])
+                )
                 if values:
-                    updates.append({"key": "shell.allowed", "scope": scope, "action": action, "value": values})
+                    updates.append(
+                        {"key": "shell.allowed", "scope": scope, "action": action, "value": values}
+                    )
 
     valid: list[dict] = []
     for update in updates:
@@ -269,4 +304,3 @@ def extract_node_policy_updates(node: dict) -> list[dict]:
             item["value"] = value
         valid.append(item)
     return valid
-

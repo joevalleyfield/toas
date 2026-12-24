@@ -51,13 +51,18 @@ def find_run_region(text: str, run_id: str) -> tuple[int, int] | None:
     return None
 
 
-def make_append_run_edit(text: str, run_id: str, *, after_line: int | None = None) -> dict[str, Any]:
+def make_append_run_edit(
+    text: str, run_id: str, *, after_line: int | None = None
+) -> dict[str, Any]:
     """Build an LSP TextEdit inserting an empty RUN region at EOF or after `after_line` (0-based)."""
     lines = text.splitlines()
     if after_line is not None and after_line < len(lines) - 1:
         insert_line = max(0, after_line + 1)
         return {
-            "range": {"start": {"line": insert_line, "character": 0}, "end": {"line": insert_line, "character": 0}},
+            "range": {
+                "start": {"line": insert_line, "character": 0},
+                "end": {"line": insert_line, "character": 0},
+            },
             "newText": f"\n## TOAS:RUN {run_id}\n## /TOAS:RUN {run_id}\n\n",
         }
     end_line = len(lines)
@@ -67,7 +72,10 @@ def make_append_run_edit(text: str, run_id: str, *, after_line: int | None = Non
     elif text.endswith("\n") and not text.endswith("\n\n"):
         prefix = "\n"
     return {
-        "range": {"start": {"line": end_line, "character": 0}, "end": {"line": end_line, "character": 0}},
+        "range": {
+            "start": {"line": end_line, "character": 0},
+            "end": {"line": end_line, "character": 0},
+        },
         "newText": f"{prefix}## TOAS:RUN {run_id}\n## /TOAS:RUN {run_id}\n",
     }
 
@@ -80,7 +88,10 @@ def make_replace_run_body_edit(text: str, run_id: str, body: str) -> dict[str, A
     start_idx, end_idx = region
     normalized = body if (not body or body.endswith("\n")) else f"{body}\n"
     return {
-        "range": {"start": {"line": start_idx + 1, "character": 0}, "end": {"line": end_idx, "character": 0}},
+        "range": {
+            "start": {"line": start_idx + 1, "character": 0},
+            "end": {"line": end_idx, "character": 0},
+        },
         "newText": normalized,
     }
 
@@ -95,7 +106,10 @@ def make_finalize_run_edit(text: str, run_id: str, final_text: str) -> dict[str,
     end_line = end_idx + 1 if end_idx + 1 <= len(lines) else end_idx
     normalized = final_text if (not final_text or final_text.endswith("\n")) else f"{final_text}\n"
     return {
-        "range": {"start": {"line": start_idx, "character": 0}, "end": {"line": end_line, "character": 0}},
+        "range": {
+            "start": {"line": start_idx, "character": 0},
+            "end": {"line": end_line, "character": 0},
+        },
         "newText": normalized,
     }
 

@@ -74,7 +74,9 @@ def test_skill_advertisement_config_round_trip(tmp_path):
     defaults = OperatorConfig()
     assert "skill_allowlist" not in serialize_operator_config_toml(defaults)
     config = apply_dotted_override(defaults, "capability_advertisement.skill_allowlist", "[]")
-    config = apply_dotted_override(config, "capability_advertisement.skill_denylist", "workboard, code-review")
+    config = apply_dotted_override(
+        config, "capability_advertisement.skill_denylist", "workboard, code-review"
+    )
     path = tmp_path / "toas.toml"
     path.write_text(serialize_operator_config_toml(config), encoding="utf-8")
     effective = flatten_config(config_from_file(path))
@@ -309,7 +311,10 @@ def test_parse_config_value_runtime_enabled_disabled_toggles():
 
 def test_parse_config_value_shell_allowed_commands():
     assert parse_config_value("shell.allowed_commands", "echo,pwd,rg") == ("echo", "pwd", "rg")
-    assert parse_config_value("shell.allowed_commands", "glob:python*,prefix:jj") == ("glob:python*", "prefix:jj")
+    assert parse_config_value("shell.allowed_commands", "glob:python*,prefix:jj") == (
+        "glob:python*",
+        "prefix:jj",
+    )
     assert parse_config_value("shell.allowed", "echo,pwd,rg") == ("echo", "pwd", "rg")
     with pytest.raises(ValueError, match="comma-separated non-empty"):
         parse_config_value("shell.allowed_commands", " , ")
@@ -427,9 +432,13 @@ def test_config_from_discovered_paths_precedence(tmp_path):
     workdir = tmp_path / "workdir"
     (home / ".config" / "toas").mkdir(parents=True)
     (workdir / ".toas").mkdir(parents=True)
-    (home / ".config" / "toas" / "config.toml").write_text('[llm]\nmodel = "global-primary"\n', encoding="utf-8")
+    (home / ".config" / "toas" / "config.toml").write_text(
+        '[llm]\nmodel = "global-primary"\n', encoding="utf-8"
+    )
     (home / ".toas.toml").write_text('[llm]\nmodel = "global-fallback"\n', encoding="utf-8")
-    (workdir / ".toas" / "config.toml").write_text('[llm]\nmodel = "project-hidden"\n', encoding="utf-8")
+    (workdir / ".toas" / "config.toml").write_text(
+        '[llm]\nmodel = "project-hidden"\n', encoding="utf-8"
+    )
     (workdir / "toas.toml").write_text('[llm]\nmodel = "project-root"\n', encoding="utf-8")
 
     cfg = config_from_discovered_paths(workdir=workdir, home=home)
@@ -459,8 +468,12 @@ def test_config_from_discovered_paths_override_wins_over_user_and_workdir(tmp_pa
     workdir = tmp_path / "workdir"
     (home / ".config" / "toas").mkdir(parents=True)
     (workdir / ".toas").mkdir(parents=True)
-    (home / ".config" / "toas" / "config.toml").write_text('[llm]\ntarget = "qwen38"\nmodel = "user-model"\n', encoding="utf-8")
-    (workdir / "toas.toml").write_text('[llm]\ntarget = "work-target"\nmodel = "project-root"\n', encoding="utf-8")
+    (home / ".config" / "toas" / "config.toml").write_text(
+        '[llm]\ntarget = "qwen38"\nmodel = "user-model"\n', encoding="utf-8"
+    )
+    (workdir / "toas.toml").write_text(
+        '[llm]\ntarget = "work-target"\nmodel = "project-root"\n', encoding="utf-8"
+    )
     override = tmp_path / "override.toml"
     override.write_text('[llm]\ntarget = ""\nmodel = "override-model"\n', encoding="utf-8")
     monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override))
@@ -482,7 +495,10 @@ def test_config_override_blank_ignored_and_scoped_writers_accept_six_tuple(tmp_p
     override = tmp_path / "override.toml"
     monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override))
     monkeypatch.chdir(workdir)
-    assert resolve_scoped_config_path("workspace", workdir=workdir) == (workdir / ".toas" / "config.toml").resolve()
+    assert (
+        resolve_scoped_config_path("workspace", workdir=workdir)
+        == (workdir / ".toas" / "config.toml").resolve()
+    )
     written = write_scoped_shell_grants("workspace", "allow", ("echo",))
     assert written == (workdir / ".toas" / "config.toml").resolve()
 
@@ -491,7 +507,9 @@ def test_config_from_discovered_paths_uses_hidden_project_without_root(tmp_path)
     home = tmp_path / "home"
     workdir = tmp_path / "workdir"
     (workdir / ".toas").mkdir(parents=True)
-    (workdir / ".toas" / "config.toml").write_text('[runtime]\nstreaming_mode = "disabled"\n', encoding="utf-8")
+    (workdir / ".toas" / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n', encoding="utf-8"
+    )
     cfg = config_from_discovered_paths(workdir=workdir, home=home)
     assert cfg.runtime.streaming_mode == "disabled"
     with pytest.raises(ValueError, match="expected >= 0"):
@@ -515,9 +533,24 @@ def test_config_value_choices_enum_and_bool_and_none():
     assert config_value_choices("extraction.user_shell") == ("true", "false")
     assert config_value_choices("tool_writes.newline_style") == ("auto", "lf", "crlf")
     assert config_value_choices("tool_writes.patch_atomic") == ("true", "false")
-    assert config_value_choices("session.continuation_name_format") == ("datetime-slug", "datetime", "date-slug", "slug")
-    assert config_value_choices("session.telemetry_decorations") == ("off", "compact", "inline", "comment")
-    assert config_value_choices("session.turn_namespace_mode") == ("shared_dense", "role_partitioned", "shared", "role")
+    assert config_value_choices("session.continuation_name_format") == (
+        "datetime-slug",
+        "datetime",
+        "date-slug",
+        "slug",
+    )
+    assert config_value_choices("session.telemetry_decorations") == (
+        "off",
+        "compact",
+        "inline",
+        "comment",
+    )
+    assert config_value_choices("session.turn_namespace_mode") == (
+        "shared_dense",
+        "role_partitioned",
+        "shared",
+        "role",
+    )
     assert config_value_choices("session.turn_user_namespace") == ("numeric", "nato")
     assert config_value_choices("session.turn_assistant_namespace") == ("nato", "numeric")
     assert config_value_choices("session.restoration_compaction") == ("true", "false")
@@ -536,10 +569,12 @@ def test_parse_and_apply_session_restoration_compactors():
     from toas.config import apply_dotted_override, parse_config_value
 
     assert parse_config_value("session.restoration_compaction", "false") is False
-    assert parse_config_value("session.restoration_compactors", '.rs=rg -n "fn |struct " {file}') == {
-        "rs": 'rg -n "fn |struct " {file}'
-    }
-    assert parse_config_value("session.restoration_compactors", '{"py": "", ".ts": "rg -n export {file}"}') == {
+    assert parse_config_value(
+        "session.restoration_compactors", '.rs=rg -n "fn |struct " {file}'
+    ) == {"rs": 'rg -n "fn |struct " {file}'}
+    assert parse_config_value(
+        "session.restoration_compactors", '{"py": "", ".ts": "rg -n export {file}"}'
+    ) == {
         "py": "",
         "ts": "rg -n export {file}",
     }
@@ -550,7 +585,9 @@ def test_parse_and_apply_session_restoration_compactors():
     with pytest.raises(ValueError, match="edit toas.toml"):
         parse_config_value("session.restoration_compactors", "[]")
 
-    cfg = apply_dotted_override(OperatorConfig(), "session.restoration_compactors", '.rs=rg -n "fn " {file}')
+    cfg = apply_dotted_override(
+        OperatorConfig(), "session.restoration_compactors", '.rs=rg -n "fn " {file}'
+    )
     assert cfg.session.restoration_compactors["rs"] == 'rg -n "fn " {file}'
     assert "py" in cfg.session.restoration_compactors
 
@@ -586,11 +623,13 @@ def test_parse_config_value_llm_backends_unsupported_for_set():
 
 
 def test_parse_config_value_llm_endpoints_supports_keyed_json():
-    assert parse_config_value("llm.endpoints", '{"x": {"base_url": "http://x"}}') == {"x": {"base_url": "http://x"}}
+    assert parse_config_value("llm.endpoints", '{"x": {"base_url": "http://x"}}') == {
+        "x": {"base_url": "http://x"}
+    }
     with pytest.raises(ValueError, match="JSON object keyed by endpoint ID"):
-        parse_config_value("llm.endpoints", '[]')
+        parse_config_value("llm.endpoints", "[]")
     with pytest.raises(ValueError, match="invalid JSON"):
-        parse_config_value("llm.endpoints", '{')
+        parse_config_value("llm.endpoints", "{")
 
 
 def test_parse_config_value_llm_targets_unsupported_for_set():
@@ -668,6 +707,7 @@ def test_apply_dotted_override_spill_settings():
 
 def test_apply_overrides_spill_profiles_and_objects():
     from toas.config import SpillProfile
+
     config = OperatorConfig()
     prof = SpillProfile(mode="tail", head_lines=5, tail_lines=15)
     nested = {
@@ -714,6 +754,7 @@ def test_config_from_file_empty(tmp_path):
 
 def test_config_from_file_with_overrides(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
@@ -722,7 +763,7 @@ def test_config_from_file_with_overrides(tmp_path):
         '[generation]\nthinking_mode = "enabled"\nthinking_budget_tokens = 1024\nmax_tokens = 4096\navoid_terms = ["local-action"]\nmax_retries = 2\nretry_delay_s = 0.25\ntransport_mode = "single_user_blob"\n'
         '[llm]\nbase_url = "http://localhost:8080/v1"\nmodel = "test-model"\n'
         '[runtime]\ncontext_budget_mode = "strict"\nstreaming_mode = "disabled"\nasync_runs = "disabled"\nasync_backend_mode = "rpc"\ncancellation_mode = "enabled"\n'
-        '[backend_startup]\nthinking_budget_tokens = 256\n'
+        "[backend_startup]\nthinking_budget_tokens = 256\n"
         '[backend]\nmode = "managed-local"\n'
         '[backend.managed_local]\ncommand = ["python", "-m", "http.server", "8080"]\ncwd = "."\nhealth_url = "http://127.0.0.1:8080"\nhealth_timeout_s = 5.0\n'
         '[backend.managed_local.env]\nFOO = "bar"\n'
@@ -764,18 +805,19 @@ def test_config_from_file_with_overrides(tmp_path):
 
 def test_config_from_file_ignores_removed_llm_models_catalog(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
     p.write_text(
-        '[llm]\n'
+        "[llm]\n"
         'model = "fallback-model"\n'
-        '[[llm.models]]\n'
+        "[[llm.models]]\n"
         'id = "alpha"\n'
         'label = "Alpha"\n'
         'tags = ["fast", "local"]\n'
         'notes = "good for quick loops"\n'
-        '[[llm.models]]\n'
+        "[[llm.models]]\n"
         'id = "beta"\n'
     )
 
@@ -788,12 +830,13 @@ def test_config_from_file_ignores_removed_llm_models_catalog(tmp_path):
 
 def test_config_from_file_with_llm_backends_catalog(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
     p.write_text(
-        '[llm]\n'
-        '[[llm.endpoints]]\n'
+        "[llm]\n"
+        "[[llm.endpoints]]\n"
         'id = "local"\n'
         'base_url = "http://localhost:8080/v1"\n'
         'default_model = "qwen"\n'
@@ -811,7 +854,9 @@ def test_config_from_file_with_llm_backends_catalog(tmp_path):
             models=("qwen", "gemma"),
             api_key_source="env",
             api_key_ref="TOAS_LLM_API_KEY",
-            model_observations=(EndpointModelObservation(id="qwen", last_seen="2026-09-07T11:00:00+00:00"),),
+            model_observations=(
+                EndpointModelObservation(id="qwen", last_seen="2026-09-07T11:00:00+00:00"),
+            ),
             tags=(),
             notes="",
         ),
@@ -820,12 +865,13 @@ def test_config_from_file_with_llm_backends_catalog(tmp_path):
 
 def test_config_from_file_reads_legacy_backend_model_as_default_model(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
     p.write_text(
-        '[llm]\n'
-        '[[llm.endpoints]]\n'
+        "[llm]\n"
+        "[[llm.endpoints]]\n"
         'id = "legacy"\n'
         'base_url = "http://localhost:8080/v1"\n'
         'model = "legacy-default"\n'
@@ -838,12 +884,13 @@ def test_config_from_file_reads_legacy_backend_model_as_default_model(tmp_path):
 
 def test_config_from_file_preserves_endpoint_provider_on_legacy_backend_catalog(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
     p.write_text(
-        '[llm]\n'
-        '[[llm.endpoints]]\n'
+        "[llm]\n"
+        "[[llm.endpoints]]\n"
         'id = "gemini"\n'
         'base_url = "https://generativelanguage.googleapis.com"\n'
         'provider = "gemini-rest"\n'
@@ -863,12 +910,13 @@ def test_config_from_file_preserves_endpoint_provider_on_legacy_backend_catalog(
 
 def test_config_from_file_loads_named_target_with_sparse_generation_overrides(tmp_path):
     import sys
+
     if sys.version_info < (3, 11):
         pytest.skip("tomllib requires Python 3.11+")
     p = tmp_path / "toas.toml"
     p.write_text(
-        '[llm]\n'
-        '[llm.targets.local-qwen-high]\n'
+        "[llm]\n"
+        "[llm.targets.local-qwen-high]\n"
         'endpoint = "local"\n'
         'model = "qwen3.6-26B"\n'
         'tags = ["local", "high"]\n'
@@ -882,7 +930,9 @@ def test_config_from_file_loads_named_target_with_sparse_generation_overrides(tm
             id="local-qwen-high",
             endpoint="local",
             model="qwen3.6-26B",
-            generation=TargetGenerationOverrides(thinking_mode="enabled", thinking_budget_tokens=1024),
+            generation=TargetGenerationOverrides(
+                thinking_mode="enabled", thinking_budget_tokens=1024
+            ),
             tags=("local", "high"),
         ),
     )
@@ -900,7 +950,14 @@ def test_target_maps_shadow_by_id_across_config_layers():
 
     result = apply_overrides(
         base,
-        {"llm": {"targets": {"shared": {"model": "project-model"}, "project-only": {"endpoint": "project", "model": "p"}}}},
+        {
+            "llm": {
+                "targets": {
+                    "shared": {"model": "project-model"},
+                    "project-only": {"endpoint": "project", "model": "p"},
+                }
+            }
+        },
     )
 
     assert result.llm.targets == (
@@ -929,9 +986,9 @@ def test_target_normalization_handles_malformed_maps_and_internal_lists():
     assert _target_map("not-a-map") == {}
     assert _merge_named_target_maps(("not-a-list",), {"new": {}}) == {"new": {}}
     assert _merge_named_target_maps({}, "not-a-map") == "not-a-map"
-    assert _merge_named_target_maps({"base": {"model": "m"}}, {"base": {"generation": {"max_tokens": 10}}}) == {
-        "base": {"model": "m", "generation": {"max_tokens": 10}}
-    }
+    assert _merge_named_target_maps(
+        {"base": {"model": "m"}}, {"base": {"generation": {"max_tokens": 10}}}
+    ) == {"base": {"model": "m", "generation": {"max_tokens": 10}}}
 
     result = apply_overrides(
         OperatorConfig(),
@@ -975,7 +1032,9 @@ def test_apply_overrides_normalizes_catalog_and_managed_local_values():
                     123,
                 ],
             },
-            "backend": {"managed_local": {"command": ["uv", "", "run"], "env": {"A": 1, " ": "skip"}}},
+            "backend": {
+                "managed_local": {"command": ["uv", "", "run"], "env": {"A": 1, " ": "skip"}}
+            },
             "generation": {"avoid_terms": ["x", "y"]},
         },
     )
@@ -996,7 +1055,10 @@ def test_apply_overrides_handles_entry_instances_and_env_list_shape():
         base,
         {
             "llm": {
-                "backends": [backend_entry, {"id": "b3", "base_url": "http://y", "models": "not-a-list", "tags": "nope"}],
+                "backends": [
+                    backend_entry,
+                    {"id": "b3", "base_url": "http://y", "models": "not-a-list", "tags": "nope"},
+                ],
             },
             "shell": {"allowed_commands": ["echo", "rg"]},
             "backend": {"managed_local": {"env": [("A", 1), ["B", 2], ("C",), "skip"]}},
@@ -1021,7 +1083,11 @@ def test_apply_overrides_parses_environment_profiles_and_bindings():
                     "mode": "merge",
                     "profiles": [
                         profile,
-                        {"name": "msys", "variables": [("MSYS", "yes"), ("PATH", "/msys")], "path_prepend": ["/usr/bin"]},
+                        {
+                            "name": "msys",
+                            "variables": [("MSYS", "yes"), ("PATH", "/msys")],
+                            "path_prepend": ["/usr/bin"],
+                        },
                         {"name": "mapping", "variables": {"MAPPING": "yes"}},
                         {"name": ""},
                         "skip",
@@ -1039,7 +1105,9 @@ def test_apply_overrides_parses_environment_profiles_and_bindings():
     assert result.shell.environment.mode == "merge"
     assert result.shell.environment.profiles == (
         profile,
-        EnvironmentProfile(name="msys", variables=(("MSYS", "yes"), ("PATH", "/msys")), path_prepend=("/usr/bin",)),
+        EnvironmentProfile(
+            name="msys", variables=(("MSYS", "yes"), ("PATH", "/msys")), path_prepend=("/usr/bin",)
+        ),
         EnvironmentProfile(name="mapping", variables=(("MAPPING", "yes"),)),
     )
     assert result.shell.environment.bindings == (
@@ -1080,7 +1148,9 @@ def test_load_file_config_with_diagnostics_captures_toml_decode_error(tmp_path):
     cfg, file_diags = config_from_file_with_diagnostics(path)
     assert len(file_diags) == 1
 
-    discovered_cfg, discovered_diags = config_from_discovered_paths_with_diagnostics(workdir=tmp_path, home=tmp_path)
+    discovered_cfg, discovered_diags = config_from_discovered_paths_with_diagnostics(
+        workdir=tmp_path, home=tmp_path
+    )
     assert len(discovered_diags) == 1
 
 
@@ -1133,14 +1203,18 @@ def test_default_diagnostics_policy():
 
 def test_apply_overrides_diagnostics():
     config = OperatorConfig()
-    updated = apply_overrides(config, {"diagnostics": {"log_level": "DEBUG", "log_file": "/tmp/toas.log"}})
+    updated = apply_overrides(
+        config, {"diagnostics": {"log_level": "DEBUG", "log_file": "/tmp/toas.log"}}
+    )
     assert updated.diagnostics.log_level == "DEBUG"
     assert updated.diagnostics.log_file == "/tmp/toas.log"
 
 
 def test_config_from_file_diagnostics(tmp_path):
     toml = tmp_path / "toas.toml"
-    toml.write_text('[diagnostics]\nlog_level = "DEBUG"\nlog_file = "/tmp/toas.log"\n', encoding="utf-8")
+    toml.write_text(
+        '[diagnostics]\nlog_level = "DEBUG"\nlog_file = "/tmp/toas.log"\n', encoding="utf-8"
+    )
     config = config_from_file(toml)
     assert config.diagnostics.log_level == "DEBUG"
     assert config.diagnostics.log_file == "/tmp/toas.log"
@@ -1166,7 +1240,9 @@ def test_python_runtime_config_is_a_valid_argv_tuple():
 
 
 def test_powershell_runtime_config_is_a_valid_argv_tuple():
-    config = apply_dotted_override(OperatorConfig(), "runtime.powershell_runtime", "pwsh -NoProfile")
+    config = apply_dotted_override(
+        OperatorConfig(), "runtime.powershell_runtime", "pwsh -NoProfile"
+    )
 
     assert config.runtime.powershell_runtime == ("pwsh", "-NoProfile")
 
@@ -1192,9 +1268,10 @@ def test_spill_max_line_width_and_max_preview_bytes_config():
     assert updated2.spill.max_preview_bytes == 12000
 
 
-
 def test_native_echo_requires_boolean_config():
-    with pytest.raises(ValueError, match=r"capability_advertisement.native_echo: expected a boolean"):
+    with pytest.raises(
+        ValueError, match=r"capability_advertisement.native_echo: expected a boolean"
+    ):
         apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_echo": "false"}})
 
 
@@ -1203,7 +1280,9 @@ def test_native_tool_selection_round_trips(tmp_path):
 
     defaults = OperatorConfig()
     assert "native_tools" not in serialize_operator_config_toml(defaults)
-    config = apply_dotted_override(defaults, "capability_advertisement.native_tools", "read_file, echo")
+    config = apply_dotted_override(
+        defaults, "capability_advertisement.native_tools", "read_file, echo"
+    )
     assert config.capability_advertisement.native_tools == ("read_file", "echo")
     config = apply_dotted_override(config, "capability_advertisement.native_tools", "[]")
     path = tmp_path / "toas.toml"
@@ -1213,7 +1292,9 @@ def test_native_tool_selection_round_trips(tmp_path):
 
 @pytest.mark.parametrize("value", ["echo", [42]])
 def test_native_tool_selection_requires_list_of_names(value):
-    with pytest.raises(ValueError, match=r"capability_advertisement.native_tools: expected a list of tool names"):
+    with pytest.raises(
+        ValueError, match=r"capability_advertisement.native_tools: expected a list of tool names"
+    ):
         apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_tools": value}})
 
 
@@ -1254,7 +1335,9 @@ def test_generation_cache_hints_config_and_toml_roundtrip(tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("TOAS_LLM_ID_SLOT", "2")
         mp.setenv("TOAS_LLM_CACHE_PROMPT", "false")
-        sources = build_config_sources(file_nested={}, session_overrides={}, operator_config=defaults)
+        sources = build_config_sources(
+            file_nested={}, session_overrides={}, operator_config=defaults
+        )
         assert sources["generation.id_slot"] == "env"
         assert sources["generation.cache_prompt"] == "env"
 
@@ -1267,7 +1350,9 @@ def test_workspace_readable_paths_defaults_and_exact_replacement(tmp_path):
     assert "~/.agents/skills" in defaults.workspace.readable_paths
     assert "workspace.readable_paths" in valid_config_keys()
 
-    custom = apply_dotted_override(defaults, "workspace.readable_paths", "/opt/skills, ~/.local/skills")
+    custom = apply_dotted_override(
+        defaults, "workspace.readable_paths", "/opt/skills, ~/.local/skills"
+    )
     assert custom.workspace.readable_paths == ("/opt/skills", "~/.local/skills")
 
     cleared = apply_dotted_override(defaults, "workspace.readable_paths", "[]")
@@ -1290,19 +1375,27 @@ def test_spill_bounded_profile_and_brake_defaults():
 
 
 def test_spill_profiles_from_toml_keep_default_bounded_profile():
-    updated = apply_overrides(OperatorConfig(), {"spill": {"profiles": {"mine": {"threshold_lines": 9}}}})
+    updated = apply_overrides(
+        OperatorConfig(), {"spill": {"profiles": {"mine": {"threshold_lines": 9}}}}
+    )
     assert updated.spill.profiles["mine"].threshold_lines == 9
     assert updated.spill.profiles["bounded"].threshold_lines == 500
-    updated = apply_overrides(OperatorConfig(), {"spill": {"profiles": {"bounded": {"threshold_lines": 9}}}})
+    updated = apply_overrides(
+        OperatorConfig(), {"spill": {"profiles": {"bounded": {"threshold_lines": 9}}}}
+    )
     assert updated.spill.resolve_profile("bounded").threshold_lines == 9
     assert updated.spill.resolve_profile("bounded").threshold_bytes == 50_000
 
 
 @pytest.mark.parametrize("key", ["spill.safety_brake_lines", "spill.safety_brake_bytes"])
-@pytest.mark.parametrize(("raw", "ok"), [("250", True), ("0", False), ("-1", False), ("abc", False)])
+@pytest.mark.parametrize(
+    ("raw", "ok"), [("250", True), ("0", False), ("-1", False), ("abc", False)]
+)
 def test_spill_safety_brake_keys_require_positive_ints(key, raw, ok):
     if ok:
-        assert getattr(apply_dotted_override(OperatorConfig(), key, raw).spill, key.split(".")[1]) == int(raw)
+        assert getattr(
+            apply_dotted_override(OperatorConfig(), key, raw).spill, key.split(".")[1]
+        ) == int(raw)
     else:
         with pytest.raises(ValueError):
             apply_dotted_override(OperatorConfig(), key, raw)
@@ -1330,10 +1423,18 @@ def test_generation_rejects_unknown_keys_across_scopes(scope, tmp_path):
         overlay = {"generation": {"thining_mode": "enabled"}}
     elif scope == "endpoint":
         toml = '[[llm.endpoints]]\nid = "ep1"\nbase_url = "http://x"\ngeneration = { thining_mode = "enabled" }\n'
-        overlay = {"llm": {"endpoints": [{"id": "ep1", "base_url": "http://x", "generation": {"thining_mode": "enabled"}}]}}
+        overlay = {
+            "llm": {
+                "endpoints": [
+                    {"id": "ep1", "base_url": "http://x", "generation": {"thining_mode": "enabled"}}
+                ]
+            }
+        }
     else:
         toml = '[llm.targets.t1]\nmodel = "m"\ngeneration = { thining_mode = "enabled" }\n'
-        overlay = {"llm": {"targets": {"t1": {"model": "m", "generation": {"thining_mode": "enabled"}}}}}
+        overlay = {
+            "llm": {"targets": {"t1": {"model": "m", "generation": {"thining_mode": "enabled"}}}}
+        }
 
     with pytest.raises(ValueError, match=r"unknown generation key: .*thining_mode"):
         apply_overrides(OperatorConfig(), overlay)
@@ -1377,7 +1478,13 @@ def test_generation_rejects_invalid_values_across_scopes(scope, field, bad_value
     if scope == "global":
         overlay = {"generation": {field: bad_value}}
     elif scope == "endpoint":
-        overlay = {"llm": {"endpoints": [{"id": "ep1", "base_url": "http://x", "generation": {field: bad_value}}]}}
+        overlay = {
+            "llm": {
+                "endpoints": [
+                    {"id": "ep1", "base_url": "http://x", "generation": {field: bad_value}}
+                ]
+            }
+        }
     else:
         overlay = {"llm": {"targets": {"t1": {"model": "m", "generation": {field: bad_value}}}}}
 
@@ -1389,11 +1496,23 @@ def test_generation_global_rejects_non_dict_and_non_nullable_none():
     with pytest.raises(ValueError, match=r"generation: expected a table/mapping"):
         apply_overrides(OperatorConfig(), {"generation": "not-a-table"})
 
-    for required_field in ("thinking_mode", "thinking_budget_tokens", "max_tokens", "avoid_terms", "max_retries", "retry_delay_s", "transport_mode", "effort"):
+    for required_field in (
+        "thinking_mode",
+        "thinking_budget_tokens",
+        "max_tokens",
+        "avoid_terms",
+        "max_retries",
+        "retry_delay_s",
+        "transport_mode",
+        "effort",
+    ):
         with pytest.raises(ValueError, match=required_field):
             apply_overrides(OperatorConfig(), {"generation": {required_field: None}})
 
-    global_nullable = apply_overrides(OperatorConfig(), {"generation": {"id_slot": None, "cache_prompt": None, "retry_delay_s": 2}})
+    global_nullable = apply_overrides(
+        OperatorConfig(),
+        {"generation": {"id_slot": None, "cache_prompt": None, "retry_delay_s": 2}},
+    )
     assert global_nullable.generation.id_slot is None
     assert global_nullable.generation.cache_prompt is None
     assert global_nullable.generation.retry_delay_s == 2.0
@@ -1401,7 +1520,13 @@ def test_generation_global_rejects_non_dict_and_non_nullable_none():
 
     target_sparse_none = apply_overrides(
         OperatorConfig(),
-        {"llm": {"targets": {"t1": {"model": "m", "generation": {"max_tokens": None, "effort": None}}}}},
+        {
+            "llm": {
+                "targets": {
+                    "t1": {"model": "m", "generation": {"max_tokens": None, "effort": None}}
+                }
+            }
+        },
     )
     assert target_sparse_none.llm.targets[0].generation == TargetGenerationOverrides()
 
@@ -1412,14 +1537,23 @@ def test_parse_config_value_generation_retry_delay_rejects_non_finite(bad_delay)
         parse_config_value("generation.retry_delay_s", bad_delay)
 
 
-@pytest.mark.parametrize(("source", "message"), [
-    ('[llm]\neffort_mappings = false', "expected a table keyed by endpoint and model"),
-    ('[llm.effort_mappings]\nep = false', "expected a table keyed by model"),
-    ('[llm.effort_mappings.ep]\nm = false', "expected a table with path"),
-    ('[llm.effort_mappings.ep.m]\npath = "messages"', "expected a provider field path"),
-    ('[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {}', "specify values for a wire path"),
-    ('[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {off = []}', "expected a supported logical effort"),
-])
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("[llm]\neffort_mappings = false", "expected a table keyed by endpoint and model"),
+        ("[llm.effort_mappings]\nep = false", "expected a table keyed by model"),
+        ("[llm.effort_mappings.ep]\nm = false", "expected a table with path"),
+        ('[llm.effort_mappings.ep.m]\npath = "messages"', "expected a provider field path"),
+        (
+            '[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {}',
+            "specify values for a wire path",
+        ),
+        (
+            '[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {off = []}',
+            "expected a supported logical effort",
+        ),
+    ],
+)
 def test_invalid_effort_mapping_config(tmp_path, source, message):
     config = tmp_path / "toas.toml"
     config.write_text(source)
@@ -1429,12 +1563,26 @@ def test_invalid_effort_mapping_config(tmp_path, source, message):
 
 def test_higher_config_layer_replaces_an_exact_effort_mapping():
     base = OperatorConfig()
-    configured = apply_overrides(base, {"llm": {"effort_mappings": {"local": {
-        "qwen": {"path": "reasoning_effort", "values": {"off": "off", "high": "high"}},
-        "other": {"path": "reasoning_effort", "values": {"medium": "medium"}},
-    }}}})
+    configured = apply_overrides(
+        base,
+        {
+            "llm": {
+                "effort_mappings": {
+                    "local": {
+                        "qwen": {
+                            "path": "reasoning_effort",
+                            "values": {"off": "off", "high": "high"},
+                        },
+                        "other": {"path": "reasoning_effort", "values": {"medium": "medium"}},
+                    }
+                }
+            }
+        },
+    )
     for override in ({"path": ""}, {"path": "reasoning_effort", "values": {"high": True}}):
-        merged = apply_overrides(configured, {"llm": {"effort_mappings": {"local": {"qwen": override}}}})
+        merged = apply_overrides(
+            configured, {"llm": {"effort_mappings": {"local": {"qwen": override}}}}
+        )
         assert merged.llm.effort_mappings["local"]["qwen"].values == override.get("values", {})
         assert merged.llm.effort_mappings["local"]["other"].values == {"medium": "medium"}
 

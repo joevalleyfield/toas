@@ -1,4 +1,5 @@
 """Project provider-native calls into the ordinary editable transcript frontier."""
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
 def render_json_calls(plan: list[dict]) -> str:
     # The transcript parser treats these literal Unicode separators as line
     # boundaries. Preserve them as JSON escapes just like CR and LF.
-    body = json.dumps(plan, ensure_ascii=False, indent=2).translate({0x85: r"\u0085", 0x2028: r"\u2028", 0x2029: r"\u2029"})
+    body = json.dumps(plan, ensure_ascii=False, indent=2).translate(
+        {0x85: r"\u0085", 0x2028: r"\u2028", 0x2029: r"\u2029"}
+    )
     fence = sized_backtick_fence(body)
     return f"{fence}json exec\n{body}\n{fence}"
 
@@ -45,7 +48,9 @@ def _raw_body_fence(language: str, attributes: str, body: str) -> str:
     return f"{fence}{language} {attributes}\n{body}{fence}"
 
 
-_FILE_VERBS = {spec.tool_name: spec for spec in FENCE_TOOL_SPECS.values() if spec.name in {"write", "replace"}}
+_FILE_VERBS = {
+    spec.tool_name: spec for spec in FENCE_TOOL_SPECS.values() if spec.name in {"write", "replace"}
+}
 
 
 def _matches_file_call(content: str, call: dict) -> bool:
@@ -53,10 +58,19 @@ def _matches_file_call(content: str, call: dict) -> bool:
     # also sees legacy callable YAML and XML outside the direct fence lane.
     [turn] = parse_transcript(render_transcript([{"role": "assistant", "content": content}]))
     candidates = select_user_intent_candidates(
-        content=turn["content"], plan=None, operator_command=None, shell_command=None,
-        shell_argv=None, yaml_position="tail", include_shell_candidates=False,
+        content=turn["content"],
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+        include_shell_candidates=False,
     )
-    if len(candidates) != 1 or candidates[0]["kind"] != "plan" or candidates[0]["toolset"] is not None:
+    if (
+        len(candidates) != 1
+        or candidates[0]["kind"] != "plan"
+        or candidates[0]["toolset"] is not None
+    ):
         return False
     return json.dumps(candidates[0]["value"], sort_keys=True) == json.dumps([call], sort_keys=True)
 
@@ -72,9 +86,13 @@ def _render_file_verb(call: dict, index: int) -> str | None:
         return None
     if spec.name == "replace" and not isinstance(search, str):
         return None
-    attrs = {key: value for key, value in args.items() if key not in {spec.body_arg, "search_block"}}
+    attrs = {
+        key: value for key, value in args.items() if key not in {spec.body_arg, "search_block"}
+    }
     if attrs.keys() - set(spec.arg_map.values()) or any(
-        not isinstance(value, (str, int, bool)) or str(value).splitlines() != [str(value)] or "`" in str(value)
+        not isinstance(value, (str, int, bool))
+        or str(value).splitlines() != [str(value)]
+        or "`" in str(value)
         for value in attrs.values()
     ):
         return None
@@ -130,11 +148,9 @@ def _prose_is_safe_unfenced(
     )
     if expected_plan is None:
         return not candidates
-    return (
-        all(cand["kind"] == "plan" for cand in candidates)
-        and json.dumps([call for cand in candidates for call in cand["value"]], sort_keys=True)
-        == json.dumps(expected_plan, sort_keys=True)
-    )
+    return all(cand["kind"] == "plan" for cand in candidates) and json.dumps(
+        [call for cand in candidates for call in cand["value"]], sort_keys=True
+    ) == json.dumps(expected_plan, sort_keys=True)
 
 
 def _wrap_inert_prose(body: str) -> str:
@@ -169,7 +185,9 @@ def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "j
         return f"{outcome}\n\n{staged}"
     prose = (
         body
-        if _prose_is_safe_unfenced(body, outcome=outcome, staged=staged, expected_plan=expected_plan)
+        if _prose_is_safe_unfenced(
+            body, outcome=outcome, staged=staged, expected_plan=expected_plan
+        )
         else _wrap_inert_prose(body)
     )
     return f"{outcome}\n\n{prose}\n\n{staged}"

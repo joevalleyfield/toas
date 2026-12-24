@@ -58,7 +58,9 @@ def _git_head_captures_current_file_text(*, path: Path, workspace_root: Path) ->
 def _existing_file_overwrite_is_safe(*, path: Path, workspace_root: Path | None) -> bool:
     if workspace_root is None:
         return False
-    return _jj_captures_current_file_text(path=path, workspace_root=workspace_root) or _git_head_captures_current_file_text(
+    return _jj_captures_current_file_text(
+        path=path, workspace_root=workspace_root
+    ) or _git_head_captures_current_file_text(
         path=path,
         workspace_root=workspace_root,
     )
@@ -85,7 +87,9 @@ def run_write_file(
     if not isinstance(append, bool):
         raise RuntimeError("invalid arguments for tool write_file: append must be a bool")
     if force and append:
-        raise RuntimeError("invalid arguments for tool write_file: force and append cannot both be true")
+        raise RuntimeError(
+            "invalid arguments for tool write_file: force and append cannot both be true"
+        )
 
     path = workspace_path_fn(path_arg)
     if path.exists() and not path.is_file():
@@ -162,7 +166,15 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
     if "line_end" in normalized_args and "end_line" not in normalized_args:
         normalized_args["end_line"] = normalized_args.pop("line_end")
 
-    allowed_args = {"path", "start_line", "end_line", "show_line_numbers", "threshold_lines", "spill_mode", "spill"}
+    allowed_args = {
+        "path",
+        "start_line",
+        "end_line",
+        "show_line_numbers",
+        "threshold_lines",
+        "spill_mode",
+        "spill",
+    }
     unknown_args = sorted(set(normalized_args) - allowed_args)
     if unknown_args:
         raise RuntimeError(
@@ -186,7 +198,9 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
 
     start_line, end_line = normalized_args.get("start_line"), normalized_args.get("end_line")
     if start_line is not None and (not isinstance(start_line, int) or start_line < 1):
-        raise RuntimeError("invalid arguments for tool read_file: start_line must be a positive int")
+        raise RuntimeError(
+            "invalid arguments for tool read_file: start_line must be a positive int"
+        )
     if end_line is not None and (not isinstance(end_line, int) or end_line < 1):
         raise RuntimeError("invalid arguments for tool read_file: end_line must be a positive int")
     if start_line is not None and end_line is not None and end_line < start_line:
@@ -270,7 +284,9 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         command.append("-F")
     command.extend([query, *(str(p) for p in paths)])
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_s, check=False)
+        completed = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout_s, check=False
+        )
     except subprocess.TimeoutExpired as exc:
         output = _captured_text(getattr(exc, "stdout", None)).strip()
         stderr = _captured_text(getattr(exc, "stderr", None)).strip()
@@ -336,7 +352,9 @@ def _captured_text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _fallback_search_matches(*, paths: list[Path], query: str, regex: bool, limit: int | None) -> list[str]:
+def _fallback_search_matches(
+    *, paths: list[Path], query: str, regex: bool, limit: int | None
+) -> list[str]:
     pattern: re.Pattern[str] | None = None
     if regex:
         try:
@@ -397,7 +415,9 @@ def collect_python_structure(path: Path) -> list[dict]:
 def run_get_structure(args: dict, *, workspace_path_fn) -> dict:
     path_arg = args["path"]
     if not isinstance(path_arg, str) or not path_arg:
-        raise RuntimeError("invalid arguments for tool get_structure: path must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool get_structure: path must be a non-empty string"
+        )
 
     path = workspace_path_fn(path_arg)
     if path.is_file():
@@ -439,7 +459,9 @@ def _validate_find_pos_int(value: object, *, name: str) -> int | None:
     return value
 
 
-def _find_ok_result(*, path_arg: str, pattern: str, kind: str, paths: list[str], bounded: bool = False) -> dict:
+def _find_ok_result(
+    *, path_arg: str, pattern: str, kind: str, paths: list[str], bounded: bool = False
+) -> dict:
     result: dict[str, Any] = {
         "tool_name": "find",
         "ok": True,
@@ -478,8 +500,12 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
 
     path = workspace_path_fn(path_arg)
     if kind != "file":
-        paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
-        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
+        paths = _fallback_find_paths(
+            path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit
+        )
+        return _find_ok_result(
+            path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit
+        )
 
     command = ["rg", "--files", "--color=never"]
     if pattern != "*":
@@ -488,9 +514,13 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
         command.extend(["--max-depth", str(max_depth)])
     command.append(str(path))
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_s, check=False)
+        completed = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout_s, check=False
+        )
     except subprocess.TimeoutExpired as exc:
-        raw_lines = [line for line in _captured_text(getattr(exc, "stdout", None)).splitlines() if line]
+        raw_lines = [
+            line for line in _captured_text(getattr(exc, "stdout", None)).splitlines() if line
+        ]
         paths = raw_lines[:limit] if limit is not None else raw_lines
         return {
             "tool_name": "find",
@@ -510,8 +540,12 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
             **({"bounded": True} if explicit_limit else {}),
         }
     except FileNotFoundError:
-        paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
-        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
+        paths = _fallback_find_paths(
+            path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit
+        )
+        return _find_ok_result(
+            path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit
+        )
 
     if completed.returncode not in (0, 1):
         stderr = _captured_text(completed.stderr).strip() or "rg failed"
@@ -519,7 +553,9 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
 
     raw_lines = sorted(line for line in _captured_text(completed.stdout).splitlines() if line)
     paths = raw_lines[:limit] if limit is not None else raw_lines
-    return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
+    return _find_ok_result(
+        path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit
+    )
 
 
 def _fallback_find_paths(
@@ -531,7 +567,11 @@ def _fallback_find_paths(
     limit: int | None,
 ) -> list[str]:
     def _matches(rel_posix: str, name: str) -> bool:
-        return fnmatch.fnmatch(rel_posix, pattern) if "/" in pattern else fnmatch.fnmatch(name, pattern)
+        return (
+            fnmatch.fnmatch(rel_posix, pattern)
+            if "/" in pattern
+            else fnmatch.fnmatch(name, pattern)
+        )
 
     if not path.exists():
         return []

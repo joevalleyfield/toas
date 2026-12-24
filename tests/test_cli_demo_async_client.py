@@ -252,6 +252,7 @@ def _close_proc(proc: subprocess.Popen[bytes]) -> None:
 # _print_envelopes
 # ---------------------------------------------------------------------------
 
+
 class TestPrintEnvelopes:
     def test_empty_payload_returns_false(self, capsys):
         assert _print_envelopes({}) is False
@@ -325,9 +326,11 @@ class TestPrintEnvelopes:
         assert result is False
         assert capsys.readouterr().out.count("envelope") == 1
 
+
 # ---------------------------------------------------------------------------
 # _read_diag_tail
 # ---------------------------------------------------------------------------
+
 
 class TestReadDiagTail:
     def test_none_path_returns_empty(self):
@@ -361,9 +364,11 @@ class TestReadDiagTail:
         with mock.patch("pathlib.Path.read_text", side_effect=PermissionError):
             assert _read_diag_tail(path) == ""
 
+
 # ---------------------------------------------------------------------------
 # _read_wire_tail
 # ---------------------------------------------------------------------------
+
 
 class TestReadWireTail:
     def test_returns_empty_when_no_wire_log(self, tmp_path: Path):
@@ -401,9 +406,11 @@ class TestReadWireTail:
         ):
             assert _read_wire_tail() == ""
 
+
 # ---------------------------------------------------------------------------
 # build_parser
 # ---------------------------------------------------------------------------
+
 
 class TestBuildParser:
     def test_parser_has_description(self):
@@ -490,9 +497,11 @@ class TestBuildParser:
         args = p.parse_args(["--backend-mode", "external"])
         assert args.backend_mode == "external"
 
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+
 
 class TestMain:
     def test_main_adds_stdio_json_if_missing(self):
@@ -529,14 +538,18 @@ class TestMain:
             result = main(["--transport", "daemon-rpc"])
             assert result == 42
 
+
 # ---------------------------------------------------------------------------
 # DaemonRpcClient
 # ---------------------------------------------------------------------------
 
+
 class TestDaemonRpcClient:
     def test_request_returns_ok_with_rpc_result(self):
         client = DaemonRpcClient()
-        with mock.patch("toas.cli_demo_async_client.rpc_request", return_value={"status": "ok"}) as mock_rpc:
+        with mock.patch(
+            "toas.cli_demo_async_client.rpc_request", return_value={"status": "ok"}
+        ) as mock_rpc:
             result = client.request("status", {})
         assert result == {"ok": True, "payload": {"status": "ok"}}
         mock_rpc.assert_called_once_with("status", {})
@@ -554,15 +567,19 @@ class TestDaemonRpcClient:
             result = client.request("status", {}, request_id="ignored")
         assert result == {"ok": True, "payload": {}}
 
+
 # ---------------------------------------------------------------------------
 # HostClient (sync)
 # ---------------------------------------------------------------------------
+
 
 class TestHostClient:
     def test_live_silent_host_request_has_bounded_timeout(self):
         proc = subprocess.Popen(
             [sys.executable, "-u", "-c", "import sys,time; sys.stdin.readline(); time.sleep(10)"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
         try:
             client = HostClient(proc, request_timeout_s=0.1)
@@ -576,8 +593,14 @@ class TestHostClient:
 
     def test_exited_host_response_is_drained(self):
         proc = subprocess.Popen(
-            [sys.executable, "-u", "-c", "import sys; sys.stdout.buffer.write(b'final\\n'); sys.stdout.flush()"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            [
+                sys.executable,
+                "-u",
+                "-c",
+                "import sys; sys.stdout.buffer.write(b'final\\n'); sys.stdout.flush()",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
         try:
             proc.wait(timeout=5)
@@ -681,9 +704,11 @@ for line in sys.stdin:
         finally:
             _close_proc(proc)
 
+
 # ---------------------------------------------------------------------------
 # _start_host
 # ---------------------------------------------------------------------------
+
 
 class TestStartHost:
     def test_starts_host_process_and_returns_host_client(self, tmp_path: Path):
@@ -700,7 +725,11 @@ class TestStartHost:
     def test_sets_custom_env_vars(self, tmp_path: Path):
         client = _start_host(
             workdir=tmp_path,
-            host_cmd=[sys.executable, "-c", "import os, sys, json; print(json.dumps(os.environ.get('MY_VAR', '')), file=sys.stderr); sys.exit(0)"],
+            host_cmd=[
+                sys.executable,
+                "-c",
+                "import os, sys, json; print(json.dumps(os.environ.get('MY_VAR', '')), file=sys.stderr); sys.exit(0)",
+            ],
             host_env={"MY_VAR": "hello"},
         )
         try:
@@ -722,9 +751,11 @@ class TestStartHost:
         finally:
             _close_proc(client.proc)
 
+
 # ---------------------------------------------------------------------------
 # _run_demo (sync)
 # ---------------------------------------------------------------------------
+
 
 class TestRunDemo:
     def test_probe_failure_returns_2(self, tmp_path: Path, capsys):
@@ -768,7 +799,7 @@ class TestRunDemo:
             mock_client = MockClient.return_value
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},  # probe
-                {"ok": False, "error": "step failed"},             # step_async
+                {"ok": False, "error": "step failed"},  # step_async
             ]
             result = _run_demo(args)
         assert result == 2
@@ -793,7 +824,7 @@ class TestRunDemo:
             mock_client = MockClient.return_value
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},  # probe
-                {"ok": True, "payload": {}},                       # step_async no run_id
+                {"ok": True, "payload": {}},  # step_async no run_id
             ]
             result = _run_demo(args)
         assert result == 2
@@ -819,7 +850,10 @@ class TestRunDemo:
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},  # probe
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},  # step_async
-                {"ok": True, "payload": {"status": "done", "next_offset": 1, "next_seq": 1}},  # stream_read
+                {
+                    "ok": True,
+                    "payload": {"status": "done", "next_offset": 1, "next_seq": 1},
+                },  # stream_read
             ]
             result = _run_demo(args)
         assert result == 0
@@ -871,7 +905,15 @@ class TestRunDemo:
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
-                {"ok": True, "payload": {"status": "failed", "error": "boom", "next_offset": 1, "next_seq": 1}},
+                {
+                    "ok": True,
+                    "payload": {
+                        "status": "failed",
+                        "error": "boom",
+                        "next_offset": 1,
+                        "next_seq": 1,
+                    },
+                },
             ]
             result = _run_demo(args)
         assert result == 4
@@ -1129,7 +1171,15 @@ class TestRunDemo:
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
-                {"ok": True, "payload": {"status": "done", "out": "hello world\n", "next_offset": 1, "next_seq": 1}},
+                {
+                    "ok": True,
+                    "payload": {
+                        "status": "done",
+                        "out": "hello world\n",
+                        "next_offset": 1,
+                        "next_seq": 1,
+                    },
+                },
             ]
             result = _run_demo(args)
         assert result == 0
@@ -1169,9 +1219,11 @@ class TestRunDemo:
             _run_demo(args)
         mock_proc.kill.assert_called_once()
 
+
 # ---------------------------------------------------------------------------
 # _run_demo_async_stdio
 # ---------------------------------------------------------------------------
+
 
 class TestRunDemoAsyncStdio:
     def test_probe_failure_returns_2(self, tmp_path: Path, capsys):
@@ -1201,9 +1253,7 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "no host"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 2
         assert "probe failed" in capsys.readouterr().out
@@ -1239,9 +1289,7 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "no host"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 2
         assert "probe failed" in capsys.readouterr().out
@@ -1280,9 +1328,7 @@ class TestRunDemoAsyncStdio:
                     return {"ok": True, "payload": {"status": "running"}}
                 return {"ok": False, "error": "step failed"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 2
         assert "step_async failed" in capsys.readouterr().out
@@ -1325,9 +1371,7 @@ class TestRunDemoAsyncStdio:
                     "payload": {"status": "done", "next_offset": 1, "next_seq": 1},
                 }
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 0
         assert "terminal_status=done" in capsys.readouterr().out
@@ -1367,12 +1411,15 @@ class TestRunDemoAsyncStdio:
                     return {"ok": True, "payload": {"run_id": "r1", "status": "running"}}
                 return {
                     "ok": True,
-                    "payload": {"status": "failed", "error": "boom", "next_offset": 1, "next_seq": 1},
+                    "payload": {
+                        "status": "failed",
+                        "error": "boom",
+                        "next_offset": 1,
+                        "next_seq": 1,
+                    },
                 }
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 4
         out = capsys.readouterr().out
@@ -1419,12 +1466,8 @@ class TestRunDemoAsyncStdio:
                 return q
 
             with (
-                mock.patch.object(
-                    AsyncHostClient, "request", new=fake_request
-                ),
-                mock.patch.object(
-                    AsyncHostClient, "request_stream", new=fake_request_stream
-                ),
+                mock.patch.object(AsyncHostClient, "request", new=fake_request),
+                mock.patch.object(AsyncHostClient, "request_stream", new=fake_request_stream),
             ):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 0
@@ -1468,12 +1511,8 @@ class TestRunDemoAsyncStdio:
                 return asyncio.Queue()  # never gets anything
 
             with (
-                mock.patch.object(
-                    AsyncHostClient, "request", new=fake_request
-                ),
-                mock.patch.object(
-                    AsyncHostClient, "request_stream", new=fake_request_stream
-                ),
+                mock.patch.object(AsyncHostClient, "request", new=fake_request),
+                mock.patch.object(AsyncHostClient, "request_stream", new=fake_request_stream),
             ):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 3
@@ -1518,12 +1557,8 @@ class TestRunDemoAsyncStdio:
                 return asyncio.Queue()
 
             with (
-                mock.patch.object(
-                    AsyncHostClient, "request", new=fake_request
-                ),
-                mock.patch.object(
-                    AsyncHostClient, "request_stream", new=fake_request_stream
-                ),
+                mock.patch.object(AsyncHostClient, "request", new=fake_request),
+                mock.patch.object(AsyncHostClient, "request_stream", new=fake_request_stream),
                 mock.patch(
                     "toas.cli_demo_async_client.time.time",
                     side_effect=[100.0, 100.5, 101.1],
@@ -1568,9 +1603,7 @@ class TestRunDemoAsyncStdio:
                     return {"ok": True, "payload": {"run_id": "r1", "status": "running"}}
                 return {"ok": False, "error": "read error"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 2
         assert "stream_read failed" in capsys.readouterr().out
@@ -1613,9 +1646,7 @@ class TestRunDemoAsyncStdio:
                     "payload": {"status": "running", "next_offset": 1, "next_seq": 1},
                 }
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 result = asyncio.run(_run_demo_async_stdio(args))
         assert result == 3
         assert "timed out" in capsys.readouterr().out
@@ -1648,9 +1679,7 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "boom"}  # probe fails -> returns 2
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 with mock.patch.object(
                     AsyncHostClient, "close", new_callable=mock.AsyncMock
                 ) as mock_close:
@@ -1687,9 +1716,7 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "boom"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 asyncio.run(_run_demo_async_stdio(args))
                 mock_proc.terminate.assert_called_once()
 
@@ -1722,9 +1749,7 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "boom"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 asyncio.run(_run_demo_async_stdio(args))
                 mock_proc.terminate.assert_not_called()
 
@@ -1756,13 +1781,12 @@ class TestRunDemoAsyncStdio:
             async def fake_request(self, op, payload, **kw):
                 return {"ok": False, "error": "boom"}
 
-            with mock.patch.object(
-                AsyncHostClient, "request", new=fake_request
-            ):
+            with mock.patch.object(AsyncHostClient, "request", new=fake_request):
                 asyncio.run(_run_demo_async_stdio(args))
 
         call_kwargs = mock_create.call_args[1]
         assert call_kwargs["env"].get("TOAS_HOST_IGNORE_OWNER_CHECK") == "1"
+
 
 # ---------------------------------------------------------------------------
 # AsyncHostClient (existing cancel contract test)
@@ -1880,13 +1904,13 @@ async def _run_cancel_contract_scenario(tmp_path: Path) -> None:
         assert (first.get("payload") or {}).get("kind") == "push_ack"
 
         delta = await asyncio.wait_for(stream.get(), timeout=2.0)
-        delta_event = ((delta.get("payload") or {}).get("event") or {})
+        delta_event = (delta.get("payload") or {}).get("event") or {}
         assert delta_event.get("lane") == "llm_answer"
         assert delta_event.get("phase") == "delta"
         assert (delta_event.get("payload") or {}).get("text") == "partial answer"
 
         end = await asyncio.wait_for(stream.get(), timeout=2.0)
-        end_event = ((end.get("payload") or {}).get("event") or {})
+        end_event = (end.get("payload") or {}).get("event") or {}
         assert end_event.get("lane") == "llm_answer"
         assert end_event.get("phase") == "end"
         assert (end_event.get("payload") or {}).get("status") == "cancelled"
@@ -1989,7 +2013,9 @@ def test_async_host_client_request_stream_cleans_up_stream_slot_on_write_error()
     async def _run() -> None:
         client = AsyncHostClient(_Proc(), request_timeout_s=1.0)
         with pytest.raises(RuntimeError, match="drain boom"):
-            await client.request_stream("stream_subscribe", {"run_id": "run-bad"}, request_id="req-bad")
+            await client.request_stream(
+                "stream_subscribe", {"run_id": "run-bad"}, request_id="req-bad"
+            )
         assert "req-bad" not in client._streams
         await client.close()
 
@@ -1998,6 +2024,7 @@ def test_async_host_client_request_stream_cleans_up_stream_slot_on_write_error()
 
 def test_run_as_main(monkeypatch):
     import runpy
+
     monkeypatch.setattr("sys.argv", ["toas-demo", "--help"])
     monkeypatch.delitem(sys.modules, "toas.cli_demo_async_client", raising=False)
     with pytest.raises(SystemExit) as excinfo:
@@ -2092,6 +2119,7 @@ def test_async_host_client_read_frame_edge_cases():
 
         client2 = AsyncHostClient(mock_proc2)
         calls = 0
+
         async def fake_read_frame(*args, **kwargs):
             nonlocal calls
             calls += 1
@@ -2146,14 +2174,14 @@ def test_async_host_client_read_frame_edge_cases():
         mock_proc6.stdout.read.side_effect = [b"x" * 10] * 21 + [b"\n"]
 
         client6 = AsyncHostClient(mock_proc6)
-        with mock.patch("toas.cli_demo_async_client.time.time", side_effect=[100.0] * 50 + [100.1, 100.2]):
+        with mock.patch(
+            "toas.cli_demo_async_client.time.time", side_effect=[100.0] * 50 + [100.1, 100.2]
+        ):
             frame = await client6._read_frame(timeout_s=1.0)
         assert frame == (b"x" * 210)
         assert len(client6._rx_debug) == 20
 
     asyncio.run(run_test())
-
-
 
 
 def test_read_frame_timeout_within_deadline_continues_loop():

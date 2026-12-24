@@ -9,7 +9,9 @@ from pathlib import Path
 import pexpect
 
 
-def run_probe(*, vim_bin: str, timeout_s: float, duration_s: float, sample_ms: int) -> dict[str, object]:
+def run_probe(
+    *, vim_bin: str, timeout_s: float, duration_s: float, sample_ms: int
+) -> dict[str, object]:
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="toas-vim-driver4-") as td:
         td_path = Path(td)

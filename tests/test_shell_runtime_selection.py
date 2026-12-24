@@ -9,13 +9,19 @@ from toas.tools_cluster.shell_ops import run_user_shell, shell_launcher_argv
 
 
 def test_shell_runtime_config_parses_quoted_argv_prefix():
-    config = apply_dotted_override(OperatorConfig(), "runtime.shell_runtime", '"/opt/own sh/bin/sh" -lc')
+    config = apply_dotted_override(
+        OperatorConfig(), "runtime.shell_runtime", '"/opt/own sh/bin/sh" -lc'
+    )
     assert config.runtime.shell_runtime == ("/opt/own sh/bin/sh", "-lc")
 
 
-def test_configured_shell_and_explicit_override_preserve_script_as_one_argument(tmp_path, monkeypatch):
+def test_configured_shell_and_explicit_override_preserve_script_as_one_argument(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "toas.toml").write_text('[runtime]\nshell_runtime = ["/opt/own-sh/bin/sh", "-lc"]\n')
+    (tmp_path / "toas.toml").write_text(
+        '[runtime]\nshell_runtime = ["/opt/own-sh/bin/sh", "-lc"]\n'
+    )
     script = 'printf "%s" "spaces; and operators"'
     assert shell_launcher_argv(script) == ["/opt/own-sh/bin/sh", "-lc", script]
     assert shell_launcher_argv(script, runtime=["/bin/sh", "-c"]) == ["/bin/sh", "-c", script]
@@ -48,7 +54,9 @@ def test_shell_script_registry_prefers_call_runtime_then_config(tmp_path, monkey
     from toas.tools import execute_call
 
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "toas.toml").write_text('[runtime]\nshell_runtime = ["/opt/own-sh/bin/sh", "-lc"]\n')
+    (tmp_path / "toas.toml").write_text(
+        '[runtime]\nshell_runtime = ["/opt/own-sh/bin/sh", "-lc"]\n'
+    )
     seen = []
 
     def run(argv, **kwargs):
@@ -57,7 +65,9 @@ def test_shell_script_registry_prefers_call_runtime_then_config(tmp_path, monkey
 
     monkeypatch.setattr("toas.tools.run_subprocess_cluster", run)
     configured = execute_call({"tool_name": "shell_script", "args": {"script": "echo hi"}})
-    explicit = execute_call({"tool_name": "shell_script", "args": {"script": "echo hi", "runtime": ["/bin/sh", "-c"]}})
+    explicit = execute_call(
+        {"tool_name": "shell_script", "args": {"script": "echo hi", "runtime": ["/bin/sh", "-c"]}}
+    )
     assert seen == [["/opt/own-sh/bin/sh", "-lc", "echo hi"], ["/bin/sh", "-c", "echo hi"]]
     assert configured["runtime_source"] == "configured"
     assert explicit["runtime_source"] == "explicit"
@@ -75,7 +85,9 @@ def test_bash_fence_carries_runtime_override():
 def test_bash_fence_runtime_respects_inner_path_quotes():
     from toas.runtime.executable_fence_lanes import extract_fence_plans
 
-    plans = extract_fence_plans('```sh exec runtime="\'/opt/own sh/bin/sh\' -c"\necho hi\n```', "bash")
+    plans = extract_fence_plans(
+        "```sh exec runtime=\"'/opt/own sh/bin/sh' -c\"\necho hi\n```", "bash"
+    )
     assert plans[0][0][0]["args"]["runtime"] == ["/opt/own sh/bin/sh", "-c"]
     assert extract_fence_plans('```sh exec runtime="\'broken"\necho hi\n```', "bash") == []
 
@@ -93,12 +105,17 @@ def test_transcript_config_override_selects_shell(tmp_path, monkeypatch):
     assert results[0]["payload"]["stdout"] == "session:echo hi | cat"
 
 
-@pytest.mark.parametrize("role, body", [
-    ("USER", "$ echo hello | cat"),
-    ("USER", "```sh exec\necho hello | cat\n```"),
-    ("ASSISTANT", "```sh exec\necho hello | cat\n```"),
-])
-def test_effective_step_config_selects_shell_for_all_execution_paths(tmp_path, monkeypatch, role, body):
+@pytest.mark.parametrize(
+    "role, body",
+    [
+        ("USER", "$ echo hello | cat"),
+        ("USER", "```sh exec\necho hello | cat\n```"),
+        ("ASSISTANT", "```sh exec\necho hello | cat\n```"),
+    ],
+)
+def test_effective_step_config_selects_shell_for_all_execution_paths(
+    tmp_path, monkeypatch, role, body
+):
     from toas.config import apply_overrides
     from toas.step import step
 
@@ -127,9 +144,9 @@ def test_effective_shell_context_restores_after_exception(tmp_path):
     assert configured_shell_runtime(tmp_path) == ("/bin/sh", "-c")
 
 
-@pytest.mark.parametrize("value", ['"sh -lc"', '[""]', '[1]'])
+@pytest.mark.parametrize("value", ['"sh -lc"', '[""]', "[1]"])
 def test_file_shell_runtime_rejects_invalid_argv(tmp_path, value):
-    (tmp_path / "toas.toml").write_text(f'[runtime]\nshell_runtime = {value}\n')
+    (tmp_path / "toas.toml").write_text(f"[runtime]\nshell_runtime = {value}\n")
     with pytest.raises(RuntimeError, match="runtime.shell_runtime must be an argv list"):
         shell_launcher_argv("echo hi", workdir=tmp_path)
 
@@ -140,7 +157,12 @@ def test_shell_runtime_obeys_assistant_executable_authorization(tmp_path, monkey
 
     monkeypatch.chdir(tmp_path)
     results = execute_plan(
-        [{"tool_name": "shell_script", "args": {"script": "echo hi", "runtime": ["/opt/private/sh", "-c"]}}],
+        [
+            {
+                "tool_name": "shell_script",
+                "args": {"script": "echo hi", "runtime": ["/opt/private/sh", "-c"]},
+            }
+        ],
         executable_grant_policy=ExecutableGrantPolicy(default=False),
     )
     assert results[0]["ok"] is False

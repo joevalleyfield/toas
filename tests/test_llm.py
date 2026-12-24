@@ -54,16 +54,50 @@ class _FakeClient:
 def test_native_calls_survive_public_response_api(stream, content, reasoning):
     from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
-    calls = [{"id": "call_a", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hello"}'}}]
+    calls = [
+        {
+            "id": "call_a",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"hello"}'},
+        }
+    ]
     common = {"id": "completion", "created": 0, "model": "local"}
     if stream:
         chunks = [
-            {"content": content, "reasoning_content": reasoning, "tool_calls": [{"index": 0, **calls[0]}]},
+            {
+                "content": content,
+                "reasoning_content": reasoning,
+                "tool_calls": [{"index": 0, **calls[0]}],
+            },
             {},
         ]
-        reply = [ChatCompletionChunk(**common, object="chat.completion.chunk", choices=[{"index": 0, "delta": delta, "finish_reason": "tool_calls" if index else None}]) for index, delta in enumerate(chunks)]
+        reply = [
+            ChatCompletionChunk(
+                **common,
+                object="chat.completion.chunk",
+                choices=[
+                    {"index": 0, "delta": delta, "finish_reason": "tool_calls" if index else None}
+                ],
+            )
+            for index, delta in enumerate(chunks)
+        ]
     else:
-        reply = ChatCompletion(**common, object="chat.completion", choices=[{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": content or None, "reasoning_content": reasoning, "tool_calls": calls}}])
+        reply = ChatCompletion(
+            **common,
+            object="chat.completion",
+            choices=[
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": content or None,
+                        "reasoning_content": reasoning,
+                        "tool_calls": calls,
+                    },
+                }
+            ],
+        )
     result = complete_chat_response(
         [{"role": "user", "content": "echo"}],
         settings=Settings(llm_stream_mode="enabled" if stream else "disabled"),
@@ -78,7 +112,29 @@ def test_native_calls_survive_public_response_api(stream, content, reasoning):
 def test_truncated_native_nonstreaming_response_is_not_a_successful_partial_batch():
     from openai.types.chat import ChatCompletion
 
-    reply = ChatCompletion(id="c", created=0, model="m", object="chat.completion", choices=[{"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": "partial", "tool_calls": [{"id": "call", "type": "function", "function": {"name": "echo", "arguments": '{"text":"first"}'}}]}}])
+    reply = ChatCompletion(
+        id="c",
+        created=0,
+        model="m",
+        object="chat.completion",
+        choices=[
+            {
+                "index": 0,
+                "finish_reason": "length",
+                "message": {
+                    "role": "assistant",
+                    "content": "partial",
+                    "tool_calls": [
+                        {
+                            "id": "call",
+                            "type": "function",
+                            "function": {"name": "echo", "arguments": '{"text":"first"}'},
+                        }
+                    ],
+                },
+            }
+        ],
+    )
     with pytest.raises(PermanentGenerationError, match="incomplete native tool call response"):
         complete_chat_response([], settings=Settings(), client=_FakeClient(reply, seen={}))
 
@@ -87,16 +143,53 @@ def test_native_stream_reassembles_interleaved_function_calls_in_index_order():
     from openai.types.chat import ChatCompletionChunk
 
     pieces = [
-        {"index": 1, "id": "second", "type": "function", "function": {"name": "ec", "arguments": '{"text":'}},
-        {"index": 0, "id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"one"}'}},
+        {
+            "index": 1,
+            "id": "second",
+            "type": "function",
+            "function": {"name": "ec", "arguments": '{"text":'},
+        },
+        {
+            "index": 0,
+            "id": "first",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"one"}'},
+        },
         {"index": 1, "function": {"name": "ho", "arguments": '"two"}'}},
     ]
-    chunks = [ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {"tool_calls": [piece]}, "finish_reason": None}]) for piece in pieces]
-    chunks.append(ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]))
-    result = complete_chat_response([], settings=Settings(llm_stream_mode="enabled"), client=_FakeClient(chunks, seen={}))
+    chunks = [
+        ChatCompletionChunk(
+            id="c",
+            created=0,
+            model="m",
+            object="chat.completion.chunk",
+            choices=[{"index": 0, "delta": {"tool_calls": [piece]}, "finish_reason": None}],
+        )
+        for piece in pieces
+    ]
+    chunks.append(
+        ChatCompletionChunk(
+            id="c",
+            created=0,
+            model="m",
+            object="chat.completion.chunk",
+            choices=[{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+        )
+    )
+    result = complete_chat_response(
+        [], settings=Settings(llm_stream_mode="enabled"), client=_FakeClient(chunks, seen={})
+    )
     assert result["tool_calls"] == [
-        {"id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"one"}'}},
-        {"id": "second", "type": "function", "function": {"name": "echo", "arguments": '{"text":"two"}'}},
+        {
+            "id": "first",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"one"}'},
+        },
+        {
+            "id": "second",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"two"}'},
+        },
     ]
 
 
@@ -106,7 +199,30 @@ def test_incomplete_native_stream_never_salvages_text_or_reasoning(ending, reaso
     from openai.types.chat import ChatCompletionChunk
 
     def chunks():
-        yield ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {"content": "A partial answer", "reasoning_content": "reasoning", "tool_calls": [{"index": 0, "id": "call", "type": "function", "function": {"name": "echo", "arguments": '{"text":'}}]}, "finish_reason": "length" if ending == "length" else None}])
+        yield ChatCompletionChunk(
+            id="c",
+            created=0,
+            model="m",
+            object="chat.completion.chunk",
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "content": "A partial answer",
+                        "reasoning_content": "reasoning",
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call",
+                                "type": "function",
+                                "function": {"name": "echo", "arguments": '{"text":'},
+                            }
+                        ],
+                    },
+                    "finish_reason": "length" if ending == "length" else None,
+                }
+            ],
+        )
         if ending == "error":
             raise RuntimeError("disconnected")
 
@@ -118,9 +234,16 @@ def test_incomplete_native_stream_never_salvages_text_or_reasoning(ending, reaso
             raise RuntimeError("Failed to parse input at pos 13: <|channel|><|channel|> thought")
         return chunks()
 
-    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    client = types.SimpleNamespace(
+        chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create))
+    )
     with pytest.raises(GenerationError, match="native tool|disconnected"):
-        complete_chat_response([], settings=Settings(llm_stream_mode="enabled"), client=client, on_reasoning_delta=lambda _text: None)
+        complete_chat_response(
+            [],
+            settings=Settings(llm_stream_mode="enabled"),
+            client=client,
+            on_reasoning_delta=lambda _text: None,
+        )
     assert len(attempts) == (2 if reasoning_fallback else 1)
 
 
@@ -134,7 +257,9 @@ def _fake_response(*, content=None, model="local-model", reasoning_content=None)
     )
 
 
-def _fake_response_with_usage(*, content=None, model="local-model", reasoning_content=None, usage=None):
+def _fake_response_with_usage(
+    *, content=None, model="local-model", reasoning_content=None, usage=None
+):
     response = _fake_response(content=content, model=model, reasoning_content=reasoning_content)
     response.usage = usage
     return response
@@ -311,7 +436,9 @@ def test_complete_chat_debug_probe_reintroduces_null_max_tokens(monkeypatch):
 def test_complete_chat_rejects_invalid_response():
     client = _FakeClient(types.SimpleNamespace(choices=[]), seen={})
 
-    with pytest.raises(RuntimeError, match="invalid chat completion response \\(type=SimpleNamespace, choices=0\\)"):
+    with pytest.raises(
+        RuntimeError, match="invalid chat completion response \\(type=SimpleNamespace, choices=0\\)"
+    ):
         complete_chat(
             [{"role": "user", "content": "hello"}],
             settings=Settings(),
@@ -322,7 +449,10 @@ def test_complete_chat_rejects_invalid_response():
 def test_complete_chat_rejects_empty_content_with_summary():
     client = _FakeClient(_fake_response(content=""), seen={})
 
-    with pytest.raises(RuntimeError, match="empty chat completion content \\(type=SimpleNamespace, model=local-model, choices=1\\)"):
+    with pytest.raises(
+        RuntimeError,
+        match="empty chat completion content \\(type=SimpleNamespace, model=local-model, choices=1\\)",
+    ):
         complete_chat(
             [{"role": "user", "content": "hello"}],
             settings=Settings(),
@@ -404,8 +534,14 @@ def test_render_single_user_blob_repeats_complete_projected_user_frontier_withou
     assert messages == original
     assert rendered.count("## TASK") == 1
     assert rendered.index("## ASSISTANT") < rendered.index("## TASK")
-    assert "requested and operator results that must not be repeated" in rendered[: rendered.index("## TASK")]
-    assert "requested and operator results that must not be repeated" not in rendered[rendered.index("## TASK") :]
+    assert (
+        "requested and operator results that must not be repeated"
+        in rendered[: rendered.index("## TASK")]
+    )
+    assert (
+        "requested and operator results that must not be repeated"
+        not in rendered[rendered.index("## TASK") :]
+    )
     assert rendered.endswith(
         """**Final User Prompt:**
 
@@ -430,7 +566,7 @@ def test_render_single_user_blob_summarizes_user_yaml_execution_as_operator_resu
             "role": "user",
             "content": (
                 "check the result\n"
-                "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```\n\n"
+                '```yaml\noperation: shell\narguments:\n  argv: ["pwd"]\n```\n\n'
                 "### RESULT\nlarge result"
             ),
         },
@@ -554,7 +690,9 @@ def test_complete_chat_response_keeps_toas_user_framing():
 def test_leading_assistant_turn_normalization_matches_streamed_and_final_content(chunks, expected):
     completion = _fake_response(content="".join(chunks))
     stream = [
-        types.SimpleNamespace(choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content=chunk))])
+        types.SimpleNamespace(
+            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content=chunk))]
+        )
         for chunk in chunks
     ]
     deltas = []
@@ -572,7 +710,9 @@ def test_leading_assistant_turn_normalization_matches_streamed_and_final_content
 def test_leading_assistant_header_normalizes_reasoning_fallback_without_changing_reasoning_deltas():
     raw_reasoning = "## TOAS:ASSISTANT\n\nRecovered answer"
     chunk = types.SimpleNamespace(
-        choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content=raw_reasoning))]
+        choices=[
+            types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content=raw_reasoning))
+        ]
     )
     reasoning = []
     response = complete_chat_response(
@@ -588,7 +728,11 @@ def test_leading_assistant_header_normalizes_reasoning_fallback_without_changing
 
 @pytest.mark.parametrize("header", ["## TOAS:ASSISTANT", "## ASSISTANT\n\n"])
 def test_leading_assistant_header_without_body_is_empty_completion(header):
-    stream = [types.SimpleNamespace(choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content=header))])]
+    stream = [
+        types.SimpleNamespace(
+            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content=header))]
+        )
+    ]
     for mode, payload in (("disabled", _fake_response(content=header)), ("enabled", stream)):
         deltas = []
         with pytest.raises(PermanentGenerationError, match="empty chat completion content"):
@@ -611,7 +755,9 @@ def test_complete_chat_stream_mode_stops_before_hallucinated_user_turn():
         def __iter__(self):
             yield types.SimpleNamespace(
                 model="stream-model",
-                choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content="answer\n## US"))],
+                choices=[
+                    types.SimpleNamespace(delta=types.SimpleNamespace(content="answer\n## US"))
+                ],
             )
             yield types.SimpleNamespace(
                 model="stream-model",
@@ -662,7 +808,9 @@ def test_complete_chat_stream_mode_emits_reasoning_deltas():
     chunks = [
         types.SimpleNamespace(
             model="stream-model",
-            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="think-1"))],
+            choices=[
+                types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="think-1"))
+            ],
         ),
         types.SimpleNamespace(
             model="stream-model",
@@ -688,7 +836,11 @@ def test_complete_chat_stream_mode_uses_reasoning_when_content_missing():
     chunks = [
         types.SimpleNamespace(
             model="stream-model",
-            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="thinking only"))],
+            choices=[
+                types.SimpleNamespace(
+                    delta=types.SimpleNamespace(reasoning_content="thinking only")
+                )
+            ],
         )
     ]
     client = _FakeClient(chunks, seen=seen)
@@ -709,7 +861,11 @@ def test_complete_chat_response_marks_reasoning_only_content_origin():
     chunks = [
         types.SimpleNamespace(
             model="stream-model",
-            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="thinking only"))],
+            choices=[
+                types.SimpleNamespace(
+                    delta=types.SimpleNamespace(reasoning_content="thinking only")
+                )
+            ],
         )
     ]
 
@@ -730,11 +886,15 @@ def test_complete_chat_stream_mode_propagates_broken_pipe_from_reasoning_callbac
     chunks = [
         types.SimpleNamespace(
             model="stream-model",
-            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="think-1"))],
+            choices=[
+                types.SimpleNamespace(delta=types.SimpleNamespace(reasoning_content="think-1"))
+            ],
         ),
         types.SimpleNamespace(
             model="stream-model",
-            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content="should-not-complete"))],
+            choices=[
+                types.SimpleNamespace(delta=types.SimpleNamespace(content="should-not-complete"))
+            ],
         ),
     ]
     client = _FakeClient(chunks, seen=seen)
@@ -875,7 +1035,9 @@ def test_complete_chat_stream_mode_emits_reasoning_from_nested_model_extra():
             choices=[
                 types.SimpleNamespace(
                     delta=types.SimpleNamespace(
-                        model_extra={"meta": {"reasoning": [{"text": "think-1"}, {"content": "think-2"}]}}
+                        model_extra={
+                            "meta": {"reasoning": [{"text": "think-1"}, {"content": "think-2"}]}
+                        }
                     )
                 )
             ],
@@ -936,7 +1098,9 @@ def test_complete_chat_stream_mode_emits_prompt_progress_from_nested_model_extra
     chunks = [
         types.SimpleNamespace(
             model="stream-model",
-            model_extra={"meta": {"prompt_progress": {"total": "100", "processed": "40", "cache": "10"}}},
+            model_extra={
+                "meta": {"prompt_progress": {"total": "100", "processed": "40", "cache": "10"}}
+            },
             choices=[types.SimpleNamespace(delta=types.SimpleNamespace())],
         ),
         types.SimpleNamespace(
@@ -1004,7 +1168,12 @@ def test_complete_chat_stream_mode_emits_prompt_progress_from_pydantic_extra():
             self.model = "stream-model"
             self.choices = [types.SimpleNamespace(delta=types.SimpleNamespace())]
             self.__pydantic_extra__ = {
-                "prompt_progress": {"total": 92763, "cache": 0, "processed": 22528, "time_ms": 12199}
+                "prompt_progress": {
+                    "total": 92763,
+                    "cache": 0,
+                    "processed": 22528,
+                    "time_ms": 12199,
+                }
             }
 
     chunks = [
@@ -1217,7 +1386,9 @@ def test_extract_usage_dict_returns_none_when_no_int_fields():
 
 def test_process_stream_chunk_ignores_missing_choices():
     acc = _StreamAccumulator.create()
-    chunk = types.SimpleNamespace(model="m", usage=types.SimpleNamespace(prompt_tokens=1), choices=[])
+    chunk = types.SimpleNamespace(
+        model="m", usage=types.SimpleNamespace(prompt_tokens=1), choices=[]
+    )
     _process_stream_chunk(
         chunk=chunk,
         on_delta=None,
@@ -1279,8 +1450,12 @@ def test_extract_reasoning_deltas_dedupes_and_handles_model_dump_exception():
 
 
 def test_stream_request_flags_behaviors():
-    assert _with_stream_request_flags({"x": 1}, request_progress=False, request_reasoning=False) == {"x": 1}
-    assert _with_stream_request_flags(None, request_progress=True, request_reasoning=False) == {"return_progress": True}
+    assert _with_stream_request_flags(
+        {"x": 1}, request_progress=False, request_reasoning=False
+    ) == {"x": 1}
+    assert _with_stream_request_flags(None, request_progress=True, request_reasoning=False) == {
+        "return_progress": True
+    }
     assert _with_stream_request_flags(None, request_progress=False, request_reasoning=True) == {
         "reasoning_format": "auto"
     }
@@ -1291,7 +1466,9 @@ def test_chunk_debug_summaries_include_model_dump_error():
         prompt_progress = "bad"
         model_extra = {"a": 1}
         __pydantic_extra__ = {"b": 2}
-        choices = [types.SimpleNamespace(delta=types.SimpleNamespace(content="x", model_extra={"m": 1}))]
+        choices = [
+            types.SimpleNamespace(delta=types.SimpleNamespace(content="x", model_extra={"m": 1}))
+        ]
 
         def model_dump(self):
             raise RuntimeError("boom")
@@ -1401,7 +1578,9 @@ def test_call_backend_classifies_stream_exception():
 
 
 def test_call_backend_empty_usage_object_is_normalized_to_none():
-    client = _FakeClient(_fake_response_with_usage(content="ok", usage=types.SimpleNamespace()), seen={})
+    client = _FakeClient(
+        _fake_response_with_usage(content="ok", usage=types.SimpleNamespace()), seen={}
+    )
     response = call_backend([{"role": "user", "content": "hi"}], settings=Settings(), client=client)
     assert response.usage is None
 
@@ -1439,12 +1618,14 @@ from toas.llm import (
 
 # --- _coerce_int superscript digit edge case (lines 70-71) ---
 
+
 def test_coerce_int_superscript_digit_fallback():
     # Superscript "²" passes str.isdigit() but int() raises ValueError → returns None
     assert _coerce_int("²") is None
 
 
 # --- _extract_prompt_progress_from_chunk bad progress dict (line 124) ---
+
 
 def test_extract_prompt_progress_object_with_bad_progress_values():
     class _Chunk:
@@ -1457,6 +1638,7 @@ def test_extract_prompt_progress_object_with_bad_progress_values():
 
 
 # --- _serialize_raw_stream_chunk (replaces removed _append_raw_stream_chunk_debug) ---
+
 
 def test_serialize_raw_stream_chunk_model_dump_json():
     class _ChunkWithJson:
@@ -1488,6 +1670,7 @@ def test_serialize_raw_stream_chunk_repr_fallback():
 
 # --- _chunk_prompt_progress_debug_summary (lines 213, 226-229) ---
 
+
 def test_chunk_prompt_progress_debug_summary_dict_attr():
     # chunk.prompt_progress is a dict → triggers line 213
     class _Chunk:
@@ -1505,6 +1688,7 @@ def test_chunk_prompt_progress_debug_summary_dict_attr():
 
 
 # --- _extract_text_fragments (line 263) ---
+
 
 def test_extract_text_fragments_from_object_attr():
     # Object with text attribute → line 263
@@ -1525,6 +1709,7 @@ def test_extract_text_fragments_from_object_content_attr():
 
 # --- _collect_reasoning_candidates (line 269) ---
 
+
 def test_collect_reasoning_candidates_none_input():
     # None value → early return at line 269
     out: list = []
@@ -1533,6 +1718,7 @@ def test_collect_reasoning_candidates_none_input():
 
 
 # --- _extract_reasoning_deltas empty text (line 309) ---
+
 
 def test_extract_reasoning_deltas_skips_empty_strings():
     # Include source with empty string fragments → line 309 (not text: continue)
@@ -1547,6 +1733,7 @@ def test_extract_reasoning_deltas_skips_empty_strings():
 
 
 # --- _chunk_reasoning_debug_summary model_dump success (lines 345-346) ---
+
 
 def test_chunk_reasoning_debug_summary_model_dump_success():
     class _Chunk:
@@ -1563,17 +1750,20 @@ def test_chunk_reasoning_debug_summary_model_dump_success():
 
 # --- _is_stream_reasoning_parse_failure empty msg (line 371) ---
 
+
 def test_is_stream_reasoning_parse_failure_empty_message():
     assert _is_stream_reasoning_parse_failure(Exception("")) is False
 
 
 # --- _extract_salvageable_stream_content empty msg (line 379) ---
 
+
 def test_extract_salvageable_stream_content_empty_message():
     assert _extract_salvageable_stream_content(Exception("")) is None
 
 
 # --- _process_stream_chunk with delta=None (line 467) ---
+
 
 def test_process_stream_chunk_delta_is_none():
     acc = _StreamAccumulator.create()
@@ -1595,8 +1785,10 @@ def test_process_stream_chunk_delta_is_none():
 
 # --- Stream debug paths via stdlib logging ---
 
+
 def test_stream_debug_prompt_progress_path(caplog):
     import logging
+
     chunks = [
         types.SimpleNamespace(
             model="m",
@@ -1625,6 +1817,7 @@ def test_stream_debug_prompt_progress_path(caplog):
 
 def test_stream_debug_reasoning_path(caplog):
     import logging
+
     chunks = [
         types.SimpleNamespace(
             model="m",
@@ -1652,6 +1845,7 @@ def test_stream_debug_reasoning_path(caplog):
 
 def test_stream_all_debug_paths_emit_log_records(caplog):
     import logging
+
     chunks = [
         types.SimpleNamespace(
             model="m",
@@ -1696,6 +1890,7 @@ def test_stream_lifecycle_debug_on_exception(caplog):
 
 # --- Stream producing empty content with no reasoning (line 523) ---
 
+
 def test_stream_empty_content_and_no_reasoning_raises():
     # Chunks produce no content and no reasoning → PermanentGenerationError
     chunks = [
@@ -1706,7 +1901,9 @@ def test_stream_empty_content_and_no_reasoning_raises():
     ]
     client = _FakeClient(chunks, seen={})
 
-    with pytest.raises(PermanentGenerationError, match="empty chat completion content \\(stream mode\\)"):
+    with pytest.raises(
+        PermanentGenerationError, match="empty chat completion content \\(stream mode\\)"
+    ):
         complete_chat(
             [{"role": "user", "content": "hi"}],
             settings=Settings(llm_stream_mode="enabled"),
@@ -1716,6 +1913,7 @@ def test_stream_empty_content_and_no_reasoning_raises():
 
 # --- Fallback stream exception paths (lines 643-654) ---
 
+
 def test_stream_fallback_partial_content_returned(monkeypatch):
     # First call: reasoning parse failure; second call: partial content then error → line 644
     call_count = [0]
@@ -1724,7 +1922,9 @@ def test_stream_fallback_partial_content_returned(monkeypatch):
         def create(self, **kwargs):
             call_count[0] += 1
             if call_count[0] == 1:
-                raise RuntimeError("Failed to parse input at pos 13: <|channel|><|channel|> thought")
+                raise RuntimeError(
+                    "Failed to parse input at pos 13: <|channel|><|channel|> thought"
+                )
 
             # Second call: one content chunk then stream error
             def _gen():
@@ -1759,10 +1959,10 @@ def test_stream_fallback_salvageable_content_returned(monkeypatch):
         def create(self, **kwargs):
             call_count[0] += 1
             if call_count[0] == 1:
-                raise RuntimeError("Failed to parse input at pos 13: <|channel|><|channel|> thought")
-            raise RuntimeError(
-                "Failed to parse input at pos 5: <channel|>Salvaged fallback answer"
-            )
+                raise RuntimeError(
+                    "Failed to parse input at pos 13: <|channel|><|channel|> thought"
+                )
+            raise RuntimeError("Failed to parse input at pos 5: <channel|>Salvaged fallback answer")
 
     client = types.SimpleNamespace(
         chat=types.SimpleNamespace(completions=_SalvageableFallbackCompletions())
@@ -1787,7 +1987,9 @@ def test_stream_fallback_non_salvageable_reraises():
         def create(self, **kwargs):
             call_count[0] += 1
             if call_count[0] == 1:
-                raise RuntimeError("Failed to parse input at pos 13: <|channel|><|channel|> thought")
+                raise RuntimeError(
+                    "Failed to parse input at pos 13: <|channel|><|channel|> thought"
+                )
             raise RuntimeError("connection error (non-salvageable)")
 
     client = types.SimpleNamespace(
@@ -1807,6 +2009,7 @@ def test_stream_fallback_non_salvageable_reraises():
 
 # --- _append_raw_stream_chunk_debug: model_dump also fails (lines 160-161) ---
 
+
 def test_serialize_raw_stream_chunk_both_dump_fail():
     class _BothFailing:
         def model_dump_json(self):
@@ -1821,6 +2024,7 @@ def test_serialize_raw_stream_chunk_both_dump_fail():
 
 
 # --- _stream_warning with broken stderr (lines 390-391) ---
+
 
 def test_stream_warning_broken_stderr_is_suppressed(monkeypatch):
     from toas.llm import _stream_warning
@@ -1848,8 +2052,9 @@ def test_get_client_real_import(monkeypatch):
     # Mock 'openai' module in sys.modules to prevent actual package load
     import sys
     from types import ModuleType
+
     mock_openai_module = ModuleType("openai")
-    
+
     class _MockedOpenAIClass:
         def __init__(self, *, base_url, api_key, max_retries):
             self.base_url = base_url
@@ -1883,15 +2088,17 @@ def test_settings_ca_file_env(monkeypatch):
 
 def test_call_backend_unknown_provider():
     from toas.llm import PermanentGenerationError, call_backend
-    
+
     settings = Settings(llm_provider="nonexistent-provider")
-    with pytest.raises(PermanentGenerationError, match="unknown LLM provider: 'nonexistent-provider'"):
+    with pytest.raises(
+        PermanentGenerationError, match="unknown LLM provider: 'nonexistent-provider'"
+    ):
         call_backend([], settings=settings)
 
 
 def test_call_backend_delegates_to_registered_driver(monkeypatch):
     from toas.llm import _DRIVER_REGISTRY, BackendResponse, call_backend
-    
+
     class _MockDriver:
         def call(self, messages, *, settings, **kwargs):
             return BackendResponse(
@@ -1903,7 +2110,7 @@ def test_call_backend_delegates_to_registered_driver(monkeypatch):
             )
 
     monkeypatch.setitem(_DRIVER_REGISTRY, "mock-provider", _MockDriver)
-    
+
     settings = Settings(llm_provider="mock-provider")
     resp = call_backend([], settings=settings)
     assert resp.content == "mocked-content"
@@ -1915,33 +2122,33 @@ def test_gemini_rest_non_streaming_success(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     response_payload = {
-        "candidates": [{
-            "content": {
-                "parts": [{"text": "Hello from Gemini!"}, {"thought": "Thinking..."}]
-            },
-            "finishReason": "STOP"
-        }],
-        "usageMetadata": {
-            "promptTokenCount": 5,
-            "candidatesTokenCount": 10,
-            "totalTokenCount": 15
-        }
+        "candidates": [
+            {
+                "content": {"parts": [{"text": "Hello from Gemini!"}, {"thought": "Thinking..."}]},
+                "finishReason": "STOP",
+            }
+        ],
+        "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 10, "totalTokenCount": 15},
     }
-    
+
     class MockResponse:
         def read(self):
             return json.dumps(response_payload).encode("utf-8")
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
-    
+
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash"
+    )
     resp = driver.call([{"role": "user", "content": "hi"}], settings=settings)
     assert resp.content == "Hello from Gemini!"
     assert resp.reasoning_content == "Thinking..."
@@ -1949,40 +2156,47 @@ def test_gemini_rest_non_streaming_success(monkeypatch):
     assert resp.model == "gemini-1.5-flash"
 
 
-@pytest.mark.parametrize("thought_part", [{"thought": "Thinking deeply..."}, {"text": "Thinking deeply...", "thought": True}])
+@pytest.mark.parametrize(
+    "thought_part",
+    [{"thought": "Thinking deeply..."}, {"text": "Thinking deeply...", "thought": True}],
+)
 def test_gemini_rest_streaming_success(monkeypatch, thought_part):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     stream_chunks = [
-        b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"Hello \"}]}}]}\n",
-        f'data: {json.dumps({"candidates": [{"content": {"parts": [thought_part]}}]})}\n'.encode(),
-        b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"stream!\"}]}}]}\n",
-        b"data: {\"usageMetadata\": {\"promptTokenCount\": 8, \"candidatesTokenCount\": 12, \"totalTokenCount\": 20}}\n"
+        b'data: {"candidates": [{"content": {"parts": [{"text": "Hello "}]}}]}\n',
+        f"data: {json.dumps({'candidates': [{'content': {'parts': [thought_part]}}]})}\n".encode(),
+        b'data: {"candidates": [{"content": {"parts": [{"text": "stream!"}]}}]}\n',
+        b'data: {"usageMetadata": {"promptTokenCount": 8, "candidatesTokenCount": 12, "totalTokenCount": 20}}\n',
     ]
-    
+
     class MockResponse:
         def __iter__(self):
             return iter(stream_chunks)
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
-    
+
     deltas = []
     reasoning_deltas = []
-    
+
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="enabled", llm_model="gemini-1.5-flash")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="enabled", llm_model="gemini-1.5-flash"
+    )
     resp = driver.call(
         [{"role": "user", "content": "hi"}],
         settings=settings,
         on_delta=deltas.append,
         on_reasoning_delta=reasoning_deltas.append,
-        on_stream_open=lambda cancel: None
+        on_stream_open=lambda cancel: None,
     )
     assert resp.content == "Hello stream!"
     assert resp.reasoning_content == "Thinking deeply..."
@@ -2063,27 +2277,34 @@ def test_gemini_rest_http_errors(monkeypatch):
         Settings,
         TransientGenerationError,
     )
-    
+
     def mock_urlopen_raising(exc):
         def _mock(req):
             raise exc
+
         return _mock
 
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
-    
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash"
+    )
+
     # 400 Bad Request -> Permanent
     err_body = io.BytesIO(json.dumps({"error": {"message": "Invalid model key"}}).encode("utf-8"))
     exc_400 = error.HTTPError("url", 400, "Bad Request", {}, err_body)
     monkeypatch.setattr(request, "urlopen", mock_urlopen_raising(exc_400))
-    with pytest.raises(PermanentGenerationError, match="Gemini API error status 400: Invalid model key"):
+    with pytest.raises(
+        PermanentGenerationError, match="Gemini API error status 400: Invalid model key"
+    ):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
-        
+
     # 429 Rate Limit -> Transient
     err_body = io.BytesIO(b"")
     exc_429 = error.HTTPError("url", 429, "Rate Limit Exceeded", {}, err_body)
     monkeypatch.setattr(request, "urlopen", mock_urlopen_raising(exc_429))
-    with pytest.raises(TransientGenerationError, match="Gemini API transient error status 429: Rate Limit Exceeded"):
+    with pytest.raises(
+        TransientGenerationError, match="Gemini API transient error status 429: Rate Limit Exceeded"
+    ):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
 
@@ -2091,17 +2312,23 @@ def test_gemini_rest_url_and_generic_errors(monkeypatch):
     from urllib import error, request
 
     from toas.llm import GeminiRESTDriver, Settings, TransientGenerationError
-    
+
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
-    
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash"
+    )
+
     # URLError -> Transient
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(error.URLError("DNS fail")))
+    monkeypatch.setattr(
+        request, "urlopen", lambda req: (_ for _ in ()).throw(error.URLError("DNS fail"))
+    )
     with pytest.raises(TransientGenerationError, match="Gemini connection error: DNS fail"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
-        
+
     # Generic error -> Transient
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(RuntimeError("something fell over")))
+    monkeypatch.setattr(
+        request, "urlopen", lambda req: (_ for _ in ()).throw(RuntimeError("something fell over"))
+    )
     with pytest.raises(TransientGenerationError, match="something fell over"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
@@ -2110,18 +2337,22 @@ def test_gemini_rest_json_chunk_error(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, PermanentGenerationError, Settings
-    
+
     class MockResponse:
         def __iter__(self):
             return iter([b"data: {invalid json}\n"])
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="enabled", llm_model="gemini-1.5-flash")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="enabled", llm_model="gemini-1.5-flash"
+    )
     with pytest.raises(PermanentGenerationError, match="Invalid JSON chunk"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
@@ -2135,32 +2366,37 @@ def test_gemini_rest_finish_reason_and_errors(monkeypatch):
         Settings,
         TransientGenerationError,
     )
-    
+
     # 1. Blocked finishReason
-    response_payload = {
-        "candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]
-    }
+    response_payload = {"candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]}
+
     class MockResponse:
         def read(self):
             return json.dumps(response_payload).encode("utf-8")
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash"
+    )
     with pytest.raises(PermanentGenerationError, match="Gemini generation stopped: SAFETY$"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
     # 1b. Transient function-call finishReasons preserve finishMessage when present
     response_payload = {
-        "candidates": [{
-            "content": {"parts": []},
-            "finishReason": "MALFORMED_FUNCTION_CALL",
-            "finishMessage": "  Malformed function call: call:default_api:read_file{}  ",
-        }]
+        "candidates": [
+            {
+                "content": {"parts": []},
+                "finishReason": "MALFORMED_FUNCTION_CALL",
+                "finishMessage": "  Malformed function call: call:default_api:read_file{}  ",
+            }
+        ]
     }
     with pytest.raises(
         TransientGenerationError,
@@ -2169,20 +2405,29 @@ def test_gemini_rest_finish_reason_and_errors(monkeypatch):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
     response_payload = {
-        "candidates": [{"content": {"parts": []}, "finishReason": "UNEXPECTED_TOOL_CALL", "finishMessage": "   "}]
+        "candidates": [
+            {
+                "content": {"parts": []},
+                "finishReason": "UNEXPECTED_TOOL_CALL",
+                "finishMessage": "   ",
+            }
+        ]
     }
-    with pytest.raises(TransientGenerationError, match="Gemini generation stopped: UNEXPECTED_TOOL_CALL$"):
+    with pytest.raises(
+        TransientGenerationError, match="Gemini generation stopped: UNEXPECTED_TOOL_CALL$"
+    ):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
     # 2. Payload error response
-    error_payload = {
-        "error": {"message": "Invalid API Key"}
-    }
+    error_payload = {"error": {"message": "Invalid API Key"}}
+
     class MockResponseError:
         def read(self):
             return json.dumps(error_payload).encode("utf-8")
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2195,30 +2440,34 @@ def test_gemini_rest_tool_calls(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     response_payload = {
-        "candidates": [{
-            "content": {
-                "parts": [{
-                    "functionCall": {
-                        "name": "search_database",
-                        "args": {"query": "weather"}
-                    }
-                }]
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"functionCall": {"name": "search_database", "args": {"query": "weather"}}}
+                    ]
+                }
             }
-        }]
+        ]
     }
+
     class MockResponse:
         def read(self):
             return json.dumps(response_payload).encode("utf-8")
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash"
+    )
     resp = driver.call([{"role": "user", "content": "hi"}], settings=settings)
     assert resp.tool_calls is not None
     assert len(resp.tool_calls) == 1
@@ -2238,13 +2487,15 @@ def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
         Settings,
         TransientGenerationError,
     )
-    
+
     # 1. Error block inside data chunk
     class MockResponse1:
         def __iter__(self):
-            return iter([b"data: {\"error\": {\"message\": \"Quota exceeded\"}}\n"])
+            return iter([b'data: {"error": {"message": "Quota exceeded"}}\n'])
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2257,9 +2508,15 @@ def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
     # 2. Blocked finishReason inside stream candidate
     class MockResponse2:
         def __iter__(self):
-            return iter([b"data: {\"candidates\": [{\"content\": {\"parts\": []}, \"finishReason\": \"RECITATION\"}]}\n"])
+            return iter(
+                [
+                    b'data: {"candidates": [{"content": {"parts": []}, "finishReason": "RECITATION"}]}\n'
+                ]
+            )
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2271,15 +2528,19 @@ def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
     class MockResponse3:
         def __iter__(self):
             payload = {
-                "candidates": [{
-                    "content": {"parts": []},
-                    "finishReason": "MALFORMED_FUNCTION_CALL",
-                    "finishMessage": "Malformed function call: call:default_api:bash{}",
-                }]
+                "candidates": [
+                    {
+                        "content": {"parts": []},
+                        "finishReason": "MALFORMED_FUNCTION_CALL",
+                        "finishMessage": "Malformed function call: call:default_api:bash{}",
+                    }
+                ]
             }
             return iter([f"data: {json.dumps(payload)}\n".encode()])
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2300,9 +2561,13 @@ def test_gemini_rest_defaults_tool_config_none_without_native_tools(monkeypatch)
 
     class MockResponse:
         def read(self):
-            return json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}).encode()
+            return json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+            ).encode()
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2318,11 +2583,20 @@ def test_gemini_rest_defaults_tool_config_none_without_native_tools(monkeypatch)
     assert "tools" not in seen_payloads[-1]
     assert seen_payloads[-1]["toolConfig"] == {"functionCallingConfig": {"mode": "NONE"}}
 
-    explicit_tools = [{"functionDeclarations": [{"name": "echo", "description": "Echo", "parametersJsonSchema": {"type": "object"}}]}]
+    explicit_tools = [
+        {
+            "functionDeclarations": [
+                {"name": "echo", "description": "Echo", "parametersJsonSchema": {"type": "object"}}
+            ]
+        }
+    ]
     driver.call(
         [{"role": "user", "content": "hi"}],
         settings=settings,
-        extra_body={"tools": explicit_tools, "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}},
+        extra_body={
+            "tools": explicit_tools,
+            "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+        },
     )
     assert seen_payloads[-1]["tools"] == explicit_tools
     assert seen_payloads[-1]["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
@@ -2343,8 +2617,10 @@ def test_gemini_rest_empty_completion_and_reasoning_fallback(monkeypatch):
                 "usageMetadata": {"promptTokenCount": 100, "totalTokenCount": 150},
             }
             return iter([f"data: {json.dumps(payload)}\n".encode()])
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2360,8 +2636,10 @@ def test_gemini_rest_empty_completion_and_reasoning_fallback(monkeypatch):
     class EmptyRest:
         def read(self):
             return json.dumps({"candidates": [{"content": {"parts": []}}]}).encode()
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2376,11 +2654,20 @@ def test_gemini_rest_empty_completion_and_reasoning_fallback(monkeypatch):
     # 3. Reasoning-only completion promotes to reasoning_fallback
     class ReasoningOnlyRest:
         def read(self):
-            return json.dumps({
-                "candidates": [{"content": {"parts": [{"thought": "pondering the diff"}]}, "finishReason": "STOP"}],
-            }).encode()
+            return json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"thought": "pondering the diff"}]},
+                            "finishReason": "STOP",
+                        }
+                    ],
+                }
+            ).encode()
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2398,27 +2685,31 @@ def test_gemini_rest_recovers_self_corrected_action_fence_from_malformed_functio
 
     driver = GeminiRESTDriver()
     stream_msg = (
-        'Malformed function call: call:bash exec\n'
+        "Malformed function call: call:bash exec\n"
         'rg -n "202[0-9]-|1689009" tests/test_transcript_tree.py | head -n 40\n'
-        '```\n```````\n'
-        'Wait, I need to emit the bash exec block properly as a markdown fence. Let me do that cleanly. ```bash exec\n'
+        "```\n```````\n"
+        "Wait, I need to emit the bash exec block properly as a markdown fence. Let me do that cleanly. ```bash exec\n"
         'rg -n "202[0-9]-|1689009|assert.*== \\"20" tests/test_transcript_tree.py\n'
-        '```'
+        "```"
     )
     expected_stream = '```bash exec\nrg -n "202[0-9]-|1689009|assert.*== \\"20" tests/test_transcript_tree.py\n```'
 
     class StreamRecovery:
         def __iter__(self):
             payload = {
-                "candidates": [{
-                    "content": {"parts": []},
-                    "finishReason": "MALFORMED_FUNCTION_CALL",
-                    "finishMessage": stream_msg,
-                }]
+                "candidates": [
+                    {
+                        "content": {"parts": []},
+                        "finishReason": "MALFORMED_FUNCTION_CALL",
+                        "finishMessage": stream_msg,
+                    }
+                ]
             }
             return iter([f"data: {json.dumps(payload)}\n".encode()])
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2444,14 +2735,22 @@ def test_gemini_rest_recovers_self_corrected_action_fence_from_malformed_functio
         "WAIT, no tool_call XML, use ```bash exec! ```bash exec\ncat scripts/run-catchup.sh\n```"
     )
     rest_payload: dict = {
-        "candidates": [{"content": {"parts": []}, "finishReason": "MALFORMED_FUNCTION_CALL", "finishMessage": rest_msg}]
+        "candidates": [
+            {
+                "content": {"parts": []},
+                "finishReason": "MALFORMED_FUNCTION_CALL",
+                "finishMessage": rest_msg,
+            }
+        ]
     }
 
     class RestResponse:
         def read(self):
             return json.dumps(rest_payload).encode()
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2490,14 +2789,18 @@ def test_gemini_rest_single_user_blob_mode(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     last_req_payload = None
-    
+
     class MockResponse:
         def read(self):
-            return json.dumps({"candidates": [{"content": {"parts": [{"text": "blob-processed"}]}}]}).encode("utf-8")
+            return json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": "blob-processed"}]}}]}
+            ).encode("utf-8")
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2507,14 +2810,18 @@ def test_gemini_rest_single_user_blob_mode(monkeypatch):
         return MockResponse()
 
     monkeypatch.setattr(request, "urlopen", mock_urlopen)
-    
+
     driver = GeminiRESTDriver()
-    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_transport_mode="single_user_blob")
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_stream_mode="disabled",
+        llm_transport_mode="single_user_blob",
+    )
     messages = [
         {"role": "system", "content": "sys-prompt"},
         {"role": "user", "content": "hello"},
         {"role": "assistant", "content": "response"},
-        {"role": "user", "content": "again"}
+        {"role": "user", "content": "again"},
     ]
     resp = driver.call(messages, settings=settings)
     assert resp.content == "blob-processed"
@@ -2540,14 +2847,15 @@ again
 
 def test_gemini_rest_converter_branches():
     from toas.llm import GeminiRESTDriver
+
     driver = GeminiRESTDriver()
-    
+
     messages = [
-        {"role": "system", "content": ""}, # empty system content gets skipped
+        {"role": "system", "content": ""},  # empty system content gets skipped
         {"role": "system", "content": "system instruction"},
         {"role": "user", "content": "hello"},
-        {"role": "user", "content": ""}, # empty content gets skipped
-        {"role": "user", "content": "world"}, # adjacent gets combined
+        {"role": "user", "content": ""},  # empty content gets skipped
+        {"role": "user", "content": "world"},  # adjacent gets combined
         {"role": "assistant", "content": "hi"},
         {
             "role": "assistant",
@@ -2572,19 +2880,31 @@ def test_gemini_rest_converter_branches():
     payload = driver._convert_openai_to_gemini(messages, max_tokens=150)
     assert payload["systemInstruction"]["parts"] == [{"text": "system instruction"}]
     assert len(payload["contents"]) == 3
-    assert payload["contents"][0] == {"role": "user", "parts": [{"text": "hello"}, {"text": "world"}]}
+    assert payload["contents"][0] == {
+        "role": "user",
+        "parts": [{"text": "hello"}, {"text": "world"}],
+    }
     assert payload["contents"][1] == {
         "role": "model",
         "parts": [
             {"text": "hi"},
-            {"functionCall": {"name": "echo", "args": {"text": "one"}, "id": "call_1"}, "thoughtSignature": "sig_one"},
+            {
+                "functionCall": {"name": "echo", "args": {"text": "one"}, "id": "call_1"},
+                "thoughtSignature": "sig_one",
+            },
             {"functionCall": {"name": "echo", "args": {"text": "two"}}},
         ],
     }
     assert payload["contents"][2] == {
         "role": "user",
         "parts": [
-            {"functionResponse": {"name": "echo", "id": "call_1", "response": {"output": "[OK] echo: one"}}},
+            {
+                "functionResponse": {
+                    "name": "echo",
+                    "id": "call_1",
+                    "response": {"output": "[OK] echo: one"},
+                }
+            },
             {"functionResponse": {"name": "echo", "response": {"output": "[OK] echo: two"}}},
             {"text": "Summarize."},
         ],
@@ -2599,18 +2919,28 @@ def test_gemini_rest_preserves_provider_metadata_json_and_sse(monkeypatch, strea
 
     from toas.llm import GeminiRESTDriver, Settings
 
-    body = json.dumps({
-        "modelVersion": "gemini-4-hydrogen-001",
-        "candidates": [{
-            "content": {
-                "parts": [{
-                    "functionCall": {"id": "call_provider_99", "name": "echo", "args": {"text": "hi"}},
-                    "thoughtSignature": "opaque_sig_xyz",
-                }],
-            },
-            "finishReason": "STOP",
-        }],
-    })
+    body = json.dumps(
+        {
+            "modelVersion": "gemini-4-hydrogen-001",
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "id": "call_provider_99",
+                                    "name": "echo",
+                                    "args": {"text": "hi"},
+                                },
+                                "thoughtSignature": "opaque_sig_xyz",
+                            }
+                        ],
+                    },
+                    "finishReason": "STOP",
+                }
+            ],
+        }
+    )
     raw = (f"data: {body}\n\n" if stream else body).encode("utf-8")
     monkeypatch.setattr(request, "urlopen", lambda req: io.BytesIO(raw))
 
@@ -2622,28 +2952,31 @@ def test_gemini_rest_preserves_provider_metadata_json_and_sse(monkeypatch, strea
     )
     resp = driver.call([{"role": "user", "content": "hi"}], settings=settings)
     assert resp.model == "gemini-4-hydrogen-001"
-    assert resp.tool_calls == [{
-        "id": "call_provider_99",
-        "type": "function",
-        "function": {"name": "echo", "arguments": '{"text": "hi"}'},
-        "thought_signature": "opaque_sig_xyz",
-    }]
+    assert resp.tool_calls == [
+        {
+            "id": "call_provider_99",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text": "hi"}'},
+            "thought_signature": "opaque_sig_xyz",
+        }
+    ]
 
 
 def test_gemini_rest_http_error_read_failure(monkeypatch):
     from urllib import error, request
 
     from toas.llm import GeminiRESTDriver, PermanentGenerationError, Settings
-    
+
     class BrokenStream:
         def read(self):
             raise RuntimeError("stream broke")
+
         def close(self):
             pass
 
     exc = error.HTTPError("url", 400, "Bad Request", {}, BrokenStream())
     monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(exc))
-    
+
     driver = GeminiRESTDriver()
     settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
     with pytest.raises(PermanentGenerationError, match="Gemini API error status 400: Bad Request"):
@@ -2654,14 +2987,16 @@ def test_gemini_rest_base_url_cleaning(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     urls = []
-    
+
     class MockResponse:
         def read(self):
-            return b"{\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"ok\"}]}}]}"
+            return b'{"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}'
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2671,14 +3006,20 @@ def test_gemini_rest_base_url_cleaning(monkeypatch):
 
     monkeypatch.setattr(request, "urlopen", mock_urlopen)
     driver = GeminiRESTDriver()
-    
+
     # 1. Ends with /v1
-    settings = Settings(llm_provider="gemini-rest", llm_base_url="https://proxy.com/v1", llm_stream_mode="disabled")
+    settings = Settings(
+        llm_provider="gemini-rest", llm_base_url="https://proxy.com/v1", llm_stream_mode="disabled"
+    )
     driver.call([{"role": "user", "content": "hi"}], settings=settings)
     assert urls[-1].startswith("https://proxy.com/v1beta/models/")
-    
+
     # 2. Ends with /v1beta
-    settings = Settings(llm_provider="gemini-rest", llm_base_url="https://proxy.com/v1beta", llm_stream_mode="disabled")
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_base_url="https://proxy.com/v1beta",
+        llm_stream_mode="disabled",
+    )
     driver.call([{"role": "user", "content": "hi"}], settings=settings)
     assert urls[-1].startswith("https://proxy.com/v1beta/models/")
 
@@ -2687,14 +3028,16 @@ def test_gemini_rest_extra_body_mapping(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     last_req_payload = None
-    
+
     class MockResponse:
         def read(self):
-            return b"{\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"ok\"}]}}]}"
+            return b'{"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}'
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2709,7 +3052,7 @@ def test_gemini_rest_extra_body_mapping(monkeypatch):
     driver.call(
         [{"role": "user", "content": "hi"}],
         settings=settings,
-        extra_body={"temperature": 0.5, "top_p": 0.9, "max_tokens": 100, "custom_field": "val"}
+        extra_body={"temperature": 0.5, "top_p": 0.9, "max_tokens": 100, "custom_field": "val"},
     )
     gen_config = last_req_payload["generationConfig"]
     assert gen_config["temperature"] == 0.5
@@ -2722,16 +3065,18 @@ def test_gemini_rest_streaming_tool_calls(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     stream_chunks = [
-        b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"functionCall\": {\"name\": \"get_weather\", \"args\": {\"loc\": \"NY\"}}}]}}]}\n"
+        b'data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "get_weather", "args": {"loc": "NY"}}}]}}]}\n'
     ]
-    
+
     class MockResponse:
         def __iter__(self):
             return iter(stream_chunks)
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2754,28 +3099,36 @@ def test_gemini_rest_streaming_exception_handlers(monkeypatch):
         Settings,
         TransientGenerationError,
     )
-    
+
     driver = GeminiRESTDriver()
     settings = Settings(llm_provider="gemini-rest", llm_stream_mode="enabled")
-    
+
     # 1. HTTPError
     exc_400 = error.HTTPError("url", 400, "Bad Request", {}, io.BytesIO(b""))
     monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(exc_400))
     with pytest.raises(PermanentGenerationError):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
-        
+
     # 2. URLError
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(error.URLError("DNS fail")))
+    monkeypatch.setattr(
+        request, "urlopen", lambda req: (_ for _ in ()).throw(error.URLError("DNS fail"))
+    )
     with pytest.raises(TransientGenerationError):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
-        
+
     # 3. GenerationError pass-through
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(PermanentGenerationError("custom error")))
+    monkeypatch.setattr(
+        request,
+        "urlopen",
+        lambda req: (_ for _ in ()).throw(PermanentGenerationError("custom error")),
+    )
     with pytest.raises(PermanentGenerationError, match="custom error"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
-        
+
     # 4. Generic Exception
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(RuntimeError("something fell over")))
+    monkeypatch.setattr(
+        request, "urlopen", lambda req: (_ for _ in ()).throw(RuntimeError("something fell over"))
+    )
     with pytest.raises(TransientGenerationError, match="something fell over"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
@@ -2788,12 +3141,16 @@ def test_gemini_rest_non_streaming_exception_handlers(monkeypatch):
         PermanentGenerationError,
         Settings,
     )
-    
+
     driver = GeminiRESTDriver()
     settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
-    
+
     # GenerationError pass-through
-    monkeypatch.setattr(request, "urlopen", lambda req: (_ for _ in ()).throw(PermanentGenerationError("custom error")))
+    monkeypatch.setattr(
+        request,
+        "urlopen",
+        lambda req: (_ for _ in ()).throw(PermanentGenerationError("custom error")),
+    )
     with pytest.raises(PermanentGenerationError, match="custom error"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
@@ -2802,18 +3159,21 @@ def test_gemini_rest_streaming_chunk_handling_variations(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     stream_chunks = [
-        b"\n", # empty line (line 1006)
-        b"data: \n", # empty data (line 1009)
-        b"not data line\n", # does not start with data: (line 1006)
-        b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"text\"}]}}], \"usageMetadata\": {\"promptTokenCount\": 1}}\n" # candidate with metadata
+        b"\n",  # empty line (line 1006)
+        b"data: \n",  # empty data (line 1009)
+        b"not data line\n",  # does not start with data: (line 1006)
+        b'data: {"candidates": [{"content": {"parts": [{"text": "text"}]}}], "usageMetadata": {"promptTokenCount": 1}}\n',  # candidate with metadata
     ]
+
     class MockResponse:
         def __iter__(self):
             return iter(stream_chunks)
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2832,9 +3192,11 @@ def test_gemini_rest_no_candidates_error(monkeypatch):
 
     class MockResponse:
         def read(self):
-            return b"{\"candidates\": []}"
+            return b'{"candidates": []}'
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
@@ -2849,26 +3211,29 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
-    
+
     seen_payloads = []
 
     class MockResponse:
         def read(self):
-            return b"{\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"hello\"}]}}]}"
+            return b'{"candidates": [{"content": {"parts": [{"text": "hello"}]}}]}'
+
         def __enter__(self):
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             pass
 
     def fake_urlopen(req, timeout=15):
         import json
+
         seen_payloads.append(json.loads(req.data.decode("utf-8")))
         return MockResponse()
 
     monkeypatch.setattr(request, "urlopen", fake_urlopen)
     driver = GeminiRESTDriver()
     settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
-    
+
     extra_body = {
         "temperature": 0.7,
         "top_p": 0.9,
@@ -2880,9 +3245,9 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
         "id_slot": 3,
         "cache_prompt": True,
     }
-    
+
     driver.call([{"role": "user", "content": "hi"}], settings=settings, extra_body=extra_body)
-    
+
     config = seen_payloads[0]["generationConfig"]
     assert config["temperature"] == 0.7
     assert config["topP"] == 0.9
@@ -2897,7 +3262,11 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
     assert "cache_prompt" not in config
 
     # Verify thinking budget 0 mapping
-    driver.call([{"role": "user", "content": "hi"}], settings=settings, extra_body={"chat_template_kwargs": {"enable_thinking": False}})
+    driver.call(
+        [{"role": "user", "content": "hi"}],
+        settings=settings,
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
     assert seen_payloads[-1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
 
 
@@ -2916,7 +3285,9 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
     ],
 )
 def test_openai_chat_completions_omits_budget_tokens_while_preserving_other_fields(
-    stream: bool, extra_body: dict, expected_extra_body: dict | None,
+    stream: bool,
+    extra_body: dict,
+    expected_extra_body: dict | None,
 ) -> None:
     from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
@@ -2925,19 +3296,33 @@ def test_openai_chat_completions_omits_budget_tokens_while_preserving_other_fiel
     if stream:
         reply = [
             ChatCompletionChunk(
-                id="c1", created=0, model="m", object="chat.completion.chunk",
+                id="c1",
+                created=0,
+                model="m",
+                object="chat.completion.chunk",
                 choices=[{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}],
             )
         ]
     else:
         reply = ChatCompletion(
-            id="c1", created=0, model="m", object="chat.completion",
-            choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+            id="c1",
+            created=0,
+            model="m",
+            object="chat.completion",
+            choices=[
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "ok"},
+                }
+            ],
         )
 
     result = complete_chat_response(
         [{"role": "user", "content": "hi"}],
-        settings=Settings(llm_provider="openai", llm_stream_mode="enabled" if stream else "disabled"),
+        settings=Settings(
+            llm_provider="openai", llm_stream_mode="enabled" if stream else "disabled"
+        ),
         extra_body=extra_body,
         client=_FakeClient(reply, seen=seen),
     )

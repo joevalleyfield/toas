@@ -11,8 +11,20 @@ def test_consume_subscribe_read_payload_filters_seen_events_and_advances_cursor(
     result = consume_subscribe_read_payload(
         {
             "events": [
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 2, "payload": {"text": "old"}},
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 5, "payload": {"text": "new"}},
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": 2,
+                    "payload": {"text": "old"},
+                },
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": 5,
+                    "payload": {"text": "new"},
+                },
             ],
             "next_seq": 5,
             "next_offset": 11,
@@ -32,7 +44,13 @@ def test_consume_subscribe_read_payload_treats_tool_done_as_non_terminal():
     result = consume_subscribe_read_payload(
         {
             "events": [
-                {"type": "tool_done", "lane": "tool", "phase": "end", "seq": 3, "payload": {"operation": "shell", "ok": True}},
+                {
+                    "type": "tool_done",
+                    "lane": "tool",
+                    "phase": "end",
+                    "seq": 3,
+                    "payload": {"operation": "shell", "ok": True},
+                },
             ],
             "next_seq": 3,
         },
@@ -48,7 +66,13 @@ def test_consume_subscribe_read_payload_treats_llm_answer_end_as_terminal():
     result = consume_subscribe_read_payload(
         {
             "events": [
-                {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 7, "payload": {"status": "succeeded"}},
+                {
+                    "type": "llm_done",
+                    "lane": "llm_answer",
+                    "phase": "end",
+                    "seq": 7,
+                    "payload": {"status": "succeeded"},
+                },
             ],
             "next_seq": 7,
         },
@@ -64,7 +88,13 @@ def test_consume_subscribe_read_payload_uses_terminal_status_when_no_terminal_ev
         {
             "status": "cancelled",
             "events": [
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 4, "payload": {"text": "partial"}},
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": 4,
+                    "payload": {"text": "partial"},
+                },
             ],
             "next_seq": 4,
         },
@@ -79,7 +109,13 @@ def test_consume_subscribe_read_payload_keeps_since_seq_monotonic_on_regressive_
     result = consume_subscribe_read_payload(
         {
             "events": [
-                {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 6, "payload": {"status": "succeeded"}},
+                {
+                    "type": "llm_done",
+                    "lane": "llm_answer",
+                    "phase": "end",
+                    "seq": 6,
+                    "payload": {"status": "succeeded"},
+                },
             ],
             "next_seq": 1,
             "next_offset": 9,
@@ -104,7 +140,13 @@ def test_subscribe_read_events_skips_non_dict_events():
         {
             "events": [
                 "not-a-dict",
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 2, "payload": {"text": "hi"}},
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": 2,
+                    "payload": {"text": "hi"},
+                },
             ],
             "next_seq": 3,
             "next_offset": 10,
@@ -118,8 +160,20 @@ def test_subscribe_read_events_skips_bad_seq_int_conversion():
     result = consume_subscribe_read_payload(
         {
             "events": [
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": "not-a-number", "payload": {"text": "hi"}},
-                {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 2, "payload": {"text": "hi2"}},
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": "not-a-number",
+                    "payload": {"text": "hi"},
+                },
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "seq": 2,
+                    "payload": {"text": "hi2"},
+                },
             ],
             "next_seq": 3,
             "next_offset": 10,

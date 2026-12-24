@@ -19,12 +19,72 @@ def test_envelope_message_valid_minimal_shape():
 @pytest.mark.parametrize(
     "kwargs,error",
     [
-        ({"session_id": "", "activity_id": "a1", "event_id": 0, "kind": "k", "ts": "t", "payload": {}}, "session_id"),
-        ({"session_id": "s1", "activity_id": "", "event_id": 0, "kind": "k", "ts": "t", "payload": {}}, "activity_id"),
-        ({"session_id": "s1", "activity_id": "a1", "event_id": -1, "kind": "k", "ts": "t", "payload": {}}, "event_id"),
-        ({"session_id": "s1", "activity_id": "a1", "event_id": 0, "kind": "", "ts": "t", "payload": {}}, "kind"),
-        ({"session_id": "s1", "activity_id": "a1", "event_id": 0, "kind": "k", "ts": "", "payload": {}}, "ts"),
-        ({"session_id": "s1", "activity_id": "a1", "event_id": 0, "kind": "k", "ts": "t", "payload": []}, "payload"),
+        (
+            {
+                "session_id": "",
+                "activity_id": "a1",
+                "event_id": 0,
+                "kind": "k",
+                "ts": "t",
+                "payload": {},
+            },
+            "session_id",
+        ),
+        (
+            {
+                "session_id": "s1",
+                "activity_id": "",
+                "event_id": 0,
+                "kind": "k",
+                "ts": "t",
+                "payload": {},
+            },
+            "activity_id",
+        ),
+        (
+            {
+                "session_id": "s1",
+                "activity_id": "a1",
+                "event_id": -1,
+                "kind": "k",
+                "ts": "t",
+                "payload": {},
+            },
+            "event_id",
+        ),
+        (
+            {
+                "session_id": "s1",
+                "activity_id": "a1",
+                "event_id": 0,
+                "kind": "",
+                "ts": "t",
+                "payload": {},
+            },
+            "kind",
+        ),
+        (
+            {
+                "session_id": "s1",
+                "activity_id": "a1",
+                "event_id": 0,
+                "kind": "k",
+                "ts": "",
+                "payload": {},
+            },
+            "ts",
+        ),
+        (
+            {
+                "session_id": "s1",
+                "activity_id": "a1",
+                "event_id": 0,
+                "kind": "k",
+                "ts": "t",
+                "payload": [],
+            },
+            "payload",
+        ),
         (
             {
                 "session_id": "s1",
@@ -61,4 +121,3 @@ def test_envelope_message_from_dict_coerces_and_defaults():
     assert msg.kind == "result"
     assert msg.final is True
     assert msg.cancel_of == "a1"
-

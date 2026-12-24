@@ -63,7 +63,9 @@ def handle_extract_replay_commands(
     step_mod: Any,
     context: OperatorCommandContext,
 ) -> list[dict] | None:
-    return get_default_operator_command_registry().dispatch(command, args, context=context, step_mod=step_mod)
+    return get_default_operator_command_registry().dispatch(
+        command, args, context=context, step_mod=step_mod
+    )
 
 
 def handle_prompt_workspace_commands(
@@ -73,7 +75,11 @@ def handle_prompt_workspace_commands(
     step_mod: Any,
     context: OperatorCommandContext,
 ) -> list[dict] | None:
-    return get_default_operator_command_registry().dispatch(command, args, context=context, step_mod=step_mod)
+    return get_default_operator_command_registry().dispatch(
+        command, args, context=context, step_mod=step_mod
+    )
+
+
 from toas.runtime.operator_command_shell import (
     _handle_shell_config,
     _parse_scope,
@@ -135,7 +141,9 @@ def _assert_slash_result(node: dict, content: str, **extra) -> None:
 def test_prompt_workspace_handler_prompts(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "_render_prompt_browse_commands", lambda prefix: f"rendered:{prefix}")
+    monkeypatch.setattr(
+        step_mod, "_render_prompt_browse_commands", lambda prefix: f"rendered:{prefix}"
+    )
     out = handle_prompt_workspace_commands("prompts", ["x"], step_mod=step_mod, context=_ctx())
     _assert_slash_result(out[0], "rendered:x", transcript_inert=False)
 
@@ -167,6 +175,7 @@ def test_prompt_workspace_concept_graph_generates_transcript_projection(monkeypa
     import toas.step as step_mod
 
     seen = {}
+
     def load_prompt_ref(ref):
         seen["prompt_ref"] = ref
         return "concept prompt"
@@ -210,7 +219,11 @@ def test_prompt_workspace_concept_graph_generates_transcript_projection(monkeypa
         ([], _ctx(), "LLM generation is unavailable"),
         ([], _ctx(generate=lambda _working: []), "expected one assistant message"),
         ([], _ctx(generate=lambda _working: {"content": None}), "content must be string"),
-        ([], _ctx(generate=lambda _working: (_ for _ in ()).throw(SystemExit("transport failed"))), "transport failed"),
+        (
+            [],
+            _ctx(generate=lambda _working: (_ for _ in ()).throw(SystemExit("transport failed"))),
+            "transport failed",
+        ),
     ],
 )
 def test_prompt_workspace_concept_graph_error_paths(args, context, message):
@@ -218,10 +231,14 @@ def test_prompt_workspace_concept_graph_error_paths(args, context, message):
 
     if args or not callable(context.generate):
         with pytest.raises((ValueError, RuntimeError)) as exc_info:
-            handle_prompt_workspace_commands("concept-graph", args, step_mod=step_mod, context=context)
+            handle_prompt_workspace_commands(
+                "concept-graph", args, step_mod=step_mod, context=context
+            )
         assert message in str(exc_info.value)
     else:
-        out = handle_prompt_workspace_commands("concept-graph", args, step_mod=step_mod, context=context)
+        out = handle_prompt_workspace_commands(
+            "concept-graph", args, step_mod=step_mod, context=context
+        )
         assert message in out[0]["content"]
 
 
@@ -229,6 +246,7 @@ def test_prompt_workspace_compact_verbose_exposes_prompt_without_changing_reques
     import toas.step as step_mod
 
     seen = {}
+
     def load_prompt_ref(ref):
         seen["prompt_ref"] = ref
         return "compact prompt"
@@ -263,7 +281,11 @@ def test_prompt_workspace_compact_verbose_exposes_prompt_without_changing_reques
     assert [node["content"] for node in seen["working"]] == ["source", "compact prompt"]
     from toas.runtime.rendering_edges import render_transcript_blocks
 
-    assert render_transcript_blocks(out) == "## TOAS:USER\n\ncompact prompt\n\n## TOAS:ASSISTANT\n\nhandoff\n\n"
+    assert (
+        render_transcript_blocks(out)
+        == "## TOAS:USER\n\ncompact prompt\n\n## TOAS:ASSISTANT\n\nhandoff\n\n"
+    )
+
 
 def test_prompt_workspace_prompts_and_prompt_usage_errors(monkeypatch):
     import toas.step as step_mod
@@ -271,17 +293,29 @@ def test_prompt_workspace_prompts_and_prompt_usage_errors(monkeypatch):
     with pytest.raises(ValueError, match="usage: /prompts"):
         handle_prompt_workspace_commands("prompts", ["a", "b"], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="usage: /prompt"):
-        handle_prompt_workspace_commands("prompt", ["x", "--mode"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "prompt", ["x", "--mode"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /prompt"):
-        handle_prompt_workspace_commands("prompt", ["x", "--constraint"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "prompt", ["x", "--constraint"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /prompt"):
-        handle_prompt_workspace_commands("prompt", ["x", "--wat"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "prompt", ["x", "--wat"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /graph"):
-        handle_prompt_workspace_commands("graph", ["--projection"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "graph", ["--projection"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /graph"):
-        handle_prompt_workspace_commands("graph", ["--projection", "wat"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "graph", ["--projection", "wat"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /graph"):
-        handle_prompt_workspace_commands("graph", ["--unknown-flag"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "graph", ["--unknown-flag"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_prompt_honors_config_defaults_and_inline_overrides(monkeypatch):
@@ -295,10 +329,14 @@ def test_prompt_workspace_prompt_honors_config_defaults_and_inline_overrides(mon
         return "rendered-prompt"
 
     monkeypatch.setattr(step_mod, "load_prompt_ref", _fake_load_prompt_ref)
-    monkeypatch.setattr(step_mod, "_render_prompt_browse_commands", lambda prefix: f"browse:{prefix}")
+    monkeypatch.setattr(
+        step_mod, "_render_prompt_browse_commands", lambda prefix: f"browse:{prefix}"
+    )
     monkeypatch.setattr(step_mod, "generation_policy_from_config", lambda _cfg: object())
     cfg = OperatorConfig(prompt=PromptPolicy(mode="mimic", constraints=("tools-guidance-core",)))
-    out = handle_prompt_workspace_commands("prompt", ["role/pragmatic-engineer_v1"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_prompt_workspace_commands(
+        "prompt", ["role/pragmatic-engineer_v1"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     _assert_slash_result(
         out[0],
         "rendered-prompt\n\n## TOAS:USER\n\n",
@@ -330,9 +368,17 @@ def test_prompt_workspace_prompt_renders_added_and_removed_shell_grants():
 
     events = [
         {"id": "n1", "parent": None, "role": "control", "content": "/shell allow git"},
-        {"kind": "shell_scope_grant", "related_to": "n1", "payload": {"scope": "session", "action": "add", "grant": "git"}},
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "n1",
+            "payload": {"scope": "session", "action": "add", "grant": "git"},
+        },
         {"id": "n2", "parent": "n1", "role": "control", "content": "/shell remove cat"},
-        {"kind": "shell_scope_grant", "related_to": "n2", "payload": {"scope": "session", "action": "remove", "grant": "cat"}},
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "n2",
+            "payload": {"scope": "session", "action": "remove", "grant": "cat"},
+        },
     ]
     out = handle_prompt_workspace_commands(
         "prompt",
@@ -349,9 +395,17 @@ def test_prompt_workspace_prompt_renders_added_and_removed_shell_grants():
 def test_prompt_workspace_prompt_prefix_fallback_and_unknown(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "load_prompt_ref", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("missing")))
-    monkeypatch.setattr(step_mod, "_render_prompt_browse_commands", lambda prefix: f"browse:{prefix}")
-    out = handle_prompt_workspace_commands("prompt", ["session-start"], step_mod=step_mod, context=_ctx())
+    monkeypatch.setattr(
+        step_mod,
+        "load_prompt_ref",
+        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("missing")),
+    )
+    monkeypatch.setattr(
+        step_mod, "_render_prompt_browse_commands", lambda prefix: f"browse:{prefix}"
+    )
+    out = handle_prompt_workspace_commands(
+        "prompt", ["session-start"], step_mod=step_mod, context=_ctx()
+    )
     assert out[0]["content"] == "browse:session-start"
 
     monkeypatch.setattr(step_mod, "_render_prompt_browse_commands", lambda _prefix: "")
@@ -365,7 +419,9 @@ def test_prompt_workspace_endpoint_and_model_usage_and_unavailable_paths(monkeyp
     monkeypatch.setattr(step_mod, "_available_endpoints", lambda _cfg: ["b1"])
     with pytest.raises(ValueError, match="usage: /endpoint"):
         handle_prompt_workspace_commands("endpoint", ["a", "b"], step_mod=step_mod, context=_ctx())
-    out = handle_prompt_workspace_commands("endpoint", ["missing"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "endpoint", ["missing"], step_mod=step_mod, context=_ctx()
+    )
     assert "chosen endpoint unavailable" in out[0]["content"]
 
     monkeypatch.setattr(step_mod, "resolve_selected_endpoint", lambda _w: "b1")
@@ -397,12 +453,19 @@ def test_prompt_workspace_models_reports_endpoint_observation(monkeypatch):
     monkeypatch.setattr(
         policy_edges,
         "settings_for_runtime",
-        lambda _config: (harness.Settings(llm_base_url="http://endpoint/v1", llm_model="requested"), {}),
+        lambda _config: (
+            harness.Settings(llm_base_url="http://endpoint/v1", llm_model="requested"),
+            {},
+        ),
     )
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"data": [{"id": "served"}]})
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),)))
-    out = handle_prompt_workspace_commands("models", ["live", "local"], step_mod=step_mod, context=_ctx(config=config))
+    config = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),))
+    )
+    out = handle_prompt_workspace_commands(
+        "models", ["live", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert "endpoint model observation:" in out[0]["content"]
     assert "protocol: openai-compatible" in out[0]["content"]
@@ -423,7 +486,13 @@ def test_prompt_workspace_models_resolves_and_passes_api_key_ref(monkeypatch):
         lambda _config: (harness.Settings(llm_base_url="http://endpoint/v1"), {}),
     )
     captured_settings = []
-    monkeypatch.setattr(harness, "fetch_models", lambda settings, **_kwargs: captured_settings.append(settings) or {"data": [{"id": "served"}]})
+    monkeypatch.setattr(
+        harness,
+        "fetch_models",
+        lambda settings, **_kwargs: (
+            captured_settings.append(settings) or {"data": [{"id": "served"}]}
+        ),
+    )
 
     config = OperatorConfig(
         llm=LLMPolicy(
@@ -437,7 +506,9 @@ def test_prompt_workspace_models_resolves_and_passes_api_key_ref(monkeypatch):
             )
         )
     )
-    handle_prompt_workspace_commands("models", ["refresh", "remote"], step_mod=step_mod, context=_ctx(config=config))
+    handle_prompt_workspace_commands(
+        "models", ["refresh", "remote"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert len(captured_settings) == 1
     assert captured_settings[0].llm_api_key == "secret-test-token"
@@ -452,12 +523,19 @@ def test_prompt_workspace_models_reports_bounded_failure(monkeypatch):
     monkeypatch.setattr(
         policy_edges,
         "settings_for_runtime",
-        lambda _config: (harness.Settings(llm_base_url="http://endpoint/v1", llm_model="requested"), {}),
+        lambda _config: (
+            harness.Settings(llm_base_url="http://endpoint/v1", llm_model="requested"),
+            {},
+        ),
     )
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"error": "connection refused"})
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),)))
-    out = handle_prompt_workspace_commands("models", ["live", "local"], step_mod=step_mod, context=_ctx(config=config))
+    config = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),))
+    )
+    out = handle_prompt_workspace_commands(
+        "models", ["live", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert "status: unavailable" in out[0]["content"]
     assert "error: connection refused" in out[0]["content"]
@@ -477,13 +555,22 @@ def test_prompt_workspace_models_live_raw_and_details(monkeypatch):
 
     def fetch(_settings, *, include_raw=False):
         payload = {"data": [{"id": "/models/Qwen/model.gguf"}]}
-        return {**payload, "_raw_response": '{"data":[{"id":"/models/Qwen/model.gguf"}]}' } if include_raw else payload
+        return (
+            {**payload, "_raw_response": '{"data":[{"id":"/models/Qwen/model.gguf"}]}'}
+            if include_raw
+            else payload
+        )
 
     monkeypatch.setattr(harness, "fetch_models", fetch)
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),)))
+    config = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),))
+    )
 
     out = handle_prompt_workspace_commands(
-        "models", ["live", "local", "--details", "--raw"], step_mod=step_mod, context=_ctx(config=config)
+        "models",
+        ["live", "local", "--details", "--raw"],
+        step_mod=step_mod,
+        context=_ctx(config=config),
     )
     content = out[0]["content"]
     assert "protocol: openai-compatible" in content
@@ -492,7 +579,9 @@ def test_prompt_workspace_models_live_raw_and_details(monkeypatch):
     assert '{"data":[{"id":"/models/Qwen/model.gguf"}]}' in content
 
     with pytest.raises(ValueError, match="known does not support --raw"):
-        handle_prompt_workspace_commands("models", ["known", "local", "--raw"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models", ["known", "local", "--raw"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
     known = handle_prompt_workspace_commands(
         "models", ["known", "local", "--details"], step_mod=step_mod, context=_ctx(config=config)
@@ -500,7 +589,9 @@ def test_prompt_workspace_models_live_raw_and_details(monkeypatch):
     assert "details: normalized endpoint metadata is not available yet" in known[0]["content"]
 
     with pytest.raises(ValueError, match="usage: /models live"):
-        handle_prompt_workspace_commands("models", ["unknown", "local"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models", ["unknown", "local"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
 
 def test_prompt_workspace_models_rejects_arguments():
@@ -508,13 +599,13 @@ def test_prompt_workspace_models_rejects_arguments():
 
     out = handle_prompt_workspace_commands("models", [], step_mod=step_mod, context=_ctx())
     assert out[0]["content"] == (
-            "/models live [ENDPOINT]    query a configured endpoint (network, no write)\n"
-                "/models known [ENDPOINT]   read its durable model catalog (no network)\n"
-                "/models refresh [ENDPOINT] query and merge its catalog (network + config write)\n"
-                "  ENDPOINT may be omitted when exactly one endpoint is configured\n"
-                "  add --details for normalized metadata (initially limited)\n"
-            "  add --raw to live or refresh for the exact endpoint response\n"
-            "\nENDPOINT is a configured endpoint name, not a URL."
+        "/models live [ENDPOINT]    query a configured endpoint (network, no write)\n"
+        "/models known [ENDPOINT]   read its durable model catalog (no network)\n"
+        "/models refresh [ENDPOINT] query and merge its catalog (network + config write)\n"
+        "  ENDPOINT may be omitted when exactly one endpoint is configured\n"
+        "  add --details for normalized metadata (initially limited)\n"
+        "  add --raw to live or refresh for the exact endpoint response\n"
+        "\nENDPOINT is a configured endpoint name, not a URL."
     )
 
     with pytest.raises(ValueError, match="no configured endpoints"):
@@ -526,14 +617,25 @@ def test_prompt_workspace_models_known_reads_catalog_without_probe():
     from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig
 
     config = OperatorConfig(
-        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("qwen",)),))
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("qwen",)),
+            )
+        )
     )
-    out = handle_prompt_workspace_commands("models", ["known", "local"], step_mod=step_mod, context=_ctx(config=config))
+    out = handle_prompt_workspace_commands(
+        "models", ["known", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
-    assert out[0]["content"] == "known endpoint model catalog:\n  endpoint: local\n  models: qwen\n  last refresh: (never)\n  not seen in latest: (none)\n\nselect a model:\n/model select local qwen"
+    assert (
+        out[0]["content"]
+        == "known endpoint model catalog:\n  endpoint: local\n  models: qwen\n  last refresh: (never)\n  not seen in latest: (none)\n\nselect a model:\n/model select local qwen"
+    )
 
     with pytest.raises(ValueError, match="unknown endpoint"):
-        handle_prompt_workspace_commands("models", ["known", "missing"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models", ["known", "missing"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
 
 def test_prompt_workspace_models_inferrs_the_only_endpoint(monkeypatch):
@@ -543,16 +645,28 @@ def test_prompt_workspace_models_inferrs_the_only_endpoint(monkeypatch):
     from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig
 
     config = OperatorConfig(
-        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="only", base_url="http://endpoint/v1", models=("known",)),))
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(id="only", base_url="http://endpoint/v1", models=("known",)),
+            )
+        )
     )
-    monkeypatch.setattr(policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {}))
+    monkeypatch.setattr(
+        policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {})
+    )
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"data": [{"id": "live"}]})
 
-    live = handle_prompt_workspace_commands("models", ["live"], step_mod=step_mod, context=_ctx(config=config))
+    live = handle_prompt_workspace_commands(
+        "models", ["live"], step_mod=step_mod, context=_ctx(config=config)
+    )
     assert "endpoint: http://endpoint/v1" in live[0]["content"]
-    known = handle_prompt_workspace_commands("models", ["known"], step_mod=step_mod, context=_ctx(config=config))
+    known = handle_prompt_workspace_commands(
+        "models", ["known"], step_mod=step_mod, context=_ctx(config=config)
+    )
     assert "models: known" in known[0]["content"]
-    refresh = handle_prompt_workspace_commands("models", ["refresh"], step_mod=step_mod, context=_ctx(config=config))
+    refresh = handle_prompt_workspace_commands(
+        "models", ["refresh"], step_mod=step_mod, context=_ctx(config=config)
+    )
     assert "model catalog refreshed for only" in refresh[0]["content"]
 
 
@@ -564,12 +678,18 @@ def test_prompt_workspace_models_requires_endpoint_when_not_unambiguous():
     with pytest.raises(ValueError, match="no configured endpoints"):
         handle_prompt_workspace_commands("models", ["known"], step_mod=step_mod, context=empty)
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(
-        EndpointCatalogEntry(id="one", base_url="http://one"),
-        EndpointCatalogEntry(id="two", base_url="http://two"),
-    )))
+    config = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(id="one", base_url="http://one"),
+                EndpointCatalogEntry(id="two", base_url="http://two"),
+            )
+        )
+    )
     with pytest.raises(ValueError, match="multiple endpoints.*one, two"):
-        handle_prompt_workspace_commands("models", ["known"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models", ["known"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
 
 def test_prompt_workspace_models_refresh_merges_endpoint_catalog(monkeypatch):
@@ -580,7 +700,9 @@ def test_prompt_workspace_models_refresh_merges_endpoint_catalog(monkeypatch):
 
     config = OperatorConfig(
         llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("old",)),)
+            endpoints=(
+                EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("old",)),
+            )
         )
     )
     monkeypatch.setattr(
@@ -588,9 +710,13 @@ def test_prompt_workspace_models_refresh_merges_endpoint_catalog(monkeypatch):
         "settings_for_runtime",
         lambda _config: (harness.Settings(llm_base_url="http://endpoint/v1"), {}),
     )
-    monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"data": [{"id": "new"}, {"id": "old"}]})
+    monkeypatch.setattr(
+        harness, "fetch_models", lambda _settings: {"data": [{"id": "new"}, {"id": "old"}]}
+    )
 
-    out = handle_prompt_workspace_commands("models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config))
+    out = handle_prompt_workspace_commands(
+        "models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert "added new (1 added), 2 known" in out[0]["content"]
     assert out[0]["config_update"]["llm"]["endpoints"]["local"]["models"] == ["old", "new"]
@@ -604,11 +730,21 @@ def test_prompt_workspace_models_refresh_reports_empty_delta(monkeypatch):
     import toas.step as step_mod
     from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("old",)),)))
-    monkeypatch.setattr(policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {}))
+    config = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(id="local", base_url="http://endpoint/v1", models=("old",)),
+            )
+        )
+    )
+    monkeypatch.setattr(
+        policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {})
+    )
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"data": [{"id": "old"}]})
 
-    out = handle_prompt_workspace_commands("models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config))
+    out = handle_prompt_workspace_commands(
+        "models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert "added (none) (0 added), 1 known" in out[0]["content"]
 
@@ -619,15 +755,20 @@ def test_target_promotion_uses_model_basename_but_preserves_raw_id():
 
     config = OperatorConfig(
         llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(
-                id="local-llama",
-                base_url="http://endpoint/v1",
-                models=("/models/Qwen/model.gguf",),
-            ),)
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="local-llama",
+                    base_url="http://endpoint/v1",
+                    models=("/models/Qwen/model.gguf",),
+                ),
+            )
         )
     )
     out = handle_config_help_commands(
-        "config", ["target", "add", "--all-known", "local-llama"], step_mod=step_mod, context=_ctx(config=config)
+        "config",
+        ["target", "add", "--all-known", "local-llama"],
+        step_mod=step_mod,
+        context=_ctx(config=config),
     )
 
     assert "local-llama-model.gguf" in out[0]["content"]
@@ -642,31 +783,57 @@ def test_prompt_workspace_models_refresh_details_and_raw_failure(monkeypatch):
     import toas.step as step_mod
     from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),)))
-    monkeypatch.setattr(policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {}))
+    config = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),))
+    )
+    monkeypatch.setattr(
+        policy_edges, "settings_for_runtime", lambda _config: (harness.Settings(), {})
+    )
     monkeypatch.setattr(
         harness,
         "fetch_models",
-        lambda _settings, **_kwargs: {"data": [{"id": "new"}], "_raw_response": '{"data":[{"id":"new"}]}'},
+        lambda _settings, **_kwargs: {
+            "data": [{"id": "new"}],
+            "_raw_response": '{"data":[{"id":"new"}]}',
+        },
     )
     out = handle_prompt_workspace_commands(
-        "models", ["refresh", "local", "--details", "--raw"], step_mod=step_mod, context=_ctx(config=config)
+        "models",
+        ["refresh", "local", "--details", "--raw"],
+        step_mod=step_mod,
+        context=_ctx(config=config),
     )
     assert "details: normalized model metadata is not available yet" in out[0]["content"]
     assert '{"data":[{"id":"new"}]}' in out[0]["content"]
 
-    monkeypatch.setattr(harness, "fetch_models", lambda _settings, **_kwargs: {"error": "offline", "_raw_response": "busy"})
+    monkeypatch.setattr(
+        harness,
+        "fetch_models",
+        lambda _settings, **_kwargs: {"error": "offline", "_raw_response": "busy"},
+    )
     failed = handle_prompt_workspace_commands(
         "models", ["refresh", "local", "--raw"], step_mod=step_mod, context=_ctx(config=config)
     )
     assert "raw response:\nbusy" in failed[0]["content"]
 
     with pytest.raises(ValueError, match="usage: /models"):
-        handle_prompt_workspace_commands("models", ["live", "local", "--raw", "--raw"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models",
+            ["live", "local", "--raw", "--raw"],
+            step_mod=step_mod,
+            context=_ctx(config=config),
+        )
     with pytest.raises(ValueError, match="usage: /models"):
-        handle_prompt_workspace_commands("models", ["live", "local", "--details", "--details"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models",
+            ["live", "local", "--details", "--details"],
+            step_mod=step_mod,
+            context=_ctx(config=config),
+        )
     with pytest.raises(ValueError, match="usage: /models"):
-        handle_prompt_workspace_commands("models", ["live", "local", "extra"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "models", ["live", "local", "extra"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
 
 def test_prompt_workspace_models_refresh_failure_does_not_write(monkeypatch):
@@ -675,7 +842,9 @@ def test_prompt_workspace_models_refresh_failure_does_not_write(monkeypatch):
     import toas.step as step_mod
     from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig
 
-    config = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),)))
+    config = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://endpoint/v1"),))
+    )
     monkeypatch.setattr(
         policy_edges,
         "settings_for_runtime",
@@ -683,7 +852,9 @@ def test_prompt_workspace_models_refresh_failure_does_not_write(monkeypatch):
     )
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"error": "offline"})
 
-    out = handle_prompt_workspace_commands("models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config))
+    out = handle_prompt_workspace_commands(
+        "models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert "model catalog refresh failed" in out[0]["content"]
     assert "config_update" not in out[0]
@@ -695,7 +866,9 @@ def test_prompt_workspace_models_refresh_validates_endpoint_argument():
     with pytest.raises(ValueError, match="no configured endpoints"):
         handle_prompt_workspace_commands("models", ["refresh"], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="unknown endpoint"):
-        handle_prompt_workspace_commands("models", ["refresh", "missing"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "models", ["refresh", "missing"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_model_targets_lists_resolution_and_active_selection():
@@ -703,7 +876,10 @@ def test_prompt_workspace_model_targets_lists_resolution_and_active_selection():
     from toas.config import LLMPolicy, OperatorConfig, TargetCatalogEntry
 
     config = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local", model="qwen"),)))
-    context = _ctx(config=config, events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local"}}])
+    context = _ctx(
+        config=config,
+        events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local"}}],
+    )
 
     out = handle_prompt_workspace_commands("model", ["targets"], step_mod=step_mod, context=context)
 
@@ -712,9 +888,13 @@ def test_prompt_workspace_model_targets_lists_resolution_and_active_selection():
     assert "active target: local" in out[0]["content"]
 
     with pytest.raises(ValueError, match="usage: /model targets"):
-        handle_prompt_workspace_commands("model", ["targets", "extra"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "model", ["targets", "extra"], step_mod=step_mod, context=context
+        )
 
-    empty = handle_prompt_workspace_commands("model", ["targets"], step_mod=step_mod, context=_ctx())
+    empty = handle_prompt_workspace_commands(
+        "model", ["targets"], step_mod=step_mod, context=_ctx()
+    )
     assert empty[0]["content"] == "no configured model targets"
 
 
@@ -737,7 +917,9 @@ def test_prompt_workspace_endpoints_lists_non_secret_configuration():
             )
         )
     )
-    out = handle_prompt_workspace_commands("endpoints", [], step_mod=step_mod, context=_ctx(config=config))
+    out = handle_prompt_workspace_commands(
+        "endpoints", [], step_mod=step_mod, context=_ctx(config=config)
+    )
 
     assert out[0]["content"] == (
         "configured endpoints:\n"
@@ -748,7 +930,9 @@ def test_prompt_workspace_endpoints_lists_non_secret_configuration():
     assert "TOAS_LLM_API_KEY" not in out[0]["content"]
 
     with pytest.raises(ValueError, match="usage: /endpoints"):
-        handle_prompt_workspace_commands("endpoints", ["models"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "endpoints", ["models"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
 
 def test_prompt_workspace_endpoints_reports_empty_configuration():
@@ -763,7 +947,10 @@ def test_prompt_workspace_model_overview_is_compact_and_navigable():
     from toas.config import LLMPolicy, OperatorConfig, TargetCatalogEntry
 
     config = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local", model="qwen"),)))
-    context = _ctx(config=config, events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local"}}])
+    context = _ctx(
+        config=config,
+        events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local"}}],
+    )
     out = handle_prompt_workspace_commands("model", [], step_mod=step_mod, context=context)
 
     assert out[0]["content"] == (
@@ -777,7 +964,9 @@ def test_prompt_workspace_model_overview_is_compact_and_navigable():
         "  /models"
     )
 
-    no_selection = handle_prompt_workspace_commands("model", [], step_mod=step_mod, context=_ctx(config=config))
+    no_selection = handle_prompt_workspace_commands(
+        "model", [], step_mod=step_mod, context=_ctx(config=config)
+    )
     assert "active model target: (none)" in no_selection[0]["content"]
 
 
@@ -786,38 +975,68 @@ def test_prompt_workspace_model_select_records_session_target():
     from toas.config import LLMPolicy, OperatorConfig, TargetCatalogEntry
 
     config = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local", model="qwen"),)))
-    out = handle_prompt_workspace_commands("model", ["select", "local"], step_mod=step_mod, context=_ctx(config=config))
-    assert out[0]["policy_update"] == {"key": "llm.target", "scope": "session", "action": "set", "value": "local"}
+    out = handle_prompt_workspace_commands(
+        "model", ["select", "local"], step_mod=step_mod, context=_ctx(config=config)
+    )
+    assert out[0]["policy_update"] == {
+        "key": "llm.target",
+        "scope": "session",
+        "action": "set",
+        "value": "local",
+    }
     assert "Model selection: target=local" in out[0]["content"]
 
     with pytest.raises(ValueError, match="unknown model target"):
-        handle_prompt_workspace_commands("model", ["select", "missing"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "model", ["select", "missing"], step_mod=step_mod, context=_ctx(config=config)
+        )
     with pytest.raises(ValueError, match="usage: /model select"):
-        handle_prompt_workspace_commands("model", ["select"], step_mod=step_mod, context=_ctx(config=config))
+        handle_prompt_workspace_commands(
+            "model", ["select"], step_mod=step_mod, context=_ctx(config=config)
+        )
 
-    broken = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="broken", endpoint="missing", model="qwen"),)))
+    broken = OperatorConfig(
+        llm=LLMPolicy(targets=(TargetCatalogEntry(id="broken", endpoint="missing", model="qwen"),))
+    )
     with pytest.raises(ValueError, match="endpoint is not configured"):
-        handle_prompt_workspace_commands("model", ["select", "broken"], step_mod=step_mod, context=_ctx(config=broken))
+        handle_prompt_workspace_commands(
+            "model", ["select", "broken"], step_mod=step_mod, context=_ctx(config=broken)
+        )
 
     cfg_ep = OperatorConfig(
         llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://localhost:8080", models=("new_model",)),),
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="ep1", base_url="http://localhost:8080", models=("new_model",)
+                ),
+            ),
         )
     )
-    res_sel_ep = handle_prompt_workspace_commands("model", ["select", "ep1", "new_model"], step_mod=step_mod, context=_ctx(config=cfg_ep))
+    res_sel_ep = handle_prompt_workspace_commands(
+        "model", ["select", "ep1", "new_model"], step_mod=step_mod, context=_ctx(config=cfg_ep)
+    )
     assert len(res_sel_ep) == 1
 
 
 def test_extract_replay_handler_replay_dry_run(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": ([{"tool_name": "echo_block", "args": {"content": "x"}}], False))
+    monkeypatch.setattr(
+        step_mod,
+        "extract_plan_with_status",
+        lambda _content, yaml_position="any": (
+            [{"tool_name": "echo_block", "args": {"content": "x"}}],
+            False,
+        ),
+    )
 
     working = [
         {"role": "user", "content": "hello"},
         {"role": "user", "content": "/replay --index 1 --dry-run"},
     ]
-    out = handle_extract_replay_commands("replay", ["--index", "1", "--dry-run"], step_mod=step_mod, context=_ctx(working=working))
+    out = handle_extract_replay_commands(
+        "replay", ["--index", "1", "--dry-run"], step_mod=step_mod, context=_ctx(working=working)
+    )
     assert out is not None
     assert "replay dry-run" in out[0]["content"]
 
@@ -834,7 +1053,11 @@ def test_heal_reexecutes_latest_replace_block_with_search_indent(monkeypatch):
         },
     }
     seen = []
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": ([original], False))
+    monkeypatch.setattr(
+        step_mod,
+        "extract_plan_with_status",
+        lambda _content, yaml_position="any": ([original], False),
+    )
     monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _working: {})
     monkeypatch.setattr(
         step_mod,
@@ -848,7 +1071,9 @@ def test_heal_reexecutes_latest_replace_block_with_search_indent(monkeypatch):
         ]
     )
 
-    out = handle_extract_replay_commands("heal", ["search_indent=4"], step_mod=step_mod, context=context)
+    out = handle_extract_replay_commands(
+        "heal", ["search_indent=4"], step_mod=step_mod, context=context
+    )
 
     assert out == [{"role": "result", "content": "healed"}]
     assert seen == [{**original, "args": {**original["args"], "search_indent": 4}}]
@@ -860,15 +1085,27 @@ def test_heal_reexecutes_selected_replace_blocks_from_multi_call_plan(monkeypatc
 
     plan = [
         {"tool_name": "read_file", "args": {"path": "x"}},
-        {"tool_name": "replace_block", "args": {"path": "a", "search_block": "a", "replacement_block": "A"}},
+        {
+            "tool_name": "replace_block",
+            "args": {"path": "a", "search_block": "a", "replacement_block": "A"},
+        },
         {"tool_name": "search", "args": {"path": ".", "query": "x"}},
-        {"tool_name": "replace_block", "args": {"path": "b", "search_block": "b", "replacement_block": "B"}},
+        {
+            "tool_name": "replace_block",
+            "args": {"path": "b", "search_block": "b", "replacement_block": "B"},
+        },
     ]
     seen = []
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False)
+    )
     monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _working: {})
-    monkeypatch.setattr(step_mod, "_execute_plan_user_context", lambda healed, **_kwargs: seen.extend(healed) or [])
-    context = _ctx(working=[{"role": "assistant", "content": "plan"}, {"role": "user", "content": "/heal"}])
+    monkeypatch.setattr(
+        step_mod, "_execute_plan_user_context", lambda healed, **_kwargs: seen.extend(healed) or []
+    )
+    context = _ctx(
+        working=[{"role": "assistant", "content": "plan"}, {"role": "user", "content": "/heal"}]
+    )
 
     handle_extract_replay_commands(
         "heal",
@@ -877,7 +1114,10 @@ def test_heal_reexecutes_selected_replace_blocks_from_multi_call_plan(monkeypatc
         context=context,
     )
 
-    assert [(call["args"]["path"], call["args"]["search_indent"]) for call in seen] == [("a", 4), ("b", 8)]
+    assert [(call["args"]["path"], call["args"]["search_indent"]) for call in seen] == [
+        ("a", 4),
+        ("b", 8),
+    ]
 
 
 @pytest.mark.parametrize("args", [[], ["search_indent=nope"], ["search_indent=-1"]])
@@ -912,11 +1152,20 @@ def test_parse_heal_args_rejects_invalid_indexed_shapes(args):
 def test_heal_rejects_missing_or_incompatible_frontier(monkeypatch, plan, message):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False))
-    context = _ctx(working=[{"role": "assistant", "content": "prior"}, {"role": "user", "content": "/heal search_indent=4"}])
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False)
+    )
+    context = _ctx(
+        working=[
+            {"role": "assistant", "content": "prior"},
+            {"role": "user", "content": "/heal search_indent=4"},
+        ]
+    )
 
     with pytest.raises(ValueError, match=message):
-        handle_extract_replay_commands("heal", ["search_indent=4"], step_mod=step_mod, context=context)
+        handle_extract_replay_commands(
+            "heal", ["search_indent=4"], step_mod=step_mod, context=context
+        )
 
 
 @pytest.mark.parametrize(
@@ -933,8 +1182,12 @@ def test_heal_rejects_ambiguous_or_stale_plan_position(monkeypatch, args, messag
         {"tool_name": "replace_block", "args": {}},
         {"tool_name": "replace_block", "args": {}},
     ]
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False))
-    context = _ctx(working=[{"role": "assistant", "content": "prior"}, {"role": "user", "content": "/heal"}])
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _content, yaml_position="any": (plan, False)
+    )
+    context = _ctx(
+        working=[{"role": "assistant", "content": "prior"}, {"role": "user", "content": "/heal"}]
+    )
 
     with pytest.raises(ValueError, match=message):
         handle_extract_replay_commands("heal", args, step_mod=step_mod, context=context)
@@ -950,7 +1203,9 @@ def test_config_help_handler_help(monkeypatch):
     monkeypatch.setattr(step_mod, "render_help_config", lambda: "config help text")
     out = handle_config_help_commands("help", [], step_mod=step_mod, context=_ctx())
     _assert_slash_result(out[0], "help text")
-    out_commands = handle_config_help_commands("help", ["commands"], step_mod=step_mod, context=_ctx())
+    out_commands = handle_config_help_commands(
+        "help", ["commands"], step_mod=step_mod, context=_ctx()
+    )
     _assert_slash_result(out_commands[0], "commands help text")
     out_tools = handle_config_help_commands("help", ["tools"], step_mod=step_mod, context=_ctx())
     _assert_slash_result(out_tools[0], "tools help text")
@@ -965,7 +1220,9 @@ def test_config_help_handler_help(monkeypatch):
 def test_help_handler_resolves_topics_and_multiword_queries():
     import toas.step as step_mod
 
-    out_precedence = handle_config_help_commands("help", ["precedence"], step_mod=step_mod, context=_ctx())
+    out_precedence = handle_config_help_commands(
+        "help", ["precedence"], step_mod=step_mod, context=_ctx()
+    )
     assert out_precedence is not None
     assert "help: precedence" in out_precedence[0]["content"]
     assert "transient > session" in out_precedence[0]["content"]
@@ -975,11 +1232,15 @@ def test_help_handler_resolves_topics_and_multiword_queries():
     assert "help: execution" in out_shell[0]["content"]
     assert "/shell list" in out_shell[0]["content"]
 
-    out_multiword = handle_config_help_commands("help", ["endpoint", "set"], step_mod=step_mod, context=_ctx())
+    out_multiword = handle_config_help_commands(
+        "help", ["endpoint", "set"], step_mod=step_mod, context=_ctx()
+    )
     assert out_multiword is not None
     assert "help: models" in out_multiword[0]["content"]
 
-    out_config_shell = handle_config_help_commands("help", ["config", "shell"], step_mod=step_mod, context=_ctx())
+    out_config_shell = handle_config_help_commands(
+        "help", ["config", "shell"], step_mod=step_mod, context=_ctx()
+    )
     assert out_config_shell is not None
     assert "config help: execution" in out_config_shell[0]["content"]
     assert "shell.allowed" in out_config_shell[0]["content"]
@@ -989,17 +1250,25 @@ def test_limits_help_and_config_navigation():
     import toas.step as step_mod
 
     context = _ctx()
-    overview = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[0]
-    assert "/config show models|generation|extraction|runtime|execution|spill" in overview["content"]
+    overview = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[
+        0
+    ]
+    assert (
+        "/config show models|generation|extraction|runtime|execution|spill" in overview["content"]
+    )
     assert "/config show limits" in overview["content"]
     for topic in ("limits", "bounds"):
         for prefix in ([], ["config"]):
-            result = handle_config_help_commands("help", [*prefix, topic], step_mod=step_mod, context=context)[0]
+            result = handle_config_help_commands(
+                "help", [*prefix, topic], step_mod=step_mod, context=context
+            )[0]
             command = "/help config" if prefix else "/help"
             for related in ("generation", "execution", "spill"):
                 assert f"{command} {related}" in result["content"]
         for flags in ([], ["--flat"], ["--sources"]):
-            result = handle_config_help_commands("config", ["show", topic, *flags], step_mod=step_mod, context=context)[0]
+            result = handle_config_help_commands(
+                "config", ["show", topic, *flags], step_mod=step_mod, context=context
+            )[0]
             assert "config show: limits" in result["content"]
             for related in ("generation", "execution", "spill"):
                 assert " ".join(["/config show", related, *flags]) in result["content"]
@@ -1007,11 +1276,15 @@ def test_limits_help_and_config_navigation():
             assert "config_update" not in result
     for topic in ("generation", "execution", "spill"):
         for prefix in ([], ["config"]):
-            result = handle_config_help_commands("help", [*prefix, topic], step_mod=step_mod, context=context)[0]
+            result = handle_config_help_commands(
+                "help", [*prefix, topic], step_mod=step_mod, context=context
+            )[0]
             for related in {"limits", "generation", "execution", "spill"} - {topic}:
                 assert " ".join(["/help", *prefix, related]) in result["content"]
     for topic in ("spill", "thresholds"):
-        result = handle_config_help_commands("config", ["show", topic], step_mod=step_mod, context=context)[0]
+        result = handle_config_help_commands(
+            "config", ["show", topic], step_mod=step_mod, context=context
+        )[0]
         assert "spill.threshold_lines =" in result["content"]
 
 
@@ -1021,7 +1294,9 @@ def test_config_help_handler_config_paths(tmp_path):
     cfg = tmp_path / ".toas" / "config.toml"
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text("[llm]\nmodel='x'\n", encoding="utf-8")
-    out = handle_config_help_commands("config", ["paths"], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path)))
+    out = handle_config_help_commands(
+        "config", ["paths"], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path))
+    )
     assert out is not None
     assert "discovered config paths" in out[0]["content"]
     assert str(cfg) in out[0]["content"]
@@ -1038,13 +1313,13 @@ def test_config_help_handler_config_show_sources(monkeypatch):
     cfg = OperatorConfig()
     cfg = apply_overrides(cfg, file_nested)
     cfg = apply_overrides(cfg, session_overrides)
-    
+
     file_key_sources = {"llm.model": "file.toml"}
     sources = _build_config_sources(
         file_nested=file_nested,
         session_overrides=session_overrides,
         operator_config=cfg,
-        file_key_sources=file_key_sources
+        file_key_sources=file_key_sources,
     )
     assert sources["llm.base_url"] == "session_override"
     assert sources["llm.model"] == "file.toml"
@@ -1060,7 +1335,9 @@ def test_config_help_handler_config_show_sources(monkeypatch):
 
     # Now verify the command view includes sources and precedence legend
     context = _ctx(config=cfg, config_sources=sources)
-    out = handle_config_help_commands("config", ["show", "--sources"], step_mod=step_mod, context=context)
+    out = handle_config_help_commands(
+        "config", ["show", "--sources"], step_mod=step_mod, context=context
+    )
     assert out is not None
     content = out[0]["content"]
     assert "llm.base_url = override-url    [source=session_override]" in content
@@ -1073,7 +1350,9 @@ def test_config_help_handler_config_show_sources(monkeypatch):
     assert "timing semantics:" in content
 
     migration_context = _ctx(config=cfg, config_sources=legacy_sources)
-    migration = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=migration_context)[0]["content"]
+    migration = handle_config_help_commands(
+        "config", ["show"], step_mod=step_mod, context=migration_context
+    )[0]["content"]
     assert "migration notice:" in migration
     assert "normalized into llm.endpoints" in migration
     migration_sources = handle_config_help_commands(
@@ -1086,9 +1365,15 @@ def test_config_show_supports_exact_prefix_and_token_filters():
     import toas.step as step_mod
 
     context = _ctx()
-    exact = handle_config_help_commands("config", ["show", "llm.model"], step_mod=step_mod, context=context)[0]["content"]
-    prefix = handle_config_help_commands("config", ["show", "llm"], step_mod=step_mod, context=context)[0]["content"]
-    token = handle_config_help_commands("config", ["show", "timeout"], step_mod=step_mod, context=context)[0]["content"]
+    exact = handle_config_help_commands(
+        "config", ["show", "llm.model"], step_mod=step_mod, context=context
+    )[0]["content"]
+    prefix = handle_config_help_commands(
+        "config", ["show", "llm"], step_mod=step_mod, context=context
+    )[0]["content"]
+    token = handle_config_help_commands(
+        "config", ["show", "timeout"], step_mod=step_mod, context=context
+    )[0]["content"]
 
     assert "llm.model =" in exact
     assert "llm.base_url =" not in exact
@@ -1101,7 +1386,9 @@ def test_config_show_supports_exact_prefix_and_token_filters():
 def test_config_show_unfiltered_is_grouped_effective_overview():
     import toas.step as step_mod
 
-    content = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=_ctx())[0]["content"]
+    content = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=_ctx())[0][
+        "content"
+    ]
 
     assert "effective configuration" in content
     assert "models:" in content
@@ -1116,7 +1403,9 @@ def test_config_show_unfiltered_is_grouped_effective_overview():
     assert "(" in content
 
     migration_context = _ctx(config_sources={"__migration__": "legacy llm.backends: old.toml"})
-    migration = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=migration_context)[0]["content"]
+    migration = handle_config_help_commands(
+        "config", ["show"], step_mod=step_mod, context=migration_context
+    )[0]["content"]
     assert "migration notice:" in migration
     assert "normalized into llm.endpoints" in migration
 
@@ -1135,22 +1424,33 @@ def test_config_show_unfiltered_resolves_active_target_without_rendering_secret(
     config = OperatorConfig(
         generation=GenerationPolicy(thinking_mode="enabled", max_tokens=2048),
         llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(
-                id="local",
-                base_url="http://localhost/v1",
-                api_key_source="env",
-                api_key_ref="SECRET_REF",
-            ),),
-            targets=(TargetCatalogEntry(
-                id="local-fast",
-                endpoint="local",
-                model="qwen3.6",
-                generation=TargetGenerationOverrides(thinking_mode="disabled"),
-            ),),
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="local",
+                    base_url="http://localhost/v1",
+                    api_key_source="env",
+                    api_key_ref="SECRET_REF",
+                ),
+            ),
+            targets=(
+                TargetCatalogEntry(
+                    id="local-fast",
+                    endpoint="local",
+                    model="qwen3.6",
+                    generation=TargetGenerationOverrides(thinking_mode="disabled"),
+                ),
+            ),
         ),
     )
-    context = _ctx(config=config, events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local-fast"}}])
-    content = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[0]["content"]
+    context = _ctx(
+        config=config,
+        events=[
+            {"kind": "target_selection", "payload": {"action": "set", "target_id": "local-fast"}}
+        ],
+    )
+    content = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[
+        0
+    ]["content"]
 
     assert "active target: local-fast" in content
     assert "active endpoint: http://localhost/v1" in content
@@ -1185,8 +1485,15 @@ def test_config_show_models_structured_lists_catalog_endpoints_and_targets():
             ),
         )
     )
-    context = _ctx(config=config, events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "local-served"}}])
-    content = handle_config_help_commands("config", ["show", "models"], step_mod=step_mod, context=context)[0]["content"]
+    context = _ctx(
+        config=config,
+        events=[
+            {"kind": "target_selection", "payload": {"action": "set", "target_id": "local-served"}}
+        ],
+    )
+    content = handle_config_help_commands(
+        "config", ["show", "models"], step_mod=step_mod, context=context
+    )[0]["content"]
 
     assert "active:\n  target: local-served" in content
     assert "local:\n    base URL: http://localhost/v1" in content
@@ -1201,8 +1508,12 @@ def test_config_show_models_structured_lists_catalog_endpoints_and_targets():
 def test_config_show_models_structured_handles_unresolved_active_target():
     import toas.step as step_mod
 
-    context = _ctx(events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "missing"}}])
-    content = handle_config_help_commands("config", ["show", "models"], step_mod=step_mod, context=context)[0]["content"]
+    context = _ctx(
+        events=[{"kind": "target_selection", "payload": {"action": "set", "target_id": "missing"}}]
+    )
+    content = handle_config_help_commands(
+        "config", ["show", "models"], step_mod=step_mod, context=context
+    )[0]["content"]
 
     assert "target: missing" in content
     assert "endpoints:\n  (none)" in content
@@ -1212,7 +1523,9 @@ def test_config_show_supports_curated_topic_filters_and_source_order():
     import toas.step as step_mod
 
     context = _ctx(config_sources={"llm.model": "env", "backend.mode": "config_file"})
-    topic = handle_config_help_commands("config", ["show", "models"], step_mod=step_mod, context=context)[0]
+    topic = handle_config_help_commands(
+        "config", ["show", "models"], step_mod=step_mod, context=context
+    )[0]
     topic_content = topic["content"]
     assert "model configuration" in topic_content
     assert "global fallback:" in topic_content
@@ -1243,15 +1556,24 @@ def test_config_show_supports_curated_topic_filters_and_source_order():
 def test_config_show_execution_structured_flat_and_sources():
     import toas.step as step_mod
 
-    context = _ctx(config_sources={"shell.assistant_timeout_s": "env", "tool_writes.newline_style": "config_file"})
-    topic = handle_config_help_commands("config", ["show", "execution"], step_mod=step_mod, context=context)[0]
+    context = _ctx(
+        config_sources={
+            "shell.assistant_timeout_s": "env",
+            "tool_writes.newline_style": "config_file",
+        }
+    )
+    topic = handle_config_help_commands(
+        "config", ["show", "execution"], step_mod=step_mod, context=context
+    )[0]
     topic_content = topic["content"]
     assert "execution configuration" in topic_content
     assert "shell.assistant_timeout_s: 5s" in topic_content
     assert "shell.show_silent: false" in topic_content
     from toas.config import ShellPolicy
 
-    assert f"shell.allowed_commands: {len(ShellPolicy().allowed_commands)} commands" in topic_content
+    assert (
+        f"shell.allowed_commands: {len(ShellPolicy().allowed_commands)} commands" in topic_content
+    )
     assert "tool_writes.newline_style: auto" in topic_content
     assert "backend.mode" not in topic_content
     assert "runtime.async_runs" not in topic_content
@@ -1285,8 +1607,26 @@ def test_config_show_shell_and_models_with_unified_policy():
     import toas.step as step_mod
 
     events = [
-        {"kind": "policy_override", "related_to": "n2", "payload": {"key": "llm.target", "scope": "session", "action": "set", "value": "sonnet"}},
-        {"kind": "policy_override", "related_to": "n3", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
+        {
+            "kind": "policy_override",
+            "related_to": "n2",
+            "payload": {
+                "key": "llm.target",
+                "scope": "session",
+                "action": "set",
+                "value": "sonnet",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "n3",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "pytest",
+            },
+        },
     ]
     sources = {
         "llm.target": "session (n2)",
@@ -1301,7 +1641,9 @@ def test_config_show_shell_and_models_with_unified_policy():
     )
 
     # /config show shell renders overview with active shell commands
-    shell_overview = handle_config_help_commands("config", ["show", "shell"], step_mod=step_mod, context=context)[0]["content"]
+    shell_overview = handle_config_help_commands(
+        "config", ["show", "shell"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "execution configuration" in shell_overview
     assert "shell:" in shell_overview
     from toas.config import ShellPolicy
@@ -1309,22 +1651,30 @@ def test_config_show_shell_and_models_with_unified_policy():
     assert f"{len(ShellPolicy().allowed_commands) + 1} commands" in shell_overview
 
     # /config show shell --sources renders shell keys with provenance
-    shell_sources = handle_config_help_commands("config", ["show", "shell", "--sources"], step_mod=step_mod, context=context)[0]["content"]
+    shell_sources = handle_config_help_commands(
+        "config", ["show", "shell", "--sources"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "shell.allowed_commands =" in shell_sources
     assert "[source=session (n3)]" in shell_sources
     assert "shell.assistant_timeout_s = 5    [source=session (n2)]" in shell_sources
 
     # /config show models renders models overview with active target
-    models_overview = handle_config_help_commands("config", ["show", "models"], step_mod=step_mod, context=context)[0]["content"]
+    models_overview = handle_config_help_commands(
+        "config", ["show", "models"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "model configuration" in models_overview
     assert "target: sonnet" in models_overview
 
     # /config show models --sources renders model keys including llm.target with provenance
-    models_sources = handle_config_help_commands("config", ["show", "models", "--sources"], step_mod=step_mod, context=context)[0]["content"]
+    models_sources = handle_config_help_commands(
+        "config", ["show", "models", "--sources"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "llm.target = sonnet    [source=session (n2)]" in models_sources
 
     no_events_ctx = _ctx(events=None)
-    no_events_overview = handle_config_help_commands("config", ["show", "execution"], step_mod=step_mod, context=no_events_ctx)[0]["content"]
+    no_events_overview = handle_config_help_commands(
+        "config", ["show", "execution"], step_mod=step_mod, context=no_events_ctx
+    )[0]["content"]
     assert "execution configuration" in no_events_overview
 
 
@@ -1342,7 +1692,12 @@ def test_config_show_isolates_sibling_branch_policy_overrides():
         {
             "kind": "policy_override",
             "related_to": "n774",
-            "payload": {"key": "session.telemetry_decorations", "scope": "session", "action": "set", "value": "compact"},
+            "payload": {
+                "key": "session.telemetry_decorations",
+                "scope": "session",
+                "action": "set",
+                "value": "compact",
+            },
         },
         # Active branch diverged from n766
         {"id": "n807", "role": "user", "content": "active branch turn", "parent": "n766"},
@@ -1368,10 +1723,11 @@ def test_config_show_isolates_sibling_branch_policy_overrides():
         working=working,
         config_sources=sources,
     )
-    res = handle_config_help_commands("config", ["show", "session", "--sources"], step_mod=step_mod, context=context)[0]["content"]
+    res = handle_config_help_commands(
+        "config", ["show", "session", "--sources"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "session.telemetry_decorations = off    [source=asset:defaults.toml]" in res
     assert "n774" not in res
-
 
 
 def test_bare_config_is_compact_navigation_not_state_dump():
@@ -1400,24 +1756,34 @@ def test_config_overview_and_show_surfaces_diagnostic_notice():
     import toas.step as step_mod
 
     diag_text = "/path/to/toas.toml (line 2, col 25): Invalid value"
-    context = _ctx(config_sources={"__diagnostics__": diag_text, "session.telemetry_decorations": "default"})
+    context = _ctx(
+        config_sources={"__diagnostics__": diag_text, "session.telemetry_decorations": "default"}
+    )
 
-    overview = handle_config_help_commands("config", [], step_mod=step_mod, context=context)[0]["content"]
+    overview = handle_config_help_commands("config", [], step_mod=step_mod, context=context)[0][
+        "content"
+    ]
     assert "warning: configuration file parse error:" in overview
     assert diag_text in overview
     assert "file was ignored; using lower precedence or defaults." in overview
 
-    show_flat = handle_config_help_commands("config", ["show", "--flat"], step_mod=step_mod, context=context)[0]["content"]
+    show_flat = handle_config_help_commands(
+        "config", ["show", "--flat"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "warning: configuration file parse error:" in show_flat
     assert diag_text in show_flat
     assert "file was ignored; using lower precedence or defaults." in show_flat
 
-    show_curated = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[0]["content"]
+    show_curated = handle_config_help_commands(
+        "config", ["show"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "warning: configuration file parse error:" in show_curated
     assert diag_text in show_curated
     assert "file was ignored; using lower precedence or defaults." in show_curated
 
-    show_filtered = handle_config_help_commands("config", ["show", "session"], step_mod=step_mod, context=context)[0]["content"]
+    show_filtered = handle_config_help_commands(
+        "config", ["show", "session"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "warning: configuration file parse error:" in show_filtered
     assert diag_text in show_filtered
 
@@ -1426,14 +1792,18 @@ def test_config_show_filter_sources_and_no_match_are_read_only():
     import toas.step as step_mod
 
     context = _ctx(config_sources={"llm.model": "env"})
-    out = handle_config_help_commands("config", ["show", "--sources", "llm.model"], step_mod=step_mod, context=context)
+    out = handle_config_help_commands(
+        "config", ["show", "--sources", "llm.model"], step_mod=step_mod, context=context
+    )
     content = out[0]["content"]
     assert "llm.model =" in content
     assert "[source=env]" in content
     assert "precedence stack" not in content
     assert "/config show llm.model --sources" in content
     assert "config_update" not in out[0]
-    no_match = handle_config_help_commands("config", ["show", "not-a-key"], step_mod=step_mod, context=context)[0]["content"]
+    no_match = handle_config_help_commands(
+        "config", ["show", "not-a-key"], step_mod=step_mod, context=context
+    )[0]["content"]
     assert "no matching keys" in no_match
     assert "/help config" in no_match
 
@@ -1441,11 +1811,14 @@ def test_config_show_filter_sources_and_no_match_are_read_only():
 def test_config_show_sources_preserves_the_complete_key_discovery_surface():
     import toas.step as step_mod
 
-    content = handle_config_help_commands("config", ["show", "--sources"], step_mod=step_mod, context=_ctx())[0]["content"]
+    content = handle_config_help_commands(
+        "config", ["show", "--sources"], step_mod=step_mod, context=_ctx()
+    )[0]["content"]
     for key in step_mod.valid_config_keys():
         assert key in content
     assert "extraction.yaml_position" in content
     assert "llm.api_key_ref" in content
+
 
 def test_config_show_filtered_projection_is_compact_and_uses_effective_llm_defaults(monkeypatch):
     import toas.step as step_mod
@@ -1453,7 +1826,9 @@ def test_config_show_filtered_projection_is_compact_and_uses_effective_llm_defau
     monkeypatch.delenv("TOAS_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("TOAS_LLM_MODEL", raising=False)
     context = _ctx(config_sources={"llm.model": "default", "llm.base_url": "default"})
-    out = handle_config_help_commands("config", ["show", "models"], step_mod=step_mod, context=context)[0]
+    out = handle_config_help_commands(
+        "config", ["show", "models"], step_mod=step_mod, context=context
+    )[0]
     content = out["content"]
 
     assert "requested model: qwen3.5-35b-a3b" in content
@@ -1492,7 +1867,9 @@ def test_config_show_rejects_multiple_filters():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match=r"usage: /config show \[filter\]"):
-        handle_config_help_commands("config", ["show", "llm", "runtime"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["show", "llm", "runtime"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_config_show_rejects_empty_filter():
@@ -1516,7 +1893,11 @@ def test_prompt_workspace_cd_strict_workspace_guard(tmp_path):
 
     outside = tmp_path / "outside"
     outside.mkdir()
-    context = _ctx(command_cwd=str(tmp_path), workspace_roots=[str(tmp_path / "inside")], workspace_mode="strict")
+    context = _ctx(
+        command_cwd=str(tmp_path),
+        workspace_roots=[str(tmp_path / "inside")],
+        workspace_mode="strict",
+    )
     with pytest.raises(ValueError, match="cwd outside allowed workspace roots"):
         handle_prompt_workspace_commands("cd", [str(outside)], step_mod=step_mod, context=context)
 
@@ -1524,9 +1905,13 @@ def test_prompt_workspace_cd_strict_workspace_guard(tmp_path):
 def test_prompt_workspace_env_set_unset_and_usage(monkeypatch):
     import toas.step as step_mod
 
-    out = handle_prompt_workspace_commands("env", ["set", "ABC", "123"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "env", ["set", "ABC", "123"], step_mod=step_mod, context=_ctx()
+    )
     _assert_slash_result(out[0], "env set: ABC")
-    out = handle_prompt_workspace_commands("env", ["unset", "ABC"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "env", ["unset", "ABC"], step_mod=step_mod, context=_ctx()
+    )
     _assert_slash_result(out[0], "env unset: ABC")
     out = handle_prompt_workspace_commands("env", [], step_mod=step_mod, context=_ctx())
     assert "/env set <KEY> <VALUE>" in out[0]["content"]
@@ -1540,27 +1925,47 @@ def test_prompt_workspace_shell_config_add_remove_reset_and_errors(monkeypatch):
     monkeypatch.setattr(step_mod, "normalize_shell_grants", lambda grants: tuple(grants))
     monkeypatch.setattr(step_mod, "parse_shell_grant", lambda s: type("P", (), {"raw": s})())
     cfg = OperatorConfig()
-    out = handle_prompt_workspace_commands("shell", ["config", "add", "jj"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_prompt_workspace_commands(
+        "shell", ["config", "add", "jj"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert out[0]["config_update"]["shell"]["allowed_commands"]
-    out = handle_prompt_workspace_commands("shell", ["config", "remove", "jj"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_prompt_workspace_commands(
+        "shell", ["config", "remove", "jj"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert "config baseline" in out[0]["content"]
-    out = handle_prompt_workspace_commands("shell", ["config", "reset"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_prompt_workspace_commands(
+        "shell", ["config", "reset"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert "reset to defaults" in out[0]["content"]
     with pytest.raises(ValueError, match="usage:"):
-        handle_prompt_workspace_commands("shell", ["config", "add"], step_mod=step_mod, context=_ctx(config=cfg))
+        handle_prompt_workspace_commands(
+            "shell", ["config", "add"], step_mod=step_mod, context=_ctx(config=cfg)
+        )
     with pytest.raises(ValueError, match="bad grant"):
-        monkeypatch.setattr(step_mod, "parse_shell_grant", lambda _s: (_ for _ in ()).throw(ValueError("bad grant")))
-        handle_prompt_workspace_commands("shell", ["config", "add", "bad"], step_mod=step_mod, context=_ctx(config=cfg))
+        monkeypatch.setattr(
+            step_mod, "parse_shell_grant", lambda _s: (_ for _ in ()).throw(ValueError("bad grant"))
+        )
+        handle_prompt_workspace_commands(
+            "shell", ["config", "add", "bad"], step_mod=step_mod, context=_ctx(config=cfg)
+        )
     with pytest.raises(ValueError, match="usage:"):
-        handle_prompt_workspace_commands("shell", ["config", "wat", "x"], step_mod=step_mod, context=_ctx(config=cfg))
+        handle_prompt_workspace_commands(
+            "shell", ["config", "wat", "x"], step_mod=step_mod, context=_ctx(config=cfg)
+        )
 
 
 def test_prompt_workspace_shell_list_and_reset(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "_resolve_shell_grants_with_sources", lambda _w, _c, _e=None: (("echo",), ("echo",), {"config": "default"}, (), ()))
+    monkeypatch.setattr(
+        step_mod,
+        "_resolve_shell_grants_with_sources",
+        lambda _w, _c, _e=None: (("echo",), ("echo",), {"config": "default"}, (), ()),
+    )
     monkeypatch.setattr(step_mod, "render_shell_policy_view", lambda *args: "policy-view")
-    monkeypatch.setattr(step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",))
+    monkeypatch.setattr(
+        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
+    )
     monkeypatch.setattr(step_mod, "parse_shell_grant", lambda s: type("P", (), {"raw": s})())
     out = handle_prompt_workspace_commands("shell", ["list"], step_mod=step_mod, context=_ctx())
     _assert_slash_result(out[0], "policy-view")
@@ -1605,6 +2010,7 @@ def test_shell_runtime_mutation_multi_grant(tmp_path, monkeypatch):
     assert "scope=workspace" in out_scoped[0]["content"]
     assert "policy_update" not in out_scoped[0]
     from toas.config import config_from_discovered_paths
+
     config = config_from_discovered_paths(workdir=tmp_path)
     assert {"sed", "awk"}.isdisjoint(config.shell.allowed_commands)
 
@@ -1613,10 +2019,16 @@ def test_shell_reset_rejects_invalid_scope_shape(monkeypatch):
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="usage: /shell reset"):
-        handle_prompt_workspace_commands("shell", ["reset", "--wat", "session"], step_mod=step_mod, context=_ctx())
-    monkeypatch.setattr(step_mod, "parse_shell_grant", lambda _s: (_ for _ in ()).throw(ValueError("bad grant")))
+        handle_prompt_workspace_commands(
+            "shell", ["reset", "--wat", "session"], step_mod=step_mod, context=_ctx()
+        )
+    monkeypatch.setattr(
+        step_mod, "parse_shell_grant", lambda _s: (_ for _ in ()).throw(ValueError("bad grant"))
+    )
     with pytest.raises(ValueError, match="bad grant"):
-        handle_prompt_workspace_commands("shell", ["allow", "??"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "shell", ["allow", "??"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage:"):
         handle_prompt_workspace_commands("shell", ["wat"], step_mod=step_mod, context=_ctx())
 
@@ -1626,7 +2038,10 @@ def test_shell_reset_accepts_explicit_scope(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     out = handle_prompt_workspace_commands(
-        "shell", ["reset", "--scope", "workspace"], step_mod=step_mod, context=_ctx(),
+        "shell",
+        ["reset", "--scope", "workspace"],
+        step_mod=step_mod,
+        context=_ctx(),
     )[0]
     assert "shell grants reset in" in out["content"]
     assert "scope=workspace" in out["content"]
@@ -1641,43 +2056,77 @@ def test_prompt_workspace_pwd_and_cd_usage_and_previous_dir_errors(tmp_path):
     with pytest.raises(ValueError, match="usage: /cd <path>\\|\\-"):
         handle_prompt_workspace_commands("cd", [], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="no previous command cwd"):
-        handle_prompt_workspace_commands("cd", ["-"], step_mod=step_mod, context=_ctx(previous_command_cwd=None))
+        handle_prompt_workspace_commands(
+            "cd", ["-"], step_mod=step_mod, context=_ctx(previous_command_cwd=None)
+        )
     missing = tmp_path / "missing"
     with pytest.raises(ValueError, match="not a directory"):
-        handle_prompt_workspace_commands("cd", [str(missing)], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path)))
-    out_pwd = handle_prompt_workspace_commands("pwd", [], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path)))
+        handle_prompt_workspace_commands(
+            "cd", [str(missing)], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path))
+        )
+    out_pwd = handle_prompt_workspace_commands(
+        "pwd", [], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path))
+    )
     assert f"\n{tmp_path.resolve()}\n" in out_pwd[0]["content"]
     sub = tmp_path / "sub"
     sub.mkdir()
-    out_cd = handle_prompt_workspace_commands("cd", [str(sub)], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path), workspace_mode="unbounded"))
+    out_cd = handle_prompt_workspace_commands(
+        "cd",
+        [str(sub)],
+        step_mod=step_mod,
+        context=_ctx(command_cwd=str(tmp_path), workspace_mode="unbounded"),
+    )
     assert f"\n{sub.resolve()}\n" in out_cd[0]["content"]
 
 
 def test_prompt_workspace_workspace_modes_and_abridge(monkeypatch, tmp_path):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "_render_workspace_commands", lambda mode, roots: f"{mode}:{len(roots)}")
-    monkeypatch.setattr(step_mod, "_compact_result_blocks", lambda transcript, threshold: ("x", [{"index": 1, "chars": 900}]))
+    monkeypatch.setattr(
+        step_mod, "_render_workspace_commands", lambda mode, roots: f"{mode}:{len(roots)}"
+    )
+    monkeypatch.setattr(
+        step_mod,
+        "_compact_result_blocks",
+        lambda transcript, threshold: ("x", [{"index": 1, "chars": 900}]),
+    )
     cwd = tmp_path
     add_dir = tmp_path / "add"
     add_dir.mkdir()
-    out = handle_prompt_workspace_commands("workspace", [], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+    out = handle_prompt_workspace_commands(
+        "workspace", [], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+    )
     _assert_slash_result(out[0], "strict:1")
-    out = handle_prompt_workspace_commands("workspace", ["add", str(add_dir)], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+    out = handle_prompt_workspace_commands(
+        "workspace", ["add", str(add_dir)], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+    )
     assert "workspace_update" in out[0]
-    out = handle_prompt_workspace_commands("workspace", ["mode", "unbounded"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+    out = handle_prompt_workspace_commands(
+        "workspace", ["mode", "unbounded"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+    )
     assert out[0]["workspace_update"]["mode"] == "unbounded"
-    out = handle_prompt_workspace_commands("abridge", ["--dry-run", "--threshold", "10"], step_mod=step_mod, context=_ctx(transcript="t"))
+    out = handle_prompt_workspace_commands(
+        "abridge",
+        ["--dry-run", "--threshold", "10"],
+        step_mod=step_mod,
+        context=_ctx(transcript="t"),
+    )
     assert "abridge dry-run" in out[0]["content"]
 
 
 def test_prompt_workspace_abridge_noop_and_apply_branches(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "_compact_result_blocks", lambda transcript, threshold: (transcript, []))
-    out = handle_prompt_workspace_commands("abridge", ["--dry-run"], step_mod=step_mod, context=_ctx(transcript="t"))
+    monkeypatch.setattr(
+        step_mod, "_compact_result_blocks", lambda transcript, threshold: (transcript, [])
+    )
+    out = handle_prompt_workspace_commands(
+        "abridge", ["--dry-run"], step_mod=step_mod, context=_ctx(transcript="t")
+    )
     assert "no RESULT blocks" in out[0]["content"]
-    out = handle_prompt_workspace_commands("abridge", [], step_mod=step_mod, context=_ctx(transcript="t"))
+    out = handle_prompt_workspace_commands(
+        "abridge", [], step_mod=step_mod, context=_ctx(transcript="t")
+    )
     assert "no RESULT blocks" in out[0]["content"]
 
 
@@ -1685,7 +2134,9 @@ def test_prompt_workspace_compact_guard_and_response_shape_errors():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="mechanical options moved to /abridge"):
-        handle_prompt_workspace_commands("compact", ["--dry-run"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "compact", ["--dry-run"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(RuntimeError, match="LLM generation is unavailable"):
         handle_prompt_workspace_commands("compact", [], step_mod=step_mod, context=_ctx())
 
@@ -1695,7 +2146,11 @@ def test_prompt_workspace_compact_guard_and_response_shape_errors():
         step_mod=step_mod,
         context=_ctx(generate=lambda _working: []),
     )
-    assert out[0]["content"] == "[ERROR] compact: invalid compaction response: expected one assistant message"
+    assert (
+        out[0]["content"]
+        == "[ERROR] compact: invalid compaction response: expected one assistant message"
+    )
+
 
 def test_prompt_workspace_workspace_error_paths(tmp_path):
     import toas.step as step_mod
@@ -1705,21 +2160,37 @@ def test_prompt_workspace_workspace_error_paths(tmp_path):
     rendered_ws = render_workspace_commands("strict", [str(cwd)])
     assert "/workspace mode strict" in rendered_ws
     with pytest.raises(ValueError, match="usage: /pwd"):
-        handle_prompt_workspace_commands("pwd", ["extra"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "pwd", ["extra"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /cd <path>\\|-"):
-        handle_prompt_workspace_commands("cd", ["a", "b"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "cd", ["a", "b"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /workspace add <path>"):
-        handle_prompt_workspace_commands("workspace", ["add"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["add"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="not a directory"):
-        handle_prompt_workspace_commands("workspace", ["add", "missing"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["add", "missing"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /workspace remove <path>"):
-        handle_prompt_workspace_commands("workspace", ["remove"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["remove"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /workspace reset"):
-        handle_prompt_workspace_commands("workspace", ["reset", "extra"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["reset", "extra"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /workspace mode strict\\|unbounded"):
-        handle_prompt_workspace_commands("workspace", ["mode", "weird"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["mode", "weird"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
     with pytest.raises(ValueError, match="usage: /workspace \\[add\\|remove\\|reset\\|mode\\]"):
-        handle_prompt_workspace_commands("workspace", ["wat"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+        handle_prompt_workspace_commands(
+            "workspace", ["wat"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+        )
 
 
 def test_prompt_workspace_workspace_remove_empty_and_reset_paths(tmp_path):
@@ -1735,7 +2206,9 @@ def test_prompt_workspace_workspace_remove_empty_and_reset_paths(tmp_path):
         context=_ctx(command_cwd=str(cwd), workspace_roots=[str(other.resolve())]),
     )
     assert out[0]["workspace_update"]["roots"]
-    out = handle_prompt_workspace_commands("workspace", ["reset"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd)))
+    out = handle_prompt_workspace_commands(
+        "workspace", ["reset"], step_mod=step_mod, context=_ctx(command_cwd=str(cwd))
+    )
     assert out[0]["workspace_update"]["mode"] == "strict"
 
 
@@ -1744,20 +2217,32 @@ def test_prompt_workspace_session_show_slot_name_path():
 
     out = handle_prompt_workspace_commands("session", ["show"], step_mod=step_mod, context=_ctx())
     assert "session transcript path: .toas/session.md" in out[0]["content"]
-    out = handle_prompt_workspace_commands("session", ["slot", "2"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "session", ["slot", "2"], step_mod=step_mod, context=_ctx()
+    )
     assert out[0]["config_update"]["session"]["transcript_path"] == ".toas/session2.md"
-    out = handle_prompt_workspace_commands("session", ["name", "triage-1"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "session", ["name", "triage-1"], step_mod=step_mod, context=_ctx()
+    )
     assert out[0]["config_update"]["session"]["transcript_path"] == ".toas/session-triage-1.md"
-    out = handle_prompt_workspace_commands("session", ["path", ".toas/custom.md"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "session", ["path", ".toas/custom.md"], step_mod=step_mod, context=_ctx()
+    )
     assert out[0]["config_update"]["session"]["transcript_path"] == ".toas/custom.md"
     with pytest.raises(ValueError, match="usage: /session"):
         handle_prompt_workspace_commands("session", ["slot"], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="integer >= 1"):
-        handle_prompt_workspace_commands("session", ["slot", "0"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "session", ["slot", "0"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="name must match"):
-        handle_prompt_workspace_commands("session", ["name", "bad/name"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "session", ["name", "bad/name"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="path must be non-empty"):
-        handle_prompt_workspace_commands("session", ["path", "   "], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "session", ["path", "   "], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /session"):
         handle_prompt_workspace_commands("session", ["wat"], step_mod=step_mod, context=_ctx())
 
@@ -1766,9 +2251,13 @@ def test_prompt_workspace_session_additional_error_paths():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="usage: /session"):
-        handle_prompt_workspace_commands("session", ["show", "extra"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "session", ["show", "extra"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="slot must be integer >= 1"):
-        handle_prompt_workspace_commands("session", ["slot", "nope"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "session", ["slot", "nope"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /session"):
         handle_prompt_workspace_commands("session", ["name"], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="usage: /session"):
@@ -1780,13 +2269,31 @@ def test_prompt_workspace_coordination_declare_and_show():
 
     out = handle_prompt_workspace_commands(
         "coordination",
-        ["declare", "repair", "verify", "docs", "reached_barrier", "green", "--evidence", "report.md", "--evidence", "session.md#verify", "--cohort", "clean"],
+        [
+            "declare",
+            "repair",
+            "verify",
+            "docs",
+            "reached_barrier",
+            "green",
+            "--evidence",
+            "report.md",
+            "--evidence",
+            "session.md#verify",
+            "--cohort",
+            "clean",
+        ],
         step_mod=step_mod,
         context=_ctx(),
     )
     update = out[0]["coordination_state_update"]
     assert update["status"] == "reached_barrier"
-    shown = handle_prompt_workspace_commands("coordination", ["show"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": update}]))
+    shown = handle_prompt_workspace_commands(
+        "coordination",
+        ["show"],
+        step_mod=step_mod,
+        context=_ctx(events=[{"kind": "coordination_state", "payload": update}]),
+    )
     assert (
         "repair/verify docs [reached_barrier] cohort=clean: green\n  evidence: report.md\n  evidence: session.md#verify"
         in shown[0]["content"]
@@ -1797,24 +2304,86 @@ def test_prompt_workspace_coordination_rejects_missing_status_evidence():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="usage: /coordination"):
-        handle_prompt_workspace_commands("coordination", ["declare", "repair", "verify", "docs", "blocked", "wait"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "coordination",
+            ["declare", "repair", "verify", "docs", "blocked", "wait"],
+            step_mod=step_mod,
+            context=_ctx(),
+        )
 
 
 def test_prompt_workspace_coordination_flags_filters_and_supersedes():
     import toas.step as step_mod
 
-    first = {"id": "cs-1", "procedure_id": "repair", "step_id": "verify", "subject_surface_id": "docs", "status": "in_progress", "summary": "checking"}
+    first = {
+        "id": "cs-1",
+        "procedure_id": "repair",
+        "step_id": "verify",
+        "subject_surface_id": "docs",
+        "status": "in_progress",
+        "summary": "checking",
+    }
     context = _ctx(events=[{"kind": "coordination_state", "payload": first}])
-    second = handle_prompt_workspace_commands("coordination", ["declare", "repair", "verify", "docs", "blocked", "waiting", "--needs", "fixture", "--blocked-by", "owner"], step_mod=step_mod, context=context)[0]["coordination_state_update"]
+    second = handle_prompt_workspace_commands(
+        "coordination",
+        [
+            "declare",
+            "repair",
+            "verify",
+            "docs",
+            "blocked",
+            "waiting",
+            "--needs",
+            "fixture",
+            "--blocked-by",
+            "owner",
+        ],
+        step_mod=step_mod,
+        context=context,
+    )[0]["coordination_state_update"]
     assert second["supersedes"] == "cs-1"
-    off_track = handle_prompt_workspace_commands("coordination", ["declare", "repair", "verify", "api", "off_track", "broken", "--exception", "mismatch"], step_mod=step_mod, context=_ctx())[0]["coordination_state_update"]
-    shown = handle_prompt_workspace_commands("coordination", ["show", "repair"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": second}, {"kind": "coordination_state", "payload": off_track}]))
-    assert "repair/verify docs [blocked] exception: waiting\n  needs: fixture\n  blocked by: owner" in shown[0]["content"]
+    off_track = handle_prompt_workspace_commands(
+        "coordination",
+        ["declare", "repair", "verify", "api", "off_track", "broken", "--exception", "mismatch"],
+        step_mod=step_mod,
+        context=_ctx(),
+    )[0]["coordination_state_update"]
+    shown = handle_prompt_workspace_commands(
+        "coordination",
+        ["show", "repair"],
+        step_mod=step_mod,
+        context=_ctx(
+            events=[
+                {"kind": "coordination_state", "payload": second},
+                {"kind": "coordination_state", "payload": off_track},
+            ]
+        ),
+    )
+    assert (
+        "repair/verify docs [blocked] exception: waiting\n  needs: fixture\n  blocked by: owner"
+        in shown[0]["content"]
+    )
     assert "repair/verify api [off_track] exception: broken" in shown[0]["content"]
-    assert "coordination: (none)" in handle_prompt_workspace_commands("coordination", ["show", "other"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": second}]))[0]["content"]
-    for args in (["show", "p", "extra"], ["declare"], ["declare", " ", "s", "x", "in_progress", "ok"], ["declare", "p", "s", "x", "in_progress", "ok", "--wat", "x"], ["declare", "p", "s", "x", "in_progress", "ok", "--cohort", ""]):
+    assert (
+        "coordination: (none)"
+        in handle_prompt_workspace_commands(
+            "coordination",
+            ["show", "other"],
+            step_mod=step_mod,
+            context=_ctx(events=[{"kind": "coordination_state", "payload": second}]),
+        )[0]["content"]
+    )
+    for args in (
+        ["show", "p", "extra"],
+        ["declare"],
+        ["declare", " ", "s", "x", "in_progress", "ok"],
+        ["declare", "p", "s", "x", "in_progress", "ok", "--wat", "x"],
+        ["declare", "p", "s", "x", "in_progress", "ok", "--cohort", ""],
+    ):
         with pytest.raises(ValueError, match="usage: /coordination"):
-            handle_prompt_workspace_commands("coordination", args, step_mod=step_mod, context=_ctx())
+            handle_prompt_workspace_commands(
+                "coordination", args, step_mod=step_mod, context=_ctx()
+            )
 
 
 def test_prompt_workspace_lens_list_set_remove_reset():
@@ -1842,19 +2411,28 @@ def test_prompt_workspace_lens_list_set_remove_reset():
         "lens",
         ["set", "goal", "ship-next-slice", "n3,n4", "handoff"],
         step_mod=step_mod,
-        context=_ctx(events=[{"id": "n3", "role": "user", "content": "a", "metadata": {}}, {"id": "n4", "role": "assistant", "content": "b", "metadata": {}}]),
+        context=_ctx(
+            events=[
+                {"id": "n3", "role": "user", "content": "a", "metadata": {}},
+                {"id": "n4", "role": "assistant", "content": "b", "metadata": {}},
+            ]
+        ),
     )
     assert out[0]["lens_update"]["action"] == "set"
     assert out[0]["lens_update"]["source_pointers"] == ["n3", "n4"]
 
-    out = handle_prompt_workspace_commands("lens", ["remove", "goal"], step_mod=step_mod, context=_ctx())
+    out = handle_prompt_workspace_commands(
+        "lens", ["remove", "goal"], step_mod=step_mod, context=_ctx()
+    )
     assert out[0]["lens_update"] == {"action": "remove", "title": "goal"}
 
     out = handle_prompt_workspace_commands("lens", ["reset"], step_mod=step_mod, context=_ctx())
     assert out[0]["lens_update"] == {"action": "reset"}
 
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "only-title"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "only-title"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_lens_set_supports_flag_form_and_multiline_fence():
@@ -1864,7 +2442,12 @@ def test_prompt_workspace_lens_set_supports_flag_form_and_multiline_fence():
         "lens",
         ["set", "--title", "goal", "--source", "n3,n4", "--distillation", "ship-next"],
         step_mod=step_mod,
-        context=_ctx(events=[{"id": "n3", "role": "user", "content": "a", "metadata": {}}, {"id": "n4", "role": "assistant", "content": "b", "metadata": {}}]),
+        context=_ctx(
+            events=[
+                {"id": "n3", "role": "user", "content": "a", "metadata": {}},
+                {"id": "n4", "role": "assistant", "content": "b", "metadata": {}},
+            ]
+        ),
     )
     assert out[0]["lens_update"]["title"] == "goal"
     assert out[0]["lens_update"]["distillation"] == "ship-next"
@@ -1888,7 +2471,9 @@ def test_prompt_workspace_lens_set_supports_flag_form_and_multiline_fence():
     assert out[0]["lens_update"]["source_pointers"] == ["n9"]
     assert out[0]["lens_update"]["use_when"] == "planning"
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "--title", "x", "--bad"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "--title", "x", "--bad"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_lens_set_validates_source_ids_and_duplicate_title_note():
@@ -1930,13 +2515,21 @@ def test_prompt_workspace_lens_set_flag_value_usage_errors():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "--title"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "--title"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "--distillation"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "--distillation"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "--source"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "--source"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "--use-when"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "--use-when"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_lens_set_requires_title_distillation_and_sources():
@@ -1952,14 +2545,18 @@ def test_prompt_workspace_lens_set_requires_title_distillation_and_sources():
         )
     # title/distillation required in positional path
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["set", "goal", "", "n1"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["set", "goal", "", "n1"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_lens_doctor_usage_and_unknown_subcommand():
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["doctor", "extra"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["doctor", "extra"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
         handle_prompt_workspace_commands("lens", ["wat"], step_mod=step_mod, context=_ctx())
 
@@ -1970,22 +2567,31 @@ def test_prompt_workspace_lens_remove_and_reset_usage_errors():
     with pytest.raises(ValueError, match="usage: /lens"):
         handle_prompt_workspace_commands("lens", ["remove"], step_mod=step_mod, context=_ctx())
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["remove", "   "], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["remove", "   "], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["reset", "extra"], step_mod=step_mod, context=_ctx())
+        handle_prompt_workspace_commands(
+            "lens", ["reset", "extra"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_prompt_workspace_lens_list_empty_and_distillation_fallback_to_blank():
     import toas.step as step_mod
 
-    out = handle_prompt_workspace_commands("lens", ["list"], step_mod=step_mod, context=_ctx(events=[]))
+    out = handle_prompt_workspace_commands(
+        "lens", ["list"], step_mod=step_mod, context=_ctx(events=[])
+    )
     assert "lens artifacts: (none)" in out[0]["content"]
     with pytest.raises(ValueError, match="usage: /lens"):
         handle_prompt_workspace_commands(
             "lens",
             ["set", "--title", "goal", "--source", "n1"],
             step_mod=step_mod,
-            context=_ctx(events=[{"id": "n1", "role": "user", "content": "u", "metadata": {}}], working=[{"role": "assistant", "content": "no fence"}]),
+            context=_ctx(
+                events=[{"id": "n1", "role": "user", "content": "u", "metadata": {}}],
+                working=[{"role": "assistant", "content": "no fence"}],
+            ),
         )
 
 
@@ -2038,7 +2644,9 @@ def test_prompt_workspace_lens_packet_shows_summary_and_quality():
         ],
         working=[{"role": "user", "content": "goal line"}],
     )
-    out = handle_prompt_workspace_commands("lens", ["packet"], step_mod=step_mod, context=bad_context)
+    out = handle_prompt_workspace_commands(
+        "lens", ["packet"], step_mod=step_mod, context=bad_context
+    )
     assert "- quality: fail (staleness)" in out[0]["content"]
     assert "n-missing" in out[0]["content"]
 
@@ -2062,7 +2670,9 @@ def test_prompt_workspace_lens_packet_folded_and_expand_modes():
         ],
         working=[{"id": "n1", "role": "user", "content": "goal line"}],
     )
-    folded = handle_prompt_workspace_commands("lens", ["packet", "--folded"], step_mod=step_mod, context=context)
+    folded = handle_prompt_workspace_commands(
+        "lens", ["packet", "--folded"], step_mod=step_mod, context=context
+    )
     folded_content = folded[0]["content"]
     assert folded_content.startswith("lens folded outline:")
     assert "[hidden_refs=2]" in folded_content
@@ -2096,13 +2706,19 @@ def test_prompt_workspace_lens_packet_folded_usage_errors():
         working=[{"id": "n1", "role": "user", "content": "goal line"}],
     )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["packet", "--expand"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "lens", ["packet", "--expand"], step_mod=step_mod, context=context
+        )
 
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["packet", "--nope"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "lens", ["packet", "--nope"], step_mod=step_mod, context=context
+        )
 
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["packet", "--mode", "bad"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "lens", ["packet", "--mode", "bad"], step_mod=step_mod, context=context
+        )
 
 
 def test_prompt_workspace_lens_packet_more_usage_errors():
@@ -2110,9 +2726,13 @@ def test_prompt_workspace_lens_packet_more_usage_errors():
 
     context = _ctx()
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["packet", "--mode"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "lens", ["packet", "--mode"], step_mod=step_mod, context=context
+        )
     with pytest.raises(ValueError, match="usage: /lens"):
-        handle_prompt_workspace_commands("lens", ["packet", "--expand"], step_mod=step_mod, context=context)
+        handle_prompt_workspace_commands(
+            "lens", ["packet", "--expand"], step_mod=step_mod, context=context
+        )
 
 
 def test_parse_lens_packet_args_modes_and_auto_fold():
@@ -2155,7 +2775,10 @@ def test_lens_set_helper_frontier_and_source_validation():
 
 def test_lens_set_parser_helpers():
     usage = "usage: /lens ..."
-    assert _extract_lens_fenced_distillation("x\n```text\nline one\nline two\n```\ny") == "line one\nline two"
+    assert (
+        _extract_lens_fenced_distillation("x\n```text\nline one\nline two\n```\ny")
+        == "line one\nline two"
+    )
     assert _extract_lens_fenced_distillation("no fence") is None
     assert _parse_lens_source_ids("n1, n2,,n3") == ["n1", "n2", "n3"]
 
@@ -2171,7 +2794,12 @@ def test_lens_set_parser_helpers():
         frontier_content="```lens\nfrom fence\n```",
         usage=usage,
     )
-    assert (title, distillation, source_ids, use_when) == ("summary", "from fence", ["n9"], "planning")
+    assert (title, distillation, source_ids, use_when) == (
+        "summary",
+        "from fence",
+        ["n9"],
+        "planning",
+    )
 
     with pytest.raises(ValueError, match="usage: /lens"):
         _parse_lens_set_args(["--title"], frontier_content="", usage=usage)
@@ -2180,7 +2808,10 @@ def test_lens_set_parser_helpers():
 def test_prompt_workspace_lens_doctor_reports_recovery_commands():
     import toas.step as step_mod
 
-    good = _ctx(events=[{"id": "n1", "role": "user", "content": "x", "metadata": {}}], working=[{"role": "user", "content": "goal"}])
+    good = _ctx(
+        events=[{"id": "n1", "role": "user", "content": "x", "metadata": {}}],
+        working=[{"role": "user", "content": "goal"}],
+    )
     out = handle_prompt_workspace_commands("lens", ["doctor"], step_mod=step_mod, context=good)
     _assert_slash_result(out[0], "lens doctor: no quality-gate issues detected")
 
@@ -2226,15 +2857,27 @@ def test_extract_handler_errors_and_adopt(monkeypatch):
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="no prior assistant message"):
-        handle_extract_replay_commands("extract", [], step_mod=step_mod, context=_ctx(working=[{"role": "user", "content": "x"}]))
+        handle_extract_replay_commands(
+            "extract",
+            [],
+            step_mod=step_mod,
+            context=_ctx(working=[{"role": "user", "content": "x"}]),
+        )
 
-    monkeypatch.setattr(step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([], ["1. bad"]))
+    monkeypatch.setattr(
+        step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([], ["1. bad"])
+    )
     with pytest.raises(ValueError, match="skipped callable-looking blocks"):
         handle_extract_replay_commands(
             "extract",
             [],
             step_mod=step_mod,
-            context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]),
+            context=_ctx(
+                working=[
+                    {"role": "assistant", "content": "a"},
+                    {"role": "user", "content": "/extract"},
+                ]
+            ),
         )
 
     monkeypatch.setattr(
@@ -2246,7 +2889,12 @@ def test_extract_handler_errors_and_adopt(monkeypatch):
         "extract",
         ["1"],
         step_mod=step_mod,
-        context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract 1"}]),
+        context=_ctx(
+            working=[
+                {"role": "assistant", "content": "a"},
+                {"role": "user", "content": "/extract 1"},
+            ]
+        ),
     )
     assert out[0]["role"] == "user"
     with pytest.raises(ValueError, match="index out of range"):
@@ -2254,31 +2902,49 @@ def test_extract_handler_errors_and_adopt(monkeypatch):
             "extract",
             ["9"],
             step_mod=step_mod,
-            context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract 9"}]),
+            context=_ctx(
+                working=[
+                    {"role": "assistant", "content": "a"},
+                    {"role": "user", "content": "/extract 9"},
+                ]
+            ),
         )
 
 
 def test_replay_errors_and_force_path(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False)
+    )
     monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: ("echo hi", False))
     monkeypatch.setattr(step_mod, "shlex", shlex)
     monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
 
-    working = [{"role": "assistant", "content": "$ echo hi"}, {"role": "user", "content": "/replay"}]
+    working = [
+        {"role": "assistant", "content": "$ echo hi"},
+        {"role": "user", "content": "/replay"},
+    ]
     out = handle_extract_replay_commands(
         "replay",
         ["--index", "1", "--force"],
         step_mod=step_mod,
-        context=_ctx(working=working, already_executed_indices={1}, execute=lambda _w, _p: [{"role": "result", "content": "ok"}]),
+        context=_ctx(
+            working=working,
+            already_executed_indices={1},
+            execute=lambda _w, _p: [{"role": "result", "content": "ok"}],
+        ),
     )
     assert out[0]["replay_execution"]["target_message_index"] == 1
 
     with pytest.raises(ValueError, match="usage: /replay"):
-        handle_extract_replay_commands("replay", ["--index"], step_mod=step_mod, context=_ctx(working=working))
+        handle_extract_replay_commands(
+            "replay", ["--index"], step_mod=step_mod, context=_ctx(working=working)
+        )
     with pytest.raises(ValueError, match="index out of range"):
-        handle_extract_replay_commands("replay", ["--index", "9"], step_mod=step_mod, context=_ctx(working=working))
+        handle_extract_replay_commands(
+            "replay", ["--index", "9"], step_mod=step_mod, context=_ctx(working=working)
+        )
 
 
 def test_extract_replay_helper_parsers():
@@ -2327,13 +2993,12 @@ def test_yaml_literal_salvage_helpers_reject_non_callable_sources_and_repair_mul
     assert _validated_plan_from_yaml("- tool_name: unknown\n  args: {}\n") is None
 
     assert _repair_unindented_yaml_literal("search_block: |\nnext: [\n") is None
-    assert _repair_unindented_yaml_literal(
-        "- tool_name: replace_block\n"
-        "  args:\n"
-        "    search_block: |\n"
-        "      old\n"
-        "    broken: [\n"
-    ) is None
+    assert (
+        _repair_unindented_yaml_literal(
+            "- tool_name: replace_block\n  args:\n    search_block: |\n      old\n    broken: [\n"
+        )
+        is None
+    )
     repaired = _repair_unindented_yaml_literal(
         "- tool_name: replace_block\n"
         "  args:\n"
@@ -2353,15 +3018,18 @@ def test_yaml_literal_salvage_helpers_reject_non_callable_sources_and_repair_mul
         "      new\n",
         ("search_block", "replacement_block"),
     )
-    assert _repair_unindented_yaml_literal(
-        "- tool_name: replace_block\n"
-        "  args:\n"
-        "    path: note.txt\n"
-        "    search_block: |\n"
-        "old\n"
-        "    text: |\n"
-        "unindented unsupported literal\n"
-    ) is None
+    assert (
+        _repair_unindented_yaml_literal(
+            "- tool_name: replace_block\n"
+            "  args:\n"
+            "    path: note.txt\n"
+            "    search_block: |\n"
+            "old\n"
+            "    text: |\n"
+            "unindented unsupported literal\n"
+        )
+        is None
+    )
 
 
 def test_coalescing_helper_ends_a_run_at_a_non_single_operation_fence():
@@ -2399,7 +3067,9 @@ def test_coalescing_helper_ends_a_run_at_a_non_single_operation_fence():
 
 
 def test_queue_parser_defaults_and_variants():
-    context = _ctx(events=[{"kind": "execution_queue", "payload": {"id": "q7", "status": "blocked"}}])
+    context = _ctx(
+        events=[{"kind": "execution_queue", "payload": {"id": "q7", "status": "blocked"}}]
+    )
     assert _parse_queue_args([], context=context) == ("approve", "q7")
     assert _parse_queue_args(["resume"], context=context) == ("resume", "q7")
     assert _parse_queue_args(["q7"], context=context) == ("approve", "q7")
@@ -2441,60 +3111,129 @@ def test_config_show_sources_and_secret_usage(monkeypatch):
     import toas.step as step_mod
 
     monkeypatch.setattr(step_mod, "flatten_config", lambda _c: {"llm.model": "x"})
-    out = handle_config_help_commands("config", ["show", "--sources"], step_mod=step_mod, context=_ctx(config_sources={"llm.model": "env"}))
+    out = handle_config_help_commands(
+        "config",
+        ["show", "--sources"],
+        step_mod=step_mod,
+        context=_ctx(config_sources={"llm.model": "env"}),
+    )
     assert "[source=env]" in out[0]["content"]
     with pytest.raises(ValueError, match="usage: /config secret"):
-        handle_config_help_commands("config", ["secret", "set", "llm_api_key"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["secret", "set", "llm_api_key"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_config_set_unset_restore_load_save_backend(monkeypatch, tmp_path):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "valid_config_keys", lambda: ["llm.model", "generation.thinking_mode", "generation.transport_mode"])
+    monkeypatch.setattr(
+        step_mod,
+        "valid_config_keys",
+        lambda: ["llm.model", "generation.thinking_mode", "generation.transport_mode"],
+    )
     monkeypatch.setattr(step_mod, "apply_dotted_override", lambda _c, _k, _v: OperatorConfig())
     monkeypatch.setattr(step_mod, "config_value_choices", lambda _k: ("enabled", "disabled"))
-    monkeypatch.setattr(step_mod, "flatten_config", lambda _c: {"llm.model": "m", "generation.thinking_mode": "disabled"})
+    monkeypatch.setattr(
+        step_mod,
+        "flatten_config",
+        lambda _c: {"llm.model": "m", "generation.thinking_mode": "disabled"},
+    )
     monkeypatch.setattr(step_mod, "load_file_config", lambda _p: {"llm": {"model": "m"}})
-    monkeypatch.setattr(step_mod.Settings, "from_env", classmethod(lambda cls: type("S", (), {"llm_base_url": "u", "llm_model": "m"})()))
+    monkeypatch.setattr(
+        step_mod.Settings,
+        "from_env",
+        classmethod(lambda cls: type("S", (), {"llm_base_url": "u", "llm_model": "m"})()),
+    )
     cfg = OperatorConfig()
 
-    out = handle_config_help_commands("config", ["set", "llm.model", "q"], step_mod=step_mod, context=_ctx(config=cfg))
-    assert out[0]["policy_update"] == {"key": "llm.model", "scope": "session", "action": "set", "value": "m"}
-    out = handle_config_help_commands("config", ["values", "generation.thinking_mode"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_config_help_commands(
+        "config", ["set", "llm.model", "q"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
+    assert out[0]["policy_update"] == {
+        "key": "llm.model",
+        "scope": "session",
+        "action": "set",
+        "value": "m",
+    }
+    out = handle_config_help_commands(
+        "config",
+        ["values", "generation.thinking_mode"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
+    )
     assert "allowed values" in out[0]["content"]
-    out = handle_config_help_commands("config", ["unset", "llm.model"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_config_help_commands(
+        "config", ["unset", "llm.model"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert out[0]["policy_update"] == {"key": "llm.model", "scope": "session", "action": "unset"}
-    out = handle_config_help_commands("config", ["restore"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_config_help_commands(
+        "config", ["restore"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert out[0]["policy_update"] == {"key": "*", "scope": "session", "action": "restore"}
 
     cfg_path = tmp_path / "toas.toml"
     cfg_path.write_text("x=1", encoding="utf-8")
-    out = handle_config_help_commands("config", ["load", str(cfg_path)], step_mod=step_mod, context=_ctx(config=cfg, command_cwd=str(tmp_path)))
+    out = handle_config_help_commands(
+        "config",
+        ["load", str(cfg_path)],
+        step_mod=step_mod,
+        context=_ctx(config=cfg, command_cwd=str(tmp_path)),
+    )
     assert out[0]["config_update"]
-    out = handle_config_help_commands("config", ["save", "out.toml"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_config_help_commands(
+        "config", ["save", "out.toml"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert out[0]["config_save"]["path"] == "out.toml"
 
-    out = handle_config_help_commands("config", ["endpoint", "add", "b1", "http://x"], step_mod=step_mod, context=_ctx(config=cfg))
+    out = handle_config_help_commands(
+        "config", ["endpoint", "add", "b1", "http://x"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["__op__"] == "replace"
-    cfg_with_backend = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
-    out = handle_config_help_commands("config", ["endpoint", "set", "b1.default_model", "m2"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+    cfg_with_backend = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
+    out = handle_config_help_commands(
+        "config",
+        ["endpoint", "set", "b1.default_model", "m2"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg_with_backend),
+    )
     assert "updated endpoint" in out[0]["content"]
-    out = handle_config_help_commands("config", ["endpoint", "capture", "b2"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+    out = handle_config_help_commands(
+        "config",
+        ["endpoint", "capture", "b2"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg_with_backend),
+    )
     assert "captured endpoint b2" in out[0]["content"]
 
 
 def test_config_target_authoring_lists_and_emits_structured_updates():
     import toas.step as step_mod
 
-    empty = handle_config_help_commands("config", ["target", "list"], step_mod=step_mod, context=_ctx())
+    empty = handle_config_help_commands(
+        "config", ["target", "list"], step_mod=step_mod, context=_ctx()
+    )
     assert empty[0]["content"] == "no configured model targets"
 
     cfg = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local"),)))
-    listed = handle_config_help_commands("config", ["target", "list"], step_mod=step_mod, context=_ctx(config=cfg))
+    listed = handle_config_help_commands(
+        "config", ["target", "list"], step_mod=step_mod, context=_ctx(config=cfg)
+    )
     assert "local: endpoint=(default), model=(inferred)" in listed[0]["content"]
 
     added = handle_config_help_commands(
-        "config", ["target", "add", "remote", "openai", "gpt-5.6-sol"], step_mod=step_mod, context=_ctx(config=OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="openai", base_url="http://openai"),))))
+        "config",
+        ["target", "add", "remote", "openai", "gpt-5.6-sol"],
+        step_mod=step_mod,
+        context=_ctx(
+            config=OperatorConfig(
+                llm=LLMPolicy(
+                    endpoints=(EndpointCatalogEntry(id="openai", base_url="http://openai"),)
+                )
+            )
+        ),
     )[0]
     assert added["config_update"] == {
         "llm": {"targets": {"remote": {"endpoint": "openai", "model": "gpt-5.6-sol"}}}
@@ -2502,7 +3241,13 @@ def test_config_target_authoring_lists_and_emits_structured_updates():
 
     endpoint_cfg = OperatorConfig(
         llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(id="local", base_url="http://localhost", models=("qwen3.6", "llama/3", "qwen3.6")),),
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="local",
+                    base_url="http://localhost",
+                    models=("qwen3.6", "llama/3", "qwen3.6"),
+                ),
+            ),
             targets=(TargetCatalogEntry(id="local-qwen3.6", endpoint="local", model="qwen3.6"),),
         )
     )
@@ -2513,32 +3258,47 @@ def test_config_target_authoring_lists_and_emits_structured_updates():
         context=_ctx(config=OperatorConfig(llm=LLMPolicy(endpoints=endpoint_cfg.llm.endpoints))),
     )[0]
     assert derived_new["config_update"] == {
-            "llm": {"targets": {"local-model": {"endpoint": "local", "model": "new/model"}}}
+        "llm": {"targets": {"local-model": {"endpoint": "local", "model": "new/model"}}}
     }
     with pytest.raises(ValueError, match="already exists: local-qwen3.6"):
         handle_config_help_commands(
-            "config", ["target", "add", "local", "qwen3.6"], step_mod=step_mod, context=_ctx(config=endpoint_cfg)
+            "config",
+            ["target", "add", "local", "qwen3.6"],
+            step_mod=step_mod,
+            context=_ctx(config=endpoint_cfg),
         )
     with pytest.raises(ValueError, match="already exists: local"):
         handle_config_help_commands(
-            "config", ["target", "add", "local", "openai", "qwen3.6"], step_mod=step_mod, context=_ctx(config=cfg)
+            "config",
+            ["target", "add", "local", "openai", "qwen3.6"],
+            step_mod=step_mod,
+            context=_ctx(config=cfg),
         )
     with pytest.raises(ValueError, match="unknown endpoint: unknown_ep"):
         handle_config_help_commands(
-            "config", ["target", "add", "newtarget", "unknown_ep", "m1"], step_mod=step_mod, context=_ctx(config=cfg)
+            "config",
+            ["target", "add", "newtarget", "unknown_ep", "m1"],
+            step_mod=step_mod,
+            context=_ctx(config=cfg),
         )
     preview = handle_config_help_commands(
-        "config", ["target", "add", "--all-known", "local", "--preview"], step_mod=step_mod, context=_ctx(config=endpoint_cfg)
+        "config",
+        ["target", "add", "--all-known", "local", "--preview"],
+        step_mod=step_mod,
+        context=_ctx(config=endpoint_cfg),
     )[0]
     assert "planned model targets for endpoint local" in preview["content"]
     assert "local-3" in preview["content"]
     assert "config_update" not in preview
 
     bulk = handle_config_help_commands(
-        "config", ["target", "add", "--all-known", "local"], step_mod=step_mod, context=_ctx(config=endpoint_cfg)
+        "config",
+        ["target", "add", "--all-known", "local"],
+        step_mod=step_mod,
+        context=_ctx(config=endpoint_cfg),
     )[0]
     assert bulk["config_update"] == {
-            "llm": {"targets": {"local-3": {"endpoint": "local", "model": "llama/3"}}}
+        "llm": {"targets": {"local-3": {"endpoint": "local", "model": "llama/3"}}}
     }
     no_new = handle_config_help_commands(
         "config",
@@ -2548,7 +3308,8 @@ def test_config_target_authoring_lists_and_emits_structured_updates():
             config=OperatorConfig(
                 llm=LLMPolicy(
                     endpoints=endpoint_cfg.llm.endpoints,
-                        targets=endpoint_cfg.llm.targets + (TargetCatalogEntry(id="local-3", endpoint="local", model="llama/3"),),
+                    targets=endpoint_cfg.llm.targets
+                    + (TargetCatalogEntry(id="local-3", endpoint="local", model="llama/3"),),
                 )
             )
         ),
@@ -2556,42 +3317,78 @@ def test_config_target_authoring_lists_and_emits_structured_updates():
     assert "(no new targets)" in no_new["content"]
 
     with pytest.raises(ValueError, match="unknown endpoint: missing"):
-        handle_config_help_commands("config", ["target", "add", "missing", "model"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["target", "add", "missing", "model"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="unknown endpoint: missing"):
-        handle_config_help_commands("config", ["target", "add", "--all-known", "missing"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["target", "add", "--all-known", "missing"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /config target add ENDPOINT MODEL"):
-        handle_config_help_commands("config", ["target", "add", " ", "model"], step_mod=step_mod, context=_ctx())
-    punctuation_cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="...", base_url="http://x"),)))
+        handle_config_help_commands(
+            "config", ["target", "add", " ", "model"], step_mod=step_mod, context=_ctx()
+        )
+    punctuation_cfg = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="...", base_url="http://x"),))
+    )
     with pytest.raises(ValueError, match="usage: /config target add ENDPOINT MODEL"):
-        handle_config_help_commands("config", ["target", "add", "...", "..."], step_mod=step_mod, context=_ctx(config=punctuation_cfg))
+        handle_config_help_commands(
+            "config",
+            ["target", "add", "...", "..."],
+            step_mod=step_mod,
+            context=_ctx(config=punctuation_cfg),
+        )
     empty_catalog = handle_config_help_commands(
         "config",
         ["target", "add", "--all-known", "empty"],
         step_mod=step_mod,
-        context=_ctx(config=OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="empty", base_url="http://x"),)))),
+        context=_ctx(
+            config=OperatorConfig(
+                llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="empty", base_url="http://x"),))
+            )
+        ),
     )[0]
     assert "no known models" in empty_catalog["content"]
 
     updated = handle_config_help_commands(
-        "config", ["target", "set", "local", "generation.max_retries", "2"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["target", "set", "local", "generation.max_retries", "2"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
-    assert updated["config_update"] == {"llm": {"targets": {"local": {"generation": {"max_retries": 2}}}}}
+    assert updated["config_update"] == {
+        "llm": {"targets": {"local": {"generation": {"max_retries": 2}}}}
+    }
 
     tagged = handle_config_help_commands(
-        "config", ["target", "set", "local", "tags", "local, high"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["target", "set", "local", "tags", "local, high"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
     assert tagged["config_update"] == {"llm": {"targets": {"local": {"tags": ["local", "high"]}}}}
 
     endpoint = handle_config_help_commands(
-        "config", ["target", "set", "local", "endpoint", "local"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["target", "set", "local", "endpoint", "local"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
     assert endpoint["config_update"] == {"llm": {"targets": {"local": {"endpoint": "local"}}}}
     delay = handle_config_help_commands(
-        "config", ["target", "set", "local", "generation.retry_delay_s", "0.25"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["target", "set", "local", "generation.retry_delay_s", "0.25"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
-    assert delay["config_update"] == {"llm": {"targets": {"local": {"generation": {"retry_delay_s": 0.25}}}}}
+    assert delay["config_update"] == {
+        "llm": {"targets": {"local": {"generation": {"retry_delay_s": 0.25}}}}
+    }
     avoid = handle_config_help_commands(
-        "config", ["target", "set", "local", "generation.avoid_terms", "foo, bar"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["target", "set", "local", "generation.avoid_terms", "foo, bar"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
     assert avoid["config_update"] == {
         "llm": {"targets": {"local": {"generation": {"avoid_terms": ["foo", "bar"]}}}}
@@ -2607,7 +3404,10 @@ def test_config_endpoint_authoring_uses_endpoint_vocabulary_over_compat_storage(
     import toas.step as step_mod
 
     added = handle_config_help_commands(
-        "config", ["endpoint", "add", "local", "http://localhost:8080/v1"], step_mod=step_mod, context=_ctx()
+        "config",
+        ["endpoint", "add", "local", "http://localhost:8080/v1"],
+        step_mod=step_mod,
+        context=_ctx(),
     )[0]
     assert added["content"] == (
         "added endpoint local\n"
@@ -2617,13 +3417,22 @@ def test_config_endpoint_authoring_uses_endpoint_vocabulary_over_compat_storage(
     )
     assert added["config_update"]["llm"]["endpoints"]["local"]["base_url"]
 
-    cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://localhost:8080/v1"),)))
-    listed = handle_config_help_commands("config", ["endpoint", "list"], step_mod=step_mod, context=_ctx(config=cfg))[0]
+    cfg = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(EndpointCatalogEntry(id="local", base_url="http://localhost:8080/v1"),)
+        )
+    )
+    listed = handle_config_help_commands(
+        "config", ["endpoint", "list"], step_mod=step_mod, context=_ctx(config=cfg)
+    )[0]
     assert "configured endpoints:" in listed["content"]
     assert "local: http://localhost:8080/v1" in listed["content"]
 
     updated = handle_config_help_commands(
-        "config", ["endpoint", "set", "local.default_model", "qwen3.6"], step_mod=step_mod, context=_ctx(config=cfg)
+        "config",
+        ["endpoint", "set", "local.default_model", "qwen3.6"],
+        step_mod=step_mod,
+        context=_ctx(config=cfg),
     )[0]
     assert updated["content"] == "updated endpoint local.default_model"
     assert updated["config_update"]["llm"]["endpoints"]["local"]["default_model"] == "qwen3.6"
@@ -2638,9 +3447,13 @@ def test_config_endpoint_authoring_uses_endpoint_vocabulary_over_compat_storage(
     assert removed["content"] == "removed endpoint local"
 
     with pytest.raises(ValueError, match="usage: /config endpoint add NAME BASE_URL"):
-        handle_config_help_commands("config", ["endpoint", "add"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["endpoint", "add"], step_mod=step_mod, context=_ctx()
+        )
     with pytest.raises(ValueError, match="usage: /config endpoint"):
-        handle_config_help_commands("config", ["endpoint", "bogus"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["endpoint", "bogus"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
@@ -2651,7 +3464,10 @@ def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
     monkeypatch.setattr(
         policy_edges,
         "settings_for_runtime",
-        lambda _config: (harness.Settings(llm_base_url="http://default/v1", llm_model="default"), {}),
+        lambda _config: (
+            harness.Settings(llm_base_url="http://default/v1", llm_model="default"),
+            {},
+        ),
     )
     monkeypatch.setattr(
         harness,
@@ -2667,16 +3483,28 @@ def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
     )[0]
     assert "endpoint bootstrap complete" in promoted["content"]
     assert promoted["config_update"]["llm"]["endpoints"]["local"]["base_url"]
-    assert promoted["config_update"]["llm"]["endpoints"]["local"]["models"] == ["qwen3.6", "llama/3"]
+    assert promoted["config_update"]["llm"]["endpoints"]["local"]["models"] == [
+        "qwen3.6",
+        "llama/3",
+    ]
     assert promoted["config_update"]["llm"]["targets"] == {
         "local-qwen3.6": {"endpoint": "local", "model": "qwen3.6"},
-            "local-3": {"endpoint": "local", "model": "llama/3"},
+        "local-3": {"endpoint": "local", "model": "llama/3"},
     }
     assert "policy_update" not in promoted
 
     selected = handle_config_help_commands(
         "config",
-        ["endpoint", "bootstrap", "remote", "http://remote/v1", "--refresh", "--target", "qwen3.6", "--select"],
+        [
+            "endpoint",
+            "bootstrap",
+            "remote",
+            "http://remote/v1",
+            "--refresh",
+            "--target",
+            "qwen3.6",
+            "--select",
+        ],
         step_mod=step_mod,
         context=_ctx(),
     )[0]
@@ -2724,12 +3552,44 @@ def test_config_endpoint_bootstrap_failure_is_atomic_and_requires_explicit_phase
 
     invalid_requests = [
         (["endpoint", "bootstrap"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "", "http://localhost:8080/v1"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--refresh", "--refresh"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--targets", "--targets"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--target"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--select", "--select"], "usage: /config endpoint bootstrap"),
-        (["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--unknown"], "usage: /config endpoint bootstrap"),
+        (
+            ["endpoint", "bootstrap", "", "http://localhost:8080/v1"],
+            "usage: /config endpoint bootstrap",
+        ),
+        (
+            [
+                "endpoint",
+                "bootstrap",
+                "local",
+                "http://localhost:8080/v1",
+                "--refresh",
+                "--refresh",
+            ],
+            "usage: /config endpoint bootstrap",
+        ),
+        (
+            [
+                "endpoint",
+                "bootstrap",
+                "local",
+                "http://localhost:8080/v1",
+                "--targets",
+                "--targets",
+            ],
+            "usage: /config endpoint bootstrap",
+        ),
+        (
+            ["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--target"],
+            "usage: /config endpoint bootstrap",
+        ),
+        (
+            ["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--select", "--select"],
+            "usage: /config endpoint bootstrap",
+        ),
+        (
+            ["endpoint", "bootstrap", "local", "http://localhost:8080/v1", "--unknown"],
+            "usage: /config endpoint bootstrap",
+        ),
     ]
     for args, message in invalid_requests:
         with pytest.raises(ValueError, match=message):
@@ -2760,7 +3620,15 @@ def test_config_endpoint_bootstrap_rejects_existing_endpoint_and_target(monkeypa
     with pytest.raises(ValueError, match="model target already exists: remote-qwen3.6"):
         handle_config_help_commands(
             "config",
-            ["endpoint", "bootstrap", "remote", "http://remote/v1", "--refresh", "--target", "qwen3.6"],
+            [
+                "endpoint",
+                "bootstrap",
+                "remote",
+                "http://remote/v1",
+                "--refresh",
+                "--target",
+                "qwen3.6",
+            ],
             step_mod=step_mod,
             context=_ctx(config=config),
         )
@@ -2768,7 +3636,15 @@ def test_config_endpoint_bootstrap_rejects_existing_endpoint_and_target(monkeypa
     monkeypatch.setattr(harness, "fetch_models", lambda _settings: {"data": [{"id": "other"}]})
     missing = handle_config_help_commands(
         "config",
-        ["endpoint", "bootstrap", "another", "http://another/v1", "--refresh", "--target", "qwen3.6"],
+        [
+            "endpoint",
+            "bootstrap",
+            "another",
+            "http://another/v1",
+            "--refresh",
+            "--target",
+            "qwen3.6",
+        ],
         step_mod=step_mod,
         context=_ctx(),
     )[0]
@@ -2783,7 +3659,10 @@ def test_config_endpoint_bootstrap_rejects_existing_endpoint_and_target(monkeypa
         (("target", "list", "extra"), "usage: /config target"),
         (("target", "add"), "usage: /config target add"),
         (("target", "add", "local"), "usage: /config target add NAME ENDPOINT MODEL"),
-        (("target", "add", "--all-known", "local", "bad"), "usage: /config target add --all-known ENDPOINT"),
+        (
+            ("target", "add", "--all-known", "local", "bad"),
+            "usage: /config target add --all-known ENDPOINT",
+        ),
         (("target", "add", " "), "usage: /config target add"),
         (("target", "set", "local", "model"), "usage: /config target set"),
         (("target", "set", "missing", "model", "m"), "unknown model target"),
@@ -2802,7 +3681,9 @@ def test_config_target_authoring_rejects_invalid_requests(args, message):
 
     cfg = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local"),)))
     with pytest.raises(ValueError, match=message):
-        handle_config_help_commands("config", list(args), step_mod=step_mod, context=_ctx(config=cfg))
+        handle_config_help_commands(
+            "config", list(args), step_mod=step_mod, context=_ctx(config=cfg)
+        )
 
 
 def test_config_help_alias_matches_help_topic_without_mutation():
@@ -2820,10 +3701,14 @@ def test_config_help_alias_matches_help_topic_without_mutation():
 def test_config_set_feedback_reports_only_effective_changes(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "valid_config_keys", lambda: ["llm.model", "runtime.streaming_mode"])
+    monkeypatch.setattr(
+        step_mod, "valid_config_keys", lambda: ["llm.model", "runtime.streaming_mode"]
+    )
     context = _ctx(config=OperatorConfig())
     updated_config = OperatorConfig()
-    monkeypatch.setattr(step_mod, "apply_dotted_override", lambda config, key, value: updated_config)
+    monkeypatch.setattr(
+        step_mod, "apply_dotted_override", lambda config, key, value: updated_config
+    )
     monkeypatch.setattr(
         step_mod,
         "flatten_config",
@@ -2832,7 +3717,9 @@ def test_config_set_feedback_reports_only_effective_changes(monkeypatch):
             "runtime.streaming_mode": "enabled",
         },
     )
-    out = handle_config_help_commands("config", ["set", "llm.model", "new"], step_mod=step_mod, context=context)
+    out = handle_config_help_commands(
+        "config", ["set", "llm.model", "new"], step_mod=step_mod, context=context
+    )
 
     content = out[0]["content"]
     assert "effective changes (session scope):" in content
@@ -2845,7 +3732,12 @@ def test_config_set_feedback_reports_only_effective_changes(monkeypatch):
     [
         ("skill_allowlist", None, "workboard", "unset capability_advertisement.skill_allowlist"),
         ("skill_allowlist", "[]", "workboard", "set capability_advertisement.skill_allowlist []"),
-        ("skill_denylist", "first,second", "workboard", "set capability_advertisement.skill_denylist first,second"),
+        (
+            "skill_denylist",
+            "first,second",
+            "workboard",
+            "set capability_advertisement.skill_denylist first,second",
+        ),
         ("lane", None, "native", "unset capability_advertisement.lane"),
         ("lane", "text-callable", "none", "set capability_advertisement.lane text-callable"),
     ],
@@ -2870,11 +3762,18 @@ def test_config_set_feedback_reports_unchanged_effective_value(monkeypatch):
     monkeypatch.setattr(step_mod, "apply_dotted_override", lambda config, key, value: config)
     monkeypatch.setattr(step_mod, "flatten_config", lambda _config: {"llm.model": "same"})
 
-    out = handle_config_help_commands("config", ["set", "llm.model", "same"], step_mod=step_mod, context=_ctx())
+    out = handle_config_help_commands(
+        "config", ["set", "llm.model", "same"], step_mod=step_mod, context=_ctx()
+    )
     content = out[0]["content"]
     assert "no effective change for llm.model: already same" in content
     assert "session override recorded" in content
-    assert out[0]["policy_update"] == {"key": "llm.model", "scope": "session", "action": "set", "value": "same"}
+    assert out[0]["policy_update"] == {
+        "key": "llm.model",
+        "scope": "session",
+        "action": "set",
+        "value": "same",
+    }
 
 
 def test_config_values_non_categorical_branch(monkeypatch):
@@ -2883,7 +3782,9 @@ def test_config_values_non_categorical_branch(monkeypatch):
     monkeypatch.setattr(step_mod, "valid_config_keys", lambda: ["generation.max_retries"])
     monkeypatch.setattr(step_mod, "config_value_choices", lambda _k: None)
     monkeypatch.setattr(step_mod, "flatten_config", lambda _c: {"generation.max_retries": 2})
-    out = handle_config_help_commands("config", ["values", "generation.max_retries"], step_mod=step_mod, context=_ctx())
+    out = handle_config_help_commands(
+        "config", ["values", "generation.max_retries"], step_mod=step_mod, context=_ctx()
+    )
     assert "no categorical value set" in out[0]["content"]
 
 
@@ -2906,27 +3807,51 @@ def test_config_helper_secret_and_path_and_usage(monkeypatch, tmp_path):
 def test_config_backend_validation_error_branches():
     import toas.step as step_mod
 
-    cfg_with_backend = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
+    cfg_with_backend = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
     with pytest.raises(ValueError, match="endpoint field must be one of"):
-        handle_config_help_commands("config", ["endpoint", "set", "b1.nope", "x"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+        handle_config_help_commands(
+            "config",
+            ["endpoint", "set", "b1.nope", "x"],
+            step_mod=step_mod,
+            context=_ctx(config=cfg_with_backend),
+        )
     with pytest.raises(ValueError, match="unknown endpoint id: missing"):
-        handle_config_help_commands("config", ["endpoint", "set", "missing.model", "x"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+        handle_config_help_commands(
+            "config",
+            ["endpoint", "set", "missing.model", "x"],
+            step_mod=step_mod,
+            context=_ctx(config=cfg_with_backend),
+        )
     with pytest.raises(ValueError, match="endpoint api_key_source must be env\\|keyring"):
-        handle_config_help_commands("config", ["endpoint", "set", "b1.api_key_source", "bad"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+        handle_config_help_commands(
+            "config",
+            ["endpoint", "set", "b1.api_key_source", "bad"],
+            step_mod=step_mod,
+            context=_ctx(config=cfg_with_backend),
+        )
 
     with pytest.raises(ValueError, match="usage: /config"):
-        handle_config_help_commands("config", ["backend", "list"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
+        handle_config_help_commands(
+            "config", ["backend", "list"], step_mod=step_mod, context=_ctx(config=cfg_with_backend)
+        )
 
 
 def test_operator_config_endpoint_ops_helper_branches(monkeypatch):
     import toas.step as step_mod
 
     empty_ctx = _ctx(config=OperatorConfig())
-    assert _endpoint_list_result(["endpoint", "list"], context=empty_ctx)[0]["content"] == "no configured endpoints"
+    assert (
+        _endpoint_list_result(["endpoint", "list"], context=empty_ctx)[0]["content"]
+        == "no configured endpoints"
+    )
     with pytest.raises(ValueError, match="usage: /config endpoint list"):
         _endpoint_list_result(["endpoint", "list", "extra"], context=empty_ctx)
 
-    cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
+    cfg = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
     ctx = _ctx(config=cfg)
     with pytest.raises(ValueError, match="endpoint NAME/BASE_URL must be non-empty"):
         _endpoint_add_result(["endpoint", "add", "  ", "http://x"], context=ctx)
@@ -2936,7 +3861,10 @@ def test_operator_config_endpoint_ops_helper_branches(monkeypatch):
         _endpoint_remove_result(["endpoint", "remove"], context=ctx)
     with pytest.raises(ValueError, match="usage: /config endpoint set") as exc_info:
         _endpoint_set_result(["endpoint", "set", "b1model", "x"], context=ctx)
-    assert "fields: base_url, default_model, models, provider, api_key_source, api_key_ref, notes" in str(exc_info.value)
+    assert (
+        "fields: base_url, default_model, models, provider, api_key_source, api_key_ref, notes"
+        in str(exc_info.value)
+    )
     assert "api_key_ref defaults to TOAS_LLM_API_KEY" in str(exc_info.value)
     with pytest.raises(ValueError, match="usage: /config endpoint capture"):
         _endpoint_capture_result(["endpoint", "capture"], step_mod=step_mod, context=ctx)
@@ -2945,7 +3873,19 @@ def test_operator_config_endpoint_ops_helper_branches(monkeypatch):
     assert normalize_endpoint_set_value("api_key_source", "ENV") == ("api_key_source", "env")
     assert normalize_endpoint_set_value("notes", "x") == ("notes", "x")
 
-    monkeypatch.setattr(step_mod, "Settings", type("S", (), {"from_env": staticmethod(lambda: type("SS", (), {"llm_base_url": "u", "llm_model": "m"})())}))
+    monkeypatch.setattr(
+        step_mod,
+        "Settings",
+        type(
+            "S",
+            (),
+            {
+                "from_env": staticmethod(
+                    lambda: type("SS", (), {"llm_base_url": "u", "llm_model": "m"})()
+                )
+            },
+        ),
+    )
     out = _endpoint_capture_result(["endpoint", "capture", "capt"], step_mod=step_mod, context=ctx)
     assert "captured endpoint capt" in out[0]["content"]
     listed = _endpoint_list_result(["endpoint", "list"], context=ctx)
@@ -2981,7 +3921,9 @@ def test_prompt_workspace_helper_env_shell_and_workspace(tmp_path, monkeypatch):
     out = _handle_shell_config(["config", "list"], step_mod=step_mod, context=_ctx(config=cfg))
     assert "config shell grants" in (out[0]["content"] if isinstance(out, list) else out)
     with pytest.raises(ValueError, match="usage:"):
-        _handle_shell_config(["config", "reset", "extra"], step_mod=step_mod, context=_ctx(config=cfg))
+        _handle_shell_config(
+            ["config", "reset", "extra"], step_mod=step_mod, context=_ctx(config=cfg)
+        )
 
     context = _ctx(command_cwd=str(tmp_path))
     assert _resolve_workspace_arg("x", context=context) == (tmp_path / "x").resolve()
@@ -2996,18 +3938,28 @@ def test_workspace_and_cd_resolve_msys_paths_on_windows(tmp_path, monkeypatch):
     context = _ctx(command_cwd=str(tmp_path))
     if sys.platform == "win32":  # pragma: no cover - exercised on Windows CI
         drive_root = Path(f"{tmp_path.drive}\\")
-        assert _resolve_workspace_arg(f"/{tmp_path.drive[0].lower()}/", context=context) == drive_root.resolve()
-        msys_tmp = f"/{tmp_path.drive[0].lower()}/{tmp_path.relative_to(tmp_path.anchor).as_posix()}"
+        assert (
+            _resolve_workspace_arg(f"/{tmp_path.drive[0].lower()}/", context=context)
+            == drive_root.resolve()
+        )
+        msys_tmp = (
+            f"/{tmp_path.drive[0].lower()}/{tmp_path.relative_to(tmp_path.anchor).as_posix()}"
+        )
         assert _resolve_workspace_arg(msys_tmp, context=context) == tmp_path.resolve()
         assert _resolve_cd_target(msys_tmp, context=context) == tmp_path.resolve()
     else:
         win_dir = tmp_path / r"C:\Program Files\My Repo"
         win_dir.mkdir(parents=True)
         monkeypatch.setattr(ws_mod, "_WINDOWS", True)
-        assert _resolve_workspace_arg("/c/Program Files/My Repo", context=context) == win_dir.resolve()
+        assert (
+            _resolve_workspace_arg("/c/Program Files/My Repo", context=context) == win_dir.resolve()
+        )
         assert _resolve_cd_target("/c/Program Files/My Repo", context=context) == win_dir.resolve()
         monkeypatch.setattr(ws_mod, "_WINDOWS", False)
-        assert _resolve_workspace_arg("/c/Program Files/My Repo", context=context) == Path("/c/Program Files/My Repo").resolve()
+        assert (
+            _resolve_workspace_arg("/c/Program Files/My Repo", context=context)
+            == Path("/c/Program Files/My Repo").resolve()
+        )
 
 
 def test_extract_replay_helper_branches(monkeypatch):
@@ -3016,9 +3968,16 @@ def test_extract_replay_helper_branches(monkeypatch):
     with pytest.raises(ValueError, match="no prior assistant message"):
         _latest_assistant_target([{"role": "user", "content": "u"}])
 
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, True))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, True)
+    )
     monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
-    candidates = _collect_replay_candidates(step_mod=step_mod, context=_ctx(working=[{"role": "assistant", "content": "x"}, {"role": "user", "content": "/replay"}]))
+    candidates = _collect_replay_candidates(
+        step_mod=step_mod,
+        context=_ctx(
+            working=[{"role": "assistant", "content": "x"}, {"role": "user", "content": "/replay"}]
+        ),
+    )
     assert candidates == []
 
     rendered = _render_replay_candidates(
@@ -3059,7 +4018,11 @@ def test_replay_queue_helpers_cover_boundary_render_and_outcomes():
 
     blocked_nodes = [
         {
-            "payload": {"tool_name": "shell", "ok": False, "error": "tool shell disallows command: nope"},
+            "payload": {
+                "tool_name": "shell",
+                "ok": False,
+                "error": "tool shell disallows command: nope",
+            },
         }
     ]
     assert _queue_step_outcome(blocked_nodes) == "blocked"
@@ -3076,17 +4039,31 @@ def test_replay_queue_edges_helpers_cover_branches():
         {"payload": {"tool_name": "shell", "ok": False, "error": "tool shell disallows command: x"}}
     )
     assert is_shell_authorization_block(
-        {"payload": {"tool_name": "shell_script", "ok": False, "error": "tool shell_script disallows cwd: x"}}
+        {
+            "payload": {
+                "tool_name": "shell_script",
+                "ok": False,
+                "error": "tool shell_script disallows cwd: x",
+            }
+        }
     )
     assert is_shell_authorization_block({"content": "tool shell disallows command: x"})
     assert is_shell_authorization_block({"content": "tool shell_script disallows cwd: x"})
-    assert not is_shell_authorization_block({"payload": {"tool_name": "echo", "ok": False, "error": "boom"}})
+    assert not is_shell_authorization_block(
+        {"payload": {"tool_name": "echo", "ok": False, "error": "boom"}}
+    )
 
     context = _ctx(
         events=[
-            {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked", "entries": "bad"}},
+            {
+                "kind": "execution_queue",
+                "payload": {"id": "q1", "status": "blocked", "entries": "bad"},
+            },
             {"kind": "execution_queue", "payload": {"id": "qx", "status": "running"}},
-            {"kind": "execution_queue", "payload": {"id": "q2", "status": "running", "next_index": 3}},
+            {
+                "kind": "execution_queue",
+                "payload": {"id": "q2", "status": "running", "next_index": 3},
+            },
         ]
     )
     assert next_queue_id(context=context) == "q3"
@@ -3094,7 +4071,14 @@ def test_replay_queue_edges_helpers_cover_branches():
     assert latest_queue_state("missing", context=context) is None
     by_id = latest_queue_states_by_id(context=context)
     assert set(by_id) == {"q1", "qx", "q2"}
-    assert "unknown=1" in queue_summary({"id": "q1", "status": "blocked", "next_index": 0, "entries": [{"status": "unknown"}, "bad"]})
+    assert "unknown=1" in queue_summary(
+        {
+            "id": "q1",
+            "status": "blocked",
+            "next_index": 0,
+            "entries": [{"status": "unknown"}, "bad"],
+        }
+    )
     assert entry_for_call(1, {"tool_name": "echo"}, status="ran", note="ok")["note"] == "ok"
     assert "note" not in entry_for_call(1, {"tool_name": "echo"}, status="ran")
 
@@ -3133,11 +4117,15 @@ def test_replay_queue_block_and_approve_flow(monkeypatch):
         {"tool_name": "shell", "args": {"argv": ["blocked"]}},
         {"tool_name": "echo", "args": {"text": "tail"}},
     ]
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False)
+    )
     monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
     monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
     monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",))
+    monkeypatch.setattr(
+        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
+    )
 
     def _execute_plan(single_plan, **_kwargs):
         call = single_plan[0]
@@ -3154,30 +4142,56 @@ def test_replay_queue_block_and_approve_flow(monkeypatch):
                     },
                 }
             ]
-        return [{"role": "result", "content": "ok", "payload": {"tool_name": call["tool_name"], "ok": True}}]
+        return [
+            {
+                "role": "result",
+                "content": "ok",
+                "payload": {"tool_name": call["tool_name"], "ok": True},
+            }
+        ]
 
     def _execute_plan_user_context(single_plan, **_kwargs):
         call = single_plan[0]
-        return [{"role": "result", "content": "approved", "payload": {"tool_name": call["tool_name"], "ok": True}}]
+        return [
+            {
+                "role": "result",
+                "content": "approved",
+                "payload": {"tool_name": call["tool_name"], "ok": True},
+            }
+        ]
 
     monkeypatch.setattr(step_mod, "_execute_plan", _execute_plan)
     monkeypatch.setattr(step_mod, "_execute_plan_user_context", _execute_plan_user_context)
 
-    working = [{"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"}, {"role": "user", "content": "/replay --index 1"}]
+    working = [
+        {"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"},
+        {"role": "user", "content": "/replay --index 1"},
+    ]
     out = handle_extract_replay_commands(
         "replay",
         ["--index", "1"],
         step_mod=step_mod,
         context=_ctx(working=working, execute=lambda _w, _p: []),
     )
-    blocked_updates = [node["queue_update"] for node in out if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)]
+    blocked_updates = [
+        node["queue_update"]
+        for node in out
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ]
     assert blocked_updates
     blocked = blocked_updates[-1]
     assert blocked["id"] == "q1"
     assert blocked["status"] == "blocked"
     assert blocked["next_index"] == 1
-    blocked_messages = [node["content"] for node in out if isinstance(node, dict) and isinstance(node.get("content"), str)]
-    assert any("queue controls:\n  /queue [resume|approve*|skip|cancel]" in message for message in blocked_messages)
+    blocked_messages = [
+        node["content"]
+        for node in out
+        if isinstance(node, dict) and isinstance(node.get("content"), str)
+    ]
+    assert any(
+        "queue controls:\n  /queue [resume|approve*|skip|cancel]" in message
+        for message in blocked_messages
+    )
 
     out2 = handle_extract_replay_commands(
         "replay",
@@ -3188,7 +4202,11 @@ def test_replay_queue_block_and_approve_flow(monkeypatch):
             events=[{"kind": "execution_queue", "payload": blocked}],
         ),
     )
-    approved_updates = [node["queue_update"] for node in out2 if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)]
+    approved_updates = [
+        node["queue_update"]
+        for node in out2
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ]
     assert approved_updates
     assert approved_updates[-1]["status"] == "completed"
 
@@ -3201,11 +4219,15 @@ def test_replay_queue_skip_and_resume_flow(monkeypatch):
         {"tool_name": "shell", "args": {"argv": ["blocked"]}},
         {"tool_name": "echo", "args": {"text": "tail"}},
     ]
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False)
+    )
     monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
     monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
     monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",))
+    monkeypatch.setattr(
+        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
+    )
 
     def _execute_plan(single_plan, **_kwargs):
         call = single_plan[0]
@@ -3222,21 +4244,36 @@ def test_replay_queue_skip_and_resume_flow(monkeypatch):
                     },
                 }
             ]
-        return [{"role": "result", "content": "ok", "payload": {"tool_name": call["tool_name"], "ok": True}}]
+        return [
+            {
+                "role": "result",
+                "content": "ok",
+                "payload": {"tool_name": call["tool_name"], "ok": True},
+            }
+        ]
 
     monkeypatch.setattr(step_mod, "_execute_plan", _execute_plan)
-    monkeypatch.setattr(step_mod, "_execute_plan_user_context", lambda single_plan, **_kwargs: single_plan)
+    monkeypatch.setattr(
+        step_mod, "_execute_plan_user_context", lambda single_plan, **_kwargs: single_plan
+    )
 
     out = handle_extract_replay_commands(
         "replay",
         ["--index", "1"],
         step_mod=step_mod,
         context=_ctx(
-            working=[{"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"}, {"role": "user", "content": "/replay --index 1"}],
+            working=[
+                {"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"},
+                {"role": "user", "content": "/replay --index 1"},
+            ],
             execute=lambda _w, _p: [],
         ),
     )
-    blocked = [node["queue_update"] for node in out if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)][-1]
+    blocked = [
+        node["queue_update"]
+        for node in out
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ][-1]
     assert blocked["status"] == "blocked"
     assert blocked["next_index"] == 1
 
@@ -3249,10 +4286,16 @@ def test_replay_queue_skip_and_resume_flow(monkeypatch):
             events=[{"kind": "execution_queue", "payload": blocked}],
         ),
     )
-    updates = [node["queue_update"] for node in out2 if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)]
+    updates = [
+        node["queue_update"]
+        for node in out2
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ]
     assert updates
     assert updates[-1]["status"] == "completed"
-    assert any(entry["status"] == "skipped" and entry["index"] == 1 for entry in updates[-1]["entries"])
+    assert any(
+        entry["status"] == "skipped" and entry["index"] == 1 for entry in updates[-1]["entries"]
+    )
     assert any(entry["status"] == "ran" and entry["index"] == 2 for entry in updates[-1]["entries"])
 
 
@@ -3282,7 +4325,11 @@ def test_replay_queue_cancel_marks_remaining_and_is_terminal(monkeypatch):
             events=[{"kind": "execution_queue", "payload": queue}],
         ),
     )
-    updates = [node["queue_update"] for node in out if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)]
+    updates = [
+        node["queue_update"]
+        for node in out
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ]
     assert updates
     cancelled = updates[-1]
     assert cancelled["status"] == "cancelled"
@@ -3314,16 +4361,30 @@ def test_queue_command_alias_routes_to_replay_queue_action(monkeypatch):
     }
     monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
     monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",))
+    monkeypatch.setattr(
+        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
+    )
     monkeypatch.setattr(
         step_mod,
         "_execute_plan_user_context",
-        lambda single_plan, **_kwargs: [{"role": "result", "content": "approved", "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True}}],
+        lambda single_plan, **_kwargs: [
+            {
+                "role": "result",
+                "content": "approved",
+                "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True},
+            }
+        ],
     )
     monkeypatch.setattr(
         step_mod,
         "_execute_plan",
-        lambda single_plan, **_kwargs: [{"role": "result", "content": "ran", "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True}}],
+        lambda single_plan, **_kwargs: [
+            {
+                "role": "result",
+                "content": "ran",
+                "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True},
+            }
+        ],
     )
 
     out = handle_extract_replay_commands(
@@ -3335,7 +4396,11 @@ def test_queue_command_alias_routes_to_replay_queue_action(monkeypatch):
             events=[{"kind": "execution_queue", "payload": queue}],
         ),
     )
-    updates = [node["queue_update"] for node in out if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)]
+    updates = [
+        node["queue_update"]
+        for node in out
+        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
+    ]
     assert updates
     assert updates[-1]["status"] == "completed"
 
@@ -3349,7 +4414,9 @@ def test_config_values_and_yaml_position_compat(monkeypatch, tmp_path):
     ctx = _ctx()
 
     # /config values extraction.yaml_position (covers --sources and yaml_position compat)
-    out = handle_config_help_commands("config", ["values", "extraction.yaml_position"], step_mod=step_mod, context=ctx)
+    out = handle_config_help_commands(
+        "config", ["values", "extraction.yaml_position"], step_mod=step_mod, context=ctx
+    )
     assert out is not None
     assert "yaml_position" in out[0]["content"]
 
@@ -3366,7 +4433,9 @@ def test_config_values_and_yaml_position_compat(monkeypatch, tmp_path):
 def test_config_secret_show(monkeypatch):
     import toas.step as step_mod
 
-    out = handle_config_help_commands("config", ["secret", "show"], step_mod=step_mod, context=_ctx())
+    out = handle_config_help_commands(
+        "config", ["secret", "show"], step_mod=step_mod, context=_ctx()
+    )
     assert out is not None
     assert "secret keys" in out[0]["content"]
 
@@ -3386,11 +4455,15 @@ def test_config_unset_and_restore_errors(monkeypatch):
 
     # /config unset unknown key
     with pytest.raises(ValueError, match="unknown config key"):
-        handle_config_help_commands("config", ["unset", "bad.key"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["unset", "bad.key"], step_mod=step_mod, context=_ctx()
+        )
 
     # /config restore wrong arg count
     with pytest.raises(ValueError, match="usage: /config restore"):
-        handle_config_help_commands("config", ["restore", "extra"], step_mod=step_mod, context=_ctx())
+        handle_config_help_commands(
+            "config", ["restore", "extra"], step_mod=step_mod, context=_ctx()
+        )
 
 
 def test_config_load_and_save_errors(monkeypatch, tmp_path):
@@ -3404,7 +4477,9 @@ def test_config_load_and_save_errors(monkeypatch, tmp_path):
 
     # /config load file not found
     with pytest.raises(ValueError, match="config file not found"):
-        handle_config_help_commands("config", ["load", "missing.toml"], step_mod=step_mod, context=ctx)
+        handle_config_help_commands(
+            "config", ["load", "missing.toml"], step_mod=step_mod, context=ctx
+        )
 
     # /config load failed to parse
     bad = tmp_path / "bad.toml"
@@ -3429,12 +4504,16 @@ def test_config_show_sources(monkeypatch):
     assert "source" in out[0]["content"].lower()
 
     # /config show --sources
-    out = handle_config_help_commands("config", ["show", "--sources"], step_mod=step_mod, context=_ctx())
+    out = handle_config_help_commands(
+        "config", ["show", "--sources"], step_mod=step_mod, context=_ctx()
+    )
     assert out is not None
     assert "source" in out[0]["content"].lower()
 
     # /config show filter
-    out = handle_config_help_commands("config", ["show", "extra"], step_mod=step_mod, context=_ctx())
+    out = handle_config_help_commands(
+        "config", ["show", "extra"], step_mod=step_mod, context=_ctx()
+    )
     assert "no matching keys" in out[0]["content"]
 
     # /config extra args
@@ -3449,10 +4528,16 @@ def test_config_values_yaml_position_with_choices(monkeypatch):
 
     monkeypatch.setattr(step_mod, "flatten_config", lambda c: {"extraction.yaml_position": "top"})
     monkeypatch.setattr(step_mod, "valid_config_keys", lambda: ["extraction.yaml_position"])
-    monkeypatch.setattr(step_mod, "config_value_choices", lambda k: ("top", "bottom", "auto") if k == "extraction.yaml_position" else None)
+    monkeypatch.setattr(
+        step_mod,
+        "config_value_choices",
+        lambda k: ("top", "bottom", "auto") if k == "extraction.yaml_position" else None,
+    )
 
     ctx = _ctx()
-    out = handle_config_help_commands("config", ["values", "extraction.yaml_position"], step_mod=step_mod, context=ctx)
+    out = handle_config_help_commands(
+        "config", ["values", "extraction.yaml_position"], step_mod=step_mod, context=ctx
+    )
     assert out is not None
     assert "allowed values" in out[0]["content"]
     assert "yaml_position" in out[0]["content"].lower()
@@ -3511,12 +4596,15 @@ def test_extract_replay_additional_coverage(monkeypatch):
         @staticmethod
         def _as_nodes(nodes):
             return nodes
+
         @staticmethod
         def resolve_effective_env_modifiers(working):
             return {}
+
         @staticmethod
         def resolve_effective_shell_allowed(working, config):
             return []
+
         @staticmethod
         def _execute_plan(plan, **kwargs):
             return [{"role": "result", "payload": {"ok": False}}]
@@ -3545,7 +4633,9 @@ def test_extract_replay_additional_coverage(monkeypatch):
     assert "replay candidates:" in out_rendered[0]["content"]
 
     # 9. _handle_replay_queue_action invalid action
-    context = _ctx(events=[{"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}}])
+    context = _ctx(
+        events=[{"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}}]
+    )
     with pytest.raises(ValueError, match="usage: /replay"):
         _handle_replay_queue_action(("bad_action", "q1"), step_mod=step_mod, context=context)
 
@@ -3560,65 +4650,112 @@ def test_extract_replay_additional_coverage(monkeypatch):
         handle_extract_replay_commands("replay", [], step_mod=step_mod, context=_ctx(working=[]))
 
     # 12. /extract no candidates and empty skipped
-    monkeypatch.setattr(step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([], []))
-    with pytest.raises(ValueError, match="latest assistant message has no extractable callable intent"):
+    monkeypatch.setattr(
+        step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([], [])
+    )
+    with pytest.raises(
+        ValueError, match="latest assistant message has no extractable callable intent"
+    ):
         handle_extract_replay_commands(
             "extract",
             [],
             step_mod=step_mod,
-            context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]),
+            context=_ctx(
+                working=[
+                    {"role": "assistant", "content": "a"},
+                    {"role": "user", "content": "/extract"},
+                ]
+            ),
         )
 
     # 13. /extract with no selection index
-    monkeypatch.setattr(step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([{"kind": "tool_plan", "preview": "p", "adopt": "a"}], []))
+    monkeypatch.setattr(
+        step_mod,
+        "_extract_frontier_assistant_candidates",
+        lambda _c, **_kwargs: ([{"kind": "tool_plan", "preview": "p", "adopt": "a"}], []),
+    )
     out_extract_no_idx = handle_extract_replay_commands(
         "extract",
         [],
         step_mod=step_mod,
-        context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]),
+        context=_ctx(
+            working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]
+        ),
     )
     assert "extract candidates" in out_extract_no_idx[0]["content"]
 
     # 14. /extract --verbose index
-    monkeypatch.setattr(step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([{"kind": "tool_plan", "preview": "p", "adopt": "a", "adopt_verbose": "av"}], []))
+    monkeypatch.setattr(
+        step_mod,
+        "_extract_frontier_assistant_candidates",
+        lambda _c, **_kwargs: (
+            [{"kind": "tool_plan", "preview": "p", "adopt": "a", "adopt_verbose": "av"}],
+            [],
+        ),
+    )
     out_extract_verbose = handle_extract_replay_commands(
         "extract",
         ["--verbose", "1"],
         step_mod=step_mod,
-        context=_ctx(working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]),
+        context=_ctx(
+            working=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "/extract"}]
+        ),
     )
     assert out_extract_verbose[0]["content"] == "av"
 
     # 15. /replay with no index specified
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": ([{"tool_name": "echo", "args": {}}], False))
+    monkeypatch.setattr(
+        step_mod,
+        "extract_plan_with_status",
+        lambda _c, yaml_position="any": ([{"tool_name": "echo", "args": {}}], False),
+    )
     out_replay_no_idx = handle_extract_replay_commands(
         "replay",
         [],
         step_mod=step_mod,
-        context=_ctx(working=[{"role": "assistant", "content": "plan"}, {"role": "user", "content": "/replay"}]),
+        context=_ctx(
+            working=[
+                {"role": "assistant", "content": "plan"},
+                {"role": "user", "content": "/replay"},
+            ]
+        ),
     )
     assert "replay candidate" in out_replay_no_idx[0]["content"]
 
     # 16. /replay already executed index and no force
-    with pytest.raises(ValueError, match="target already has tool_request records; rerun with --force"):
+    with pytest.raises(
+        ValueError, match="target already has tool_request records; rerun with --force"
+    ):
         handle_extract_replay_commands(
             "replay",
             ["--index", "1"],
             step_mod=step_mod,
             context=_ctx(
-                working=[{"role": "assistant", "content": "plan"}, {"role": "user", "content": "/replay"}],
+                working=[
+                    {"role": "assistant", "content": "plan"},
+                    {"role": "user", "content": "/replay"},
+                ],
                 already_executed_indices={1},
             ),
         )
 
     # 17. shlex ValueError
-    monkeypatch.setattr(step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False))
+    monkeypatch.setattr(
+        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False)
+    )
     orig_split = step_mod.shlex.split
+
     def fail_split(s):
         if s == "fail-me":
             raise ValueError("fail")
         return orig_split(s)
+
     monkeypatch.setattr(step_mod.shlex, "split", fail_split)
-    working_shlex = [{"role": "assistant", "content": "```yaml\ncmd: fail-me\n```"}, {"role": "user", "content": "/replay"}]
-    candidates_shlex = _collect_replay_candidates(step_mod=step_mod, context=_ctx(working=working_shlex))
+    working_shlex = [
+        {"role": "assistant", "content": "```yaml\ncmd: fail-me\n```"},
+        {"role": "user", "content": "/replay"},
+    ]
+    candidates_shlex = _collect_replay_candidates(
+        step_mod=step_mod, context=_ctx(working=working_shlex)
+    )
     assert candidates_shlex == []

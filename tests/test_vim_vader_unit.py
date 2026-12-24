@@ -20,7 +20,9 @@ def _load_run_vader_spec():
     module_name = "_toas_test_run_vader"
     existing = sys.modules.get(module_name)
     if existing is None:
-        spec = importlib.util.spec_from_file_location(module_name, _ROOT / "tests" / "vim" / "run_vader.py")
+        spec = importlib.util.spec_from_file_location(
+            module_name, _ROOT / "tests" / "vim" / "run_vader.py"
+        )
         assert spec is not None and spec.loader is not None
         existing = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = existing
@@ -52,4 +54,6 @@ def test_vim_vader_unit_spec(spec: Path) -> None:
         vim_bin=os.environ.get("TOAS_TEST_VIM_BIN", "vim"),
         timeout_s=5.0,
     )
-    assert res.status == "PASS", f"{res.status} ({res.elapsed_s:.2f}s, rc={res.returncode}):\n{res.output}"
+    assert res.status == "PASS", (
+        f"{res.status} ({res.elapsed_s:.2f}s, rc={res.returncode}):\n{res.output}"
+    )

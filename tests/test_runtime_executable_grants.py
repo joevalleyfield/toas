@@ -73,7 +73,9 @@ def test_helper_evaluates_a_prefix_indexed_policy():
         prefix_matchers={"jj": (lambda argv: True,)},
     )
 
-    assert decision == decision.__class__(allowed=True, source="matcher", prefix="jj", matcher_index=0)
+    assert decision == decision.__class__(
+        allowed=True, source="matcher", prefix="jj", matcher_index=0
+    )
 
 
 @pytest.mark.parametrize("argv", [(), ("",), ("uv", None)])
@@ -96,7 +98,9 @@ def _make_request(tmp_path, **overrides):
         "cwd": tmp_path,
         "env_overrides": {},
         "workspace_roots": (tmp_path,),
-        "context_accessor": ExecutionContextAccessor(read_file=lambda _p: "", recent_turns=lambda _n: ()),
+        "context_accessor": ExecutionContextAccessor(
+            read_file=lambda _p: "", recent_turns=lambda _n: ()
+        ),
         "intent": "inspect files",
     }
     defaults.update(overrides)
@@ -112,7 +116,9 @@ def test_evaluate_request_payload_hook_precedence_and_validation(tmp_path):
         payload_hook=lambda req: False if req.script and "danger" in req.script else None,
     )
     assert policy.evaluate_request(_make_request(tmp_path)).allowed is True
-    denied = policy.evaluate_request(_make_request(tmp_path, tool_name="python_script", argv=("python3",), script="danger()"))
+    denied = policy.evaluate_request(
+        _make_request(tmp_path, tool_name="python_script", argv=("python3",), script="danger()")
+    )
     assert denied.allowed is False
     assert denied.source == "payload_hook"
 
@@ -177,8 +183,16 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
     policy = ExecutableGrantPolicy(default=False, payload_hook=hook)
     results = tools.execute_plan(
         [
-            {"tool_name": "python_script", "intent": "print hello", "args": {"script": "print('hello')", "env": {"FOO": "bar"}}},
-            {"tool_name": "python_script", "intent": "bad script", "args": {"script": "forbidden()"}},
+            {
+                "tool_name": "python_script",
+                "intent": "print hello",
+                "args": {"script": "print('hello')", "env": {"FOO": "bar"}},
+            },
+            {
+                "tool_name": "python_script",
+                "intent": "bad script",
+                "args": {"script": "forbidden()"},
+            },
             {"tool_name": "shell_script", "intent": "run echo", "args": {"script": "echo hi"}},
             {"tool_name": "shell", "intent": "say hi", "args": {"argv": ["echo", "ok"]}},
         ],
@@ -210,7 +224,9 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
     assert seen[3][1] == ("echo", "ok")
 
 
-def test_step_hook_reads_recent_submitted_turns_from_selected_session(tmp_path, monkeypatch, capsys):
+def test_step_hook_reads_recent_submitted_turns_from_selected_session(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
@@ -266,8 +282,10 @@ policy = ExecutableGrantPolicy(default=False, payload_hook=inspect)
     assert session.read_bytes() == authored
     updated_journal = journal.read_bytes()
     assert updated_journal.startswith(previous_journal)
-    added = [json.loads(line) for line in updated_journal[len(previous_journal):].splitlines()]
-    request, result = [event for event in added if event.get("kind") in {"tool_request", "tool_result"}]
+    added = [json.loads(line) for line in updated_journal[len(previous_journal) :].splitlines()]
+    request, result = [
+        event for event in added if event.get("kind") in {"tool_request", "tool_result"}
+    ]
     assert request["kind"] == "tool_request"
     assert result["kind"] == "tool_result"
     assert request["related_to"] == result["related_to"]
@@ -310,7 +328,9 @@ def test_executable_policy_authority_supersedes_legacy_allowlist(tmp_path, monke
     policy = ExecutableGrantPolicy(
         default=False,
         prefix_matchers={"echo": (lambda _argv: True,)},
-        payload_hook=lambda req: True if req.tool_name == "shell_script" and "echo" in (req.script or "") else None,
+        payload_hook=lambda req: (
+            True if req.tool_name == "shell_script" and "echo" in (req.script or "") else None
+        ),
     )
     results = tools.execute_plan(
         [
@@ -384,7 +404,10 @@ def test_payload_accessor_stays_within_request_roots_in_unbounded_tool_mode(tmp_
 
 
 @pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shebang launcher")
-@pytest.mark.parametrize("tool_name", ["shell", "shell_script", "python_script", "powershell_script", "interpreter_script"])
+@pytest.mark.parametrize(
+    "tool_name",
+    ["shell", "shell_script", "python_script", "powershell_script", "interpreter_script"],
+)
 def test_payload_hook_observes_prepared_child_launch(tmp_path, monkeypatch, tool_name):
     from pathlib import Path
 
@@ -398,7 +421,7 @@ def test_payload_hook_observes_prepared_child_launch(tmp_path, monkeypatch, tool
     bin_dir.mkdir()
     launcher = bin_dir / "cycle-probe"
     launcher.write_text(
-        "#!/bin/sh\nprintf '%s|%s|%s|%s|%s\\n' \"$0\" \"$PWD\" \"$1\" \"$CYCLE_TAG\" \"${CYCLE_DROP-unset}\"\n",
+        '#!/bin/sh\nprintf \'%s|%s|%s|%s|%s\\n\' "$0" "$PWD" "$1" "$CYCLE_TAG" "${CYCLE_DROP-unset}"\n',
         encoding="utf-8",
     )
     launcher.chmod(0o755)
@@ -406,6 +429,7 @@ def test_payload_hook_observes_prepared_child_launch(tmp_path, monkeypatch, tool
     monkeypatch.setenv("CYCLE_DROP", "host")
     requests = []
     matched = []
+
     def hook(request):
         requests.append(request)
         if tool_name in {"python_script", "powershell_script", "interpreter_script"}:
@@ -415,7 +439,10 @@ def test_payload_hook_observes_prepared_child_launch(tmp_path, monkeypatch, tool
 
     policy = ExecutableGrantPolicy(
         payload_hook=hook,
-        prefix_matchers={"cycle-probe": (lambda argv: matched.append(tuple(argv)) or True,), "echo": (lambda _: True,)},
+        prefix_matchers={
+            "cycle-probe": (lambda argv: matched.append(tuple(argv)) or True,),
+            "echo": (lambda _: True,),
+        },
     )
     (tmp_path / "toas.toml").write_text(
         f"""
@@ -523,14 +550,18 @@ def test_denied_file_script_does_not_create_prepared_artifact(tmp_path):
     assert not path.exists()
 
 
-def test_state_pending_tools_evaluate_policy_hook_with_session_context(tmp_path, monkeypatch, capsys):
+def test_state_pending_tools_evaluate_policy_hook_with_session_context(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
-    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     (toas_dir / "policy.py").write_text(
         """import json
 from pathlib import Path
@@ -574,14 +605,18 @@ policy = ExecutableGrantPolicy(default=False, payload_hook=inspect)
     assert "allowed" in allowed_out
 
 
-def test_state_approve_overrides_denying_policy_hook_and_expires_when_removed(tmp_path, monkeypatch, capsys):
+def test_state_approve_overrides_denying_policy_hook_and_expires_when_removed(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
-    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     (toas_dir / "policy.py").write_text(
         "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
         "policy = ExecutableGrantPolicy(default=False, payload_hook=lambda _req: False)\n",
@@ -612,7 +647,9 @@ def test_state_approve_overrides_denying_policy_hook_and_expires_when_removed(tm
     assert "grant policy payload_hook" in denied_out
 
 
-def test_control_run_bypasses_policy_renders_under_user_and_feeds_llm_input(tmp_path, monkeypatch, capsys):
+def test_control_run_bypasses_policy_renders_under_user_and_feeds_llm_input(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli, cli_session_commands
     from toas.graph import message_lineage, project_llm_input_from_messages, read_log
 
@@ -620,7 +657,9 @@ def test_control_run_bypasses_policy_renders_under_user_and_feeds_llm_input(tmp_
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
-    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     (toas_dir / "policy.py").write_text(
         """from pathlib import Path
 from toas.runtime.executable_grants import ExecutableGrantPolicy
@@ -661,7 +700,9 @@ policy = ExecutableGrantPolicy(default=False, payload_hook=deny)
 
     # Adopting the CONTROL /run output gives llm-input an uninterrupted assistant -> user RESULT exchange.
     session.write_text(base + "## TOAS:CONTROL\n\n/run p1\n\n" + run_out, encoding="utf-8")
-    cli_session_commands.run_step(generate_override=lambda _w: {"role": "assistant", "content": "Done."})
+    cli_session_commands.run_step(
+        generate_override=lambda _w: {"role": "assistant", "content": "Done."}
+    )
     capsys.readouterr()
     events = read_log(str(toas_dir / "events.jsonl"))
     lineage = message_lineage(events)
@@ -669,7 +710,10 @@ policy = ExecutableGrantPolicy(default=False, payload_hook=deny)
     assert [msg["role"] for msg in projected] == ["user", "assistant", "user", "assistant"]
     assert "### RESULT" in projected[2]["content"]
     assert "ctrl-py" in projected[2]["content"]
-    assert all("TOAS:CONTROL" not in msg["content"] and "/run p1" not in msg["content"] for msg in projected)
+    assert all(
+        "TOAS:CONTROL" not in msg["content"] and "/run p1" not in msg["content"]
+        for msg in projected
+    )
 
 
 def test_non_executable_control_turn_renders_blank_user_turn(tmp_path, monkeypatch, capsys):
@@ -681,7 +725,9 @@ def test_non_executable_control_turn_renders_blank_user_turn(tmp_path, monkeypat
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
     session = toas_dir / "session.md"
-    session.write_text("## TOAS:USER\n\nHello\n\n## TOAS:CONTROL\n\nOperator note.\n", encoding="utf-8")
+    session.write_text(
+        "## TOAS:USER\n\nHello\n\n## TOAS:CONTROL\n\nOperator note.\n", encoding="utf-8"
+    )
 
     cli.run_step()
     out = capsys.readouterr().out

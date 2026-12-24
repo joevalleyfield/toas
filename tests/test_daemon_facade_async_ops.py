@@ -7,7 +7,14 @@ def test_stream_read_async_step_op_delegates_to_runtime_store(monkeypatch):
 
     def _stream_read_async_step(*, run, mode, since_seq, initial_output_len, initial_event_seq):
         seen["args"] = (run, mode, since_seq, initial_output_len, initial_event_seq)
-        return {"out": "x", "status": "running", "err": None, "next_seq": 1, "events": [], "run_mode": "cold_asyncio"}
+        return {
+            "out": "x",
+            "status": "running",
+            "err": None,
+            "next_seq": 1,
+            "events": [],
+            "run_mode": "cold_asyncio",
+        }
 
     monkeypatch.setattr(f, "stream_read_async_step", _stream_read_async_step)
     out = f.stream_read_async_step_op(
@@ -33,7 +40,9 @@ def test_facade_async_wrappers_delegate(monkeypatch):
     monkeypatch.setattr(
         f,
         "stream_process_output_impl",
-        lambda run, *, emit_tool_events_from_line_fn: seen.setdefault("stream", (run, emit_tool_events_from_line_fn)),
+        lambda run, *, emit_tool_events_from_line_fn: seen.setdefault(
+            "stream", (run, emit_tool_events_from_line_fn)
+        ),
     )
     monkeypatch.setattr(
         f,
@@ -43,17 +52,31 @@ def test_facade_async_wrappers_delegate(monkeypatch):
     monkeypatch.setattr(
         f,
         "start_async_step_impl",
-        lambda payload, **kwargs: (seen.setdefault("start", (payload, kwargs)), {"status": "ok"})[1],
+        lambda payload, **kwargs: (seen.setdefault("start", (payload, kwargs)), {"status": "ok"})[
+            1
+        ],
     )
     monkeypatch.setattr(
         f,
         "stream_read_async_step",
-        lambda **kwargs: {"out": "x", "status": "running", "err": None, "next_seq": 1, "events": [], "run_mode": "cold_asyncio"},
+        lambda **kwargs: {
+            "out": "x",
+            "status": "running",
+            "err": None,
+            "next_seq": 1,
+            "events": [],
+            "run_mode": "cold_asyncio",
+        },
     )
     monkeypatch.setattr(f, "watch_async_step", lambda payload: {"watch": payload["run_id"]})
     monkeypatch.setattr(f, "cancel_async_step", lambda payload: {"cancel": payload["run_id"]})
 
-    assert f.emit_tool_events_from_line(run=object(), line="x", prompt_progress_line_re=1, tool_status_line_re=2) is None
+    assert (
+        f.emit_tool_events_from_line(
+            run=object(), line="x", prompt_progress_line_re=1, tool_status_line_re=2
+        )
+        is None
+    )
     assert f.stream_process_output(run=object(), emit_tool_events_from_line_fn=str) is None
     assert f.wait_for_process(run=object(), write_run_event_fn=str) is None
     assert f.start_async_step(
@@ -73,4 +96,11 @@ def test_facade_async_wrappers_delegate(monkeypatch):
         since_seq=0,
         initial_output_len=0,
         initial_event_seq=0,
-    ) == {"out": "x", "status": "running", "err": None, "next_seq": 1, "events": [], "run_mode": "cold_asyncio"}
+    ) == {
+        "out": "x",
+        "status": "running",
+        "err": None,
+        "next_seq": 1,
+        "events": [],
+        "run_mode": "cold_asyncio",
+    }

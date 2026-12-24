@@ -18,7 +18,9 @@ from ..runtime.async_step_runtime_worker import (
 )
 
 
-def emit_tool_events_from_line(*, run, line: str, prompt_progress_line_re, tool_status_line_re) -> None:
+def emit_tool_events_from_line(
+    *, run, line: str, prompt_progress_line_re, tool_status_line_re
+) -> None:
     emit_tool_events_from_line_impl(
         run,
         line,

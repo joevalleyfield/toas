@@ -14,7 +14,7 @@ def first_after(lineage: list[dict], ancestor_id: str) -> dict | None:
 
 
 def format_common_ancestor_line(*, ancestor_id: str, marker: str, preview: str) -> str:
-    return f"common ancestor: {ancestor_id}  {marker}  \"{preview}\""
+    return f'common ancestor: {ancestor_id}  {marker}  "{preview}"'
 
 
 def format_branch_header(*, label: str, head_id: str) -> str:
@@ -26,7 +26,7 @@ def format_no_diverging_line() -> str:
 
 
 def format_diverging_line(*, event_id: str, role: str, marker: str, preview: str) -> str:
-    return f"  {event_id}  {role.upper()}  {marker}  \"{preview}\""
+    return f'  {event_id}  {role.upper()}  {marker}  "{preview}"'
 
 
 def format_ancestry_line(*, event_id: str, role: str, marker: str, display: str) -> str:

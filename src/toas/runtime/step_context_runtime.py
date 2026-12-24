@@ -68,7 +68,11 @@ def prepare_session_transcript(
     session_path: str | None,
     session_text: str | None = None,
 ) -> tuple[Path, str, str, str]:
-    resolved_session_path = Path(session_path) if isinstance(session_path, str) and session_path.strip() else deps.resolve_session_path(events)
+    resolved_session_path = (
+        Path(session_path)
+        if isinstance(session_path, str) and session_path.strip()
+        else deps.resolve_session_path(events)
+    )
     if session_text is not None:
         transcript = session_text
     else:
@@ -78,7 +82,9 @@ def prepare_session_transcript(
         injected_transcript = sys.stdin.read()
     if control is not None:
         control_turn = f"## TOAS:CONTROL\n\n{control}\n"
-        injected_transcript = f"{injected_transcript}\n{control_turn}" if injected_transcript else control_turn
+        injected_transcript = (
+            f"{injected_transcript}\n{control_turn}" if injected_transcript else control_turn
+        )
     if injected_transcript:
         if transcript and not transcript.endswith("\n"):
             transcript = f"{transcript}\n"
@@ -127,7 +133,7 @@ def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
         removed.update(document.frontier_source_lines)
     elif role and not whole_turn:
         # Preserve the existing assistant-tail layout after removing its directive.
-        preceding_lines = source_lines[:source_lines.index(max(removed))]
+        preceding_lines = source_lines[: source_lines.index(max(removed))]
         for i in reversed(preceding_lines):
             if lines[i].strip():
                 break
@@ -158,7 +164,9 @@ def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
         return None
 
 
-def _session_boundaries(events: list[dict], requested_path: str | None) -> tuple[list[tuple[str, int]], str | None]:
+def _session_boundaries(
+    events: list[dict], requested_path: str | None
+) -> tuple[list[tuple[str, int]], str | None]:
     boundaries = []
     historical_parent = None
     for event in reversed(events):
@@ -198,10 +206,16 @@ def _path_evidence(
     return _PathEvidence(boundaries, historical_parent)
 
 
-def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tuple[int, int | None]:
+def _bind_boundary(
+    lineage: list[dict], boundaries: list[tuple[str, int]]
+) -> tuple[int, int | None]:
     positions = {event["id"]: index for index, event in enumerate(lineage)}
     return next(
-        ((positions[identity] + offset, offset) for identity, offset in boundaries if identity in positions),
+        (
+            (positions[identity] + offset, offset)
+            for identity, offset in boundaries
+            if identity in positions
+        ),
         (0, None),
     )
 
@@ -264,9 +278,9 @@ def _better_reconciled_prefix(
         return lineage, ([] if successor_view else lineage), bind_index, successor_view
 
     if any(candidate.head_id == incumbent_head for candidate in best_candidates):
-        return lineage, lineage[:bind_index + best_length], bind_index, False
+        return lineage, lineage[: bind_index + best_length], bind_index, False
     winner = best_candidates[0]
-    prefix = winner.lineage[:winner.start + best_length]
+    prefix = winner.lineage[: winner.start + best_length]
     return prefix, prefix, winner.start, False
 
 
@@ -300,39 +314,59 @@ class MatchedPredecessor:
 
 
 def match_predecessor_for_handoff(
-    events: list[dict], *, workdir: Path, predecessor: Path, text: str, nodes: list[dict], handoff_index: int,
+    events: list[dict],
+    *,
+    workdir: Path,
+    predecessor: Path,
+    text: str,
+    nodes: list[dict],
+    handoff_index: int,
 ) -> MatchedPredecessor:
     context = build_runtime_context(
-        events=events, normalized_transcript=text, session_path=predecessor,
-        workdir=workdir, ordinary_turns=nodes,
+        events=events,
+        normalized_transcript=text,
+        session_path=predecessor,
+        workdir=workdir,
+        ordinary_turns=nodes,
     )
     bind_index = context["bind_index"]
     lineage = context["lineage"]
     matched_length = _lcp(nodes, lineage[bind_index:])
     # A retained comparison lineage can extend past the submitted turns.
-    matched = lineage[:bind_index + matched_length] if matched_length else []
-    return MatchedPredecessor(matched, matched[context["workspace_start"]:bind_index + handoff_index + 1])
+    matched = lineage[: bind_index + matched_length] if matched_length else []
+    return MatchedPredecessor(
+        matched, matched[context["workspace_start"] : bind_index + handoff_index + 1]
+    )
 
 
-def _workspace_at_boundary(events: list[dict], *, lineage: list[dict], evidence: _PathEvidence) -> dict:
+def _workspace_at_boundary(
+    events: list[dict], *, lineage: list[dict], evidence: _PathEvidence
+) -> dict:
     """A successor reconstructs workspace policy from its editable turns."""
     bind_index, boundary = _bind_boundary(lineage, evidence.boundaries)
     start = bind_index if boundary == 1 else 0
     lineage_ids = {event["id"] for event in lineage[start:]}
-    scoped_events = [event for event in events if event.get("related_to") in lineage_ids] if start else events
+    scoped_events = (
+        [event for event in events if event.get("related_to") in lineage_ids] if start else events
+    )
     mode, roots = active_workspace_scope(scoped_events, lineage_ids=lineage_ids)
     return {"workspace_mode": mode, "workspace_roots": roots, "workspace_start": start}
 
 
-def workspace_scope_for_transcript(events: list[dict], *, text: str, session_path: Path | None, turns: list[dict]) -> tuple[str, list[str]]:
+def workspace_scope_for_transcript(
+    events: list[dict], *, text: str, session_path: Path | None, turns: list[dict]
+) -> tuple[str, list[str]]:
     from .operator_command_workspace import reduce_workspace_scope
 
-    runtime = build_runtime_context(events=events, normalized_transcript=text, session_path=session_path, ordinary_turns=turns)
-    durable = runtime["lineage"][runtime["bind_index"]:]
+    runtime = build_runtime_context(
+        events=events, normalized_transcript=text, session_path=session_path, ordinary_turns=turns
+    )
+    durable = runtime["lineage"][runtime["bind_index"] :]
     matched = _lcp(turns, durable)
     rewrite = matched < len(runtime["log"]) - runtime["bind_index"]
     mode, roots, _ = reduce_workspace_scope(
-        working=[*durable[:matched], *turns[matched:]], events=events,
+        working=[*durable[:matched], *turns[matched:]],
+        events=events,
         baseline_mode="strict" if rewrite else runtime["workspace_mode"],
         baseline_roots=[str(Path.cwd().resolve())] if rewrite else runtime["workspace_roots"],
     )
@@ -349,7 +383,9 @@ def build_runtime_context(
     ordinary_turns: list[dict] | None = None,
 ):
     evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
-    comparison_lineage = message_lineage(events, head_id=selected_head or evidence.historical_parent)
+    comparison_lineage = message_lineage(
+        events, head_id=selected_head or evidence.historical_parent
+    )
     lineage = comparison_lineage
     bind_index, boundary_offset = _bind_boundary(lineage, evidence.boundaries)
     starts_at_root = False
@@ -364,7 +400,9 @@ def build_runtime_context(
         )
     log = [
         {
-            "role": event["role"], "content": event["content"], "id": event.get("id"),
+            "role": event["role"],
+            "content": event["content"],
+            "id": event.get("id"),
             **{key: event[key] for key in ("metadata", "provenance") if key in event},
         }
         for event in comparison_lineage
@@ -375,7 +413,9 @@ def build_runtime_context(
         bind_parent = evidence.historical_parent
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
     head_id = lineage[-1].get("id") if lineage else None
-    command_cwd, previous_command_cwd = active_command_context(events, head_id=head_id, lineage_ids=lineage_ids)
+    command_cwd, previous_command_cwd = active_command_context(
+        events, head_id=head_id, lineage_ids=lineage_ids
+    )
     append_frontier_debug(
         {
             "phase": "runtime_context",
@@ -423,7 +463,9 @@ def resolve_runtime_generation_context(
             previous_grants = set(file_config.shell.allowed_commands)
             file_config = apply_overrides(file_config, loaded)
             current_grants = set(file_config.shell.allowed_commands)
-            grant_sources = {grant: source for grant, source in grant_sources.items() if grant in current_grants}
+            grant_sources = {
+                grant: source for grant, source in grant_sources.items() if grant in current_grants
+            }
             shell = loaded.get("shell", {})
             declared = loaded.get("shell_grants", {}).get("add", ())
             introduced = current_grants - previous_grants
@@ -456,8 +498,12 @@ def resolve_runtime_generation_context(
             )
         ),
     )
-    config_sources.update({f"shell.grant.{grant}": source for grant, source in grant_sources.items()})
-    settings, settings_sources = deps.settings_for_runtime(operator_config, session_overrides=session_overrides)
+    config_sources.update(
+        {f"shell.grant.{grant}": source for grant, source in grant_sources.items()}
+    )
+    settings, settings_sources = deps.settings_for_runtime(
+        operator_config, session_overrides=session_overrides
+    )
     for key in (
         "capability_advertisement.lane",
         "capability_advertisement.native_tools",
@@ -465,7 +511,9 @@ def resolve_runtime_generation_context(
     ):
         settings_sources[key] = config_sources.get(key, "default")
     policy = deps.generation_policy_from_config(operator_config)
-    stream_state = cast(dict[str, object], {"enabled": False, "emitted": False, "ends_with_newline": True})
+    stream_state = cast(
+        dict[str, object], {"enabled": False, "emitted": False, "ends_with_newline": True}
+    )
     generation_runner = GenerationRunner(
         deps=deps,
         operator_config=operator_config,
@@ -486,8 +534,14 @@ def apply_emitted_config_updates(config: OperatorConfig, node: dict) -> Operator
     if isinstance(config_update, dict) and config_update and "__op__" not in config_update:
         updated = apply_overrides(updated, config_update)
     policy_update = node.get("policy_update")
-    if isinstance(policy_update, dict) and policy_update.get("action") == "set" and isinstance(policy_update.get("key"), str):
-        updated = apply_overrides(updated, _nested_override(policy_update["key"], policy_update.get("value")))
+    if (
+        isinstance(policy_update, dict)
+        and policy_update.get("action") == "set"
+        and isinstance(policy_update.get("key"), str)
+    ):
+        updated = apply_overrides(
+            updated, _nested_override(policy_update["key"], policy_update.get("value"))
+        )
     return updated
 
 

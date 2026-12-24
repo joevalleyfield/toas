@@ -35,7 +35,6 @@ def test_local_host_reasoning_renders_thinking_block_in_plugin_surface():
     assert "final answer" in result["text"]
 
 
-
 @pytest.mark.parametrize("manual_watch", [False, True])
 def test_vim_state_rejection_projects_an_editable_retry(tmp_path, manual_watch):
     root = Path(__file__).resolve().parents[1]
@@ -120,7 +119,11 @@ qa!
             }
             result = subprocess.run(
                 ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", script.as_posix()],
-                cwd=tmp_path, env=env, capture_output=True, text=True, timeout=25,
+                cwd=tmp_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=25,
             )
             assert result.returncode == 0, result.stderr
         finally:

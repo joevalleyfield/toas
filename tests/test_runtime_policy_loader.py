@@ -156,7 +156,8 @@ def test_load_executable_policy_missing_exports(tmp_path):
     p = tmp_path / "empty.py"
     p.write_text("x = 42\n", encoding="utf-8")
     with pytest.raises(
-        RuntimeError, match="must export 'policy', 'get_policy', 'prefix_matchers', or 'payload_hook'"
+        RuntimeError,
+        match="must export 'policy', 'get_policy', 'prefix_matchers', or 'payload_hook'",
     ):
         load_executable_policy(p)
 
@@ -204,8 +205,7 @@ def test_resolve_executable_grant_policy_integration(tmp_path):
 def test_load_executable_policy_with_payload_hook_exports(tmp_path):
     standalone = tmp_path / "hook_only.py"
     standalone.write_text(
-        "def payload_hook(req):\n"
-        "    return req.tool_name == 'shell'\n",
+        "def payload_hook(req):\n    return req.tool_name == 'shell'\n",
         encoding="utf-8",
     )
     loaded = load_executable_policy(standalone)
@@ -213,8 +213,7 @@ def test_load_executable_policy_with_payload_hook_exports(tmp_path):
 
     combined = tmp_path / "hook_and_matchers.py"
     combined.write_text(
-        "prefix_matchers = {'ls': ()}\n"
-        "PAYLOAD_HOOK = lambda req: None\n",
+        "prefix_matchers = {'ls': ()}\nPAYLOAD_HOOK = lambda req: None\n",
         encoding="utf-8",
     )
     loaded_combined = load_executable_policy(combined)
@@ -235,7 +234,8 @@ def test_policy_default_rejects_truthy_non_boolean_values(tmp_path):
 
     policy_file.write_text(
         "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
-        'policy = ExecutableGrantPolicy(default="false")\n', encoding="utf-8"
+        'policy = ExecutableGrantPolicy(default="false")\n',
+        encoding="utf-8",
     )
     with pytest.raises(RuntimeError, match="executable grant default must be bool"):
         load_executable_policy(policy_file)

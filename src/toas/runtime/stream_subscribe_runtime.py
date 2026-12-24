@@ -30,7 +30,9 @@ def lane_phase_terminal_event(event: dict[str, Any]) -> bool:
     return phase == "end" and lane in {"llm_answer", "run"}
 
 
-def consume_subscribe_read_payload(payload: dict[str, Any], *, state: SubscribeReadState) -> SubscribeReadResult:
+def consume_subscribe_read_payload(
+    payload: dict[str, Any], *, state: SubscribeReadState
+) -> SubscribeReadResult:
     run_status = str(payload.get("status", "")).strip().lower()
     events = list(payload.get("events", []))
     new_events: list[dict[str, Any]] = []

@@ -1,4 +1,5 @@
 """Recognize source-faithful file readers in expanded shell traces."""
+
 from __future__ import annotations
 
 import re
@@ -46,7 +47,9 @@ def _parse_cat_reader(args: list[str]) -> ReaderInvocation | None:
     return ReaderInvocation("cat", files[0]) if len(files) == 1 and files[0] != "-" else None
 
 
-def _parse_head_tail_option(args: list[str], idx: int, *, allow_plus: bool) -> tuple[int, str, str] | None:
+def _parse_head_tail_option(
+    args: list[str], idx: int, *, allow_plus: bool
+) -> tuple[int, str, str] | None:
     arg = args[idx]
     result: tuple[int, str, str] | None = None
     if arg in {"-n", "-c", "--lines", "--bytes"}:
@@ -57,7 +60,12 @@ def _parse_head_tail_option(args: list[str], idx: int, *, allow_plus: bool) -> t
     elif allow_plus and len(arg) > 1 and arg[0] == "+" and arg[1:].isdigit():
         result = (1, "lines", arg)
     else:
-        for prefix, kind in (("--lines=", "lines"), ("--bytes=", "bytes"), ("-n", "lines"), ("-c", "bytes")):
+        for prefix, kind in (
+            ("--lines=", "lines"),
+            ("--bytes=", "bytes"),
+            ("-n", "lines"),
+            ("-c", "bytes"),
+        ):
             if arg.startswith(prefix) and len(arg) > len(prefix):
                 result = (1, kind, arg[len(prefix) :])
                 break
@@ -72,7 +80,9 @@ def _is_follow_flag(arg: str) -> bool:
     return arg.startswith("-") and not arg.startswith("--") and ("f" in arg[1:] or "F" in arg[1:])
 
 
-def _parse_head_tail_options(args: list[str], *, allow_plus: bool, reject_follow: bool) -> tuple[str, str, str] | None:
+def _parse_head_tail_options(
+    args: list[str], *, allow_plus: bool, reject_follow: bool
+) -> tuple[str, str, str] | None:
     files: list[str] = []
     mode, raw_count = "lines", ""
     idx = 0
@@ -137,7 +147,12 @@ def _consume_sed_short_flags(args: list[str], idx: int) -> tuple[int, bool, str 
 def _consume_sed_flag(args: list[str], idx: int) -> tuple[int, bool, str | None] | None:
     arg = args[idx]
     result: tuple[int, bool, str | None] | None = (0, False, None)
-    if arg == "--in-place" or arg.startswith("--in-place=") or arg in {"-f", "--file"} or arg.startswith("--file="):
+    if (
+        arg == "--in-place"
+        or arg.startswith("--in-place=")
+        or arg in {"-f", "--file"}
+        or arg.startswith("--file=")
+    ):
         result = None
     elif arg in {"--quiet", "--silent"}:
         result = (1, True, None)
@@ -194,7 +209,14 @@ def _parse_sed_reader(args: list[str]) -> ReaderInvocation | None:
     if not quiet or expr is None or len(files) != 1 or files[0] == "-":
         return None
     line_start, line_end, open_from = _sed_bounds(expr)
-    return ReaderInvocation("sed", files[0], line_start=line_start, line_end=line_end, open_ended_from=open_from, bounded=True)
+    return ReaderInvocation(
+        "sed",
+        files[0],
+        line_start=line_start,
+        line_end=line_end,
+        open_ended_from=open_from,
+        bounded=True,
+    )
 
 
 _READER_PARSERS: dict[str, Callable[[list[str]], ReaderInvocation | None]] = {
@@ -213,7 +235,9 @@ def parse_reader_command(tokens: list[str]) -> ReaderInvocation | None:
     return parser(stripped[1:]) if parser is not None else None
 
 
-def parse_pipeline_reader(active: ActivePipeline, stages: tuple[str, ...]) -> ReaderInvocation | None:
+def parse_pipeline_reader(
+    active: ActivePipeline, stages: tuple[str, ...]
+) -> ReaderInvocation | None:
     # Xtrace omits redirections and pipe operators. Only a complete ordinary
     # two-stage pipeline with simple source syntax is eligible for provenance.
     spec = active.spec
@@ -226,13 +250,18 @@ def parse_pipeline_reader(active: ActivePipeline, stages: tuple[str, ...]) -> Re
         return None
     # Accept only options known to emit contiguous whole lines from stdin.
     sink = " ".join(consumer)
-    if not re.fullmatch(r"head(?: -[1-9][0-9]*| -n [1-9][0-9]*)?|tail -n \+[1-9][0-9]*|sed -n [0-9]+(?:,(?:[0-9]+|\$))?p", sink):
+    if not re.fullmatch(
+        r"head(?: -[1-9][0-9]*| -n [1-9][0-9]*)?|tail -n \+[1-9][0-9]*|sed -n [0-9]+(?:,(?:[0-9]+|\$))?p",
+        sink,
+    ):
         return None
     reader = parse_reader_command([*consumer, producer[1]])
     return reader if reader is not None and reader.line_start is not None else None
 
 
-def resolve_reader_line_bounds(reader: ReaderInvocation, content: str) -> tuple[int | None, int | None]:
+def resolve_reader_line_bounds(
+    reader: ReaderInvocation, content: str
+) -> tuple[int | None, int | None]:
     line_count = len(content.splitlines())
     if reader.max_lines is not None:
         return reader.line_start, min(reader.max_lines, line_count)
@@ -248,5 +277,3 @@ def split_shell_tokens(command: str) -> list[str]:
         return shlex.split(command)
     except ValueError:
         return []
-
-

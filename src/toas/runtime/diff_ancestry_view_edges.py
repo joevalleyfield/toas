@@ -36,7 +36,10 @@ def build_diff_lines(
     ancestor_id = str(common_ancestor["id"])
     marker = provenance_marker_fn(common_ancestor)
     preview = content_preview_fn(str(common_ancestor.get("content", "")), full=full)
-    lines = [format_common_ancestor_line(ancestor_id=ancestor_id, marker=marker, preview=preview), ""]
+    lines = [
+        format_common_ancestor_line(ancestor_id=ancestor_id, marker=marker, preview=preview),
+        "",
+    ]
 
     for label, head_id, lineage in (("A", head_a, lineage_a), ("B", head_b, lineage_b)):
         lines.append(format_branch_header(label=label, head_id=head_id))

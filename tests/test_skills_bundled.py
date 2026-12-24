@@ -6,7 +6,16 @@ from toas.tools import execute_call, validate_call
 
 
 def _load_record_task_module():
-    script_path = Path(__file__).resolve().parent.parent / "src" / "toas" / "assets" / "skills" / "record-task" / "scripts" / "record_task.py"
+    script_path = (
+        Path(__file__).resolve().parent.parent
+        / "src"
+        / "toas"
+        / "assets"
+        / "skills"
+        / "record-task"
+        / "scripts"
+        / "record_task.py"
+    )
     spec = importlib.util.spec_from_file_location("record_task", script_path)
     assert spec is not None
     assert spec.loader is not None
@@ -145,7 +154,10 @@ def test_record_task_runs_sync_script_if_present(tmp_path: Path):
     scripts_dir.mkdir(parents=True)
     marker = tmp_path / "sync_ran.txt"
     sync_script = scripts_dir / "sync_workboard.py"
-    sync_script.write_text(f"from pathlib import Path\nPath({str(marker)!r}).write_text('synced', encoding='utf-8')\n", encoding="utf-8")
+    sync_script.write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('synced', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
 
     record_task(title="Sync Test", workspace=tmp_path)
     assert marker.exists()

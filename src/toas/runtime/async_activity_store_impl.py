@@ -178,7 +178,14 @@ def has_active_runs() -> bool:
     return False
 
 
-def emit_stream_event(run: AsyncRun, event_type: str, payload: dict, *, lane: str | None = None, phase: str | None = None) -> dict:
+def emit_stream_event(
+    run: AsyncRun,
+    event_type: str,
+    payload: dict,
+    *,
+    lane: str | None = None,
+    phase: str | None = None,
+) -> dict:
     # Validate event kinds through shared protocol classification policy.
     event_policy(event_type)
     run.event_seq += 1
@@ -194,12 +201,8 @@ def emit_stream_event(run: AsyncRun, event_type: str, payload: dict, *, lane: st
         event["phase"] = phase
     if event_type == "tool_progress" and lane == "tool":
         text = payload.get("text")
-        if (
-            isinstance(text, str)
-            and (
-                text.lstrip().startswith("## TOAS:ASSISTANT")
-                or "\n## TOAS:ASSISTANT" in text
-            )
+        if isinstance(text, str) and (
+            text.lstrip().startswith("## TOAS:ASSISTANT") or "\n## TOAS:ASSISTANT" in text
         ):
             raise AssertionError(
                 f"lane contract violated: assistant projection text emitted in tool lane "
@@ -219,8 +222,19 @@ def emit_stream_event(run: AsyncRun, event_type: str, payload: dict, *, lane: st
         if isinstance(text, str) and text:
             run.llm_answer_bytes += len(text)
     if event_type in {
-        "syncing", "llm_request_sending", "prompt_progress", "llm_start", "llm_delta", "llm_done",
-        "run_done", "error", "tool_start", "tool_done", "tool_progress", "projection_delta", "projection_done",
+        "syncing",
+        "llm_request_sending",
+        "prompt_progress",
+        "llm_start",
+        "llm_delta",
+        "llm_done",
+        "run_done",
+        "error",
+        "tool_start",
+        "tool_done",
+        "tool_progress",
+        "projection_delta",
+        "projection_done",
     }:
         preview = ""
         if event_type == "llm_delta":
@@ -248,7 +262,9 @@ def finalize_terminal_state(run: AsyncRun, *, write_run_event_fn) -> None:
     except Exception as exc:
         tb = traceback.format_exc().strip()
         run.status = "failed"
-        run.error = f"terminal finalize failed: {exc}\n{tb}" if tb else f"terminal finalize failed: {exc}"
+        run.error = (
+            f"terminal finalize failed: {exc}\n{tb}" if tb else f"terminal finalize failed: {exc}"
+        )
         error_log(
             {
                 "kind": "terminal_finalize_exception",
@@ -269,7 +285,13 @@ def finalize_terminal_state(run: AsyncRun, *, write_run_event_fn) -> None:
         if not run.terminal_event_emitted:
             terminal_kind, terminal_lane = _terminal_event_kind_and_lane(run)
             emit_stream_event(run, "error", {"message": run.error}, lane=terminal_lane, phase="end")
-            emit_stream_event(run, terminal_kind, {"status": "failed", "error": run.error}, lane=terminal_lane, phase="end")
+            emit_stream_event(
+                run,
+                terminal_kind,
+                {"status": "failed", "error": run.error},
+                lane=terminal_lane,
+                phase="end",
+            )
             run.terminal_event_emitted = True
         if not run.terminal_record_written:
             write_run_event_fn(run.workdir, run.run_id, run.status, run.error)
@@ -287,7 +309,12 @@ def _finalize_terminal_event_once(run: AsyncRun) -> None:
         return
     llm_activity_seen = bool(run.meta.get("llm_activity_seen"))
     allow_reasoning_only_success = bool(run.meta.get("allow_reasoning_only_success"))
-    if run.status == "succeeded" and llm_activity_seen and run.llm_answer_bytes <= 0 and not allow_reasoning_only_success:
+    if (
+        run.status == "succeeded"
+        and llm_activity_seen
+        and run.llm_answer_bytes <= 0
+        and not allow_reasoning_only_success
+    ):
         run.status = "failed"
         if not run.error:
             run.error = "stream invariant violated: missing llm_answer payload before completion"
@@ -301,8 +328,12 @@ def _finalize_terminal_event_once(run: AsyncRun) -> None:
     terminal_payload: dict = {"status": run.status}
     if run.error:
         terminal_payload["error"] = run.error
-    if bool(run.meta.get("projection_activity_seen")) and not bool(run.meta.get("projection_done_seen")):
-        emit_stream_event(run, "projection_done", {"status": run.status}, lane="projection", phase="end")
+    if bool(run.meta.get("projection_activity_seen")) and not bool(
+        run.meta.get("projection_done_seen")
+    ):
+        emit_stream_event(
+            run, "projection_done", {"status": run.status}, lane="projection", phase="end"
+        )
     if llm_activity_seen:
         emit_stream_event(run, "llm_done", terminal_payload, lane="llm_answer", phase="end")
     emit_stream_event(run, "run_done", terminal_payload, lane="run", phase="end")
@@ -383,17 +414,45 @@ def _follow_wait_for_change_or_terminal(
     since_seq: int,
 ) -> None:
     deadline = time.time() + timeout_s
-    _debug_log({"kind": "follow_wait_start", "run_id": run.run_id, "timeout_s": timeout_s, "offset": offset, "since_seq": since_seq})
+    _debug_log(
+        {
+            "kind": "follow_wait_start",
+            "run_id": run.run_id,
+            "timeout_s": timeout_s,
+            "offset": offset,
+            "since_seq": since_seq,
+        }
+    )
     while True:
         with run.lock:
             status_now = run.status
             out_len_now = len(run.output)
             seq_now = run.event_seq
         if status_now in _TERMINAL_RUN_STATUSES or out_len_now > offset or seq_now > since_seq:
-            _debug_log({"kind": "follow_wait_wake", "run_id": run.run_id, "status": status_now, "output_len": out_len_now, "event_seq": seq_now, "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES, "woke_for_output": out_len_now > offset, "woke_for_event": seq_now > since_seq})
+            _debug_log(
+                {
+                    "kind": "follow_wait_wake",
+                    "run_id": run.run_id,
+                    "status": status_now,
+                    "output_len": out_len_now,
+                    "event_seq": seq_now,
+                    "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES,
+                    "woke_for_output": out_len_now > offset,
+                    "woke_for_event": seq_now > since_seq,
+                }
+            )
             return
         if time.time() >= deadline:
-            _debug_log({"kind": "follow_wait_timeout", "run_id": run.run_id, "timeout_s": timeout_s, "status": status_now, "output_len": out_len_now, "event_seq": seq_now})
+            _debug_log(
+                {
+                    "kind": "follow_wait_timeout",
+                    "run_id": run.run_id,
+                    "timeout_s": timeout_s,
+                    "status": status_now,
+                    "output_len": out_len_now,
+                    "event_seq": seq_now,
+                }
+            )
             return
         time.sleep(_follow_poll_interval_s())
 
@@ -406,17 +465,45 @@ async def _follow_wait_for_change_or_terminal_async(
     since_seq: int,
 ) -> None:
     deadline = time.time() + timeout_s
-    _debug_log({"kind": "follow_wait_start_async", "run_id": run.run_id, "timeout_s": timeout_s, "offset": offset, "since_seq": since_seq})
+    _debug_log(
+        {
+            "kind": "follow_wait_start_async",
+            "run_id": run.run_id,
+            "timeout_s": timeout_s,
+            "offset": offset,
+            "since_seq": since_seq,
+        }
+    )
     while True:
         with run.lock:
             status_now = run.status
             out_len_now = len(run.output)
             seq_now = run.event_seq
         if status_now in _TERMINAL_RUN_STATUSES or out_len_now > offset or seq_now > since_seq:
-            _debug_log({"kind": "follow_wait_wake_async", "run_id": run.run_id, "status": status_now, "output_len": out_len_now, "event_seq": seq_now, "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES, "woke_for_output": out_len_now > offset, "woke_for_event": seq_now > since_seq})
+            _debug_log(
+                {
+                    "kind": "follow_wait_wake_async",
+                    "run_id": run.run_id,
+                    "status": status_now,
+                    "output_len": out_len_now,
+                    "event_seq": seq_now,
+                    "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES,
+                    "woke_for_output": out_len_now > offset,
+                    "woke_for_event": seq_now > since_seq,
+                }
+            )
             return
         if time.time() >= deadline:
-            _debug_log({"kind": "follow_wait_timeout_async", "run_id": run.run_id, "timeout_s": timeout_s, "status": status_now, "output_len": out_len_now, "event_seq": seq_now})
+            _debug_log(
+                {
+                    "kind": "follow_wait_timeout_async",
+                    "run_id": run.run_id,
+                    "timeout_s": timeout_s,
+                    "status": status_now,
+                    "output_len": out_len_now,
+                    "event_seq": seq_now,
+                }
+            )
             return
         await asyncio.sleep(_follow_poll_interval_s())
 
@@ -450,7 +537,9 @@ def _capture_stream_view(
     return out, status, err, event_upper_seq, seq_events, run_mode
 
 
-def _derive_failure_error(*, run: AsyncRun, status: str, err: str | None, seq_events: list[dict]) -> str | None:
+def _derive_failure_error(
+    *, run: AsyncRun, status: str, err: str | None, seq_events: list[dict]
+) -> str | None:
     if status != "failed":
         return err
     if isinstance(err, str) and err.strip():
@@ -653,8 +742,12 @@ def stream_read_async_step(
             "returned_next_seq": next_seq,
             "returned_status": status,
             "returned_events_count": len(seq_events),
-            "returned_event_seqs": [int(e.get("seq", 0)) for e in seq_events if isinstance(e, dict)],
-            "returned_event_types": [str(e.get("type", "")) for e in seq_events if isinstance(e, dict)],
+            "returned_event_seqs": [
+                int(e.get("seq", 0)) for e in seq_events if isinstance(e, dict)
+            ],
+            "returned_event_types": [
+                str(e.get("type", "")) for e in seq_events if isinstance(e, dict)
+            ],
             "returned_output_len": len(out),
         }
     )
@@ -799,9 +892,14 @@ def cancel_async_step(payload: dict) -> dict:
     with run.lock:
         current = run.status
     if current in {"succeeded", "failed", "cancelled"}:
-        return add_lifecycle_envelope({"run_id": run_id, "status": current, "already_terminal": True}, kind="cancelled")
+        return add_lifecycle_envelope(
+            {"run_id": run_id, "status": current, "already_terminal": True}, kind="cancelled"
+        )
     if current == "cancelling":
-        if _supports_cancel_observation_stage(run) and _cancel_observation_intent_at(run) is not None:
+        if (
+            _supports_cancel_observation_stage(run)
+            and _cancel_observation_intent_at(run) is not None
+        ):
             _close_cancel_observed_run(
                 run,
                 write_run_event_fn=None,
@@ -882,5 +980,7 @@ def cancel_async_step(payload: dict) -> dict:
                 run.status = "failed"
                 run.error = f"cancel failed: {exc}"
                 run.updated_at = time.time()
-            return add_lifecycle_envelope({"run_id": run_id, "status": "failed", "error": run.error}, kind="error")
+            return add_lifecycle_envelope(
+                {"run_id": run_id, "status": "failed", "error": run.error}, kind="error"
+            )
     return add_lifecycle_envelope({"run_id": run_id, "status": "cancelling"}, kind="cancel")

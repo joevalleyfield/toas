@@ -98,7 +98,9 @@ class ModelBackendLifecycle:
         with self._state.lock:
             if self._state.proc is not None and self._state.proc.poll() is None:
                 pid = self._state.proc.pid
-                logger.debug("backend start skipped already_running pid=%d workdir=%s", pid, request.workdir)
+                logger.debug(
+                    "backend start skipped already_running pid=%d workdir=%s", pid, request.workdir
+                )
                 status = "running"
                 if (
                     self._state.fingerprint is not None
@@ -139,7 +141,9 @@ class ModelBackendLifecycle:
         except Exception:
             pass
         logger.debug("backend start health_failed pid=%d workdir=%s", proc.pid, request.workdir)
-        self._write_event(request, action="start", status="error", pid=proc.pid, detail="healthcheck failed")
+        self._write_event(
+            request, action="start", status="error", pid=proc.pid, detail="healthcheck failed"
+        )
         raise RuntimeError("managed-local backend failed health check")
 
     def stop(self, request: BackendLifecycleRequest) -> BackendLifecycleResult:
@@ -189,7 +193,9 @@ class ModelBackendLifecycle:
         code = proc.poll()
         if code is None:
             return BackendLifecycleResult(mode=mode, status="running", pid=proc.pid)
-        return BackendLifecycleResult(mode=mode, status="failed", pid=proc.pid, detail=f"exit={code}")
+        return BackendLifecycleResult(
+            mode=mode, status="failed", pid=proc.pid, detail=f"exit={code}"
+        )
 
 
 def _default_health_probe(health_url: str, timeout_s: float) -> bool:
@@ -202,13 +208,28 @@ def _default_health_probe(health_url: str, timeout_s: float) -> bool:
         return False
 
 
-def _noop_event_writer(request: BackendLifecycleRequest, *, action: str, status: str, pid: int | None = None, detail: str | None = None) -> None:
+def _noop_event_writer(
+    request: BackendLifecycleRequest,
+    *,
+    action: str,
+    status: str,
+    pid: int | None = None,
+    detail: str | None = None,
+) -> None:
     pass
 
 
 def make_graph_event_writer(write_record_fn: Callable) -> Callable:
     """Return an event_writer_fn that persists lifecycle facts to the durable graph."""
-    def _write(request: BackendLifecycleRequest, *, action: str, status: str, pid: int | None = None, detail: str | None = None) -> None:
+
+    def _write(
+        request: BackendLifecycleRequest,
+        *,
+        action: str,
+        status: str,
+        pid: int | None = None,
+        detail: str | None = None,
+    ) -> None:
         events_path = str(request.workdir / ".toas" / "events.jsonl")
         try:
             write_record_fn(
@@ -221,6 +242,7 @@ def make_graph_event_writer(write_record_fn: Callable) -> Callable:
             )
         except Exception:
             logger.debug("backend event write failed action=%s status=%s", action, status)
+
     return _write
 
 

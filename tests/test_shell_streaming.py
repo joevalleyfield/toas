@@ -13,7 +13,9 @@ from toas.tools_cluster import shell_streaming
 from toas.tools_cluster.shell_ops import run_subprocess
 
 
-@pytest.mark.parametrize("stage", ["no-stream", "fileno", "set-blocking", "would-block", "read-error", "empty", "text"])
+@pytest.mark.parametrize(
+    "stage", ["no-stream", "fileno", "set-blocking", "would-block", "read-error", "empty", "text"]
+)
 def test_posix_tail_drain_is_bounded_and_handles_unavailable_or_text_tail(monkeypatch, stage):
     monkeypatch.setattr(shell_streaming, "_is_windows", lambda: False)
     reader = Mock()
@@ -54,7 +56,9 @@ def test_stream_debug_enabled_variants(monkeypatch: pytest.MonkeyPatch) -> None:
     assert shell_streaming._stream_debug_enabled() is False
 
 
-def test_stream_debug_writes_default_log_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stream_debug_writes_default_log_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_DAEMON_STREAM_DEBUG", "1")
     monkeypatch.delenv("TOAS_DAEMON_STREAM_DEBUG_LOG", raising=False)
@@ -66,7 +70,9 @@ def test_stream_debug_writes_default_log_path(tmp_path: Path, monkeypatch: pytes
     assert '"x": 1' in text
 
 
-def test_stream_debug_disabled_does_not_write_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stream_debug_disabled_does_not_write_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("TOAS_DAEMON_STREAM_DEBUG", raising=False)
     monkeypatch.delenv("TOAS_DAEMON_STREAM_DEBUG_LOG", raising=False)
@@ -87,7 +93,9 @@ def test_run_streaming_subprocess_collects_stdout(tmp_path: Path) -> None:
     assert completed.stderr == ""
 
 
-def test_run_streaming_subprocess_preserves_distinct_stdout_and_stderr(tmp_path: Path, capsys) -> None:
+def test_run_streaming_subprocess_preserves_distinct_stdout_and_stderr(
+    tmp_path: Path, capsys
+) -> None:
     script = (
         "import sys; "
         "sys.stdout.write('out-1\\n'); sys.stdout.flush(); "
@@ -109,7 +117,9 @@ def test_run_streaming_subprocess_preserves_distinct_stdout_and_stderr(tmp_path:
     assert captured.err == "err-1\nerr-2\n"
 
 
-def test_run_streaming_subprocess_matches_captured_mode_for_interleaved_streams(tmp_path: Path) -> None:
+def test_run_streaming_subprocess_matches_captured_mode_for_interleaved_streams(
+    tmp_path: Path,
+) -> None:
     script = (
         "import sys\n"
         "for i in range(5):\n"
@@ -145,8 +155,12 @@ def test_run_streaming_subprocess_emits_stream_tagged_tool_progress_events(tmp_p
     assert completed.stdout == "alpha\n"
     assert completed.stderr == "beta\n"
     assert all(event_type == "tool_progress" for event_type, _ in events)
-    out_text = "".join(payload["text"] for _, payload in events if payload.get("stream") == "stdout")
-    err_text = "".join(payload["text"] for _, payload in events if payload.get("stream") == "stderr")
+    out_text = "".join(
+        payload["text"] for _, payload in events if payload.get("stream") == "stdout"
+    )
+    err_text = "".join(
+        payload["text"] for _, payload in events if payload.get("stream") == "stderr"
+    )
     assert out_text == "alpha\n"
     assert err_text == "beta\n"
 
@@ -273,7 +287,9 @@ def test_run_streaming_subprocess_reader_alive_nonblocking_drain_branch(
     assert completed.stderr == "tail-err"
 
 
-def test_run_streaming_subprocess_reader_handles_none_streams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_streaming_subprocess_reader_handles_none_streams(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     class _FakeProc:
         stdout = None
         stderr = None
@@ -414,8 +430,12 @@ def test_run_streaming_subprocess_reader_tolerates_streaming_exceptions(
     monkeypatch.setattr(shell_streaming.subprocess, "Popen", lambda *a, **k: _FakeProc())
     monkeypatch.setattr(shell_streaming.threading, "Thread", _FakeThread)
     monkeypatch.setattr(shell_streaming.selectors, "DefaultSelector", _FakeSelector)
-    monkeypatch.setattr(shell_streaming._os, "set_blocking", lambda *a, **k: (_ for _ in ()).throw(OSError("nope")))
-    monkeypatch.setattr(shell_streaming._os, "read", lambda *a, **k: (_ for _ in ()).throw(BlockingIOError()))
+    monkeypatch.setattr(
+        shell_streaming._os, "set_blocking", lambda *a, **k: (_ for _ in ()).throw(OSError("nope"))
+    )
+    monkeypatch.setattr(
+        shell_streaming._os, "read", lambda *a, **k: (_ for _ in ()).throw(BlockingIOError())
+    )
     completed = shell_streaming.run_streaming_subprocess(
         argv=["ignored"],
         cwd=tmp_path,
@@ -444,7 +464,9 @@ def test_reader_event_loop_flushes_pending_on_eof(monkeypatch: pytest.MonkeyPatc
         [(types.SimpleNamespace(data="stdout"), 1)],
         [(types.SimpleNamespace(data="stderr"), 1)],
     ]
-    monkeypatch.setattr(shell_streaming, "_select_stream_events", lambda **_kwargs: event_batches.pop(0))
+    monkeypatch.setattr(
+        shell_streaming, "_select_stream_events", lambda **_kwargs: event_batches.pop(0)
+    )
     monkeypatch.setattr(shell_streaming._os, "read", lambda fd, _n: reads[fd].pop(0))
     shell_streaming._reader_event_loop(
         proc=_Proc(),
@@ -570,33 +592,39 @@ def test_xtrace_progress_formats_split_marker_without_changing_capture(tmp_path)
         "sys.stdout.write('xtrace: first\\n++::toas:xtrace: nested\\n'); sys.stdout.flush(); "
         "sys.stderr.write('regular +::toas:xtrace: text\\n+other\\n+'); sys.stderr.flush()"
     )
-    sections = SCRIPT_SECTIONS.set('xtrace')
-    streams = SCRIPT_STREAMS.set('combined')
+    sections = SCRIPT_SECTIONS.set("xtrace")
+    streams = SCRIPT_STREAMS.set("combined")
     try:
-        with tool_stream_emitter(lambda _, payload: events.append(payload['text'])):
+        with tool_stream_emitter(lambda _, payload: events.append(payload["text"])):
             completed = shell_streaming.run_streaming_subprocess(
-                argv=[sys.executable, '-c', script], cwd=tmp_path, timeout_s=5, env=os.environ.copy(),
+                argv=[sys.executable, "-c", script],
+                cwd=tmp_path,
+                timeout_s=5,
+                env=os.environ.copy(),
             )
     finally:
         SCRIPT_SECTIONS.reset(sections)
         SCRIPT_STREAMS.reset(streams)
-    assert completed.stdout == '+::toas:xtrace: first\n++::toas:xtrace: nested\nregular +::toas:xtrace: text\n+other\n+'
-    assert ''.join(events) == '$ first\n  $ nested\nregular +::toas:xtrace: text\n+other\n+'
+    assert (
+        completed.stdout
+        == "+::toas:xtrace: first\n++::toas:xtrace: nested\nregular +::toas:xtrace: text\n+other\n+"
+    )
+    assert "".join(events) == "$ first\n  $ nested\nregular +::toas:xtrace: text\n+other\n+"
 
 
 def test_xtrace_progress_line_numbered_and_split_tags():
     from toas.tools_cluster.xtrace_progress import XtraceProgress
 
     seen: list[str] = []
-    progress = XtraceProgress(lambda _kind, payload: seen.append(payload['text']))
+    progress = XtraceProgress(lambda _kind, payload: seen.append(payload["text"]))
     for chunk in (
-        '+::toas:xtrace:1',
-        '2: find src\n',
-        '++::toas:xtrace:$((LINENO-${_toas_l0:-0})): nested\n',
-        '+::toas:xtrace:bad tag\n',
-        '+::toas:xtrace:99',
+        "+::toas:xtrace:1",
+        "2: find src\n",
+        "++::toas:xtrace:$((LINENO-${_toas_l0:-0})): nested\n",
+        "+::toas:xtrace:bad tag\n",
+        "+::toas:xtrace:99",
     ):
-        progress('stdout', {'text': chunk})
-    tail = progress.format('')
-    assert ''.join(seen) == '$ find src\n  $ nested\n+::toas:xtrace:bad tag\n'
-    assert tail == '+::toas:xtrace:99'
+        progress("stdout", {"text": chunk})
+    tail = progress.format("")
+    assert "".join(seen) == "$ find src\n  $ nested\n+::toas:xtrace:bad tag\n"
+    assert tail == "+::toas:xtrace:99"

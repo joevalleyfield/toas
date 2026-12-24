@@ -80,7 +80,9 @@ _EXAMPLE_TOOL_ARGS: dict[str, dict[str, Any]] = {
     "find": {"pattern": "*"},
     "code_survey": {"path": "."},
     "claim": {"action": "set", "claim_id": "<value>", "text": "<value>"},
-    "apply_patch": {"patch": "*** Begin Patch\n*** Update File: <path>\n@@\n-old\n+new\n*** End Patch"},
+    "apply_patch": {
+        "patch": "*** Begin Patch\n*** Update File: <path>\n@@\n-old\n+new\n*** End Patch"
+    },
 }
 
 _DEFAULT_TYPE_EXAMPLES: dict[str, Any] = {
@@ -98,13 +100,13 @@ _STATIC_REPAIR_HINTS: tuple[tuple[frozenset[str], tuple[str, ...], str, dict[str
     (
         frozenset({"exec", "shell"}),
         ("argv must be a non-empty list[str]", "must be a string or scalar"),
-        "- operation: {tool_name}\n  arguments:\n    argv: [\"pwd\"]",
+        '- operation: {tool_name}\n  arguments:\n    argv: ["pwd"]',
         {"argv": ["pwd"]},
     ),
     (
         frozenset({"exec", "shell"}),
         ("cwd must be a string",),
-        "- operation: {tool_name}\n  arguments:\n    argv: [\"pwd\"]\n    cwd: \".\"",
+        '- operation: {tool_name}\n  arguments:\n    argv: ["pwd"]\n    cwd: "."',
         {"argv": ["pwd"], "cwd": "."},
     ),
     (
@@ -123,7 +125,9 @@ _STATIC_REPAIR_HINTS: tuple[tuple[frozenset[str], tuple[str, ...], str, dict[str
         frozenset({"apply_patch"}),
         ("patch must be a non-empty string", "patch must start with"),
         "- operation: apply_patch\n  arguments:\n    patch: |\n      *** Begin Patch\n      *** Update File: path/to/file.txt\n      @@\n      -old\n      +new\n      *** End Patch",
-        {"patch": "*** Begin Patch\n*** Update File: path/to/file.txt\n@@\n-old\n+new\n*** End Patch"},
+        {
+            "patch": "*** Begin Patch\n*** Update File: path/to/file.txt\n@@\n-old\n+new\n*** End Patch"
+        },
     ),
 )
 
@@ -242,7 +246,7 @@ def unknown_tool_guidance(*, tool_name: str, detail: str) -> str | None:
     scope = get_active_tool_visibility()
     if scope.lane == "none" or not scope.visible_tools:
         return None
-    requested = detail[len("unknown tool:"):].strip() or tool_name
+    requested = detail[len("unknown tool:") :].strip() or tool_name
     suggestions = _suggest_visible_tools(requested, scope.visible_tools)
     lines: list[str] = []
     if suggestions:
@@ -254,7 +258,11 @@ def unknown_tool_guidance(*, tool_name: str, detail: str) -> str | None:
     example_tool = (
         suggestions[0]
         if suggestions
-        else ("capability_help" if "capability_help" in scope.visible_tools else scope.visible_tools[0])
+        else (
+            "capability_help"
+            if "capability_help" in scope.visible_tools
+            else scope.visible_tools[0]
+        )
     )
     lines.append("next valid shape:")
     lines.append(_format_example_call(example_tool, lane=scope.lane))

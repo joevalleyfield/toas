@@ -132,7 +132,10 @@ def test_extract_spill_preview_head_tail_acceptance_criterion_1():
     assert len(res.lines) == 31  # 10 head + 1 divider + 20 tail
     assert res.lines[0] == "line_1"
     assert res.lines[9] == "line_10"
-    assert res.lines[10] == "--- [lines 11..180 omitted: 170 lines; full output: .toas/scratch/ib_demo.txt] ---"
+    assert (
+        res.lines[10]
+        == "--- [lines 11..180 omitted: 170 lines; full output: .toas/scratch/ib_demo.txt] ---"
+    )
     assert res.lines[11] == "line_181"
     assert res.lines[-1] == "line_200"
     assert res.range_summary == "lines=1..10,181..200 of 200"
@@ -176,17 +179,22 @@ def test_extract_spill_preview_head_tail_small_omitted_boundary():
         tail_lines=20,
         scratch_rel_path=".toas/scratch/ib_one.txt",
     )
-    assert single_omitted.lines[10] == "--- [lines 11..11 omitted: 1 line; full output: .toas/scratch/ib_one.txt] ---"
+    assert (
+        single_omitted.lines[10]
+        == "--- [lines 11..11 omitted: 1 line; full output: .toas/scratch/ib_one.txt] ---"
+    )
 
 
 def test_extract_spill_preview_error_focus_with_traceback():
     raw = [f"startup_line_{i}" for i in range(1, 101)]
-    raw.extend([
-        "Traceback (most recent call last):",
-        '  File "test.py", line 42, in test_case',
-        "    assert x == y",
-        "AssertionError: mismatch",
-    ])
+    raw.extend(
+        [
+            "Traceback (most recent call last):",
+            '  File "test.py", line 42, in test_case',
+            "    assert x == y",
+            "AssertionError: mismatch",
+        ]
+    )
     raw.extend([f"trailing_line_{i}" for i in range(1, 51)])
 
     res = extract_spill_preview(
@@ -255,6 +263,7 @@ def test_extract_head_shuf_tail_empty_indices():
 
 def test_extract_tail_empty_slice():
     from toas.tools_cluster.spill_ops import _extract_tail
+
     res = _extract_tail([], total_lines=0, preview_lines=0)
     assert res.range_summary == "lines=0..0 of 0"
 
@@ -426,6 +435,3 @@ def test_extract_spill_preview_empty_and_zero_byte_cap():
         max_preview_bytes=0,
     )
     assert zero_cap_res.lines == ["line 1", "line 2"]
-
-
-

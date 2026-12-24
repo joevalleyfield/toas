@@ -22,7 +22,9 @@ from toas.runtime.step_generation_runtime import GenerationRunner
 from toas.runtime.step_runtime import run_step
 
 
-def _make_target_config(*, effort: str = "unset", target_effort: str | None = None) -> OperatorConfig:
+def _make_target_config(
+    *, effort: str = "unset", target_effort: str | None = None
+) -> OperatorConfig:
     return OperatorConfig(
         shell=ShellPolicy(allowed_commands=("sh", "printenv", "echo")),
         generation=GenerationPolicy(effort=effort),
@@ -96,7 +98,9 @@ def _generate_and_persist(
     return materialized[0]
 
 
-def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_path: Path, monkeypatch) -> None:
+def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     session_path = tmp_path / ".toas" / "session-prov.md"
@@ -115,7 +119,7 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
         "  argv:\n"
         "    - sh\n"
         "    - -c\n"
-        "    - 'printf \"%s\\n%s\\n%s\\n%s\\n\" \"$TOAS_HEAD_MESSAGE_ID\" \"$TOAS_SESSION_PATH\" \"$TOAS_EVENTS_PATH\" \"$TOAS_TURN_ID\"'\n"
+        '    - \'printf "%s\\n%s\\n%s\\n%s\\n" "$TOAS_HEAD_MESSAGE_ID" "$TOAS_SESSION_PATH" "$TOAS_EVENTS_PATH" "$TOAS_TURN_ID"\'\n'
         "intent: inspect provenance env\n"
         "```"
     )
@@ -140,8 +144,7 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
     assert "provider" not in llm_calls[0]
 
     transcript = (
-        "## TOAS:USER\n\nPrint provenance env.\n\n"
-        f"## TOAS:ASSISTANT\n\n{assistant_content}\n"
+        f"## TOAS:USER\n\nPrint provenance env.\n\n## TOAS:ASSISTANT\n\n{assistant_content}\n"
     )
     session_path.write_text(transcript, encoding="utf-8")
 
@@ -188,7 +191,9 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
     ]
 
 
-def test_provenance_env_isolated_across_branches_and_respects_replace_policy(tmp_path: Path, monkeypatch) -> None:
+def test_provenance_env_isolated_across_branches_and_respects_replace_policy(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     session_a = tmp_path / ".toas" / "session-a.md"
@@ -203,14 +208,20 @@ def test_provenance_env_isolated_across_branches_and_respects_replace_policy(tmp
         "  argv:\n"
         "    - sh\n"
         "    - -c\n"
-        "    - 'printf \"%s\\n%s\\n\" \"$TOAS_HEAD_MESSAGE_ID\" \"$TOAS_SESSION_PATH\"'\n"
+        '    - \'printf "%s\\n%s\\n" "$TOAS_HEAD_MESSAGE_ID" "$TOAS_SESSION_PATH"\'\n'
         "intent: inspect branch env\n"
         "```"
     )
     user_a = persist_messages_and_llm_calls(events_path, [{"role": "user", "content": "Branch A"}])
-    asst_a = _generate_and_persist(events_path=events_path, working=user_a, config=config, assistant_content=f"A\n\n{cmd_yaml}")
-    user_b = persist_messages_and_llm_calls(events_path, [{"role": "user", "content": "Branch B", "parent": "n0"}])
-    asst_b = _generate_and_persist(events_path=events_path, working=user_b, config=config, assistant_content=f"B\n\n{cmd_yaml}")
+    asst_a = _generate_and_persist(
+        events_path=events_path, working=user_a, config=config, assistant_content=f"A\n\n{cmd_yaml}"
+    )
+    user_b = persist_messages_and_llm_calls(
+        events_path, [{"role": "user", "content": "Branch B", "parent": "n0"}]
+    )
+    asst_b = _generate_and_persist(
+        events_path=events_path, working=user_b, config=config, assistant_content=f"B\n\n{cmd_yaml}"
+    )
 
     events = read_log(str(events_path))
     # Unset effort must not be written to llm_call payload

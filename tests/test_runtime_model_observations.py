@@ -8,7 +8,9 @@ def test_observe_endpoint_models_normalizes_openai_and_gemini_shapes():
 
     result = observe_endpoint_models(
         settings,
-        fetcher=lambda _settings: {"data": [{"id": "served"}, {"id": " served "}, {"name": "ignored"}]},
+        fetcher=lambda _settings: {
+            "data": [{"id": "served"}, {"id": " served "}, {"name": "ignored"}]
+        },
     )
 
     assert result == {
@@ -23,7 +25,9 @@ def test_observe_endpoint_models_normalizes_openai_and_gemini_shapes():
 def test_observe_endpoint_models_reports_failures_without_mutation():
     settings = Settings(llm_base_url="http://endpoint/v1", llm_model="requested")
 
-    result = observe_endpoint_models(settings, fetcher=lambda _settings: {"models": [{"name": "gemini"}]})
+    result = observe_endpoint_models(
+        settings, fetcher=lambda _settings: {"models": [{"name": "gemini"}]}
+    )
     assert result["status"] == "ok"
     assert result["models"] == ("gemini",)
 
@@ -105,10 +109,14 @@ def test_merge_endpoint_model_ids_records_observation_freshness():
         id="local",
         base_url="http://endpoint/v1",
         models=("old", "stale"),
-        model_observations=(EndpointModelObservation(id="old", last_seen="2026-09-07T10:00:00+00:00"),),
+        model_observations=(
+            EndpointModelObservation(id="old", last_seen="2026-09-07T10:00:00+00:00"),
+        ),
     )
 
-    merged = merge_endpoint_model_ids(endpoint, ("old", "new"), observed_at="2026-09-07T11:00:00+00:00")
+    merged = merge_endpoint_model_ids(
+        endpoint, ("old", "new"), observed_at="2026-09-07T11:00:00+00:00"
+    )
 
     assert merged.models == ("old", "stale", "new")
     assert [(item.id, item.last_seen) for item in merged.model_observations] == [

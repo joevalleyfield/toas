@@ -33,21 +33,23 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
 _READER_DIAGNOSTIC_RE = re.compile(
     r"^(?:cat|head|tail|sed): .*(?:No such file|Is a directory|Permission denied|cannot open|can't read|Not a directory)"
 )
-_SILENT_NOISE_COMMANDS: frozenset[str] = frozenset({
-    "[",
-    "[[",
-    "((",
-    "test",
-    "for",
-    "select",
-    "case",
-    "true",
-    "false",
-    ":",
-    "break",
-    "continue",
-    "return",
-})
+_SILENT_NOISE_COMMANDS: frozenset[str] = frozenset(
+    {
+        "[",
+        "[[",
+        "((",
+        "test",
+        "for",
+        "select",
+        "case",
+        "true",
+        "false",
+        ":",
+        "break",
+        "continue",
+        "return",
+    }
+)
 
 
 def _is_bare_assignment(command: str) -> bool:
@@ -108,7 +110,9 @@ def _relative_to_workspace(raw_path: str, workspace_root: Path | None) -> str | 
         return None
 
 
-def _advance_cwd(current_rel: str | None, target: str | None, workspace_root: Path | None) -> str | None:
+def _advance_cwd(
+    current_rel: str | None, target: str | None, workspace_root: Path | None
+) -> str | None:
     if target is None:
         return None
     if is_abs_path_text(target):
@@ -119,7 +123,9 @@ def _advance_cwd(current_rel: str | None, target: str | None, workspace_root: Pa
     return None if norm == ".." or norm.startswith("../") else norm
 
 
-def _resolve_reader_path(current_rel: str | None, raw_path: str, workspace_root: Path | None) -> str:
+def _resolve_reader_path(
+    current_rel: str | None, raw_path: str, workspace_root: Path | None
+) -> str:
     if is_abs_path_text(raw_path):
         return normalize_workspace_path(raw_path, workspace_root=workspace_root)
     if current_rel is None:
@@ -157,10 +163,14 @@ class _SectionState:
             if self.policy.xtrace and self.command is not None:
                 is_cd, target = _parse_cd_command(self.command)
                 if is_cd:
-                    self.current_rel_cwd = _advance_cwd(self.current_rel_cwd, target, self.policy.workspace_root)
+                    self.current_rel_cwd = _advance_cwd(
+                        self.current_rel_cwd, target, self.policy.workspace_root
+                    )
                 command, pipeline_stages = self._current_command()
-                if self.policy.show_silent and command is not None and (
-                    pipeline_stages or not _is_silent_control_noise(command)
+                if (
+                    self.policy.show_silent
+                    and command is not None
+                    and (pipeline_stages or not _is_silent_control_noise(command))
                 ):
                     self.sections.append(
                         OutputSection(
@@ -177,11 +187,28 @@ class _SectionState:
         body = "".join(self.lines)
         command, pipeline_stages = self._current_command()
         reader = (
-            parse_pipeline_reader(self.active_pipeline, pipeline_stages) if self.active_pipeline is not None
-            else parse_reader_command(split_shell_tokens(command)) if self.policy.xtrace and command else None
+            parse_pipeline_reader(self.active_pipeline, pipeline_stages)
+            if self.active_pipeline is not None
+            else parse_reader_command(split_shell_tokens(command))
+            if self.policy.xtrace and command
+            else None
         )
-        resolved = _resolve_reader_path(self.current_rel_cwd, reader.path, self.policy.workspace_root) if reader is not None else None
-        self.sections.append(OutputSection(self.label, body, command=command, reader=reader, resolved_path=resolved, preceding_assignments=tuple(self.assignments), pipeline_stages=pipeline_stages))
+        resolved = (
+            _resolve_reader_path(self.current_rel_cwd, reader.path, self.policy.workspace_root)
+            if reader is not None
+            else None
+        )
+        self.sections.append(
+            OutputSection(
+                self.label,
+                body,
+                command=command,
+                reader=reader,
+                resolved_path=resolved,
+                preceding_assignments=tuple(self.assignments),
+                pipeline_stages=pipeline_stages,
+            )
+        )
         self.lines, self.label, self.command, self.active_pipeline = [], None, None, None
         self.assignments.clear()
 
@@ -196,7 +223,11 @@ class _SectionState:
     def on_xtrace(self, next_cmd: str, lineno: int | None = None) -> None:
         saved_label = self.label if not self.lines else None
         next_active, continuing = advance_active_pipeline(
-            self.policy.pipelines, self.active_pipeline, has_output=bool(self.lines), lineno=lineno, command=next_cmd,
+            self.policy.pipelines,
+            self.active_pipeline,
+            has_output=bool(self.lines),
+            lineno=lineno,
+            command=next_cmd,
         )
         if not self.lines and not continuing:
             if self.command and _is_bare_assignment(self.command):
@@ -210,7 +241,10 @@ class _SectionState:
 
 
 def _assignment_context(section: OutputSection) -> str:
-    return "".join(f"[preceding assignment trace] {assignment}\n" for assignment in section.preceding_assignments)
+    return "".join(
+        f"[preceding assignment trace] {assignment}\n"
+        for assignment in section.preceding_assignments
+    )
 
 
 def _section_prefix(section: OutputSection) -> str:
@@ -226,7 +260,9 @@ def _cap_sections(sections: list[OutputSection], max_blocks: int) -> list[Output
     if len(sections) <= max_blocks:
         return sections
     kept = sections[: max_blocks - 1]
-    overflow = "".join(f"{_section_prefix(item)}{item.content}" for item in sections[max_blocks - 1 :])
+    overflow = "".join(
+        f"{_section_prefix(item)}{item.content}" for item in sections[max_blocks - 1 :]
+    )
     return [*kept, OutputSection("remaining output (max_blocks reached)", overflow)]
 
 
@@ -266,7 +302,9 @@ def extract_output_sections(
     return _extract_sections(
         content,
         max_blocks=max_blocks,
-        policy=_ExtractPolicy(xtrace=xtrace, show_silent=False, workspace_root=workspace_root, pipelines=pipelines),
+        policy=_ExtractPolicy(
+            xtrace=xtrace, show_silent=False, workspace_root=workspace_root, pipelines=pipelines
+        ),
         initial_rel_cwd=initial_rel_cwd,
     )
 
@@ -291,10 +329,23 @@ class SectionRenderOptions:
     render_reader: Callable[..., str] | None = None
 
     @classmethod
-    def from_result(cls, result: dict, *, stream: str, tool_name: str, render_block: Callable[..., str], fence_for: Callable[[str], str], render_reader: Callable[..., str] | None = None) -> SectionRenderOptions:
+    def from_result(
+        cls,
+        result: dict,
+        *,
+        stream: str,
+        tool_name: str,
+        render_block: Callable[..., str],
+        fence_for: Callable[[str], str],
+        render_reader: Callable[..., str] | None = None,
+    ) -> SectionRenderOptions:
         return cls(
-            stream=stream, tool_name=tool_name, max_blocks=result.get("max_blocks", 20),
-            render_block=render_block, fence_for=fence_for, sections_mode=result["sections"],
+            stream=stream,
+            tool_name=tool_name,
+            max_blocks=result.get("max_blocks", 20),
+            render_block=render_block,
+            fence_for=fence_for,
+            sections_mode=result["sections"],
             xtrace=XtraceExtractOptions(
                 show_silent=bool(result.get("show_silent")),
                 initial_rel_cwd=result.get("script_rel_cwd", "."),
@@ -310,10 +361,17 @@ def _is_reader_diagnostic(content: str) -> bool:
     return len(lines) == 1 and _READER_DIAGNOSTIC_RE.match(lines[0]) is not None
 
 
-def _render_section_part(section: OutputSection, *, index: int, options: SectionRenderOptions) -> str:
+def _render_section_part(
+    section: OutputSection, *, index: int, options: SectionRenderOptions
+) -> str:
     if section.content == "" and section.label is None:
         return _section_prefix(section).rstrip("\n")
-    if section.reader is not None and section.resolved_path is not None and options.render_reader is not None and not _is_reader_diagnostic(section.content):
+    if (
+        section.reader is not None
+        and section.resolved_path is not None
+        and options.render_reader is not None
+        and not _is_reader_diagnostic(section.content)
+    ):
         line_start, line_end = resolve_reader_line_bounds(section.reader, section.content)
         rendered = options.render_reader(
             content=section.content,
@@ -325,12 +383,28 @@ def _render_section_part(section: OutputSection, *, index: int, options: Section
         )
         label = f"::toas:section {section.label}\n" if section.label is not None else ""
         return f"{_assignment_context(section)}{label}{rendered}"
-    identity = json.dumps([options.tool_name, options.stream, section.label or section.command, index, section.content])
-    block_id = f"ib_{sha256(identity.encode('utf-8')).hexdigest()[:16]}" if section.label is not None else None
+    identity = json.dumps(
+        [
+            options.tool_name,
+            options.stream,
+            section.label or section.command,
+            index,
+            section.content,
+        ]
+    )
+    block_id = (
+        f"ib_{sha256(identity.encode('utf-8')).hexdigest()[:16]}"
+        if section.label is not None
+        else None
+    )
     rendered = options.render_block(content=section.content, block_id=block_id)
     if section.label is not None:
         return f"{_section_prefix(section)}{rendered}"
-    inline = rendered.split("\n", 1)[1].removesuffix("\n```") if rendered.startswith("```text ") and rendered.endswith("\n```") else rendered
+    inline = (
+        rendered.split("\n", 1)[1].removesuffix("\n```")
+        if rendered.startswith("```text ") and rendered.endswith("\n```")
+        else rendered
+    )
     return f"{_section_prefix(section)}{inline}"
 
 
@@ -351,7 +425,10 @@ def render_sectioned_output(content: str, *, options: SectionRenderOptions) -> s
         return ""
     if not is_xtrace and not any(section.label is not None for section in sections):
         return None
-    parts = [_render_section_part(section, index=index, options=options) for index, section in enumerate(sections)]
+    parts = [
+        _render_section_part(section, index=index, options=options)
+        for index, section in enumerate(sections)
+    ]
     body = "\n".join(parts)
     fence = options.fence_for(body)
     return f"{fence}text toas-output kind={options.stream} source=tool.{options.tool_name} potency=inert sections={options.sections_mode}\n{body}\n{fence}"

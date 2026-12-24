@@ -134,6 +134,7 @@ def _should_prefer_rpc() -> bool:
 
 def _rpc_mode() -> str:
     import os
+
     mode = os.environ.get("TOAS_RPC_MODE", "auto").strip().lower()
     if mode not in {"auto", "on", "off"}:
         return "auto"
@@ -173,6 +174,7 @@ def _session_path_for_surface_id(surface_id: str) -> str:
 
 def _load_operator_config_for_cwd():
     from .runtime.policy_edges import load_operator_config_for_workdir
+
     return load_operator_config_for_workdir(Path.cwd())
 
 
@@ -187,6 +189,7 @@ def _make_async_deps():
 
 # --- step ---
 
+
 @cli_tool_progress()
 def _run_step(
     *,
@@ -200,10 +203,17 @@ def _run_step(
     if session_path is not None and surface_id is not None:
         raise SystemExit("step accepts only one of session_path or surface_id")
     if surface_id is not None:
-        resolved = replace(resolved, target=replace(resolved.target, session_path=_session_path_for_surface_id(surface_id)))
+        resolved = replace(
+            resolved,
+            target=replace(resolved.target, session_path=_session_path_for_surface_id(surface_id)),
+        )
     if preview_request:
         resolved = replace(resolved, preview=replace(resolved.preview, preview=True))
-    runner = run_operator_step_bounded if resolved.max_turns is not None and resolved.max_turns > 1 else run_operator_step_once
+    runner = (
+        run_operator_step_bounded
+        if resolved.max_turns is not None and resolved.max_turns > 1
+        else run_operator_step_once
+    )
     return runner(options=resolved)
 
 
@@ -271,7 +281,9 @@ def run_step(
         or infer_from is not None
     )
     if can_rpc:
-        payload: dict[str, object] | None = {"max_turns": max_turns} if max_turns is not None else None
+        payload: dict[str, object] | None = (
+            {"max_turns": max_turns} if max_turns is not None else None
+        )
         if _rpc_stdout("step", payload):
             return
     if has_options:
@@ -308,6 +320,7 @@ def run_backend(action: str):
 
 
 # --- read-only command wrappers (RPC-or-local) ---
+
 
 def _run_graph(
     projection: str = "temporal",
@@ -394,15 +407,17 @@ def run_transcript(
     record: bool = False,
     attempt: str | None = None,
 ):
-    payload = drop_runtime_none_fields({
-        "head_id": head_id,
-        "source_tokens": source_tokens,
-        "snapshots": snapshots,
-        "diffs": diffs,
-        "projection": projection,
-        "record": record if record else None,
-        "attempt": attempt,
-    })
+    payload = drop_runtime_none_fields(
+        {
+            "head_id": head_id,
+            "source_tokens": source_tokens,
+            "snapshots": snapshots,
+            "diffs": diffs,
+            "projection": projection,
+            "record": record if record else None,
+            "attempt": attempt,
+        }
+    )
     # Older daemons must reject recovery rather than return a regular projection.
     op = "transcript" if attempt is None else "transcript_attempt"
     if _rpc_stdout(op, payload):
@@ -435,7 +450,9 @@ def run_llm_input(
     source_tokens: list[str] | None = None,
     envelope: bool = False,
 ):
-    payload = drop_runtime_none_fields({"head_id": head_id, "source_tokens": source_tokens, "envelope": envelope})
+    payload = drop_runtime_none_fields(
+        {"head_id": head_id, "source_tokens": source_tokens, "envelope": envelope}
+    )
     if _rpc_stdout("llm_input", payload):
         return
     cli_commands.run_llm_input(head_id, source_tokens=source_tokens, envelope=envelope)
@@ -481,7 +498,10 @@ def run_diff(head_a: str, head_b: str, *, full: bool = False):
 
 
 def run_ancestry(message_id: str, *, depth: int | None = None, full: bool = False):
-    if _rpc_stdout("ancestry", drop_runtime_none_fields({"message_id": message_id, "depth": depth, "full": full})):
+    if _rpc_stdout(
+        "ancestry",
+        drop_runtime_none_fields({"message_id": message_id, "depth": depth, "full": full}),
+    ):
         return
     cli_commands.run_ancestry(message_id, depth=depth, full=full)
 
@@ -501,6 +521,7 @@ def run_host(argv: list[str]):
 
 
 # --- surface ---
+
 
 def run_surface(action: str, *args, reason: str | None = None):
     events_path = resolve_events_path()
@@ -530,6 +551,7 @@ def run_surface(action: str, *args, reason: str | None = None):
         if len(args) != 3 or not isinstance(reason, str) or not reason:
             raise SystemExit(SURFACE_REBIND_USAGE)
         from .operator_api import rebind_surface as operator_rebind_surface
+
         out = operator_rebind_surface(
             events_path=events_path,
             surface_id=str(args[0]),
@@ -543,6 +565,7 @@ def run_surface(action: str, *args, reason: str | None = None):
 
 
 # --- other commands ---
+
 
 def run_help() -> None:
     print(USAGE, end="")
@@ -592,6 +615,7 @@ def run_spill(args: list[str]) -> None:
 
 # --- entry point ---
 
+
 def _build_dispatch_deps() -> DispatchDeps:
     return DispatchDeps(
         run_help=run_help,
@@ -632,6 +656,7 @@ def main():
     from .graph import JournalIntegrityError
     from .runtime.logging_bootstrap import configure_logging
     from .runtime.state_step import StateTurnYamlError
+
     try:
         configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
         dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
@@ -641,6 +666,5 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(
-        "Do not invoke 'python -m toas.cli'. "
-        "Use 'python -m toas' (or 'toas') instead."
+        "Do not invoke 'python -m toas.cli'. Use 'python -m toas' (or 'toas') instead."
     )

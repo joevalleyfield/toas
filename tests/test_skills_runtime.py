@@ -122,6 +122,7 @@ def test_handle_skills_commands_skills_listing(tmp_path: Path):
     # 2. When empty
     empty_catalog = SkillCatalog(skills={}, aliases={}, records=[])
     import toas.skills.runtime as s_rt
+
     orig_discover = s_rt.discover_skills
     try:
         s_rt.discover_skills = lambda **kw: empty_catalog
@@ -145,7 +146,9 @@ def test_handle_skills_commands_skill_activation(tmp_path: Path):
     assert "usage: /skill <name> [args]" in res_usage[0]["content"]
 
     # Valid activation
-    res_valid = handle_skills_commands("skill", ["record-task", "refactor", "session"], step_mod=step_mod, context=context)
+    res_valid = handle_skills_commands(
+        "skill", ["record-task", "refactor", "session"], step_mod=step_mod, context=context
+    )
     assert res_valid is not None
     assert "# Activated Skill: record-task" in res_valid[0]["content"]
     assert "refactor session" in res_valid[0]["content"]
@@ -164,7 +167,9 @@ def test_handle_skills_commands_dynamic_aliases(tmp_path: Path):
     context.frontier_role = "user"
 
     # Canonical name as command: /record-task
-    res_canonical = handle_skills_commands("record-task", ["arg1", "arg2"], step_mod=step_mod, context=context)
+    res_canonical = handle_skills_commands(
+        "record-task", ["arg1", "arg2"], step_mod=step_mod, context=context
+    )
     assert res_canonical is not None
     assert "# Activated Skill: record-task" in res_canonical[0]["content"]
     assert "arg1 arg2" in res_canonical[0]["content"]

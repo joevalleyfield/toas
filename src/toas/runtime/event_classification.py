@@ -13,36 +13,80 @@ class EventPolicy:
 
 
 _EVENT_POLICIES: dict[str, EventPolicy] = {
-    "request": EventPolicy("request", durable=True, projected=False, ephemeral=False, terminal=False),
-    "accepted": EventPolicy("accepted", durable=False, projected=False, ephemeral=True, terminal=False),
-    "progress": EventPolicy("progress", durable=False, projected=False, ephemeral=True, terminal=False),
+    "request": EventPolicy(
+        "request", durable=True, projected=False, ephemeral=False, terminal=False
+    ),
+    "accepted": EventPolicy(
+        "accepted", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "progress": EventPolicy(
+        "progress", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
     "stdout": EventPolicy("stdout", durable=False, projected=True, ephemeral=False, terminal=False),
     "stderr": EventPolicy("stderr", durable=False, projected=True, ephemeral=False, terminal=False),
-    "telemetry": EventPolicy("telemetry", durable=False, projected=False, ephemeral=True, terminal=False),
-    "warning": EventPolicy("warning", durable=False, projected=True, ephemeral=False, terminal=False),
+    "telemetry": EventPolicy(
+        "telemetry", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "warning": EventPolicy(
+        "warning", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
     "status": EventPolicy("status", durable=False, projected=False, ephemeral=True, terminal=False),
     "result": EventPolicy("result", durable=True, projected=True, ephemeral=False, terminal=True),
     "error": EventPolicy("error", durable=True, projected=True, ephemeral=False, terminal=True),
     "cancel": EventPolicy("cancel", durable=True, projected=False, ephemeral=False, terminal=False),
-    "cancelled": EventPolicy("cancelled", durable=True, projected=True, ephemeral=False, terminal=True),
-    "heartbeat": EventPolicy("heartbeat", durable=False, projected=False, ephemeral=True, terminal=False),
-    "capability": EventPolicy("capability", durable=False, projected=False, ephemeral=True, terminal=False),
+    "cancelled": EventPolicy(
+        "cancelled", durable=True, projected=True, ephemeral=False, terminal=True
+    ),
+    "heartbeat": EventPolicy(
+        "heartbeat", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "capability": EventPolicy(
+        "capability", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
     # Shared runtime streaming event kinds.
-    "syncing": EventPolicy("syncing", durable=False, projected=False, ephemeral=True, terminal=False),
-    "llm_request_sending": EventPolicy("llm_request_sending", durable=False, projected=False, ephemeral=True, terminal=False),
-    "llm_start": EventPolicy("llm_start", durable=False, projected=True, ephemeral=False, terminal=False),
-    "llm_delta": EventPolicy("llm_delta", durable=False, projected=True, ephemeral=False, terminal=False),
-    "llm_reasoning": EventPolicy("llm_reasoning", durable=False, projected=True, ephemeral=False, terminal=False),
-    "prompt_progress": EventPolicy("prompt_progress", durable=False, projected=False, ephemeral=True, terminal=False),
-    "tool_start": EventPolicy("tool_start", durable=False, projected=True, ephemeral=False, terminal=False),
-    "tool_progress": EventPolicy("tool_progress", durable=False, projected=True, ephemeral=False, terminal=False),
-    "tool_done": EventPolicy("tool_done", durable=False, projected=True, ephemeral=False, terminal=False),
-    "projection_delta": EventPolicy("projection_delta", durable=False, projected=True, ephemeral=False, terminal=False),
-    "projection_done": EventPolicy("projection_done", durable=False, projected=True, ephemeral=False, terminal=False),
-    "marker_decorations": EventPolicy("marker_decorations", durable=False, projected=True, ephemeral=False, terminal=False),
-    "run_done": EventPolicy("run_done", durable=True, projected=True, ephemeral=False, terminal=True),
+    "syncing": EventPolicy(
+        "syncing", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "llm_request_sending": EventPolicy(
+        "llm_request_sending", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "llm_start": EventPolicy(
+        "llm_start", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "llm_delta": EventPolicy(
+        "llm_delta", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "llm_reasoning": EventPolicy(
+        "llm_reasoning", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "prompt_progress": EventPolicy(
+        "prompt_progress", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
+    "tool_start": EventPolicy(
+        "tool_start", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "tool_progress": EventPolicy(
+        "tool_progress", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "tool_done": EventPolicy(
+        "tool_done", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "projection_delta": EventPolicy(
+        "projection_delta", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "projection_done": EventPolicy(
+        "projection_done", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "marker_decorations": EventPolicy(
+        "marker_decorations", durable=False, projected=True, ephemeral=False, terminal=False
+    ),
+    "run_done": EventPolicy(
+        "run_done", durable=True, projected=True, ephemeral=False, terminal=True
+    ),
     # Shared runtime terminal answer shape; treated as terminal projected outcome.
-    "llm_done": EventPolicy("llm_done", durable=True, projected=True, ephemeral=False, terminal=True),
+    "llm_done": EventPolicy(
+        "llm_done", durable=True, projected=True, ephemeral=False, terminal=True
+    ),
 }
 
 

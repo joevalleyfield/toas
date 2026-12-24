@@ -80,14 +80,18 @@ def _project_session_shell_acknowledgments(stdout_set: list[dict]) -> list[dict]
             and session_shell_grant_edit({"kind": "policy_override", "payload": payload})
             and not node.get("_executed_intent", {}).get("policy_overlay")
         ):
-            declaration = SHELL_DECLARATION_PREFIX + shlex.join([payload["action"], *payload.get("value", ())])
+            declaration = SHELL_DECLARATION_PREFIX + shlex.join(
+                [payload["action"], *payload.get("value", ())]
+            )
             projected.append({"role": "user", "content": declaration})
         else:
             projected.append(node)
     return projected
 
 
-def _resolve_existing_frontier(normalized_transcript: str, materialized_lineage: list[dict]) -> dict:
+def _resolve_existing_frontier(
+    normalized_transcript: str, materialized_lineage: list[dict]
+) -> dict:
     from ..transcript import _lcp, parse_transcript
 
     transcript_messages = [
@@ -98,7 +102,11 @@ def _resolve_existing_frontier(normalized_transcript: str, materialized_lineage:
         if count and _lcp(transcript_messages, materialized_lineage[start:]) == count:
             return materialized_lineage[start + count - 1]
     idx = count - 1
-    return materialized_lineage[idx] if 0 <= idx < len(materialized_lineage) else materialized_lineage[-1]
+    return (
+        materialized_lineage[idx]
+        if 0 <= idx < len(materialized_lineage)
+        else materialized_lineage[-1]
+    )
 
 
 def persist_step_outputs_runtime(  # noqa: PLR0913
@@ -119,16 +127,22 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
     bind_parent: str | None = None,
 ) -> StepPersistenceResult:
     _, persisted_message_nodes, result_nodes = deps.split_append_nodes(append_set)
-    if injected_control_command is not None and not has_durable_mutation(result_nodes, persisted_message_nodes):
+    if injected_control_command is not None and not has_durable_mutation(
+        result_nodes, persisted_message_nodes
+    ):
         return StepPersistenceResult(
             projection_nodes=list(stdout_set),
             needs_trailing_newline=bool(
-                stream_state["enabled"] and stream_state["emitted"] and not stream_state["ends_with_newline"]
+                stream_state["enabled"]
+                and stream_state["emitted"]
+                and not stream_state["ends_with_newline"]
             ),
         )
 
     with journal_write_lock(events_path):
-        writeback_source = normalized_transcript if writeback_transcript is None else writeback_transcript
+        writeback_source = (
+            normalized_transcript if writeback_transcript is None else writeback_transcript
+        )
         redacted_transcript = deps.redact_secret_lines(writeback_source)
         if (injected_control_command is not None) or (redacted_transcript != writeback_source):
             from .session_file_edges import write_text_with_newline_style
@@ -147,11 +161,15 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         materialized = deps.persist_messages_and_llm_calls(events_path, persisted_message_nodes)
         frontier: dict | None = None
         ordered_execution = any("_executed_intent" in node for node in result_nodes)
-        staged_recovery = any(node.get("recovery_transition") == "frontier" for node in persisted_message_nodes)
+        staged_recovery = any(
+            node.get("recovery_transition") == "frontier" for node in persisted_message_nodes
+        )
         if result_nodes and (ordered_execution or staged_recovery):
             # Recovery is a consequence of this execution, not its source.
             # The executable frontier may already be in the bound lineage.
-            first_result = next(index for index, node in enumerate(append_set) if node.get("role") == "result")
+            first_result = next(
+                index for index, node in enumerate(append_set) if node.get("role") == "result"
+            )
             _, initial_messages, _ = deps.split_append_nodes(append_set[:first_result])
             if initial_messages:
                 frontier = materialized[len(initial_messages) - 1]
@@ -161,9 +179,10 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             frontier = _resolve_existing_frontier(normalized_transcript, materialized_lineage)
 
         source_message_id = (
-            (frontier["id"] if isinstance(frontier, dict) and isinstance(frontier.get("id"), str) else None)
-            or (materialized_head_id if isinstance(materialized_head_id, str) else None)
-        )
+            frontier["id"]
+            if isinstance(frontier, dict) and isinstance(frontier.get("id"), str)
+            else None
+        ) or (materialized_head_id if isinstance(materialized_head_id, str) else None)
         synthetic_stdout_prefix = deps.stitch_frontier_records(
             events_path=events_path,
             materialized=materialized,
@@ -173,7 +192,9 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             lineage=materialized_lineage,
             frontier=frontier,
         )
-        append_claim_deltas(events_path=events_path, source_message_id=source_message_id, result_nodes=result_nodes)
+        append_claim_deltas(
+            events_path=events_path, source_message_id=source_message_id, result_nodes=result_nodes
+        )
         deps.apply_result_side_effects(
             events_path=events_path,
             result_nodes=result_nodes,
@@ -195,7 +216,9 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         configured_limit_mb = getattr(storage, "hot_journal_limit_mb", 0)
         if isinstance(configured_limit_mb, int):
             carryover_head = source_message_id or (
-                materialized[-1]["id"] if materialized and isinstance(materialized[-1].get("id"), str) else materialized_head_id
+                materialized[-1]["id"]
+                if materialized and isinstance(materialized[-1].get("id"), str)
+                else materialized_head_id
             )
             maybe_seal_hot_journal(
                 str(events_path),
@@ -206,9 +229,17 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
     return StepPersistenceResult(
         projection_nodes=[
             *synthetic_stdout_prefix,
-            *(_project_session_shell_acknowledgments(stdout_set) if injected_control_command is None else stdout_set),
+            *(
+                _project_session_shell_acknowledgments(stdout_set)
+                if injected_control_command is None
+                else stdout_set
+            ),
         ],
-        needs_trailing_newline=bool(stream_state["enabled"] and stream_state["emitted"] and not stream_state["ends_with_newline"]),
+        needs_trailing_newline=bool(
+            stream_state["enabled"]
+            and stream_state["emitted"]
+            and not stream_state["ends_with_newline"]
+        ),
     )
 
 
@@ -295,7 +326,11 @@ def _result_failure_info(node: dict) -> tuple[bool, str | None, bool, bool]:
     payload, content = node.get("payload"), node.get("content", "")
     if isinstance(payload, dict):
         if payload.get("ok") is False:
-            msg = content if isinstance(content, str) and content else str(payload.get("error") or "tool error")
+            msg = (
+                content
+                if isinstance(content, str) and content
+                else str(payload.get("error") or "tool error")
+            )
             return True, msg, payload.get("failure_kind") == "authorization", True
         return False, None, False, True
     if isinstance(content, str) and content.startswith("[ERROR]"):
@@ -309,18 +344,25 @@ def can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> 
         return False
     failed = [result for result in results if _result_failure_info(result)[0]]
     return bool(failed) and all(
-        result.get("origin_role") == "assistant" and result.get("_completed_command_failure") is True
+        result.get("origin_role") == "assistant"
+        and result.get("_completed_command_failure") is True
         for result in failed
     )
 
 
-def classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tuple[StepError | None, ExecutableGrantDenial | None, str | None]:
+def classify_step_error(
+    append_set: list[dict], stdout_set: list[dict]
+) -> tuple[StepError | None, ExecutableGrantDenial | None, str | None]:
     """Classify step failures with Layer-3 grant/authorization precedence over Layer-2 feedback."""
     from ..operator_api import StepError
 
     for node in append_set:
         if isinstance(payload := node.get("payload"), dict) and "grant_denial" in payload:
-            return StepError(payload["error"], kind="grant_denial"), payload["grant_denial"], node.get("_command_decision_id")
+            return (
+                StepError(payload["error"], kind="grant_denial"),
+                payload["grant_denial"],
+                node.get("_command_decision_id"),
+            )
     appended_results = [node for node in append_set if node.get("role") == "result"]
     first_failure: tuple[str, bool] | None = None
     for node in (n for n in (*stdout_set, *appended_results) if n.get("role") == "result"):
@@ -336,15 +378,24 @@ def classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tuple
     message, has_payload = first_failure
     recoverable = can_feed_back_command_error(appended_results, stdout_set)
     fallback_kind = "tool_error" if has_payload else "step_error"
-    return StepError(message, kind="command_error" if recoverable else fallback_kind, recoverable=recoverable), None, None
+    return (
+        StepError(
+            message, kind="command_error" if recoverable else fallback_kind, recoverable=recoverable
+        ),
+        None,
+        None,
+    )
 
 
 def _failure_indices(results: list[dict]) -> tuple[list[int], int | None]:
     failed = [
-        index for index, result in enumerate(results)
+        index
+        for index, result in enumerate(results)
         if isinstance((payload := result.get("payload")), dict) and payload.get("ok") is False
     ]
-    auth_index = next((i for i in failed if results[i]["payload"].get("failure_kind") == "authorization"), None)
+    auth_index = next(
+        (i for i in failed if results[i]["payload"].get("failure_kind") == "authorization"), None
+    )
     return failed, auth_index
 
 
@@ -407,7 +458,10 @@ def should_stop_following_candidates(
         not authored_plan[idx].get("continue_on_error")
         and (
             feeds_back_tool_errors()
-            or (is_completed_shell_result(results[idx]) and results[idx]["payload"]["exit_code"] != 0)
+            or (
+                is_completed_shell_result(results[idx])
+                and results[idx]["payload"]["exit_code"] != 0
+            )
         )
         for idx in failed
     )

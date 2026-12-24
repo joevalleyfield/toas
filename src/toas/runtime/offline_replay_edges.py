@@ -1,4 +1,5 @@
 """Reconstruct a paused offline transcript with unadopted tool observations."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -14,7 +15,8 @@ _VALID_ORIGIN_ROLES = frozenset({"user", "assistant", "control"})
 
 def _block_prefix_index(events: list[dict[str, Any]], block_id: str) -> int:
     return next(
-        idx for idx in range(len(events) - 1, -1, -1)
+        idx
+        for idx in range(len(events) - 1, -1, -1)
         if events[idx].get("kind") == "block"
         and isinstance(events[idx].get("payload"), dict)
         and events[idx]["payload"].get("block_id") == block_id
@@ -38,10 +40,13 @@ def _matches_block_failure(last_result: dict[str, Any], packet: Any) -> bool:
 
 
 def _results_by_execution_id(
-    prefix: list[dict[str, Any]], execution_id: str, allowed_ids: set[str],
+    prefix: list[dict[str, Any]],
+    execution_id: str,
+    allowed_ids: set[str],
 ) -> list[dict[str, Any]]:
     matched = [
-        record for record in prefix
+        record
+        for record in prefix
         if record.get("kind") == "tool_result"
         and (record.get("metadata") or {}).get("execution_id") == execution_id
         and record.get("related_to") in allowed_ids
@@ -50,7 +55,9 @@ def _results_by_execution_id(
     return matched
 
 
-def _contiguous_step_results(prefix: list[dict[str, Any]], latest_idx: int, source_id: str) -> list[dict[str, Any]]:
+def _contiguous_step_results(
+    prefix: list[dict[str, Any]], latest_idx: int, source_id: str
+) -> list[dict[str, Any]]:
     collected: list[dict[str, Any]] = []
     for idx in range(latest_idx, -1, -1):
         record = prefix[idx]
@@ -63,7 +70,9 @@ def _contiguous_step_results(prefix: list[dict[str, Any]], latest_idx: int, sour
 
 
 def _find_paused_tool_results(
-    prefix: list[dict[str, Any]], lineage: list[dict[str, Any]], packet: Any,
+    prefix: list[dict[str, Any]],
+    lineage: list[dict[str, Any]],
+    packet: Any,
 ) -> tuple[str, list[dict[str, Any]]] | None:
     decision_id = packet.decision.get("command_decision_id")
     if isinstance(decision_id, str) and decision_id:
@@ -72,8 +81,10 @@ def _find_paused_tool_results(
         candidate_ids = _candidate_source_ids(lineage)
         latest_idx = next(
             (
-                idx for idx in range(len(prefix) - 1, -1, -1)
-                if prefix[idx].get("kind") == "tool_result" and prefix[idx].get("related_to") in candidate_ids
+                idx
+                for idx in range(len(prefix) - 1, -1, -1)
+                if prefix[idx].get("kind") == "tool_result"
+                and prefix[idx].get("related_to") in candidate_ids
             ),
             None,
         )
@@ -114,7 +125,7 @@ def _turn_from_event(event: dict[str, Any]) -> dict[str, Any]:
 
 def reconstruct_paused_transcript(events: list[dict[str, Any]], packet: Any) -> str:
     """Reconstruct a paused working transcript, preserving unadopted tool observations."""
-    prefix = events[:_block_prefix_index(events, packet.block_id)]
+    prefix = events[: _block_prefix_index(events, packet.block_id)]
     lineage = message_lineage(prefix, head_id=packet.head_id)
     if not lineage:
         return project_transcript(events, head_id=packet.head_id)
@@ -125,8 +136,10 @@ def reconstruct_paused_transcript(events: list[dict[str, Any]], packet: Any) -> 
     source_pos = next(idx for idx, msg in enumerate(lineage) if msg["id"] == source_id)
     raw_role = str(lineage[source_pos].get("role", "user"))
     origin_role = raw_role if raw_role in _VALID_ORIGIN_ROLES else "user"
-    result_turns = [_render_paused_result_turn(record, origin_role=origin_role) for record in results]
-    trailing_turns = [_turn_from_event(event) for event in lineage[source_pos + 1:]]
+    result_turns = [
+        _render_paused_result_turn(record, origin_role=origin_role) for record in results
+    ]
+    trailing_turns = [_turn_from_event(event) for event in lineage[source_pos + 1 :]]
     prefix_text = project_transcript(events, head_id=source_id)
     suffix_text = render_transcript([*result_turns, *trailing_turns], spaced=True)
     return f"{prefix_text}\n{suffix_text}"

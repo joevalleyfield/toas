@@ -5,7 +5,11 @@ from toas.tools_cluster.registry import ToolSpec, execute_call, get_tool, valida
 
 def _registry():
     return {
-        "echo": ToolSpec(name="echo", required_args=("text",), runner=lambda args: {"ok": True, "text": args["text"]}),
+        "echo": ToolSpec(
+            name="echo",
+            required_args=("text",),
+            runner=lambda args: {"ok": True, "text": args["text"]},
+        ),
         "nop": ToolSpec(name="nop", required_args=(), runner=lambda _args: {"ok": True}),
     }
 

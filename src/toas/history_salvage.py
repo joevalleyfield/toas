@@ -33,9 +33,7 @@ def read_events_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
 
 
@@ -59,7 +57,11 @@ def salvage_root_divergence_events(
         )
     candidate = max(
         candidates,
-        key=lambda item: (len(item.kept_message_ids), len(item.duplicate_start_ids), item.selected_head_id),
+        key=lambda item: (
+            len(item.kept_message_ids),
+            len(item.duplicate_start_ids),
+            item.selected_head_id,
+        ),
     )
     repaired = _repaired_events_for_candidate(events, candidate)
     return RootDivergenceSalvageResult(
@@ -138,7 +140,9 @@ def _children_by_parent(messages: list[dict]) -> dict[str, tuple[dict, ...]]:
     return {parent: tuple(children) for parent, children in grouped.items()}
 
 
-def _replacement_children_by_content(root: dict, children: tuple[dict, ...]) -> dict[tuple[str, str], list[dict]]:
+def _replacement_children_by_content(
+    root: dict, children: tuple[dict, ...]
+) -> dict[tuple[str, str], list[dict]]:
     grouped: dict[tuple[str, str], list[dict]] = {}
     root_key = (str(root.get("role")), str(root.get("content")))
     for child in children:
@@ -159,7 +163,9 @@ def _best_descendant_path(
     paths: list[tuple[str, ...]] = []
 
     def walk(message_id: str, path: tuple[str, ...]) -> None:
-        child_ids = tuple(_event_id(child) for child in children.get(message_id, ()) if _event_id(child) in by_id)
+        child_ids = tuple(
+            _event_id(child) for child in children.get(message_id, ()) if _event_id(child) in by_id
+        )
         if not child_ids:
             paths.append(path)
             return
@@ -256,9 +262,15 @@ def _repaired_events_for_candidate(
     return _RepairedEvents(
         events=tuple(repaired),
         equivalence_map=equivalence_map,
-        preserved_message_ids=tuple(message_id for message_id in order if message_id in preserved_ids),
-        divergent_message_ids=tuple(message_id for message_id in order if message_id in divergent_ids),
-        collapsed_duplicate_ids=tuple(message_id for message_id in order if message_id in collapsed_ids),
+        preserved_message_ids=tuple(
+            message_id for message_id in order if message_id in preserved_ids
+        ),
+        divergent_message_ids=tuple(
+            message_id for message_id in order if message_id in divergent_ids
+        ),
+        collapsed_duplicate_ids=tuple(
+            message_id for message_id in order if message_id in collapsed_ids
+        ),
         remapped_record_count=remapped_record_count,
         unmapped_record_count=unmapped_record_count,
     )
@@ -270,9 +282,7 @@ def _build_equivalence_map(
     children: dict[str, tuple[dict, ...]],
 ) -> dict[str, str]:
     equivalence_map = {
-        message_id: message_id
-        for message_id in candidate.kept_message_ids
-        if message_id in by_id
+        message_id: message_id for message_id in candidate.kept_message_ids if message_id in by_id
     }
     canonical_child_index = _canonical_children_by_signature(candidate, children)
 

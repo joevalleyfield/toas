@@ -23,7 +23,9 @@ class HostClient:
     rx_buffer: bytes = b""
     _pipe_reader: PipeReader | None = field(default=None, init=False, repr=False)
 
-    def request(self, op: str, payload: dict[str, Any], *, request_id: str | None = None) -> dict[str, Any]:
+    def request(
+        self, op: str, payload: dict[str, Any], *, request_id: str | None = None
+    ) -> dict[str, Any]:
         req_id = request_id or f"{int(time.time() * 1000)}-{os.getpid()}"
         frame = {
             "request_id": req_id,
@@ -52,9 +54,13 @@ class HostClient:
                 f"stderr_tail={stderr_tail.decode('utf-8', errors='replace')!r} "
                 f"diag_tail={_read_diag_tail(self.diag_path)!r}"
             )
-        resp = json.loads(line.decode("utf-8", errors="replace").replace("\x00", "\n").split("\n", 1)[0])
+        resp = json.loads(
+            line.decode("utf-8", errors="replace").replace("\x00", "\n").split("\n", 1)[0]
+        )
         if resp.get("request_id") != req_id:
-            raise RuntimeError(f"request_id mismatch: expected={req_id} actual={resp.get('request_id')}")
+            raise RuntimeError(
+                f"request_id mismatch: expected={req_id} actual={resp.get('request_id')}"
+            )
         return resp
 
     def _read_frame_bytes(self, *, timeout_s: float) -> bytes:
@@ -84,13 +90,21 @@ class HostClient:
 class DaemonRpcClient:
     protocol_version: int = 1
 
-    def request(self, op: str, payload: dict[str, Any], *, request_id: str | None = None) -> dict[str, Any]:
+    def request(
+        self, op: str, payload: dict[str, Any], *, request_id: str | None = None
+    ) -> dict[str, Any]:
         _ = request_id
         return {"ok": True, "payload": rpc_request(op, payload)}
 
 
 class AsyncHostClient:
-    def __init__(self, proc: asyncio.subprocess.Process, *, diag_path: Path | None = None, request_timeout_s: float = 15.0):
+    def __init__(
+        self,
+        proc: asyncio.subprocess.Process,
+        *,
+        diag_path: Path | None = None,
+        request_timeout_s: float = 15.0,
+    ):
         self._proc = proc
         self._diag_path = diag_path
         self._request_timeout_s = request_timeout_s
@@ -114,7 +128,9 @@ class AsyncHostClient:
             except (asyncio.CancelledError, Exception):
                 pass
 
-    async def request(self, op: str, payload: dict[str, Any], *, request_id: str | None = None) -> dict[str, Any]:
+    async def request(
+        self, op: str, payload: dict[str, Any], *, request_id: str | None = None
+    ) -> dict[str, Any]:
         req_id = request_id or f"{int(time.time() * 1000)}-{os.getpid()}"
         self.start()
         frame = {"request_id": req_id, "op": op, "payload": payload, "protocol_version": 1}
@@ -166,7 +182,9 @@ class AsyncHostClient:
                     return
                 continue
             try:
-                resp = json.loads(frame.decode("utf-8", errors="replace").replace("\x00", "\n").split("\n", 1)[0])
+                resp = json.loads(
+                    frame.decode("utf-8", errors="replace").replace("\x00", "\n").split("\n", 1)[0]
+                )
                 if isinstance(resp, dict):
                     rid = resp.get("request_id")
                     if isinstance(rid, str):
@@ -290,7 +308,9 @@ async def _cancel_after(
     await asyncio.sleep(delay_s)
     dispatch_elapsed = max(0.0, time.monotonic() - started)
     print(f"ui t={dispatch_elapsed:.3f}s run={run_id} cancel={ordinal} phase=dispatch")
-    response = await client.request("cancel", {"run_id": run_id}, request_id=f"demo-cancel-{ordinal}")
+    response = await client.request(
+        "cancel", {"run_id": run_id}, request_id=f"demo-cancel-{ordinal}"
+    )
     return ordinal, response, max(0.0, time.monotonic() - started)
 
 
@@ -308,7 +328,9 @@ async def _run_subscribe_experiment(
     if cancel_after_s is not None:
         cancel_tasks.add(
             asyncio.create_task(
-                _cancel_after(client, run_id=run_id, delay_s=cancel_after_s, ordinal=1, started=started)
+                _cancel_after(
+                    client, run_id=run_id, delay_s=cancel_after_s, ordinal=1, started=started
+                )
             )
         )
         if second_cancel_after_s is not None:
@@ -335,7 +357,11 @@ async def _run_subscribe_experiment(
             waiters: set[asyncio.Task[Any]] = set(cancel_tasks)
             if frame_task is not None:
                 waiters.add(frame_task)
-            done, _ = await asyncio.wait(waiters, timeout=min(remaining, args.read_timeout_s + 1.0), return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                waiters,
+                timeout=min(remaining, args.read_timeout_s + 1.0),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             if not done:
                 continue
             if frame_task is not None and frame_task in done:
@@ -358,9 +384,13 @@ async def _run_subscribe_experiment(
                 ordinal, response, elapsed = task.result()
                 response_payload = response.get("payload") or {}
                 if response.get("ok", False):
-                    print(f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} status={response_payload.get('status') or 'unknown'}")
+                    print(
+                        f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} status={response_payload.get('status') or 'unknown'}"
+                    )
                 else:
-                    print(f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} error={response.get('error') or 'unknown'}")
+                    print(
+                        f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} error={response.get('error') or 'unknown'}"
+                    )
         assert terminal_payload is not None
         status = str(terminal_payload.get("status") or "succeeded")
         print(f"terminal_status={status}")
@@ -476,7 +506,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["stdio-host", "daemon-rpc"],
         help="Transport for demo client",
     )
-    p.add_argument("--backend-mode", default="local", choices=["local", "external"], help="Backend mode")
+    p.add_argument(
+        "--backend-mode", default="local", choices=["local", "external"], help="Backend mode"
+    )
     p.add_argument("--mode", default="follow", choices=["poll", "follow"], help="stream_read mode")
     p.add_argument("--read-timeout-s", type=float, default=5.0, help="stream_read timeout_s")
     p.add_argument("--subscribe", action="store_true", help="Use stream_subscribe push frames")
@@ -492,8 +524,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Issue a second cancel this many seconds after the first cancel",
     )
-    p.add_argument("--request-timeout-s", type=float, default=15.0, help="host request response timeout")
-    p.add_argument("--poll-interval-s", type=float, default=0.5, help="Sleep interval for poll mode")
+    p.add_argument(
+        "--request-timeout-s", type=float, default=15.0, help="host request response timeout"
+    )
+    p.add_argument(
+        "--poll-interval-s", type=float, default=0.5, help="Sleep interval for poll mode"
+    )
     p.add_argument("--max-seconds", type=float, default=120.0, help="Overall demo timeout")
     p.add_argument(
         "--host-cmd",
@@ -524,7 +560,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--cancel-after-s must be non-negative")
     if args.second_cancel_after_s is not None and args.second_cancel_after_s < 0:
         parser.error("--second-cancel-after-s must be non-negative")
-    if (args.cancel_after_s is not None or args.second_cancel_after_s is not None) and not args.subscribe:
+    if (
+        args.cancel_after_s is not None or args.second_cancel_after_s is not None
+    ) and not args.subscribe:
         parser.error("timed cancellation requires --subscribe")
     if args.owner_pid is not None:
         args.host_cmd = [*args.host_cmd, "--owner-pid", str(args.owner_pid)]
@@ -550,7 +588,9 @@ async def _run_demo_async_stdio(args: argparse.Namespace) -> int:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    client = AsyncHostClient(proc, diag_path=run_diag_path, request_timeout_s=args.request_timeout_s)
+    client = AsyncHostClient(
+        proc, diag_path=run_diag_path, request_timeout_s=args.request_timeout_s
+    )
     try:
         probe_resp = await client.request("status", {})
         if not probe_resp.get("ok", False):
@@ -560,7 +600,11 @@ async def _run_demo_async_stdio(args: argparse.Namespace) -> int:
 
         step_resp = await client.request(
             "step_async",
-            {"backend_mode": args.backend_mode, "workdir": str(workdir), "execution_mode": "inprocess"},
+            {
+                "backend_mode": args.backend_mode,
+                "workdir": str(workdir),
+                "execution_mode": "inprocess",
+            },
         )
         if not step_resp.get("ok", False):
             print(f"step_async failed: {step_resp.get('error')}")
@@ -570,7 +614,9 @@ async def _run_demo_async_stdio(args: argparse.Namespace) -> int:
         print(f"run_id={run_id} status={step_payload.get('status')}")
 
         if args.subscribe:
-            q = await client.request_stream("stream_subscribe", {"run_id": run_id, "timeout_s": args.read_timeout_s})
+            q = await client.request_stream(
+                "stream_subscribe", {"run_id": run_id, "timeout_s": args.read_timeout_s}
+            )
             return await _run_subscribe_experiment(client, q, run_id=str(run_id), args=args)
 
         offset = 0
@@ -582,7 +628,13 @@ async def _run_demo_async_stdio(args: argparse.Namespace) -> int:
                 return 3
             read_resp = await client.request(
                 "stream_read",
-                {"run_id": run_id, "mode": "poll", "offset": offset, "since_seq": since_seq, "timeout_s": args.read_timeout_s},
+                {
+                    "run_id": run_id,
+                    "mode": "poll",
+                    "offset": offset,
+                    "since_seq": since_seq,
+                    "timeout_s": args.read_timeout_s,
+                },
             )
             if not read_resp.get("ok", False):
                 print(f"stream_read failed: {read_resp.get('error')}")

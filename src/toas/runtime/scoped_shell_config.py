@@ -1,4 +1,5 @@
 """File-backed edits to a single shell grant layer."""
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,9 @@ _END = "# END TOAS shell grants"
 
 
 def write_scoped_shell_grants(scope: str, action: str, grants: tuple[str, ...] = ()) -> Path:
-    system, user, legacy_user, workspace, legacy_workspace, *_ = discover_config_paths(workdir=Path.cwd())
+    system, user, legacy_user, workspace, legacy_workspace, *_ = discover_config_paths(
+        workdir=Path.cwd()
+    )
     targets = {
         "global": system,
         "user": legacy_user if legacy_user.is_file() else user,
@@ -63,7 +66,9 @@ def write_scoped_shell_grants(scope: str, action: str, grants: tuple[str, ...] =
                 f"{_END}\n"
             )
         tomllib.loads(current)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as output:
             temporary = Path(output.name)
             output.write(current)
         if path.exists():

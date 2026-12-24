@@ -91,7 +91,9 @@ def _run_step_healthcheck() -> bool:
 
 
 def _managed_backend_status(*, mode: str, workdir: str) -> dict:
-    return result_to_dict(_BACKEND_LIFECYCLE.status(request_from_payload({"mode": mode, "workdir": workdir})))
+    return result_to_dict(
+        _BACKEND_LIFECYCLE.status(request_from_payload({"mode": mode, "workdir": workdir}))
+    )
 
 
 def _managed_backend_start(payload: dict) -> dict:
@@ -127,6 +129,7 @@ def handle_request(request: dict) -> dict:
 def serve_forever():
     from ..config import config_from_discovered_paths
     from ..runtime.logging_bootstrap import configure_logging
+
     configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
     return serve_forever_impl(
         handle_request=handle_request,

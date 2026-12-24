@@ -165,8 +165,7 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
 
     assert stdout_set == []
     assert [
-        (event["id"].startswith("m_"), event["parent"], event["content"])
-        for event in materialized
+        (event["id"].startswith("m_"), event["parent"], event["content"]) for event in materialized
     ] == [
         (True, "n0", "Plan the bridge"),
         (True, materialized[0]["id"], "Bridge plan noted"),
@@ -220,8 +219,14 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
     selected_graph = graph_text(events_path=events_path, source_tokens=["segments", "hot"])
     assert "stitch:" not in selected_graph.text
     assert "000001:n1 u Plan the bridge" in selected_graph.text
-    assert f"hot:{format_short_message_id(first_id, known_hot)} u Plan the bridge" in selected_graph.text
-    assert f"hot:{format_short_message_id(materialized[2]['id'], known_hot)} u Continue from that plan" in selected_graph.text
+    assert (
+        f"hot:{format_short_message_id(first_id, known_hot)} u Plan the bridge"
+        in selected_graph.text
+    )
+    assert (
+        f"hot:{format_short_message_id(materialized[2]['id'], known_hot)} u Continue from that plan"
+        in selected_graph.text
+    )
 
 
 def test_selected_source_lineage_projections_share_anchor_semantics(tmp_path):
@@ -244,9 +249,15 @@ def test_selected_source_lineage_projections_share_anchor_semantics(tmp_path):
         encoding="utf-8",
     )
 
-    history = history_lines(events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"], limit=10)
-    transcript = transcript_text(events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"])
-    llm_input = llm_input_messages(events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"])
+    history = history_lines(
+        events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"], limit=10
+    )
+    transcript = transcript_text(
+        events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"]
+    )
+    llm_input = llm_input_messages(
+        events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"]
+    )
 
     assert history.lines == [
         "history: root-to-head lineage (hot:n3)",
@@ -264,9 +275,15 @@ def test_selected_source_lineage_projections_share_anchor_semantics(tmp_path):
         {"role": "user", "content": "Hot follow-up"},
     ]
 
-    stitched_history = history_lines(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], limit=10)
-    stitched_transcript = transcript_text(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"])
-    stitched_llm_input = llm_input_messages(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"])
+    stitched_history = history_lines(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], limit=10
+    )
+    stitched_transcript = transcript_text(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"]
+    )
+    stitched_llm_input = llm_input_messages(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"]
+    )
 
     assert stitched_history.lines == [
         "history: root-to-head lineage (000001:n1)",
@@ -286,8 +303,12 @@ def test_selected_source_projection_reports_missing_source_as_selector_diagnosti
         encoding="utf-8",
     )
 
-    with pytest.raises(SystemExit, match="projection source selector failed: source path does not exist"):
-        transcript_text(events_path=events_path, source_tokens=[str(tmp_path / "missing.jsonl"), "hot"])
+    with pytest.raises(
+        SystemExit, match="projection source selector failed: source path does not exist"
+    ):
+        transcript_text(
+            events_path=events_path, source_tokens=[str(tmp_path / "missing.jsonl"), "hot"]
+        )
 
 
 def test_selected_source_projection_reports_missing_anchor_as_target_diagnostic(tmp_path):
@@ -315,7 +336,10 @@ def test_selected_source_projection_names_corrupt_source_that_blocks_result(tmp_
         encoding="utf-8",
     )
 
-    with pytest.raises(SystemExit, match=re.escape(f"selected projection source {corrupt_path.resolve()} failed integrity")):
+    with pytest.raises(
+        SystemExit,
+        match=re.escape(f"selected projection source {corrupt_path.resolve()} failed integrity"),
+    ):
         history_lines(events_path=events_path, source_tokens=[str(corrupt_path), "hot"])
 
 
@@ -338,11 +362,15 @@ def test_selected_source_projection_refuses_divergent_same_local_id_without_lcp_
         encoding="utf-8",
     )
 
-    with pytest.raises(SystemExit, match="projection anchor is ambiguous across selected sources: n2"):
+    with pytest.raises(
+        SystemExit, match="projection anchor is ambiguous across selected sources: n2"
+    ):
         transcript_text(events_path=events_path, head_id="n2", source_tokens=["segments", "hot"])
 
 
-def test_selected_source_projection_omits_non_message_enrichment_from_transcript_and_llm_input(tmp_path):
+def test_selected_source_projection_omits_non_message_enrichment_from_transcript_and_llm_input(
+    tmp_path,
+):
     events_path = tmp_path / ".toas" / "events.jsonl"
     segments_dir = events_path.parent / "segments"
     segments_dir.mkdir(parents=True, exist_ok=True)
@@ -361,9 +389,15 @@ def test_selected_source_projection_omits_non_message_enrichment_from_transcript
         encoding="utf-8",
     )
 
-    history = history_lines(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], limit=10)
-    transcript = transcript_text(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"])
-    llm_input = llm_input_messages(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"])
+    history = history_lines(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], limit=10
+    )
+    transcript = transcript_text(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"]
+    )
+    llm_input = llm_input_messages(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"]
+    )
 
     assert history.lines == [
         "history: root-to-head lineage (000001:n1)",
@@ -545,8 +579,16 @@ def test_root_prefix_proof_recovers_cold_side_enrichment_for_matched_hot_message
     proof = prove_root_prefix_stitch(_cold_bridge_lineage(), _hot_rehydrated_lineage())
     cold_events = [
         *_cold_bridge_lineage(),
-        {"kind": "tool_request", "related_to": "c2", "payload": [{"tool_name": "fake_tool", "args": {}}]},
-        {"kind": "tool_result", "related_to": "c2", "payload": {"tool_name": "fake_tool", "ok": True}},
+        {
+            "kind": "tool_request",
+            "related_to": "c2",
+            "payload": [{"tool_name": "fake_tool", "args": {}}],
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "c2",
+            "payload": {"tool_name": "fake_tool", "ok": True},
+        },
         {"kind": "llm_call", "payload": {"message_id": "c2", "requested_model": "fake-model"}},
         {"kind": "journal_note", "payload": ["not", "message-related"]},
         {"kind": "tool_result", "related_to": "c3", "payload": {"tool_name": "other", "ok": True}},
@@ -575,7 +617,11 @@ def test_root_prefix_proof_does_not_recover_enrichment_from_failed_proof():
     failed_proof = prove_root_prefix_stitch(_cold_bridge_lineage(), [])
     cold_events = [
         *_cold_bridge_lineage(),
-        {"kind": "tool_result", "related_to": "c1", "payload": {"tool_name": "fake_tool", "ok": True}},
+        {
+            "kind": "tool_result",
+            "related_to": "c1",
+            "payload": {"tool_name": "fake_tool", "ok": True},
+        },
     ]
 
     assert cold_enrichment_records_for_hot_message(cold_events, failed_proof, "h1") == []

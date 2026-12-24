@@ -41,11 +41,19 @@ def _source_operation_spans(
     body: str, parsed: object, plan: list[dict], *, isolate_flow: bool = False
 ) -> tuple[str, ...] | None:
     end_pos = len(body)
-    if isinstance(parsed, dict) and "pending_tools" in parsed and isinstance(parsed["pending_tools"], list):
+    if (
+        isinstance(parsed, dict)
+        and "pending_tools" in parsed
+        and isinstance(parsed["pending_tools"], list)
+    ):
         node = yaml.compose(body)
         if isinstance(node, yaml.MappingNode):
             for k, v in node.value:
-                if isinstance(k, yaml.ScalarNode) and k.value == "pending_tools" and isinstance(v, yaml.SequenceNode):
+                if (
+                    isinstance(k, yaml.ScalarNode)
+                    and k.value == "pending_tools"
+                    and isinstance(v, yaml.SequenceNode)
+                ):
                     node = v
                     end_pos = v.end_mark.index
                     break
@@ -59,7 +67,7 @@ def _source_operation_spans(
         # The parser's item marks exclude delimiters from the enclosing flow list.
         # Put each item in a block sequence so adjacent recovery spans can be joined.
         sources = tuple(
-            "- " + body[item.start_mark.index:item.end_mark.index].replace("\n", "\n  ") + "\n"
+            "- " + body[item.start_mark.index : item.end_mark.index].replace("\n", "\n  ") + "\n"
             for item in node.value
         )
         # An item can depend on YAML context outside its marks (e.g. an anchor).
@@ -71,7 +79,9 @@ def _source_operation_spans(
     return tuple(body[start:end] for start, end in zip(starts, starts[1:] + [end_pos], strict=True))
 
 
-def yaml_sources_with_offsets(content: str, pattern: re.Pattern[str]) -> list[tuple[re.Match[str], int]]:
+def yaml_sources_with_offsets(
+    content: str, pattern: re.Pattern[str]
+) -> list[tuple[re.Match[str], int]]:
     """Match the inert-filtered view and retain offsets into the authored turn."""
     retained = _retained_lines_with_offsets(content)
     original_line_offsets: dict[int, int] = {}
@@ -119,7 +129,9 @@ def extract_plan_source(
             parsed = yaml.safe_load(source_view)
             normalized, error = normalize_tool_plan(parsed)
             if error is None and normalized == plan:
-                spans = _source_operation_spans(source_view, parsed, normalized, isolate_flow=isolate_flow)
+                spans = _source_operation_spans(
+                    source_view, parsed, normalized, isolate_flow=isolate_flow
+                )
                 if spans is not None:
                     return PlanSource(plan=normalized, operation_sources=spans)
         except yaml.YAMLError:
@@ -156,16 +168,24 @@ def render_plan_recovery(
     if retry_content is not None:
         rendered_retry = retry_content.rstrip("\r\n")
     else:
-        retry_yaml = (retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)).strip()
+        retry_yaml = (
+            retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)
+        ).strip()
         rendered_retry = f"```yaml\n{retry_yaml}\n```"
     sections = [rendered_retry]
     if remainder_reference is not None:
         sections.append(remainder_reference)
     elif remainder:
         remainder_yaml = (
-            remainder_source if remainder_source is not None else yaml.safe_dump(remainder, sort_keys=False)
+            remainder_source
+            if remainder_source is not None
+            else yaml.safe_dump(remainder, sort_keys=False)
         ).strip()
-        staged_block = remainder_yaml if remainder_yaml.startswith("```") else f"```yaml staged\n{remainder_yaml}\n```"
+        staged_block = (
+            remainder_yaml
+            if remainder_yaml.startswith("```")
+            else f"```yaml staged\n{remainder_yaml}\n```"
+        )
         sections.extend(["Remaining forward plan (staged; not yet executable):", staged_block])
     rendered = "\n\n".join(sections)
     if retry_note is not None:
@@ -179,7 +199,9 @@ def render_promoted_staged_plan(frontier_content: str, staged_remainder: list[di
     promoted_python = promote_staged_python_toolset(frontier_content)
     if promoted_python is not None:
         return promoted_python
-    staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
+    staged_source = extract_plan_source(
+        frontier_content, plan=staged_remainder, staged=True, isolate_flow=True
+    )
     return (
         f"```yaml\n{''.join(staged_source.operation_sources).strip()}\n```"
         if staged_source is not None
@@ -221,13 +243,20 @@ def _compact_shell_projection(call: dict) -> str | None:
 
     if tool_name in {"exec", "shell"} and args.keys() <= {"argv", "command"}:
         argv = args.get("argv")
-        if not (isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv)):
+        if not (
+            isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv)
+        ):
             return None
         if len(argv) == 1 and " " in argv[0]:
             # Preserve original command text for single-token argv forms that
             # already contain spacing/quoting, instead of re-escaping via shlex.
             return project_loose_command_for_user(argv[0].strip())
-        if len(argv) >= 3 and argv[0] in {"sh", "bash"} and argv[1] in {"-lc", "-c"} and isinstance(argv[2], str):
+        if (
+            len(argv) >= 3
+            and argv[0] in {"sh", "bash"}
+            and argv[1] in {"-lc", "-c"}
+            and isinstance(argv[2], str)
+        ):
             return project_loose_command_for_user(argv[2]) if len(argv) == 3 else None
         return project_loose_command_for_user(shlex.join(argv))
 
@@ -252,7 +281,9 @@ def render_compact_plan_preview(plan: list[dict]) -> str | None:
     return "\n".join(projections)
 
 
-def render_plan_preview(plan: list[dict], *, verbose: bool = False, projection_shape: str = "auto") -> str:
+def render_plan_preview(
+    plan: list[dict], *, verbose: bool = False, projection_shape: str = "auto"
+) -> str:
     if projection_shape == "yaml":
         return _render_plan_yaml(plan)
     if projection_shape == "shell":
@@ -315,7 +346,9 @@ def extract_operator_command_spans(content: str) -> list[tuple[tuple[str, list[s
     fences = scan_markdown_fences(content)
     for raw, offset in _retained_lines_with_offsets(content):
         line = raw.rstrip()
-        if not line.startswith("/") or any(fence.opening_offset < offset < fence.closing_offset for fence in fences):
+        if not line.startswith("/") or any(
+            fence.opening_offset < offset < fence.closing_offset for fence in fences
+        ):
             continue
         try:
             argv = split_operator_command(line[1:])
@@ -327,7 +360,9 @@ def extract_operator_command_spans(content: str) -> list[tuple[tuple[str, list[s
     return commands
 
 
-def _build_tool_plan_candidate(tool_plan: list[dict], *, projection_shape: str) -> tuple[dict | None, str | None]:
+def _build_tool_plan_candidate(
+    tool_plan: list[dict], *, projection_shape: str
+) -> tuple[dict | None, str | None]:
     for item in tool_plan:
         try:
             validate_call(item)
@@ -338,7 +373,11 @@ def _build_tool_plan_candidate(tool_plan: list[dict], *, projection_shape: str) 
         from .staged_call_views import format_view_warnings, render_plan_view
 
         rendered = render_plan_view(tool_plan, view=projection_shape)
-        preview = f"{format_view_warnings(rendered.warnings)}\n\n{rendered.text}" if rendered.warnings else rendered.text
+        preview = (
+            f"{format_view_warnings(rendered.warnings)}\n\n{rendered.text}"
+            if rendered.warnings
+            else rendered.text
+        )
     else:
         preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
     return {
@@ -350,7 +389,9 @@ def _build_tool_plan_candidate(tool_plan: list[dict], *, projection_shape: str) 
     }, None
 
 
-def _build_xml_fence_repair_candidate(repair, *, projection_shape: str) -> tuple[dict | None, str | None]:
+def _build_xml_fence_repair_candidate(
+    repair, *, projection_shape: str
+) -> tuple[dict | None, str | None]:
     tool_plan, error = resolve_xml_fence_repair_plan(repair)
     if error is not None:
         return None, error
@@ -396,8 +437,12 @@ def _collect_fence_candidates(
             skipped.append(f"{activation.language or 'fence'}. invalid tool plan item: {invalid}")
             continue
         if projection_shape == "auto":
-            authored = authored_fence_with_context(fence, activation, content=content, fences=fences)
-            candidate.update(preview=authored, adopt=authored, preview_verbose=authored, adopt_verbose=authored)
+            authored = authored_fence_with_context(
+                fence, activation, content=content, fences=fences
+            )
+            candidate.update(
+                preview=authored, adopt=authored, preview_verbose=authored, adopt_verbose=authored
+            )
         indexed.append((fence.opening_offset, len(indexed), candidate))
 
 
@@ -415,7 +460,9 @@ def _collect_xml_candidates(
         else:
             indexed.append((offset, len(indexed), candidate))
     for repair in extract_malformed_xml_fence_repairs(content):
-        candidate, error = _build_xml_fence_repair_candidate(repair, projection_shape=projection_shape)
+        candidate, error = _build_xml_fence_repair_candidate(
+            repair, projection_shape=projection_shape
+        )
         if error is not None or candidate is None:
             assert error is not None
             skipped.append(error)
@@ -423,7 +470,9 @@ def _collect_xml_candidates(
             indexed.append((repair.start, len(indexed), candidate))
 
 
-def extract_frontier_assistant_candidates(content: str, *, projection_shape: str = "auto") -> tuple[list[dict], list[str]]:
+def extract_frontier_assistant_candidates(
+    content: str, *, projection_shape: str = "auto"
+) -> tuple[list[dict], list[str]]:
     fences = scan_markdown_fences(content)
     indexed: list[tuple[int, int, dict]] = []
     skipped: list[str] = []
@@ -432,8 +481,14 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
         if match[0].startswith("```yaml staged"):
             continue
         opening_offset = content.rfind("\n", 0, offset) + 1
-        matching_fence = next((fence for fence in fences if fence.opening_offset == opening_offset), None)
-        if matching_fence is not None and (act := classify_fence_activation(matching_fence)).language == "yaml" and act.status != "inert":
+        matching_fence = next(
+            (fence for fence in fences if fence.opening_offset == opening_offset), None
+        )
+        if (
+            matching_fence is not None
+            and (act := classify_fence_activation(matching_fence)).language == "yaml"
+            and act.status != "inert"
+        ):
             continue
         yaml_index += 1
         candidate, skip = extract_yaml_candidate_block(
@@ -441,7 +496,9 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
             yaml_index,
             normalize_fn=normalize_tool_plan,
             validate_fn=validate_call,
-            build_candidate_fn=lambda tp: _build_tool_plan_candidate(tp, projection_shape=projection_shape),
+            build_candidate_fn=lambda tp: _build_tool_plan_candidate(
+                tp, projection_shape=projection_shape
+            ),
             loose_candidate_fn=lambda cmd: {
                 "kind": "assistant_loose_command",
                 "preview": render_loose_command_preview(cmd),
@@ -452,7 +509,11 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
             skipped.append(skip)
         elif candidate is not None:
             indexed.append((offset, len(indexed), candidate))
-    _collect_fence_candidates(content, fences=fences, indexed=indexed, skipped=skipped, projection_shape=projection_shape)
-    _collect_xml_candidates(content, indexed=indexed, skipped=skipped, projection_shape=projection_shape)
+    _collect_fence_candidates(
+        content, fences=fences, indexed=indexed, skipped=skipped, projection_shape=projection_shape
+    )
+    _collect_xml_candidates(
+        content, indexed=indexed, skipped=skipped, projection_shape=projection_shape
+    )
     indexed.sort(key=lambda item: (item[0], item[1]))
     return [item[2] for item in indexed], skipped

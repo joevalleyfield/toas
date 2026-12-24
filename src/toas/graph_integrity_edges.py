@@ -10,7 +10,9 @@ from pathlib import Path
 from .graph_message_edges import message_channel as _message_channel
 
 _VIRTUAL_ROOT_SENTINEL_ID = "n0"
-_REPAIR_ROTATE_HINT = "rotate to a fresh journal or repair with 'toas stitch --in-place' before continuing"
+_REPAIR_ROTATE_HINT = (
+    "rotate to a fresh journal or repair with 'toas stitch --in-place' before continuing"
+)
 
 
 class JournalIntegrityError(ValueError):
@@ -78,12 +80,26 @@ def _message_shape_issue(
             path=source_path,
             line=line_number,
         )
-    role, content, parent, metadata = event.get("role"), event.get("content"), event.get("parent"), event.get("metadata")
+    role, content, parent, metadata = (
+        event.get("role"),
+        event.get("content"),
+        event.get("parent"),
+        event.get("metadata"),
+    )
     checks = (
-        (not isinstance(role, str) or not role, f"message id {event_id!r} is missing a non-empty string role"),
+        (
+            not isinstance(role, str) or not role,
+            f"message id {event_id!r} is missing a non-empty string role",
+        ),
         (not isinstance(content, str), f"message id {event_id!r} is missing string content"),
-        (parent is not None and not isinstance(parent, str), f"message id {event_id!r} has non-string parent"),
-        (metadata is not None and not isinstance(metadata, dict), f"message id {event_id!r} has non-mapping metadata"),
+        (
+            parent is not None and not isinstance(parent, str),
+            f"message id {event_id!r} has non-string parent",
+        ),
+        (
+            metadata is not None and not isinstance(metadata, dict),
+            f"message id {event_id!r} has non-mapping metadata",
+        ),
     )
     failure = next((message for failed, message in checks if failed), None)
     if failure is None:
@@ -104,16 +120,27 @@ def _scan_message_records(
     source_path: str | None,
     source_label: str,
     check_shape: bool,
-) -> tuple[list[HistoryIntegrityIssue], set[str], list[_ValidMessageRecord], list[tuple[str | None, int | None, str]]]:
+) -> tuple[
+    list[HistoryIntegrityIssue],
+    set[str],
+    list[_ValidMessageRecord],
+    list[tuple[str | None, int | None, str]],
+]:
     issues: list[HistoryIntegrityIssue] = []
     seen_ids: dict[str, int | None] = {}
     valid_messages: list[_ValidMessageRecord] = []
     parent_refs: list[tuple[str | None, int | None, str]] = []
 
     for event, line_number in records:
-        if check_shape and (
-            shape_issue := _message_shape_issue(event, source_path=source_path, line_number=line_number)
-        ) is not None:
+        if (
+            check_shape
+            and (
+                shape_issue := _message_shape_issue(
+                    event, source_path=source_path, line_number=line_number
+                )
+            )
+            is not None
+        ):
             issues.append(shape_issue)
             continue
         if not _is_message_event(event):
@@ -153,7 +180,9 @@ def _scan_message_records(
                 )
 
         if isinstance(parent_id, str) and parent_id:
-            parent_refs.append((event_id if isinstance(event_id, str) else None, line_number, parent_id))
+            parent_refs.append(
+                (event_id if isinstance(event_id, str) else None, line_number, parent_id)
+            )
 
     return issues, set(seen_ids), valid_messages, parent_refs
 
@@ -171,7 +200,8 @@ def _duplicate_sibling_issues(
     for msg in valid_messages:
         normalized_parent = (
             msg.parent_id
-            if msg.parent_id is not None and (msg.parent_id != _VIRTUAL_ROOT_SENTINEL_ID or has_real_virtual_root)
+            if msg.parent_id is not None
+            and (msg.parent_id != _VIRTUAL_ROOT_SENTINEL_ID or has_real_virtual_root)
             else None
         )
         sibling_key = (normalized_parent, msg.channel, msg.role, msg.content)
@@ -229,10 +259,15 @@ def _check_source_message_records(
 ) -> list[HistoryIntegrityIssue]:
     source_label = source_path or "selected graph source"
     issues, seen_ids, valid_messages, parent_refs = _scan_message_records(
-        records, source_path=source_path, source_label=source_label, check_shape=check_shape,
+        records,
+        source_path=source_path,
+        source_label=source_label,
+        check_shape=check_shape,
     )
     issues.extend(
-        _duplicate_sibling_issues(valid_messages, seen_ids=seen_ids, source_path=source_path, source_label=source_label)
+        _duplicate_sibling_issues(
+            valid_messages, seen_ids=seen_ids, source_path=source_path, source_label=source_label
+        )
     )
     issues.extend(_missing_parent_issues(parent_refs, seen_ids=seen_ids, source_path=source_path))
     return issues
@@ -246,7 +281,9 @@ def ensure_message_graph_integrity(events: list[dict], *, source: str | None = N
     )
     if issues:
         first = issues[0]
-        raise JournalIntegrityError(f"fatal durable-history corruption: {first.code}: {first.message}")
+        raise JournalIntegrityError(
+            f"fatal durable-history corruption: {first.code}: {first.message}"
+        )
     return events
 
 

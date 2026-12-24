@@ -1,4 +1,5 @@
 """Tests for presentation template loader and workspace overrides."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -77,7 +78,9 @@ def test_command_cwd_override(tmp_path: Path):
 
 def test_cwd_fallback_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     clear_presentation_template_cache()
-    override = tmp_path / ".toas" / "assets" / "presentation" / "workspace" / "workspace_overview.txt"
+    override = (
+        tmp_path / ".toas" / "assets" / "presentation" / "workspace" / "workspace_overview.txt"
+    )
     override.parent.mkdir(parents=True)
     override.write_text("CUSTOM WORKSPACE OVERVIEW CWD FALLBACK\n")
 
@@ -209,4 +212,3 @@ def test_yaml_workspace_overrides(tmp_path: Path):
     # Should fall back to packaged catalog gracefully
     val_fallback = load_presentation_template("shell", "env_help", workspace_roots=(str(tmp_path),))
     assert "/env set" in val_fallback
-

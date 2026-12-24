@@ -1,4 +1,5 @@
 """Agent Skills integration package for TOAS."""
+
 from __future__ import annotations
 
 from .discovery import Skill, SkillCatalog, SkillDelegationMetadata, SkillRecord, discover_skills

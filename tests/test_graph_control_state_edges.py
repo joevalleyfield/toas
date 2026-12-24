@@ -21,14 +21,21 @@ def test_active_target_selection_tracks_set_and_unset_events():
 
 
 def test_active_target_selection_ignores_invalid_events():
-    assert active_target_selection(
-        [
-            {"kind": "target_selection", "payload": "bad"},
-            {"kind": "target_selection", "payload": {"action": "set", "target_id": ""}},
-            {"kind": "other", "payload": {"action": "set", "target_id": "x"}},
-            {"kind": "target_selection", "related_to": "msg_legacy_tgt", "payload": {"action": "set", "target_id": "valid"}},
-        ]
-    ) == "valid"
+    assert (
+        active_target_selection(
+            [
+                {"kind": "target_selection", "payload": "bad"},
+                {"kind": "target_selection", "payload": {"action": "set", "target_id": ""}},
+                {"kind": "other", "payload": {"action": "set", "target_id": "x"}},
+                {
+                    "kind": "target_selection",
+                    "related_to": "msg_legacy_tgt",
+                    "payload": {"action": "set", "target_id": "valid"},
+                },
+            ]
+        )
+        == "valid"
+    )
 
 
 def test_active_workspace_scope_ignores_empty_normalized_roots():
@@ -44,7 +51,10 @@ def test_active_workspace_scope_ignores_empty_normalized_roots():
 
 def test_active_shell_scope_grants_normalizes_legacy_head_scope():
     events = [
-        {"kind": "shell_scope_grant", "payload": {"scope": "head", "action": "add", "grant": "echo"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "head", "action": "add", "grant": "echo"},
+        },
     ]
     state = active_shell_scope_grants(events)
     assert state["session"]["added"] == {"echo"}
@@ -57,8 +67,16 @@ def test_active_surface_id_ignores_non_matching_events():
     ]
     assert active_surface_id(events) == "surf-1"
     events = [
-        {"kind": "shell_scope_grant", "related_to": "msg_add", "payload": {"scope": "session", "action": "add", "grant": "x"}},
-        {"kind": "shell_scope_grant", "related_to": "msg_rm", "payload": {"scope": "session", "action": "remove", "grant": "x"}},
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "msg_add",
+            "payload": {"scope": "session", "action": "add", "grant": "x"},
+        },
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "msg_rm",
+            "payload": {"scope": "session", "action": "remove", "grant": "x"},
+        },
     ]
     state = active_shell_scope_grants(events)
     assert state["session"]["added"] == set()
@@ -138,21 +156,120 @@ def test_active_policy_state_processes_policy_overrides():
     events = [
         {"kind": "policy_override", "payload": "not-a-dict"},
         {"kind": "policy_override", "payload": {"key": "", "scope": "session", "action": "set"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "invalid", "action": "add"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "git"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": ["cargo", "pytest"]}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "cargo"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": ["clear-me", ""]}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "unset", "value": "clear-me"}},
-        {"kind": "policy_override", "related_to": "msg_sh", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "sh"}},
-        {"kind": "policy_override", "related_to": "msg_rm", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": ["other", "echo"]}},
-        {"kind": "policy_override", "payload": {"key": "llm.target", "scope": "session", "action": "set", "value": "gpt-4o"}},
-        {"kind": "policy_override", "payload": {"key": "llm.target", "scope": "session", "action": "unset"}},
-        {"kind": "policy_override", "related_to": "msg_tgt", "payload": {"key": "llm.target", "scope": "transient", "action": "set", "value": "claude-3-5"}},
-        {"kind": "policy_override", "payload": {"key": "model.name", "scope": "global", "action": "set", "value": "deepseek"}},
-        {"kind": "policy_override", "payload": {"key": "model.name", "scope": "global", "action": "unset"}},
-        {"kind": "policy_override", "related_to": "msg_sys", "payload": {"key": "system.prompt", "scope": "session", "action": "set", "value": "hello"}},
+        {
+            "kind": "policy_override",
+            "payload": {"key": "shell.allowed", "scope": "invalid", "action": "add"},
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "git",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": ["cargo", "pytest"],
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "remove",
+                "value": "cargo",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"},
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": ["clear-me", ""],
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "unset",
+                "value": "clear-me",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "msg_sh",
+            "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "sh"},
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "msg_rm",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "remove",
+                "value": ["other", "echo"],
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "llm.target",
+                "scope": "session",
+                "action": "set",
+                "value": "gpt-4o",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {"key": "llm.target", "scope": "session", "action": "unset"},
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "msg_tgt",
+            "payload": {
+                "key": "llm.target",
+                "scope": "transient",
+                "action": "set",
+                "value": "claude-3-5",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "model.name",
+                "scope": "global",
+                "action": "set",
+                "value": "deepseek",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "payload": {"key": "model.name", "scope": "global", "action": "unset"},
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "msg_sys",
+            "payload": {
+                "key": "system.prompt",
+                "scope": "session",
+                "action": "set",
+                "value": "hello",
+            },
+        },
     ]
     state = active_policy_state(events)
     assert state["shell_grants"]["session"]["added"] == {"sh"}
@@ -163,13 +280,22 @@ def test_active_policy_state_processes_policy_overrides():
     assert "shell" not in state["config_overrides"]
     assert state["sources"]["system.prompt"] == {"scope": "session", "source_id": "msg_sys"}
     assert state["sources"]["llm.target"] == {"scope": "transient", "source_id": "msg_tgt"}
-    assert state["scopes"]["session"]["collections"]["shell.allowed_commands"]["sources"]["sh"] == "msg_sh"
+    assert (
+        state["scopes"]["session"]["collections"]["shell.allowed_commands"]["sources"]["sh"]
+        == "msg_sh"
+    )
 
 
 def test_active_policy_state_restore_action():
     events = [
-        {"kind": "policy_override", "payload": {"key": "foo.bar", "scope": "session", "action": "set", "value": 1}},
-        {"kind": "policy_override", "payload": {"key": "any", "scope": "session", "action": "restore"}},
+        {
+            "kind": "policy_override",
+            "payload": {"key": "foo.bar", "scope": "session", "action": "set", "value": 1},
+        },
+        {
+            "kind": "policy_override",
+            "payload": {"key": "any", "scope": "session", "action": "restore"},
+        },
     ]
     state = active_policy_state(events)
     assert state["config_overrides"] == {}
@@ -202,30 +328,92 @@ def test_active_policy_state_isolates_by_branch_lineage(tmp_path):
         {"id": "n1", "role": "user", "content": "root", "parent": None},
         {"id": "n2", "role": "assistant", "content": "response", "parent": "n1"},
         # Ancestor policy
-        {"kind": "policy_override", "related_to": "n1", "payload": {"key": "ancestor.key", "scope": "session", "action": "set", "value": "ancestor_val"}},
+        {
+            "kind": "policy_override",
+            "related_to": "n1",
+            "payload": {
+                "key": "ancestor.key",
+                "scope": "session",
+                "action": "set",
+                "value": "ancestor_val",
+            },
+        },
         # Sibling branch A (n3)
         {"id": "n3", "role": "user", "content": "branch A", "parent": "n2"},
-        {"kind": "policy_override", "related_to": "n3", "payload": {"key": "session.telemetry_decorations", "scope": "session", "action": "set", "value": "compact"}},
-        {"kind": "target_selection", "related_to": "n3", "payload": {"action": "set", "target_id": "target_a"}},
-        {"kind": "shell_scope_grant", "related_to": "n3", "payload": {"scope": "session", "action": "add", "grant": "branch_a_cmd"}},
+        {
+            "kind": "policy_override",
+            "related_to": "n3",
+            "payload": {
+                "key": "session.telemetry_decorations",
+                "scope": "session",
+                "action": "set",
+                "value": "compact",
+            },
+        },
+        {
+            "kind": "target_selection",
+            "related_to": "n3",
+            "payload": {"action": "set", "target_id": "target_a"},
+        },
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "n3",
+            "payload": {"scope": "session", "action": "add", "grant": "branch_a_cmd"},
+        },
         {"kind": "command_context", "related_to": "n3", "payload": {"cwd": "/branch/a"}},
-        {"kind": "workspace_scope", "related_to": "n3", "payload": {"mode": "unbounded", "roots": [root_a]}},
+        {
+            "kind": "workspace_scope",
+            "related_to": "n3",
+            "payload": {"mode": "unbounded", "roots": [root_a]},
+        },
         # Sibling branch B (n4)
         {"id": "n4", "role": "user", "content": "branch B", "parent": "n2"},
-        {"kind": "policy_override", "related_to": "n4", "payload": {"key": "session.telemetry_decorations", "scope": "session", "action": "set", "value": "off"}},
-        {"kind": "target_selection", "related_to": "n4", "payload": {"action": "set", "target_id": "target_b"}},
-        {"kind": "shell_scope_grant", "related_to": "n4", "payload": {"scope": "session", "action": "add", "grant": "branch_b_cmd"}},
+        {
+            "kind": "policy_override",
+            "related_to": "n4",
+            "payload": {
+                "key": "session.telemetry_decorations",
+                "scope": "session",
+                "action": "set",
+                "value": "off",
+            },
+        },
+        {
+            "kind": "target_selection",
+            "related_to": "n4",
+            "payload": {"action": "set", "target_id": "target_b"},
+        },
+        {
+            "kind": "shell_scope_grant",
+            "related_to": "n4",
+            "payload": {"scope": "session", "action": "add", "grant": "branch_b_cmd"},
+        },
         {"kind": "command_context", "related_to": "n4", "payload": {"cwd": "/branch/b"}},
-        {"kind": "workspace_scope", "related_to": "n4", "payload": {"mode": "strict", "roots": [root_b]}},
+        {
+            "kind": "workspace_scope",
+            "related_to": "n4",
+            "payload": {"mode": "strict", "roots": [root_b]},
+        },
         # Legacy unlinked fallback
-        {"kind": "policy_override", "payload": {"key": "legacy.key", "scope": "global", "action": "set", "value": "fallback"}},
+        {
+            "kind": "policy_override",
+            "payload": {
+                "key": "legacy.key",
+                "scope": "global",
+                "action": "set",
+                "value": "fallback",
+            },
+        },
     ]
 
     state_a = active_policy_state(events, head_id="n3")
     assert state_a["effective"]["ancestor.key"] == "ancestor_val"
     assert state_a["effective"]["session.telemetry_decorations"] == "compact"
     assert "legacy.key" not in state_a["effective"]
-    assert state_a["sources"]["session.telemetry_decorations"] == {"scope": "session", "source_id": "n3"}
+    assert state_a["sources"]["session.telemetry_decorations"] == {
+        "scope": "session",
+        "source_id": "n3",
+    }
     assert active_target_selection(events, head_id="n3") == "target_a"
     assert active_shell_scope_grants(events, head_id="n3")["session"]["added"] == {"branch_a_cmd"}
     cwd_a, _ = active_command_context(events, head_id="n3")
@@ -238,7 +426,10 @@ def test_active_policy_state_isolates_by_branch_lineage(tmp_path):
     assert state_b["effective"]["ancestor.key"] == "ancestor_val"
     assert state_b["effective"]["session.telemetry_decorations"] == "off"
     assert "legacy.key" not in state_b["effective"]
-    assert state_b["sources"]["session.telemetry_decorations"] == {"scope": "session", "source_id": "n4"}
+    assert state_b["sources"]["session.telemetry_decorations"] == {
+        "scope": "session",
+        "source_id": "n4",
+    }
     assert active_target_selection(events, head_id="n4") == "target_b"
     assert active_shell_scope_grants(events, head_id="n4")["session"]["added"] == {"branch_b_cmd"}
     cwd_b, _ = active_command_context(events, head_id="n4")
@@ -251,11 +442,45 @@ def test_active_policy_state_isolates_by_branch_lineage(tmp_path):
 def test_active_policy_state_isolates_across_session_successor_boundary():
     events = [
         {"kind": "message", "id": "m1", "role": "user", "content": "start", "parent": None},
-        {"kind": "policy_override", "related_to": "m1", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
-        {"kind": "policy_override", "related_to": "m1", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 30}},
-        {"kind": "session_successor", "payload": {"predecessor_path": ".toas/session.md", "successor_path": ".toas/s2.md", "continuation_parent_id": "m1"}},
+        {
+            "kind": "policy_override",
+            "related_to": "m1",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "pytest",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "m1",
+            "payload": {
+                "key": "shell.assistant_timeout_s",
+                "scope": "session",
+                "action": "set",
+                "value": 30,
+            },
+        },
+        {
+            "kind": "session_successor",
+            "payload": {
+                "predecessor_path": ".toas/session.md",
+                "successor_path": ".toas/s2.md",
+                "continuation_parent_id": "m1",
+            },
+        },
         {"kind": "message", "id": "m2", "role": "user", "content": "continued", "parent": "m1"},
-        {"kind": "policy_override", "related_to": "m2", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "ruff"}},
+        {
+            "kind": "policy_override",
+            "related_to": "m2",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "ruff",
+            },
+        },
     ]
 
     # Inspecting the predecessor head still sees predecessor policy.
@@ -271,4 +496,3 @@ def test_active_policy_state_isolates_across_session_successor_boundary():
     cont_explicit = active_policy_state(events, head_id="m2")
     assert cont_explicit["shell_grants"]["session"]["added"] == {"ruff"}
     assert "shell.assistant_timeout_s" not in cont_explicit["effective"]
-

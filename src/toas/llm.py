@@ -87,8 +87,7 @@ class LLMDriver(Protocol):
         on_reasoning_delta: Callable[[str], None] | None = None,
         on_prompt_progress: Callable[[PromptProgress], None] | None = None,
         on_stream_open: Callable[[Callable[[], None]], None] | None = None,
-    ) -> BackendResponse:
-        ...
+    ) -> BackendResponse: ...
 
 
 @dataclass(frozen=True)
@@ -204,7 +203,9 @@ def _extract_prompt_progress_from_chunk(chunk: object) -> PromptProgress | None:
             if total is not None and processed is not None:
                 cache = _coerce_int(raw_progress_map.get("cache"))
                 time_ms = _coerce_int(raw_progress_map.get("time_ms"))
-                return PromptProgress(total=total, processed=processed, cache=cache, time_ms=time_ms)
+                return PromptProgress(
+                    total=total, processed=processed, cache=cache, time_ms=time_ms
+                )
         return None
     raw_progress_attr: object = getattr(chunk, "prompt_progress", None)
     if not isinstance(raw_progress_attr, dict):
@@ -252,7 +253,10 @@ def _serialize_raw_stream_chunk(chunk: object, *, index: int) -> str:
 
 
 def _chunk_prompt_progress_debug_summary(chunk: object, *, index: int, progress_seen: bool) -> str:
-    parts = [f"[diag] prompt_progress_chunk[{index}]: seen={progress_seen}", f"type={type(chunk).__name__}"]
+    parts = [
+        f"[diag] prompt_progress_chunk[{index}]: seen={progress_seen}",
+        f"type={type(chunk).__name__}",
+    ]
     prompt_progress_attr = getattr(chunk, "prompt_progress", None)
     if isinstance(prompt_progress_attr, dict):
         parts.append("attr.prompt_progress=dict")
@@ -299,7 +303,14 @@ def _extract_text_fragments(value: object) -> list[str]:
         return list_fragments
     if isinstance(value, dict):
         dict_fragments: list[str] = []
-        for key in ("text", "content", "reasoning_content", "reasoning", "thinking", "reasoning_text"):
+        for key in (
+            "text",
+            "content",
+            "reasoning_content",
+            "reasoning",
+            "thinking",
+            "reasoning_text",
+        ):
             dict_fragments.extend(_extract_text_fragments(value.get(key)))
         return dict_fragments
     for key in ("text", "content"):
@@ -360,7 +371,10 @@ def _extract_reasoning_deltas(*values: object) -> list[str]:
 
 
 def _chunk_reasoning_debug_summary(chunk: object, *, index: int, found_count: int) -> str:
-    parts = [f"[diag] reasoning_chunk[{index}]: found={found_count}", f"type={type(chunk).__name__}"]
+    parts = [
+        f"[diag] reasoning_chunk[{index}]: found={found_count}",
+        f"type={type(chunk).__name__}",
+    ]
     choices = getattr(chunk, "choices", None)
     if isinstance(choices, list):
         parts.append(f"choices={len(choices)}")
@@ -368,7 +382,13 @@ def _chunk_reasoning_debug_summary(chunk: object, *, index: int, found_count: in
             delta = getattr(choices[0], "delta", None)
             if delta is not None:
                 delta_fields: list[str] = []
-                for key in ("content", "reasoning_content", "reasoning", "thinking", "reasoning_text"):
+                for key in (
+                    "content",
+                    "reasoning_content",
+                    "reasoning",
+                    "thinking",
+                    "reasoning_text",
+                ):
                     val = getattr(delta, key, None)
                     if val is not None:
                         delta_fields.append(key)
@@ -498,7 +518,10 @@ def _handle_stream_progress(
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[diag] prompt_progress_emit: processed=%s total=%s cache=%s time_ms=%s",
-                progress.processed, progress.total, progress.cache, progress.time_ms,
+                progress.processed,
+                progress.total,
+                progress.cache,
+                progress.time_ms,
             )
     if logger.isEnabledFor(logging.DEBUG) and acc.debug_chunks_logged < 8:
         logger.debug(
@@ -541,7 +564,10 @@ def _process_stream_chunk(
     if delta is None:
         return
     for fragment in getattr(delta, "tool_calls", None) or []:
-        call = acc.tool_calls.setdefault(fragment.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        call = acc.tool_calls.setdefault(
+            fragment.index,
+            {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+        )
         call["id"] += fragment.id or ""
         if fragment.type is not None:
             call["type"] = fragment.type
@@ -571,10 +597,15 @@ def _process_stream_chunk(
 
 
 def _request_headers(settings: Settings) -> dict[str, str]:
-    return {**dict(settings.extra_headers), **({"User-Agent": settings.llm_user_agent} if settings.llm_user_agent else {})}
+    return {
+        **dict(settings.extra_headers),
+        **({"User-Agent": settings.llm_user_agent} if settings.llm_user_agent else {}),
+    }
 
 
-def _apply_optional_openai_kwargs(request_kwargs: dict[str, Any], *, max_tokens: int | None, settings: Settings) -> None:
+def _apply_optional_openai_kwargs(
+    request_kwargs: dict[str, Any], *, max_tokens: int | None, settings: Settings
+) -> None:
     if max_tokens is not None:
         request_kwargs["max_tokens"] = max_tokens
     if (timeout_s := current_request_timeout()) is not None:
@@ -610,7 +641,9 @@ def _stream_backend_response(
             raise PermanentGenerationError("incomplete native tool call stream")
         if not content.strip() and not acc.tool_calls:
             if reasoning_content and reasoning_content.strip():
-                _stream_warning("using reasoning-only streamed output as assistant content (no content delta received)")
+                _stream_warning(
+                    "using reasoning-only streamed output as assistant content (no content delta received)"
+                )
                 content = reasoning_content
                 content_origin = "reasoning_fallback"
             else:
@@ -664,7 +697,9 @@ def _stream_backend_response(
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(
                     "[lifecycle] phase=start reasoning_enabled=%s request_progress=%s request_reasoning=%s",
-                    reasoning_enabled, request_progress, request_reasoning,
+                    reasoning_enabled,
+                    request_progress,
+                    request_reasoning,
                 )
             for chunk in stream:
                 chunk_arrived_at = time.monotonic()
@@ -722,14 +757,19 @@ def _stream_backend_response(
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[lifecycle] phase=exception type=%s msg=%r content_parts=%s reasoning_parts=%s",
-                exc.__class__.__name__, str(exc), len(acc.content_parts), len(acc.reasoning_parts),
+                exc.__class__.__name__,
+                str(exc),
+                len(acc.content_parts),
+                len(acc.reasoning_parts),
             )
         if acc.content_parts:
             _stream_warning(f"returning partial streamed content after stream error: {exc}")
             return _finalize_accumulated_response()
         salvaged = _extract_salvageable_stream_content(exc)
         if salvaged:
-            _stream_warning(f"returning salvaged streamed content from parse failure payload: {exc}")
+            _stream_warning(
+                f"returning salvaged streamed content from parse failure payload: {exc}"
+            )
             acc.content_parts.append(salvaged)
             return _finalize_accumulated_response()
         should_fallback = (
@@ -747,7 +787,9 @@ def _stream_backend_response(
             if acc.tool_calls:
                 raise classify_generation_error(retry_exc) from retry_exc
             if acc.content_parts:
-                _stream_warning(f"returning partial streamed content after fallback stream error: {retry_exc}")
+                _stream_warning(
+                    f"returning partial streamed content after fallback stream error: {retry_exc}"
+                )
                 return _finalize_accumulated_response()
             salvaged = _extract_salvageable_stream_content(retry_exc)
             if salvaged:
@@ -778,7 +820,9 @@ class Settings:
         trace_mode = os.getenv("TOAS_LLM_TRACE", cls.llm_trace).strip().lower()
         if trace_mode not in {"minimal", "full"}:
             trace_mode = cls.llm_trace
-        transport_mode = os.getenv("TOAS_LLM_TRANSPORT_MODE", cls.llm_transport_mode).strip().lower()
+        transport_mode = (
+            os.getenv("TOAS_LLM_TRANSPORT_MODE", cls.llm_transport_mode).strip().lower()
+        )
         if transport_mode not in {"chat_messages", "single_user_blob"}:
             transport_mode = cls.llm_transport_mode
         stream_mode = os.getenv("TOAS_LLM_STREAM_MODE", cls.llm_stream_mode).strip().lower()
@@ -799,12 +843,14 @@ class Settings:
 
 
 def _has_callable_yaml(content: str) -> bool:
-    return any(_CALLABLE_YAML_KEY_RE.search(match.group(1)) for match in _YAML_FENCE_RE.finditer(content))
+    return any(
+        _CALLABLE_YAML_KEY_RE.search(match.group(1)) for match in _YAML_FENCE_RE.finditer(content)
+    )
 
 
 def _strip_leading_assistant_header(content: str) -> str:
     match = _LEADING_ASSISTANT_HEADER_RE.match(content)
-    return content[match.end():].lstrip() if match else content
+    return content[match.end() :].lstrip() if match else content
 
 
 class _LeadingAssistantStream:
@@ -874,14 +920,11 @@ def _render_single_user_blob_frontier(messages: list[dict]) -> str:
 
     active = messages[active_start:]
     user_contents = [
-        str(message.get("content", ""))
-        for message in active
-        if message.get("role") == "user"
+        str(message.get("content", "")) for message in active if message.get("role") == "user"
     ]
     has_results = any(_RESULT_MARKER_RE.search(content) for content in user_contents)
     has_requested_results = has_results and any(
-        message.get("role") == "assistant"
-        and _has_callable_yaml(str(message.get("content", "")))
+        message.get("role") == "assistant" and _has_callable_yaml(str(message.get("content", "")))
         for message in active
     )
     has_operator_results = has_results and any(
@@ -945,6 +988,7 @@ def get_client(settings: Settings | None = None) -> OpenAI:
     default_httpx_client_cls = globals().get("DefaultHttpxClient")
     if openai_cls is None or default_httpx_client_cls is None:
         from openai import DefaultHttpxClient, OpenAI
+
         openai_cls = OpenAI
         default_httpx_client_cls = DefaultHttpxClient
 
@@ -995,10 +1039,14 @@ def complete_chat_response(
     bounded_content, overrun_detected = _truncate_assistant_turn_overrun(backend.content)
     normalized_content = _strip_leading_assistant_header(bounded_content)
     if not normalized_content and bounded_content and not backend.tool_calls:
-        raise PermanentGenerationError("empty chat completion content after leading assistant header")
+        raise PermanentGenerationError(
+            "empty chat completion content after leading assistant header"
+        )
     if stream is not None:
         stream.finish()
-    if normalized_content != backend.content or (overrun_detected and backend.content_origin == "answer"):
+    if normalized_content != backend.content or (
+        overrun_detected and backend.content_origin == "answer"
+    ):
         backend = replace(
             backend,
             content=normalized_content,
@@ -1007,38 +1055,74 @@ def complete_chat_response(
                 if backend.content_origin == "reasoning_fallback" and not overrun_detected
                 else backend.reasoning_content
             ),
-            content_origin=("assistant_turn_overrun" if overrun_detected else backend.content_origin),
+            content_origin=(
+                "assistant_turn_overrun" if overrun_detected else backend.content_origin
+            ),
         )
-    result = {"content": backend.content, "duration_ms": backend.duration_ms, "usage": backend.usage}
-    result.update({key: getattr(backend, key) for key in ("model", "reasoning_content", "tool_calls", "recovery", "reasoning_items") if getattr(backend, key)})
+    result = {
+        "content": backend.content,
+        "duration_ms": backend.duration_ms,
+        "usage": backend.usage,
+    }
+    result.update(
+        {
+            key: getattr(backend, key)
+            for key in ("model", "reasoning_content", "tool_calls", "recovery", "reasoning_items")
+            if getattr(backend, key)
+        }
+    )
     if backend.content_origin != "answer":
         result["content_origin"] = backend.content_origin
     return result
 
 
 def complete_chat(
-    messages: list[dict], *, settings: Settings | None = None, extra_body: dict | None = None,
-    max_tokens: int | None = None, client: OpenAI | None = None, on_delta: Callable[[str], None] | None = None,
-    on_reasoning_delta: Callable[[str], None] | None = None, on_prompt_progress: Callable[[PromptProgress], None] | None = None,
+    messages: list[dict],
+    *,
+    settings: Settings | None = None,
+    extra_body: dict | None = None,
+    max_tokens: int | None = None,
+    client: OpenAI | None = None,
+    on_delta: Callable[[str], None] | None = None,
+    on_reasoning_delta: Callable[[str], None] | None = None,
+    on_prompt_progress: Callable[[PromptProgress], None] | None = None,
     on_stream_open: Callable[[Callable[[], None]], None] | None = None,
 ) -> str:
     return complete_chat_response(
-        messages, settings=settings, extra_body=extra_body, max_tokens=max_tokens, client=client,
-        on_delta=on_delta, on_reasoning_delta=on_reasoning_delta,
-        on_prompt_progress=on_prompt_progress, on_stream_open=on_stream_open,
+        messages,
+        settings=settings,
+        extra_body=extra_body,
+        max_tokens=max_tokens,
+        client=client,
+        on_delta=on_delta,
+        on_reasoning_delta=on_reasoning_delta,
+        on_prompt_progress=on_prompt_progress,
+        on_stream_open=on_stream_open,
     )["content"]
 
 
 def generate_assistant_message(
-    messages: list[dict], *, settings: Settings | None = None, extra_body: dict | None = None,
-    max_tokens: int | None = None, client: OpenAI | None = None, on_delta: Callable[[str], None] | None = None,
-    on_reasoning_delta: Callable[[str], None] | None = None, on_prompt_progress: Callable[[PromptProgress], None] | None = None,
+    messages: list[dict],
+    *,
+    settings: Settings | None = None,
+    extra_body: dict | None = None,
+    max_tokens: int | None = None,
+    client: OpenAI | None = None,
+    on_delta: Callable[[str], None] | None = None,
+    on_reasoning_delta: Callable[[str], None] | None = None,
+    on_prompt_progress: Callable[[PromptProgress], None] | None = None,
     on_stream_open: Callable[[Callable[[], None]], None] | None = None,
 ) -> dict:
     response = complete_chat_response(
-        messages, settings=settings, extra_body=extra_body, max_tokens=max_tokens, client=client,
-        on_delta=on_delta, on_reasoning_delta=on_reasoning_delta,
-        on_prompt_progress=on_prompt_progress, on_stream_open=on_stream_open,
+        messages,
+        settings=settings,
+        extra_body=extra_body,
+        max_tokens=max_tokens,
+        client=client,
+        on_delta=on_delta,
+        on_reasoning_delta=on_reasoning_delta,
+        on_prompt_progress=on_prompt_progress,
+        on_stream_open=on_stream_open,
     )
     return {"role": "assistant", "content": response["content"], "response": response}
 
@@ -1052,6 +1136,7 @@ def _format_exception_detail(exc: Exception) -> str:
     if context is not None and context is not cause:
         parts.append(f"context={context.__class__.__name__}: {context}")
     return " | ".join(parts)
+
 
 def classify_generation_error(exc: Exception) -> GenerationError:
     if isinstance(exc, GenerationError):
@@ -1116,7 +1201,11 @@ def _prepare_request_messages(messages: list[dict], settings: Settings) -> list[
 
 
 def _sanitize_openai_chat_extra_body(extra_body: dict | None) -> dict | None:
-    if not extra_body or not isinstance((thinking := extra_body.get("thinking")), dict) or "budget_tokens" not in thinking:
+    if (
+        not extra_body
+        or not isinstance((thinking := extra_body.get("thinking")), dict)
+        or "budget_tokens" not in thinking
+    ):
         return extra_body
     cleaned = {k: v for k, v in extra_body.items() if k != "thinking"}
     if remaining_thinking := {k: v for k, v in thinking.items() if k != "budget_tokens"}:
@@ -1139,21 +1228,35 @@ class OpenAIDriver:
         on_stream_open: Callable[[Callable[[], None]], None] | None = None,
     ) -> BackendResponse:
         client = client or get_client(settings)
-        request_messages_payload = cast(list[dict[str, Any]], _prepare_request_messages(messages, settings))
+        request_messages_payload = cast(
+            list[dict[str, Any]], _prepare_request_messages(messages, settings)
+        )
         extra_body = _sanitize_openai_chat_extra_body(extra_body)
         started = time.monotonic()
         if settings.llm_stream_mode == "enabled":
             return _stream_backend_response(
-                client=client, settings=settings, request_messages_payload=request_messages_payload,
-                extra_body=extra_body, max_tokens=max_tokens, on_delta=on_delta,
-                on_reasoning_delta=on_reasoning_delta, on_prompt_progress=on_prompt_progress,
-                on_stream_open=on_stream_open, started=started,
+                client=client,
+                settings=settings,
+                request_messages_payload=request_messages_payload,
+                extra_body=extra_body,
+                max_tokens=max_tokens,
+                on_delta=on_delta,
+                on_reasoning_delta=on_reasoning_delta,
+                on_prompt_progress=on_prompt_progress,
+                on_stream_open=on_stream_open,
+                started=started,
             )
 
         try:
-            request_kwargs: dict[str, Any] = {"model": settings.llm_model, "messages": cast(Any, request_messages_payload), "extra_body": extra_body}
+            request_kwargs: dict[str, Any] = {
+                "model": settings.llm_model,
+                "messages": cast(Any, request_messages_payload),
+                "extra_body": extra_body,
+            }
             _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, settings=settings)
-            response = client.chat.completions.create(**_apply_debug_request_shape_probe(request_kwargs))
+            response = client.chat.completions.create(
+                **_apply_debug_request_shape_probe(request_kwargs)
+            )
         except Exception as exc:
             raise classify_generation_error(exc) from exc
         duration_ms = int((time.monotonic() - started) * 1000)
@@ -1166,7 +1269,10 @@ class OpenAIDriver:
             raise PermanentGenerationError(f"invalid chat completion response ({summary})") from exc
 
         content = raw_content if isinstance(raw_content, str) else ""
-        tool_calls = [call.model_dump(exclude_none=True) for call in (getattr(message, "tool_calls", None) or [])]
+        tool_calls = [
+            call.model_dump(exclude_none=True)
+            for call in (getattr(message, "tool_calls", None) or [])
+        ]
         if tool_calls and response.choices[0].finish_reason not in {"stop", "tool_calls"}:
             raise PermanentGenerationError("incomplete native tool call response")
         if not content.strip() and not tool_calls:
@@ -1238,7 +1344,9 @@ class GeminiRESTDriver:
     ) -> BackendResponse:
         try:
             with urlopen_request(req) as resp:
-                state = self._read_response(resp, spec=spec, on_delta=on_delta, on_reasoning_delta=on_reasoning_delta)
+                state = self._read_response(
+                    resp, spec=spec, on_delta=on_delta, on_reasoning_delta=on_reasoning_delta
+                )
         except error.HTTPError as exc:
             wire_err = llm_gemini_wire.parse_gemini_http_error(exc)
             raise self._map_wire_error(wire_err) from exc
@@ -1292,7 +1400,9 @@ class GeminiRESTDriver:
             )
             return state
 
-        callbacks = llm_gemini_wire.GeminiCallbacks(on_delta=on_delta, on_reasoning_delta=on_reasoning_delta)
+        callbacks = llm_gemini_wire.GeminiCallbacks(
+            on_delta=on_delta, on_reasoning_delta=on_reasoning_delta
+        )
         for data_content in llm_gemini_wire.iter_gemini_sse_data(resp):
             try:
                 chunk_data = json.loads(data_content)
@@ -1323,28 +1433,43 @@ class OpenAIResponsesDriver:
         stream_mode = settings.llm_stream_mode == "enabled"
         request_kwargs = llm_responses_wire.prepare_responses_request(
             _prepare_request_messages(messages, settings),
-            model=settings.llm_model, extra_body=options.get("extra_body"),
-            max_tokens=options.get("max_tokens"), stream=stream_mode,
+            model=settings.llm_model,
+            extra_body=options.get("extra_body"),
+            max_tokens=options.get("max_tokens"),
+            stream=stream_mode,
         )
         _apply_optional_openai_kwargs(request_kwargs, max_tokens=None, settings=settings)
         started = time.monotonic()
         try:
             outcome = llm_responses_wire.execute_responses_call(
-                client, request_kwargs, stream=stream_mode,
-                on_delta=options.get("on_delta"), on_reasoning_delta=options.get("on_reasoning_delta"),
-                on_stream_open=options.get("on_stream_open"), buffer_text_fn=_buffer_stream_text_delta,
-                flush_fn=_flush_pending_content, abort_fn=abort_stream_safely, close_fn=close_stream_safely,
+                client,
+                request_kwargs,
+                stream=stream_mode,
+                on_delta=options.get("on_delta"),
+                on_reasoning_delta=options.get("on_reasoning_delta"),
+                on_stream_open=options.get("on_stream_open"),
+                buffer_text_fn=_buffer_stream_text_delta,
+                flush_fn=_flush_pending_content,
+                abort_fn=abort_stream_safely,
+                close_fn=close_stream_safely,
             )
         except BrokenPipeError:
             raise
         except llm_responses_wire.ResponsesWireError as exc:
-            raise (TransientGenerationError if exc.transient else PermanentGenerationError)(str(exc)) from exc
+            raise (TransientGenerationError if exc.transient else PermanentGenerationError)(
+                str(exc)
+            ) from exc
         except Exception as exc:
             raise classify_generation_error(exc) from exc
         return BackendResponse(
-            content=outcome.content, reasoning_content=outcome.reasoning_content, model=outcome.model,
-            usage=_extract_usage_dict(outcome.usage), duration_ms=int((time.monotonic() - started) * 1000),
-            tool_calls=outcome.tool_calls, content_origin=outcome.content_origin, reasoning_items=outcome.reasoning_items,
+            content=outcome.content,
+            reasoning_content=outcome.reasoning_content,
+            model=outcome.model,
+            usage=_extract_usage_dict(outcome.usage),
+            duration_ms=int((time.monotonic() - started) * 1000),
+            tool_calls=outcome.tool_calls,
+            content_origin=outcome.content_origin,
+            reasoning_items=outcome.reasoning_items,
         )
 
 
@@ -1354,10 +1479,17 @@ _DRIVER_REGISTRY: dict[str, type[LLMDriver]] = {
     "gemini-rest": GeminiRESTDriver,
 }
 
+
 def call_backend(
-    messages: list[dict], *, settings: Settings | None = None, extra_body: dict | None = None,
-    max_tokens: int | None = None, client: OpenAI | None = None, on_delta: Callable[[str], None] | None = None,
-    on_reasoning_delta: Callable[[str], None] | None = None, on_prompt_progress: Callable[[PromptProgress], None] | None = None,
+    messages: list[dict],
+    *,
+    settings: Settings | None = None,
+    extra_body: dict | None = None,
+    max_tokens: int | None = None,
+    client: OpenAI | None = None,
+    on_delta: Callable[[str], None] | None = None,
+    on_reasoning_delta: Callable[[str], None] | None = None,
+    on_prompt_progress: Callable[[PromptProgress], None] | None = None,
     on_stream_open: Callable[[Callable[[], None]], None] | None = None,
 ) -> BackendResponse:
     # Extension seam for additional backend shapes: normalize to BackendResponse.
@@ -1367,9 +1499,15 @@ def call_backend(
     if not driver_cls:
         raise PermanentGenerationError(f"unknown LLM provider: '{settings.llm_provider}'")
     return driver_cls().call(
-        messages, settings=settings, extra_body=extra_body, max_tokens=max_tokens, client=client,
-        on_delta=on_delta, on_reasoning_delta=on_reasoning_delta,
-        on_prompt_progress=on_prompt_progress, on_stream_open=on_stream_open,
+        messages,
+        settings=settings,
+        extra_body=extra_body,
+        max_tokens=max_tokens,
+        client=client,
+        on_delta=on_delta,
+        on_reasoning_delta=on_reasoning_delta,
+        on_prompt_progress=on_prompt_progress,
+        on_stream_open=on_stream_open,
     )
 
 

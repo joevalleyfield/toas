@@ -267,7 +267,12 @@ class TestCanonicalGraphRenderers(unittest.TestCase):
     def test_graph_from_message_events_uses_role_markers_and_truncates_first_line(self):
         graph = graph_from_message_events(
             [
-                {"id": "n1", "parent": None, "role": "assistant", "content": "first line\nsecond line"},
+                {
+                    "id": "n1",
+                    "parent": None,
+                    "role": "assistant",
+                    "content": "first line\nsecond line",
+                },
                 {"id": "n2", "parent": "n1", "role": "user", "content": "x" * 100},
             ]
         )

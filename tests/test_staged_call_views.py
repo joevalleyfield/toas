@@ -63,7 +63,9 @@ def test_render_plan_view_supports_all_active_views_and_rejects_unknown():
 
     diff_res = render_plan_view(plan, view="diff")
     assert diff_res.warnings == ()
-    assert "```diff inert block_id=b1\n*** Begin Patch\n*** Update File: src/app.py\n" in diff_res.text
+    assert (
+        "```diff inert block_id=b1\n*** Begin Patch\n*** Update File: src/app.py\n" in diff_res.text
+    )
     assert "toas.apply_patch(patch=ref('b1'))" in diff_res.text
     assert "toas.read_file(path='README.md')" in diff_res.text
 
@@ -157,11 +159,21 @@ def test_resolve_original_staged_view_matches_lineage_and_short_id_fallback():
             "content": original,
             "provenance": {"source": "llm_generated"},
         },
-        {"kind": "llm_call", "payload": {"message_id": "m_a100000", "response": {"content": "I will update app.py."}}},
+        {
+            "kind": "llm_call",
+            "payload": {
+                "message_id": "m_a100000",
+                "response": {"content": "I will update app.py."},
+            },
+        },
     ]
     working = [
         {"role": "user", "content": "edit app.py"},
-        {"role": "assistant", "content": flipped.content, "marker": "## TOAS:ASSISTANT [bravo m_a*100000]"},
+        {
+            "role": "assistant",
+            "content": flipped.content,
+            "marker": "## TOAS:ASSISTANT [bravo m_a*100000]",
+        },
     ]
 
     assert resolve_original_staged_view(working, events) == original
@@ -170,7 +182,11 @@ def test_resolve_original_staged_view_matches_lineage_and_short_id_fallback():
     # Short-ID fallback when earlier prefix was edited.
     edited_working = [
         {"role": "user", "content": "edited prompt"},
-        {"role": "assistant", "content": flipped.content, "marker": "## TOAS:ASSISTANT [bravo m_a*100000]"},
+        {
+            "role": "assistant",
+            "content": flipped.content,
+            "marker": "## TOAS:ASSISTANT [bravo m_a*100000]",
+        },
     ]
     assert resolve_original_staged_view(edited_working, events, target_index=1) == original
 
@@ -212,7 +228,9 @@ def test_flip_staged_turn_content_cycles_views_and_restores_original():
     cur = original
     for _ in range(5):
         working[1]["content"] = cur
-        res = flip_staged_turn_content(cur, target_view="next", working=working, events=events, target_index=1)
+        res = flip_staged_turn_content(
+            cur, target_view="next", working=working, events=events, target_index=1
+        )
         seen_views.append(res.view)
         cur = res.content
     assert seen_views == ["python", "mixed", "diff", "json", "original"]
@@ -226,7 +244,10 @@ def test_flip_staged_turn_content_cycles_views_and_restores_original():
     res_orig_yaml = flip_staged_turn_content(
         yaml_text,
         working=[{"role": "user", "content": "edit"}, {"role": "assistant", "content": yaml_text}],
-        events=[{"id": "m_u1", "parent": None, "role": "user", "content": "edit"}, {"id": "m_a1", "parent": "m_u1", "role": "assistant", "content": yaml_text}],
+        events=[
+            {"id": "m_u1", "parent": None, "role": "user", "content": "edit"},
+            {"id": "m_a1", "parent": "m_u1", "role": "assistant", "content": yaml_text},
+        ],
         target_index=1,
     )
     assert res_orig_yaml.view == "python"
@@ -257,12 +278,7 @@ def test_flip_view_cli_stdin_session_line_and_error_paths(tmp_path: Path, monkey
         view="json",
     )
     transcript = (
-        "## TOAS:USER\n"
-        "edit\n\n"
-        "## TOAS:ASSISTANT\n\n"
-        f"{original}\n\n"
-        "## TOAS:USER\n"
-        "follow up\n"
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n\n{original}\n\n## TOAS:USER\nfollow up\n"
     )
     session_file = tmp_path / "session.md"
     session_file.write_text(transcript, encoding="utf-8")
@@ -273,7 +289,10 @@ def test_flip_view_cli_stdin_session_line_and_error_paths(tmp_path: Path, monkey
             for ev in [
                 {"id": "m_u1", "parent": None, "role": "user", "content": "edit"},
                 {"id": "m_a1", "parent": "m_u1", "role": "assistant", "content": original},
-                {"kind": "llm_call", "payload": {"message_id": "m_a1", "response": {"content": ""}}},
+                {
+                    "kind": "llm_call",
+                    "payload": {"message_id": "m_a1", "response": {"content": ""}},
+                },
             ]
         )
         + "\n",
@@ -294,11 +313,15 @@ def test_flip_view_cli_stdin_session_line_and_error_paths(tmp_path: Path, monkey
     assert any("expected_count=2 dropped" in w for w in payload["warnings"])
 
     # Text output via --session with warnings + without warnings.
-    text_out = run_flip_view_cli(["diff", "--session", str(session_file), "--events", str(events_file)])
+    text_out = run_flip_view_cli(
+        ["diff", "--session", str(session_file), "--events", str(events_file)]
+    )
     assert "[WARN]" in text_out
     assert "toas.apply_patch(patch=ref('b1'))" in text_out
 
-    py_out = run_flip_view_cli(["python", "--session", str(session_file), "--events", str(events_file)])
+    py_out = run_flip_view_cli(
+        ["python", "--session", str(session_file), "--events", str(events_file)]
+    )
     assert "[WARN]" not in py_out
     assert "toas.replace_block(" in py_out
 
@@ -307,11 +330,25 @@ def test_flip_view_cli_stdin_session_line_and_error_paths(tmp_path: Path, monkey
     with pytest.raises(SystemExit, match="toas flip-view"):
         cli.main()
 
-    monkeypatch.setattr(sys, "argv", ["toas", "flip-view", "python", "--session", str(session_file), "--events", str(events_file)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "toas",
+            "flip-view",
+            "python",
+            "--session",
+            str(session_file),
+            "--events",
+            str(events_file),
+        ],
+    )
     cli.main()
     assert "toas.replace_block(" in capsys.readouterr().out
 
-    monkeypatch.setattr(sys, "argv", ["toas", "flip-view", "--session", str(tmp_path / "missing.md")])
+    monkeypatch.setattr(
+        sys, "argv", ["toas", "flip-view", "--session", str(tmp_path / "missing.md")]
+    )
     with pytest.raises(SystemExit, match="transcript not found"):
         cli.main()
 
@@ -344,7 +381,9 @@ def test_extract_shapes_and_original_and_inert_preview_invariant(tmp_path: Path,
                 "type": "function",
                 "function": {
                     "name": "replace_block",
-                    "arguments": json.dumps(_sample_replace_call(expected_count=1, match_mode="strict")["args"]),
+                    "arguments": json.dumps(
+                        _sample_replace_call(expected_count=1, match_mode="strict")["args"]
+                    ),
                 },
             }
         ],
@@ -352,41 +391,70 @@ def test_extract_shapes_and_original_and_inert_preview_invariant(tmp_path: Path,
     )
     events = [
         {"id": "m_u1", "parent": None, "role": "user", "content": "edit"},
-        {"id": "m_a1", "parent": "m_u1", "role": "assistant", "content": staged, "provenance": {"source": "llm_generated"}},
+        {
+            "id": "m_a1",
+            "parent": "m_u1",
+            "role": "assistant",
+            "content": staged,
+            "provenance": {"source": "llm_generated"},
+        },
     ]
 
     # /extract --shape diff previews warnings; /extract --shape diff 1 adopts executable diff.
-    _, preview_out = step(f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape diff\n", events)
+    _, preview_out = step(
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape diff\n",
+        events,
+    )
     assert "[WARN] src/app.py: match_mode='strict' dropped" in preview_out[0]["content"]
     assert "toas.apply_patch(patch=ref('b1'))" in preview_out[0]["content"]
 
-    _, adopt_out = step(f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape diff 1\n", events)
+    _, adopt_out = step(
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape diff 1\n",
+        events,
+    )
     assert adopt_out[0]["role"] == "user"
     assert "[WARN]" in adopt_out[0]["content"]
     assert "toas.apply_patch(patch=ref('b1'))" in adopt_out[0]["content"]
 
     # /extract --shape python/mixed/json/original.
-    _, py_adopt = step(f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape python 1\n", events)
+    _, py_adopt = step(
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{staged}\n\n## TOAS:USER\n/extract --shape python 1\n",
+        events,
+    )
     assert "```diff inert preview=replace_block\n" in py_adopt[0]["content"]
     assert "toas.replace_block(" in py_adopt[0]["content"]
 
     # Invariant: editing diff inert preview=replace_block does NOT alter executed block_id= operands.
-    edited_preview = py_adopt[0]["content"].replace("-    return 'old'\n+    return 'new'", "-    return 'old'\n+    return 'TAMPERED'")
+    edited_preview = py_adopt[0]["content"].replace(
+        "-    return 'old'\n+    return 'new'", "-    return 'old'\n+    return 'TAMPERED'"
+    )
     _, exec_out = step(f"## TOAS:USER\n{edited_preview}\n", [])
     assert "[OK] replace_block" in exec_out[0]["content"]
-    assert (tmp_path / "src" / "app.py").read_text(encoding="utf-8") == "def greet():\n    return 'new'\n"
+    assert (tmp_path / "src" / "app.py").read_text(
+        encoding="utf-8"
+    ) == "def greet():\n    return 'new'\n"
 
     # /extract --shape original restores exact durable staged turn (even after in-place flip).
     flipped = flip_staged_turn_content(staged, target_view="diff").content
-    _, orig_adopt = step(f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{flipped}\n\n## TOAS:USER\n/extract --shape original 1\n", events)
+    _, orig_adopt = step(
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{flipped}\n\n## TOAS:USER\n/extract --shape original 1\n",
+        events,
+    )
     assert orig_adopt[0]["content"] == staged
 
     # /extract --shape original errors clearly when no durable turn exists.
-    _, orig_err = step(f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{flipped}\n\n## TOAS:USER\n/extract --shape original\n", [])
-    assert "[ERROR] /extract: no durable pre-conversion assistant turn found" in orig_err[0]["content"]
+    _, orig_err = step(
+        f"## TOAS:USER\nedit\n\n## TOAS:ASSISTANT\n{flipped}\n\n## TOAS:USER\n/extract --shape original\n",
+        [],
+    )
+    assert (
+        "[ERROR] /extract: no durable pre-conversion assistant turn found" in orig_err[0]["content"]
+    )
 
 
-def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, monkeypatch, capsys):
+def test_cli_loopback_diff_edit_and_original_getput_correlation(
+    tmp_path: Path, monkeypatch, capsys
+):
     captured_requests: list[dict] = []
     turn = 0
     search_py = "def greet():\n    return 'old'\n"
@@ -411,19 +479,26 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, 
                             "type": "function",
                             "function": {
                                 "name": "replace_block",
-                                "arguments": json.dumps({
-                                    "path": "app.py",
-                                    "search_block": search_py,
-                                    "replacement_block": repl_py,
-                                    "match_mode": "strict",
-                                }),
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "app.py",
+                                        "search_block": search_py,
+                                        "replacement_block": repl_py,
+                                        "match_mode": "strict",
+                                    }
+                                ),
                             },
                         }
                     ],
                 }
             else:
                 message = {"role": "assistant", "content": "All done."}
-            payload = json.dumps({"id": f"resp_{turn}", "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]}).encode("utf-8")
+            payload = json.dumps(
+                {
+                    "id": f"resp_{turn}",
+                    "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                }
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -473,16 +548,24 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, 
         staged_session = t0 + "\n" + staged_out
 
         # 2. Extract as diff, edit the diff block, step, and verify edited bytes on disk.
-        session.write_text(staged_session + "\n## TOAS:USER\n\n/extract --shape diff 1\n", encoding="utf-8")
+        session.write_text(
+            staged_session + "\n## TOAS:USER\n\n/extract --shape diff 1\n", encoding="utf-8"
+        )
         extracted_out = cli_run("step")
         assert "[WARN] app.py: match_mode='strict' dropped" in extracted_out
         assert "toas.apply_patch(patch=ref('b1'))" in extracted_out
 
-        edited_session = staged_session + "\n" + extracted_out.replace("+    return 'new'", "+    return 'edited_via_diff'")
+        edited_session = (
+            staged_session
+            + "\n"
+            + extracted_out.replace("+    return 'new'", "+    return 'edited_via_diff'")
+        )
         session.write_text(edited_session, encoding="utf-8")
         exec_edited_out = cli_run("step")
         assert "[OK] apply_patch:" in exec_edited_out
-        assert (tmp_path / "app.py").read_text(encoding="utf-8") == "def greet():\n    return 'edited_via_diff'\n"
+        assert (tmp_path / "app.py").read_text(
+            encoding="utf-8"
+        ) == "def greet():\n    return 'edited_via_diff'\n"
 
         # 3. Reset file, flip staged assistant turn in-place to diff then back to original,
         # step unedited, and verify GetPut native correlation is recovered on the next LLM turn.
@@ -491,13 +574,17 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, 
         diff_json = json.loads(cli_run("flip-view", "diff", "--json"))
         assert diff_json["view"] == "diff"
         lines = staged_session.splitlines()
-        lines[diff_json["body_start_line"] - 1 : diff_json["body_end_line"]] = diff_json["content"].splitlines()
+        lines[diff_json["body_start_line"] - 1 : diff_json["body_end_line"]] = diff_json[
+            "content"
+        ].splitlines()
         session.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         orig_json = json.loads(cli_run("flip-view", "original", "--json"))
         assert orig_json["view"] == "original"
         lines = session.read_text(encoding="utf-8").splitlines()
-        lines[orig_json["body_start_line"] - 1 : orig_json["body_end_line"]] = orig_json["content"].splitlines()
+        lines[orig_json["body_start_line"] - 1 : orig_json["body_end_line"]] = orig_json[
+            "content"
+        ].splitlines()
         restored_session = "\n".join(lines) + "\n"
         session.write_text(restored_session, encoding="utf-8")
 
@@ -509,8 +596,14 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, 
         assert "All done." in final_out
         assert len(captured_requests) == 2
         second_messages = captured_requests[1]["messages"]
-        assert any(msg.get("tool_calls") and msg["tool_calls"][0]["id"] == "call_rb_1" for msg in second_messages)
-        assert any(msg.get("role") == "tool" and msg.get("tool_call_id") == "call_rb_1" for msg in second_messages)
+        assert any(
+            msg.get("tool_calls") and msg["tool_calls"][0]["id"] == "call_rb_1"
+            for msg in second_messages
+        )
+        assert any(
+            msg.get("role") == "tool" and msg.get("tool_call_id") == "call_rb_1"
+            for msg in second_messages
+        )
         assert read_log(str(state / "events.jsonl"))
     finally:
         server.shutdown()
@@ -548,11 +641,19 @@ def test_project_native_tool_calls_unfences_safe_prose_and_quarantines_risky_pro
     assert "Current snippet:\n\n```python\nx = 1\n```" in flipped_code.content
 
     # Competing textual calls, unsupported exec fences, and unclosed fences fall back to sized ```inert.
-    competing_yaml = project_native_tool_calls("```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", valid_call)
-    assert "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json exec\n" in competing_yaml
+    competing_yaml = project_native_tool_calls(
+        "```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", valid_call
+    )
+    assert (
+        "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json exec\n"
+        in competing_yaml
+    )
     assert "kind=native-text" not in competing_yaml
     flipped_inert = flip_staged_turn_content(competing_yaml, target_view="python")
-    assert "````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````" in flipped_inert.content
+    assert (
+        "````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````"
+        in flipped_inert.content
+    )
 
     competing_xml = project_native_tool_calls(
         "<tool_call><function=echo><parameter=text>rogue</parameter></function></tool_call>",
@@ -572,10 +673,18 @@ def test_project_native_tool_calls_unfences_safe_prose_and_quarantines_risky_pro
     assert "\n\nOops, trying again.\n\n```json toas-output kind=native-calls" in err_plain
 
     err_unclosed = project_native_tool_calls("```python\nbroken", invalid_call)
-    assert "\n\n````inert\n```python\nbroken\n````\n\n```json toas-output kind=native-calls" in err_unclosed
+    assert (
+        "\n\n````inert\n```python\nbroken\n````\n\n```json toas-output kind=native-calls"
+        in err_unclosed
+    )
 
-    err_competing = project_native_tool_calls("```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", invalid_call)
-    assert "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json toas-output kind=native-calls" in err_competing
+    err_competing = project_native_tool_calls(
+        "```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", invalid_call
+    )
+    assert (
+        "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json toas-output kind=native-calls"
+        in err_competing
+    )
 
     # Historical kind=native-text blocks remain preserved across view flips.
     historical = (
@@ -623,18 +732,38 @@ def test_flip_view_cycles_user_disallow_frontier_and_preserves_assistant_turns()
     # Legacy verbatim "Retry failed operation" turn is detected as edit and flips to run.
     legacy = base + f"Retry failed operation (edit directly, then step):\n\n{fence}\n"
     p_legacy = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=legacy))
-    assert (p_legacy["previous_view"], p_legacy["view"], p_legacy["content"]) == ("edit", "run", "/run")
+    assert (p_legacy["previous_view"], p_legacy["view"], p_legacy["content"]) == (
+        "edit",
+        "run",
+        "/run",
+    )
 
     # Named bounded view (off the default cycle); cycling from bounded returns to run.
     p_bounded = json.loads(run_flip_view_cli(["bounded", "--stdin", "--json"], stdin_text=t_run))
-    assert (p_bounded["previous_view"], p_bounded["view"], p_bounded["content"]) == ("run", "bounded", "/run --bounded")
-    p_after_bounded = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=base + p_bounded["content"] + "\n"))
-    assert (p_after_bounded["previous_view"], p_after_bounded["view"], p_after_bounded["content"]) == ("bounded", "run", "/run")
+    assert (p_bounded["previous_view"], p_bounded["view"], p_bounded["content"]) == (
+        "run",
+        "bounded",
+        "/run --bounded",
+    )
+    p_after_bounded = json.loads(
+        run_flip_view_cli(["--stdin", "--json"], stdin_text=base + p_bounded["content"] + "\n")
+    )
+    assert (
+        p_after_bounded["previous_view"],
+        p_after_bounded["view"],
+        p_after_bounded["content"],
+    ) == ("bounded", "run", "/run")
 
     # Cursor on the assistant turn still flips assistant call views; cursor on user frontier flips disallow views.
-    assistant_flip = json.loads(run_flip_view_cli(["--stdin", "--json", "--line", "3"], stdin_text=t_run))
+    assistant_flip = json.loads(
+        run_flip_view_cli(["--stdin", "--json", "--line", "3"], stdin_text=t_run)
+    )
     assert assistant_flip["turn_index"] == 1
-    user_flip = json.loads(run_flip_view_cli(["--stdin", "--json", "--line", str(len(t_run.splitlines()))], stdin_text=t_run))
+    user_flip = json.loads(
+        run_flip_view_cli(
+            ["--stdin", "--json", "--line", str(len(t_run.splitlines()))], stdin_text=t_run
+        )
+    )
     assert user_flip["turn_index"] == 3 and user_flip["view"] == "grant-session"
 
     # Unsupported view name on disallow frontier raises clearly.
@@ -658,12 +787,16 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
         "```bash exec\nchezmoi status\n```\n"
     )
     with pytest.raises(ValueError, match="edited"):
-        run_flip_view_cli(["run", "--stdin"], stdin_text=multi + "\n```bash exec\nprintf extra\n```\n")
+        run_flip_view_cli(
+            ["run", "--stdin"], stdin_text=multi + "\n```bash exec\nprintf extra\n```\n"
+        )
     flattened = multi.replace("delta.p2.o1", "delta.p1.o2")
     assert run_flip_view_cli(["run", "--stdin"], stdin_text=flattened) == "/run p2.."
     as_run = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=multi))
     assert as_run["content"] == "/run p2.."
-    as_edit = run_flip_view_cli(["edit", "--stdin"], stdin_text=multi.rsplit("Retry", 1)[0] + "/run p2..\n")
+    as_edit = run_flip_view_cli(
+        ["edit", "--stdin"], stdin_text=multi.rsplit("Retry", 1)[0] + "/run p2..\n"
+    )
     assert as_edit == "```bash exec\nchezmoi status\n```\n\n/run p3.."
 
     # Non-disallow user turns (unrelated result, non-assistant predecessor, or assistant without plans) fall back cleanly.
@@ -683,47 +816,63 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
     assert _parse_run_line("/run p1 extra") is None
     assert _parse_run_line("/run --bounded --bounded") is None
     assert resolve_disallow_context([{"role": "user", "content": "/run"}], 0) is None
-    assert resolve_disallow_context(
-        [
-            {"role": "user", "content": "hi"},
-            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
-            {"role": "user", "content": "### RESULT [x]"},
-        ],
-        2,
-    ) is None
-    assert resolve_disallow_context(
-        [
-            {"role": "user", "content": "hi"},
-            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
-            {"role": "user", "content": "/run"},
-        ],
-        2,
-    ) is None
-    assert resolve_disallow_context(
-        [
-            {"role": "assistant", "content": "just prose"},
-            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
-            {"role": "user", "content": "/run"},
-        ],
-        2,
-    ) is None
+    assert (
+        resolve_disallow_context(
+            [
+                {"role": "user", "content": "hi"},
+                {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+                {"role": "user", "content": "### RESULT [x]"},
+            ],
+            2,
+        )
+        is None
+    )
+    assert (
+        resolve_disallow_context(
+            [
+                {"role": "user", "content": "hi"},
+                {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+                {"role": "user", "content": "/run"},
+            ],
+            2,
+        )
+        is None
+    )
+    assert (
+        resolve_disallow_context(
+            [
+                {"role": "assistant", "content": "just prose"},
+                {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+                {"role": "user", "content": "/run"},
+            ],
+            2,
+        )
+        is None
+    )
 
-    unsupported = multi.replace("```bash exec\nchezmoi status\n```", "```bash write path=probe.sh exec\nchezmoi status\n```")
+    unsupported = multi.replace(
+        "```bash exec\nchezmoi status\n```", "```bash write path=probe.sh exec\nchezmoi status\n```"
+    )
     with pytest.raises(ValueError, match="unable to expand blocked operation"):
-        run_flip_view_cli(["edit", "--stdin"], stdin_text=unsupported.rsplit("Retry", 1)[0] + "/run p2.o2\n")
+        run_flip_view_cli(
+            ["edit", "--stdin"], stdin_text=unsupported.rsplit("Retry", 1)[0] + "/run p2.o2\n"
+        )
 
 
-@pytest.mark.parametrize(("selector", "start", "suffix"), [
-    ("", "one", "/run p1.o2.. --bounded"),
-    ("p1", "one", "/run p1.o2 --bounded"),
-    ("p1..", "one", "/run p1.o2.. --bounded"),
-    ("o2", "two", ""),
-    ("o-1..", "two", "/run p2.. --bounded"),
-    ("p-3.o1..", "one", "/run p1.o2.. --bounded"),
-    ("p2", "three", ""),
-    ("p2..", "three", "/run p3 --bounded"),
-    ("p3.o1", "four", ""),
-])
+@pytest.mark.parametrize(
+    ("selector", "start", "suffix"),
+    [
+        ("", "one", "/run p1.o2.. --bounded"),
+        ("p1", "one", "/run p1.o2 --bounded"),
+        ("p1..", "one", "/run p1.o2.. --bounded"),
+        ("o2", "two", ""),
+        ("o-1..", "two", "/run p2.. --bounded"),
+        ("p-3.o1..", "one", "/run p1.o2.. --bounded"),
+        ("p2", "three", ""),
+        ("p2..", "three", "/run p3 --bounded"),
+        ("p3.o1", "four", ""),
+    ],
+)
 def test_disallow_edit_round_trip_preserves_exact_selection(selector, start, suffix):
     prefix = (
         "## TOAS:ASSISTANT [delta]\n\n"
@@ -734,7 +883,9 @@ def test_disallow_edit_round_trip_preserves_exact_selection(selector, start, suf
     )
 
     def flip(view, body):
-        return json.loads(run_flip_view_cli([view, "--stdin", "--json"], stdin_text=prefix + body + "\n"))["content"]
+        return json.loads(
+            run_flip_view_cli([view, "--stdin", "--json"], stdin_text=prefix + body + "\n")
+        )["content"]
 
     run = f"/run {selector}".strip()
     bounded = f"{run} --bounded"

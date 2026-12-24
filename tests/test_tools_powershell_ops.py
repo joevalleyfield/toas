@@ -56,7 +56,10 @@ def test_powershell_script_receives_process_environment_overlay(tmp_path: Path, 
     monkeypatch.setenv("TOAS_ENV_TEST", "host-value")
     with active_environment_overrides({"TOAS_ENV_TEST": "transcript-value"}):
         result = run_powershell_script(
-            {"script": "import os; print(os.environ['TOAS_ENV_TEST'])", "runtime": [sys.executable]},
+            {
+                "script": "import os; print(os.environ['TOAS_ENV_TEST'])",
+                "runtime": [sys.executable],
+            },
             workspace_path_fn=_workspace(tmp_path),
         )
 
@@ -64,7 +67,9 @@ def test_powershell_script_receives_process_environment_overlay(tmp_path: Path, 
 
 
 def test_powershell_script_reports_missing_runtime(tmp_path: Path):
-    with pytest.raises(RuntimeError, match="tool powershell_script runtime not found: missing-pwsh"):
+    with pytest.raises(
+        RuntimeError, match="tool powershell_script runtime not found: missing-pwsh"
+    ):
         run_powershell_script(
             {"script": "print(1)", "runtime": ["missing-pwsh"]},
             workspace_path_fn=_workspace(tmp_path),
@@ -92,7 +97,8 @@ def test_validate_powershell_script_rejects_invalid_arguments(tmp_path: Path, ar
 def test_validate_powershell_script_rejects_workspace_and_path_errors(tmp_path: Path):
     with pytest.raises(RuntimeError, match="disallows cwd outside workspace"):
         validate_powershell_script_args(
-            {"script": "x", "cwd": "."}, workspace_path_fn=lambda _path: (_ for _ in ()).throw(RuntimeError("outside"))
+            {"script": "x", "cwd": "."},
+            workspace_path_fn=lambda _path: (_ for _ in ()).throw(RuntimeError("outside")),
         )
     with pytest.raises(RuntimeError, match="requires cwd to be a directory"):
         validate_powershell_script_args(
@@ -143,8 +149,14 @@ def test_default_powershell_runtime_prefers_pwsh_and_falls_back_on_windows(
     [
         (["pwsh"], ["pwsh", "-File"]),
         (["powershell"], ["powershell", "-File"]),
-        ([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"], [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-File"]),
-        (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"], ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]),
+        (
+            [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"],
+            [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-File"],
+        ),
+        (
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"],
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
+        ),
         (["powershell", "-NoProfile", "-File"], ["powershell", "-NoProfile", "-File"]),
         (["powershell", "-Command"], ["powershell", "-Command"]),
         (["pwsh", "-f"], ["pwsh", "-f"]),
@@ -168,7 +180,14 @@ def test_powershell_script_passes_file_flag_before_spaced_scratch_path(tmp_path:
 
     def fake_run_subprocess(launch, **kwargs):
         captured.append(list(launch))
-        return {"ok": True, "exit_code": 0, "stdout": "ok\n", "stderr": "", "argv": list(launch), "content": "exit=0\nstdout:\nok\n"}
+        return {
+            "ok": True,
+            "exit_code": 0,
+            "stdout": "ok\n",
+            "stderr": "",
+            "argv": list(launch),
+            "content": "exit=0\nstdout:\nok\n",
+        }
 
     monkeypatch.setattr("toas.tools_cluster.script_artifact.run_subprocess", fake_run_subprocess)
     result = run_powershell_script(

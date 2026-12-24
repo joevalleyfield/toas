@@ -25,4 +25,6 @@ def test_message_view_skips_incomplete_event_shapes_from_lineage_result():
     def _lineage(_events, *, head_id=None):
         return events
 
-    assert message_view(events, head_id=None, lineage_fn=_lineage) == [{"role": "user", "content": "ok"}]
+    assert message_view(events, head_id=None, lineage_fn=_lineage) == [
+        {"role": "user", "content": "ok"}
+    ]

@@ -52,7 +52,9 @@ def _scope_records_to_lineage(
     resolved_head_id = state_message_id
     if resolved_head_id is None and turns is not None and state_index is not None:
         reconciliation = reconcile_state_lineage(
-            events=records, transcript_turns=turns, state_index=state_index,
+            events=records,
+            transcript_turns=turns,
+            state_index=state_index,
         )
         resolved_head_id = reconciliation.state_message_id or reconciliation.anchored_head_id
     if resolved_head_id is None:
@@ -64,7 +66,9 @@ def _scope_records_to_lineage(
     lineage_msg_ids = {m["id"] for m in lineage if isinstance(m.get("id"), str)}
     if not lineage_msg_ids:
         return records
-    allowed_anchor_ids = lineage_msg_ids if has_suffix_results else (lineage_msg_ids - {resolved_head_id})
+    allowed_anchor_ids = (
+        lineage_msg_ids if has_suffix_results else (lineage_msg_ids - {resolved_head_id})
+    )
     lineage_transition_ids = {
         r["transition_id"]
         for r in records
@@ -97,7 +101,8 @@ def _is_stale_pending(
     pending_id = pending.get("transition_id")
     pending_idx = next(
         (
-            i for i, r in enumerate(records)
+            i
+            for i, r in enumerate(records)
             if r.get("kind") == "state_transition" and r.get("transition_id") == pending_id
         ),
         -1,
@@ -161,7 +166,8 @@ def build_state_step_packet_from_request(req: StatePacketRequest) -> dict[str, A
     """Build the shared state-only packet used by preview and inference."""
     records = read_log(str(req.events_path))
     turns, state_index, has_suffix_results, target_protocol = _parse_session_packet_context(
-        req.session_text, req.protocol,
+        req.session_text,
+        req.protocol,
     )
     scoped_records = _scope_records_to_lineage(
         records,
@@ -261,13 +267,21 @@ def _project_sequence_messages(
 
 
 @with_ephemeral_turns
-def build_multi_state_sequence_packet_from_request(req: MultiStateSequenceRequest) -> dict[str, Any]:
+def build_multi_state_sequence_packet_from_request(
+    req: MultiStateSequenceRequest,
+) -> dict[str, Any]:
     """Build model-facing sequence projection from start_index through the transcript frontier."""
     state_index = next(
-        (index for index in range(len(req.turns) - 1, -1, -1) if req.turns[index].get("role") in {"state", "state-diff"}),
+        (
+            index
+            for index in range(len(req.turns) - 1, -1, -1)
+            if req.turns[index].get("role") in {"state", "state-diff"}
+        ),
         None,
     )
-    target_proto = req.turns[state_index] if req.protocol is None and state_index is not None else req.protocol
+    target_proto = (
+        req.turns[state_index] if req.protocol is None and state_index is not None else req.protocol
+    )
     resolved_protocol = resolve_state_turn_protocol(target_proto, turns=req.turns)
     if req.instructions is not None:
         resolved_protocol = copy.deepcopy(resolved_protocol)
@@ -279,7 +293,11 @@ def build_multi_state_sequence_packet_from_request(req: MultiStateSequenceReques
     records = read_log(str(req.events_path)) if Path(req.events_path).exists() else []
     # Explicit sequence inference may reference results from the selected state itself.
     records = _scope_records_to_lineage(
-        records, state_message_id=None, turns=req.turns, state_index=state_index, has_suffix_results=True,
+        records,
+        state_message_id=None,
+        turns=req.turns,
+        state_index=state_index,
+        has_suffix_results=True,
     )
     references = StateReferences.from_sources(req.events_path, records, req.session_text)
     return {

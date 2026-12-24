@@ -42,11 +42,15 @@ def test_build_command_result_node_single_line():
 
 def test_build_command_result_node_multiline_fenced():
     ctx = _make_context()
-    node = build_command_result_node("line 1\nline 2", context=ctx, source="command.test", fenced=True)
+    node = build_command_result_node(
+        "line 1\nline 2", context=ctx, source="command.test", fenced=True
+    )
     assert "kind=view" in node["content"]
     assert "source=command.test" in node["content"]
 
-    node_unfenced = build_command_result_node("line 1\nline 2", context=ctx, source="command.test", fenced=False)
+    node_unfenced = build_command_result_node(
+        "line 1\nline 2", context=ctx, source="command.test", fenced=False
+    )
     assert node_unfenced["content"] == "line 1\nline 2"
 
 
@@ -138,25 +142,40 @@ def test_registry_dispatch_coercion():
     ctx = _make_context()
 
     # Handler returns str
-    reg.register(OperatorCommandDescriptor(name="str_cmd", handler=lambda args, ctx, step: "result text"))
+    reg.register(
+        OperatorCommandDescriptor(name="str_cmd", handler=lambda args, ctx, step: "result text")
+    )
     res_str = reg.dispatch("str_cmd", [], context=ctx, step_mod=None)
     assert res_str is not None
     assert res_str[0]["content"] == "result text"
 
     # Handler returns tuple (content, metadata)
-    reg.register(OperatorCommandDescriptor(name="tuple_cmd", handler=lambda args, ctx, step: ("tuple text", {"custom_field": "val"})))
+    reg.register(
+        OperatorCommandDescriptor(
+            name="tuple_cmd",
+            handler=lambda args, ctx, step: ("tuple text", {"custom_field": "val"}),
+        )
+    )
     res_tuple = reg.dispatch("tuple_cmd", [], context=ctx, step_mod=None)
     assert res_tuple is not None
     assert res_tuple[0]["content"] == "tuple text"
     assert res_tuple[0]["custom_field"] == "val"
 
     # Handler returns dict
-    reg.register(OperatorCommandDescriptor(name="dict_cmd", handler=lambda args, ctx, step: {"custom": "dict"}))
+    reg.register(
+        OperatorCommandDescriptor(
+            name="dict_cmd", handler=lambda args, ctx, step: {"custom": "dict"}
+        )
+    )
     res_dict = reg.dispatch("dict_cmd", [], context=ctx, step_mod=None)
     assert res_dict == [{"custom": "dict"}]
 
     # Handler returns list
-    reg.register(OperatorCommandDescriptor(name="list_cmd", handler=lambda args, ctx, step: [{"item": 1}, {"item": 2}]))
+    reg.register(
+        OperatorCommandDescriptor(
+            name="list_cmd", handler=lambda args, ctx, step: [{"item": 1}, {"item": 2}]
+        )
+    )
     res_list = reg.dispatch("list_cmd", [], context=ctx, step_mod=None)
     assert res_list == [{"item": 1}, {"item": 2}]
 

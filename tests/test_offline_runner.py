@@ -59,8 +59,7 @@ def offline_env(monkeypatch, tmp_path, capsys):
         encoding="utf-8",
     )
     (workspace / "config.toml").write_text(
-        '[runtime]\nstreaming_mode = "disabled"\n'
-        '[shell]\nallowed_commands = ["touch", "mkdir"]\n',
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch", "mkdir"]\n',
         encoding="utf-8",
     )
     events = workspace / "events.jsonl"
@@ -88,7 +87,8 @@ def _split_plan(transcript: Path, plan_index: int | None) -> None:
     )
     second = json.dumps(commands[split:])
     transcript.write_text(
-        f"## TOAS:ASSISTANT\n\n```yaml\n{first}\n```\n\n```json exec\n{second}\n```\n", encoding="utf-8",
+        f"## TOAS:ASSISTANT\n\n```yaml\n{first}\n```\n\n```json exec\n{second}\n```\n",
+        encoding="utf-8",
     )
 
 
@@ -121,26 +121,40 @@ def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys, plan_i
     assert sink_payload["response_shape"] == "allow_deny"
     assert sink_payload["decision"]["grant_denial"]["argv"] == ["mkdir", "denied-marker"]
     assert sink_payload["decision"]["grant_denial"]["plan_index"] == (plan_index or 0)
-    assert f"toas offline resume {blocked.block.block_id} --reply <allow|deny>" in sink_payload["resume_hint"]
+    assert (
+        f"toas offline resume {blocked.block.block_id} --reply <allow|deny>"
+        in sink_payload["resume_hint"]
+    )
 
     # Durable history has block + run(blocked) without allocating message-event IDs for them.
     records = read_logical_history(str(events))
-    assert any(r.get("kind") == "block" and r["payload"]["block_id"] == blocked.block.block_id for r in records)
+    assert any(
+        r.get("kind") == "block" and r["payload"]["block_id"] == blocked.block.block_id
+        for r in records
+    )
     assert any(r.get("kind") == "run" and r["payload"]["status"] == "blocked" for r in records)
     assert all("role" in m and "id" in m for m in message_events(records))
     journal_prefix = events.read_bytes()
     request = next(r for r in records if r.get("kind") == "tool_request")
-    denial = next(r for r in records if r.get("kind") == "tool_result" and "grant_denial" in r["payload"])
-    requests = request["payload"] if plan_index is None else [
-        item for plan in request["payload"]["plans"] for item in plan["requests"]
-    ]
+    denial = next(
+        r for r in records if r.get("kind") == "tool_result" and "grant_denial" in r["payload"]
+    )
+    requests = (
+        request["payload"]
+        if plan_index is None
+        else [item for plan in request["payload"]["plans"] for item in plan["requests"]]
+    )
     assert denial["metadata"]["command_decision"] == requests[1]
     assert requests[2]["args"]["argv"] == ["touch", "suffix-marker"]
     prefix_time = Path("prefix-marker").stat().st_mtime_ns
 
     # Refuses starting a new run while blocked on the same session.
     with pytest.raises(ValueError, match="session is blocked"):
-        run_offline(session_path=transcript, events_path=events, options=OfflineRunOptions(emit_stdout=False))
+        run_offline(
+            session_path=transcript,
+            events_path=events,
+            options=OfflineRunOptions(emit_stdout=False),
+        )
 
     # Resume with allow: runs the exact blocked operation once, then calls the model to finish.
     seen_messages: list[list[dict]] = []
@@ -199,18 +213,24 @@ def test_overlapping_offline_replies_resolve_block_once(offline_env, monkeypatch
 
     def admit_winner_before_lock(path):
         monkeypatch.setattr(offline_runner, "journal_write_lock", original_lock)
-        winner = resume_offline(events_path=events, block_id=block_id, reply="allow", options=options, force=True)
+        winner = resume_offline(
+            events_path=events, block_id=block_id, reply="allow", options=options, force=True
+        )
         assert winner.status == "quiescent"
         after_winner.update({artifact: artifact.read_bytes() for artifact in (transcript, events)})
         return original_lock(path)
 
     monkeypatch.setattr(offline_runner, "journal_write_lock", admit_winner_before_lock)
     with pytest.raises(ValueError, match="already resolved"):
-        resume_offline(events_path=events, block_id=block_id, reply="deny", options=options, force=True)
+        resume_offline(
+            events_path=events, block_id=block_id, reply="deny", options=options, force=True
+        )
 
     assert after_winner == {artifact: artifact.read_bytes() for artifact in (transcript, events)}
     assert events.read_bytes().startswith(history_before)
-    resolutions = [r for r in read_logical_history(str(events)) if r.get("kind") == "block_resolution"]
+    resolutions = [
+        r for r in read_logical_history(str(events)) if r.get("kind") == "block_resolution"
+    ]
     assert [record["payload"]["answer"] for record in resolutions] == ["allow"]
     assert transcript.read_text(encoding="utf-8").count("Operator decision for request") == 1
     assert Path("denied-marker").is_dir()
@@ -272,8 +292,7 @@ def test_authorization_block_uses_free_text_resume(offline_env):
     _run_cli, workspace, transcript, events = offline_env
     (workspace / "policy.py").unlink()
     (workspace / "config.toml").write_text(
-        '[runtime]\nstreaming_mode = "disabled"\n'
-        '[shell]\nallowed_commands = ["touch"]\n',
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch"]\n',
         encoding="utf-8",
     )
     transcript.write_text(
@@ -319,8 +338,7 @@ def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_en
     _run_cli, workspace, transcript, events = offline_env
     (workspace / "policy.py").unlink()
     (workspace / "config.toml").write_text(
-        '[runtime]\nstreaming_mode = "disabled"\n'
-        '[shell]\nallowed_commands = ["false"]\n',
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["false"]\n',
         encoding="utf-8",
     )
     transcript.write_text(f"## TOAS:ASSISTANT\n\n{assistant_body}\n", encoding="utf-8")
@@ -449,18 +467,27 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     assert classified[3] == "denied without struct"
 
     # Malformed block records are ignored; unknown block ID raises
-    append_nodes(str(events), [
-        {"kind": "block", "payload": "not-a-dict"},
-        {"kind": "block", "payload": {"block_id": "incomplete"}},
-        {"kind": "block_resolution", "payload": {"block_id": "resolved_only_in_payload"}},
-    ])
+    append_nodes(
+        str(events),
+        [
+            {"kind": "block", "payload": "not-a-dict"},
+            {"kind": "block", "payload": {"block_id": "incomplete"}},
+            {"kind": "block_resolution", "payload": {"block_id": "resolved_only_in_payload"}},
+        ],
+    )
     with pytest.raises(ValueError, match="unknown offline block"):
         find_block_record(read_logical_history(str(events)), "missing-id")
 
     # Custom stream for emit_block_notification
     pkt = BlockPacket(
-        block_id="blk_1", run_id="run_1", head_id="n1", block_kind="permission",
-        response_shape="free_text", summary="blocked", decision={}, context=(),
+        block_id="blk_1",
+        run_id="run_1",
+        head_id="n1",
+        block_kind="permission",
+        response_shape="free_text",
+        summary="blocked",
+        decision={},
+        context=(),
         session_path=str(transcript),
     )
     buf = io.StringIO()
@@ -483,7 +510,9 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     )
     assert blocked.block is not None
     assert any(item["content"].endswith("...") for item in blocked.block.context)
-    found_pkt, found_resolved = find_block_record(read_logical_history(str(events)), blocked.block.block_id)
+    found_pkt, found_resolved = find_block_record(
+        read_logical_history(str(events)), blocked.block.block_id
+    )
     assert found_pkt.block_id == blocked.block.block_id and found_resolved is False
 
     # Empty or invalid allow_deny reply rejected
@@ -495,7 +524,9 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     # Concurrent edit during step_bounded is detected before transcript adoption
     def edit_during_step(**_kwargs):
         transcript.write_text("## TOAS:USER\n\nConcurrent edit.\n", encoding="utf-8")
-        return StepOutcome(completed=True, quiescent=True, rendered_text="## TOAS:ASSISTANT\n\nHi\n")
+        return StepOutcome(
+            completed=True, quiescent=True, rendered_text="## TOAS:ASSISTANT\n\nHi\n"
+        )
 
     monkeypatch.setattr("toas.runtime.offline_runner.step_bounded", edit_during_step)
     other_session = workspace / "other.md"
@@ -503,11 +534,17 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
 
     def edit_other(**_kwargs):
         other_session.write_text("## TOAS:USER\n\nEdited.\n", encoding="utf-8")
-        return StepOutcome(completed=True, quiescent=True, rendered_text="## TOAS:ASSISTANT\n\nHi\n")
+        return StepOutcome(
+            completed=True, quiescent=True, rendered_text="## TOAS:ASSISTANT\n\nHi\n"
+        )
 
     monkeypatch.setattr("toas.runtime.offline_runner.step_bounded", edit_other)
     with pytest.raises(ValueError, match="transcript changed before adoption"):
-        run_offline(session_path=other_session, events_path=events, options=OfflineRunOptions(emit_stdout=False))
+        run_offline(
+            session_path=other_session,
+            events_path=events,
+            options=OfflineRunOptions(emit_stdout=False),
+        )
 
 
 def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys):
@@ -518,8 +555,8 @@ def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys)
     # 1. CLI --notify-cmd success: receives block JSON on stdin and records durable notification.
     ok_cmd = (
         f'{py} -c "import pathlib, sys; '
-        f'pathlib.Path(r\'{captured}\').write_text(sys.stdin.read(), encoding=\'utf-8\'); '
-        f'print(\'sent-ok\')"'
+        f"pathlib.Path(r'{captured}').write_text(sys.stdin.read(), encoding='utf-8'); "
+        f"print('sent-ok')\""
     )
     with pytest.raises(SystemExit) as blocked_exit:
         run_cli("run", "--max-turns", "4", "--notify-cmd", ok_cmd)
@@ -541,7 +578,7 @@ def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys)
     # 2. Direct notify_cmd option with non-zero exit: durable block preserved, failure recorded.
     s2 = workspace / "session2.md"
     s2.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
-    fail_cmd = f'{py} -c "import sys; sys.stderr.write(\'webhook 502\\n\'); sys.exit(3)"'
+    fail_cmd = f"{py} -c \"import sys; sys.stderr.write('webhook 502\\n'); sys.exit(3)\""
     res_fail = run_offline(
         session_path=s2,
         events_path=events,
@@ -671,7 +708,15 @@ def test_block_expiry_status_and_resume_force_semantics(offline_env, monkeypatch
 def test_cli_usage_exposes_offline_help(offline_env, monkeypatch, capsys):
     run_cli, _workspace, _transcript, _events = offline_env
     assert get_subcommand_help("offline") == OFFLINE_USAGE
-    for token in ("toas offline run", "toas offline resume", "toas offline status", "--notify-cmd", "--expire-after", "--force", "edited"):
+    for token in (
+        "toas offline run",
+        "toas offline resume",
+        "toas offline status",
+        "--notify-cmd",
+        "--expire-after",
+        "--force",
+        "edited",
+    ):
         assert token in OFFLINE_USAGE
 
     with pytest.raises(SystemExit) as help_exc:
@@ -686,7 +731,9 @@ def test_cli_usage_exposes_offline_help(offline_env, monkeypatch, capsys):
         assert str(exc.value) == OFFLINE_USAGE
 
 
-def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_env, monkeypatch, capsys):
+def test_paused_transcript_edit_guard_status_refusal_and_force_resume(
+    offline_env, monkeypatch, capsys
+):
     run_cli, _workspace, transcript, events = offline_env
 
     with pytest.raises(SystemExit) as blocked_exit:
@@ -710,7 +757,9 @@ def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_en
     assert "--force" not in status_unedited[0]["resume_hint"]
 
     # Operator edits session.md while paused (takeover USER turn).
-    edited_text = transcript.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nTakeover edit instead.\n"
+    edited_text = (
+        transcript.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nTakeover edit instead.\n"
+    )
     transcript.write_text(edited_text, encoding="utf-8", newline="\n")
     events_before_refusal = events.read_bytes()
 
@@ -719,12 +768,22 @@ def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_en
     assert status_edited[0]["transcript_edited"] is True
     assert status_edited[0]["resume_hint"].endswith(" --force")
 
-    with pytest.raises(ValueError, match=r"\(paused transcript was edited\); resume with --force before starting a new run"):
-        run_offline(session_path=transcript, events_path=events, options=OfflineRunOptions(emit_stdout=False))
+    with pytest.raises(
+        ValueError,
+        match=r"\(paused transcript was edited\); resume with --force before starting a new run",
+    ):
+        run_offline(
+            session_path=transcript,
+            events_path=events,
+            options=OfflineRunOptions(emit_stdout=False),
+        )
 
     # Refuses resume without --force (both allow and deny), without mutating session/events or executing denied op.
     for reply in ("allow", "deny"):
-        with pytest.raises(SystemExit, match=f"paused transcript .* was edited since block {block_id}; pass --force to resume anyway"):
+        with pytest.raises(
+            SystemExit,
+            match=f"paused transcript .* was edited since block {block_id}; pass --force to resume anyway",
+        ):
             run_cli("resume", block_id, "--reply", reply)
         assert not Path("denied-marker").exists()
         assert transcript.read_text(encoding="utf-8") == edited_text
@@ -735,7 +794,10 @@ def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_en
     monkeypatch.setattr(
         step_generation_runtime,
         "generate_assistant_message",
-        lambda _messages, **_kwargs: {"role": "assistant", "content": "Adopted after forced resume."},
+        lambda _messages, **_kwargs: {
+            "role": "assistant",
+            "content": "Adopted after forced resume.",
+        },
     )
     out = run_cli("resume", block_id, "--reply", "deny", "--force", "--max-turns", "4")
     assert "quiescent" in out
@@ -743,7 +805,9 @@ def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_en
     assert "Adopted after forced resume." in transcript.read_text(encoding="utf-8")
     after = read_logical_history(str(events))
     assert list_pending_blocks(after) == []
-    resolutions = [r for r in after if r.get("kind") == "block_resolution" and r.get("related_to") == block_id]
+    resolutions = [
+        r for r in after if r.get("kind") == "block_resolution" and r.get("related_to") == block_id
+    ]
     assert len(resolutions) == 1
     assert resolutions[0]["payload"]["forced"] is True
     assert resolutions[0]["payload"]["transcript_edited"] is True
@@ -753,7 +817,11 @@ def test_replay_allow_after_unlink_and_legacy_block_without_sha(offline_env):
     _run_cli, workspace, transcript, events = offline_env
 
     # 1. Deleting session.md while paused replays from history even for reply="allow" without --force.
-    blocked = run_offline(session_path=transcript, events_path=events, options=OfflineRunOptions(max_turns=4, emit_stdout=False))
+    blocked = run_offline(
+        session_path=transcript,
+        events_path=events,
+        options=OfflineRunOptions(max_turns=4, emit_stdout=False),
+    )
     assert blocked.status == "blocked" and blocked.block is not None
     transcript.unlink()
     assert not transcript.exists()
@@ -774,22 +842,29 @@ def test_replay_allow_after_unlink_and_legacy_block_without_sha(offline_env):
 
     # 2. Legacy kind="block" record lacking transcript_sha256 still works without --force.
     legacy_session = workspace / "legacy.md"
-    legacy_session.write_text("## TOAS:ASSISTANT\n\nLegacy prompt.\n", encoding="utf-8", newline="\n")
+    legacy_session.write_text(
+        "## TOAS:ASSISTANT\n\nLegacy prompt.\n", encoding="utf-8", newline="\n"
+    )
     legacy_events = workspace / "legacy-events.jsonl"
-    append_nodes(str(legacy_events), [{
-        "kind": "block",
-        "payload": {
-            "block_id": "blk_legacy123",
-            "run_id": "offline_legacy",
-            "head_id": None,
-            "block_kind": "authorization",
-            "response_shape": "free_text",
-            "summary": "Legacy block",
-            "decision": {"error": "denied"},
-            "context": [],
-            "session_path": str(legacy_session),
-        },
-    }])
+    append_nodes(
+        str(legacy_events),
+        [
+            {
+                "kind": "block",
+                "payload": {
+                    "block_id": "blk_legacy123",
+                    "run_id": "offline_legacy",
+                    "head_id": None,
+                    "block_kind": "authorization",
+                    "response_shape": "free_text",
+                    "summary": "Legacy block",
+                    "decision": {"error": "denied"},
+                    "context": [],
+                    "session_path": str(legacy_session),
+                },
+            }
+        ],
+    )
     pending = list_pending_blocks(read_logical_history(str(legacy_events)))
     assert len(pending) == 1 and pending[0].block_id == "blk_legacy123"
     legacy_resumed = resume_offline(
@@ -805,11 +880,12 @@ def test_replay_allow_after_unlink_and_legacy_block_without_sha(offline_env):
     assert "Legacy resumed." in legacy_session.read_text(encoding="utf-8")
 
 
-def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_env, monkeypatch, capsys):
+def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(
+    offline_env, monkeypatch, capsys
+):
     run_cli, workspace, transcript, events = offline_env
     (workspace / "config.toml").write_text(
-        '[runtime]\nstreaming_mode = "disabled"\n'
-        '[shell]\nallowed_commands = ["mkdir", "false"]\n',
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["mkdir", "false"]\n',
         encoding="utf-8",
     )
     (workspace / "policy.py").write_text(
@@ -840,8 +916,12 @@ def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_
     assert Path("approved-marker").is_dir()
     assert events.read_bytes().startswith(journal_prefix)
 
-    appended = [json.loads(line) for line in events.read_bytes()[len(journal_prefix):].splitlines()]
-    assert [r for r in appended if r.get("kind") == "block_resolution"][0]["payload"]["answer"] == "allow"
+    appended = [
+        json.loads(line) for line in events.read_bytes()[len(journal_prefix) :].splitlines()
+    ]
+    assert [r for r in appended if r.get("kind") == "block_resolution"][0]["payload"][
+        "answer"
+    ] == "allow"
     cmd_results = [r for r in appended if r.get("kind") == "command_result"]
     assert len(cmd_results) == 1 and cmd_results[0]["payload"]["ok"] is True
     assert not any(r.get("kind") == "llm_call" for r in appended)
@@ -849,9 +929,7 @@ def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_
 
     # True single-turn command failure still exits non-zero and records error.
     transcript.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n"
-        "- tool_name: shell\n  args: {argv: [false]}\n"
-        "```\n",
+        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: shell\n  args: {argv: [false]}\n```\n",
         encoding="utf-8",
     )
     with pytest.raises(SystemExit) as err_exit:
@@ -860,10 +938,15 @@ def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_
     assert read_logical_history(str(events))[-1]["payload"]["status"] == "error"
 
 
-def test_run_offline_continued_plan_feeds_all_results_and_preserves_layer3_block(offline_env, tmp_path):
+def test_run_offline_continued_plan_feeds_all_results_and_preserves_layer3_block(
+    offline_env, tmp_path
+):
     _run_cli, workspace, transcript, events = offline_env
     (workspace / "policy.py").unlink()
-    (workspace / "config.toml").write_text('[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["ls"]\n', encoding="utf-8")
+    (workspace / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["ls"]\n',
+        encoding="utf-8",
+    )
     transcript.write_text(
         "## TOAS:ASSISTANT\n\n```yaml\n"
         "- tool_name: read_file\n  continue_on_error: true\n  args: {path: absent-1.txt}\n"
@@ -879,7 +962,10 @@ def test_run_offline_continued_plan_feeds_all_results_and_preserves_layer3_block
         options=OfflineRunOptions(
             max_turns=4,
             emit_stdout=False,
-            generate=lambda msgs: (seen.append(msgs), {"role": "assistant", "content": "Finished continued plan."})[1],
+            generate=lambda msgs: (
+                seen.append(msgs),
+                {"role": "assistant", "content": "Finished continued plan."},
+            )[1],
         ),
     )
     assert outcome.status == "quiescent"
@@ -918,7 +1004,9 @@ def test_replay_allow_after_unlink_preserves_paused_results(offline_env, plan_in
     _split_plan(transcript, plan_index)
 
     blocked = run_offline(
-        session_path=transcript, events_path=events, options=OfflineRunOptions(max_turns=1, emit_stdout=False),
+        session_path=transcript,
+        events_path=events,
+        options=OfflineRunOptions(max_turns=1, emit_stdout=False),
     )
     assert blocked.status == "blocked" and blocked.block is not None
     journal_prefix = events.read_bytes()
@@ -948,29 +1036,41 @@ def test_replay_allow_after_unlink_preserves_paused_results(offline_env, plan_in
     assert rebuilt.count("[OK] exec: exit=0") == 2
     assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in rebuilt
     assert len(seen_messages) == 1
-    user_text = "\n".join(str(m.get("content", "")) for m in seen_messages[0] if m.get("role") == "user")
+    user_text = "\n".join(
+        str(m.get("content", "")) for m in seen_messages[0] if m.get("role") == "user"
+    )
     assert user_text.count("[OK] exec: exit=0") == 2
     assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_text
     assert "/decision allow" in user_text
     assert "suffix-marker" in str(seen_messages[0][0]["content"])
 
 
-def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, monkeypatch, tmp_path):
+def test_replay_free_text_multiturn_and_missing_results_fallbacks(
+    offline_env, monkeypatch, tmp_path
+):
     _run_cli, workspace, transcript, events = offline_env
 
     # 1. Free-text bash exec grant denial reconstructs [BLOCKED] shell_script observation.
     bash_dir = tmp_path / "bash_case"
     (bash_dir / ".toas").mkdir(parents=True)
-    (bash_dir / ".toas" / "policy.py").write_text((workspace / "policy.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (bash_dir / ".toas" / "policy.py").write_text(
+        (workspace / "policy.py").read_text(encoding="utf-8"), encoding="utf-8"
+    )
     (bash_dir / ".toas" / "config.toml").write_text(
         '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["echo", "mkdir"]\n',
         encoding="utf-8",
     )
     bash_session = bash_dir / ".toas" / "session.md"
     bash_events = bash_dir / ".toas" / "events.jsonl"
-    bash_session.write_text("## TOAS:ASSISTANT\n\n```bash exec\necho hi\nmkdir denied-dir\n```\n", encoding="utf-8")
+    bash_session.write_text(
+        "## TOAS:ASSISTANT\n\n```bash exec\necho hi\nmkdir denied-dir\n```\n", encoding="utf-8"
+    )
     monkeypatch.chdir(bash_dir)
-    bash_blocked = run_offline(session_path=bash_session, events_path=bash_events, options=OfflineRunOptions(emit_stdout=False))
+    bash_blocked = run_offline(
+        session_path=bash_session,
+        events_path=bash_events,
+        options=OfflineRunOptions(emit_stdout=False),
+    )
     assert bash_blocked.block is not None and bash_blocked.block.response_shape == "free_text"
     bash_session.unlink()
     seen_bash: list[list[dict]] = []
@@ -979,7 +1079,10 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
         reply="Skip mkdir.",
         options=OfflineRunOptions(
             emit_stdout=False,
-            generate=lambda msgs: (seen_bash.append(msgs), {"role": "assistant", "content": "Bash skipped."})[1],
+            generate=lambda msgs: (
+                seen_bash.append(msgs),
+                {"role": "assistant", "content": "Bash skipped."},
+            )[1],
         ),
     )
     assert bash_resumed.status == "quiescent"
@@ -1004,7 +1107,11 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
         encoding="utf-8",
     )
     monkeypatch.chdir(auth_dir)
-    auth_blocked = run_offline(session_path=auth_session, events_path=auth_events, options=OfflineRunOptions(emit_stdout=False))
+    auth_blocked = run_offline(
+        session_path=auth_session,
+        events_path=auth_events,
+        options=OfflineRunOptions(emit_stdout=False),
+    )
     assert auth_blocked.block is not None and auth_blocked.block.block_kind == "authorization"
     auth_session.unlink()
     seen_auth: list[list[dict]] = []
@@ -1013,13 +1120,20 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
         reply="Do not retry mkdir.",
         options=OfflineRunOptions(
             emit_stdout=False,
-            generate=lambda msgs: (seen_auth.append(msgs), {"role": "assistant", "content": "Auth handled."})[1],
+            generate=lambda msgs: (
+                seen_auth.append(msgs),
+                {"role": "assistant", "content": "Auth handled."},
+            )[1],
         ),
     )
     assert auth_resumed.status == "quiescent"
     auth_text = auth_session.read_text(encoding="utf-8")
-    assert auth_text.index("[OK] exec: exit=0") < auth_text.index("[ERROR] exec: tool exec disallows command: mkdir")
-    assert auth_text.index("[ERROR] exec: tool exec disallows command: mkdir") < auth_text.index("Retry failed operation")
+    assert auth_text.index("[OK] exec: exit=0") < auth_text.index(
+        "[ERROR] exec: tool exec disallows command: mkdir"
+    )
+    assert auth_text.index("[ERROR] exec: tool exec disallows command: mkdir") < auth_text.index(
+        "Retry failed operation"
+    )
     auth_model_text = "\n".join(str(m.get("content", "")) for m in seen_auth[0])
     assert "[OK] exec: exit=0" in auth_model_text
     assert "[ERROR] exec: tool exec disallows command: mkdir" in auth_model_text
@@ -1045,7 +1159,10 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
     def mt_gen(_msgs):
         turn[0] += 1
         if turn[0] == 1:
-            return {"role": "assistant", "content": "```yaml\n- tool_name: shell\n  args: {argv: [touch, t1]}\n```"}
+            return {
+                "role": "assistant",
+                "content": "```yaml\n- tool_name: shell\n  args: {argv: [touch, t1]}\n```",
+            }
         return {
             "role": "assistant",
             "content": (
@@ -1055,7 +1172,11 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
             ),
         }
 
-    mt_blocked = run_offline(session_path=mt_session, events_path=mt_events, options=OfflineRunOptions(max_turns=6, emit_stdout=False, generate=mt_gen))
+    mt_blocked = run_offline(
+        session_path=mt_session,
+        events_path=mt_events,
+        options=OfflineRunOptions(max_turns=6, emit_stdout=False, generate=mt_gen),
+    )
     assert mt_blocked.status == "blocked" and mt_blocked.block is not None
     mt_session.unlink()
     seen_mt: list[list[dict]] = []
@@ -1065,7 +1186,10 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
         options=OfflineRunOptions(
             max_turns=4,
             emit_stdout=False,
-            generate=lambda msgs: (seen_mt.append(msgs), {"role": "assistant", "content": "Multi-turn done."})[1],
+            generate=lambda msgs: (
+                seen_mt.append(msgs),
+                {"role": "assistant", "content": "Multi-turn done."},
+            )[1],
         ),
     )
     assert mt_resumed.status == "quiescent"
@@ -1078,60 +1202,108 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, m
     # 4. Synthetic blocks without tool_result records or without lineage fall back cleanly.
     no_msg_session = workspace / "no-msg.md"
     no_msg_events = workspace / "no-msg-events.jsonl"
-    append_nodes(str(no_msg_events), [{
-        "kind": "block",
-        "payload": {
-            "block_id": "blk_nomsg", "run_id": "offline_nomsg", "head_id": None,
-            "block_kind": "authorization", "response_shape": "free_text", "summary": "No msg",
-            "decision": {"error": "denied"}, "context": [], "session_path": str(no_msg_session),
-        },
-    }])
-    assert resume_offline(
-        events_path=no_msg_events,
-        reply="Proceed.",
-        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "OK."}),
-    ).status == "quiescent"
+    append_nodes(
+        str(no_msg_events),
+        [
+            {
+                "kind": "block",
+                "payload": {
+                    "block_id": "blk_nomsg",
+                    "run_id": "offline_nomsg",
+                    "head_id": None,
+                    "block_kind": "authorization",
+                    "response_shape": "free_text",
+                    "summary": "No msg",
+                    "decision": {"error": "denied"},
+                    "context": [],
+                    "session_path": str(no_msg_session),
+                },
+            }
+        ],
+    )
+    assert (
+        resume_offline(
+            events_path=no_msg_events,
+            reply="Proceed.",
+            options=OfflineRunOptions(
+                emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "OK."}
+            ),
+        ).status
+        == "quiescent"
+    )
 
     no_res_session = workspace / "no-res.md"
     no_res_events = workspace / "no-res-events.jsonl"
-    append_nodes(str(no_res_events), [
-        {"id": "m_root", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
-        {
-            "kind": "block",
-            "payload": {
-                "block_id": "blk_nores", "run_id": "offline_nores", "head_id": "m_root",
-                "block_kind": "permission", "response_shape": "allow_deny", "summary": "Missing results",
-                "decision": {"command_decision_id": "blk_nores"}, "context": [], "session_path": str(no_res_session),
+    append_nodes(
+        str(no_res_events),
+        [
+            {"id": "m_root", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
+            {
+                "kind": "block",
+                "payload": {
+                    "block_id": "blk_nores",
+                    "run_id": "offline_nores",
+                    "head_id": "m_root",
+                    "block_kind": "permission",
+                    "response_shape": "allow_deny",
+                    "summary": "Missing results",
+                    "decision": {"command_decision_id": "blk_nores"},
+                    "context": [],
+                    "session_path": str(no_res_session),
+                },
             },
-        },
-    ])
-    assert resume_offline(
-        events_path=no_res_events,
-        reply="deny",
-        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "No results OK."}),
-    ).status == "quiescent"
+        ],
+    )
+    assert (
+        resume_offline(
+            events_path=no_res_events,
+            reply="deny",
+            options=OfflineRunOptions(
+                emit_stdout=False,
+                generate=lambda _m: {"role": "assistant", "content": "No results OK."},
+            ),
+        ).status
+        == "quiescent"
+    )
 
     no_res_ft_session = workspace / "no-res-ft.md"
     no_res_ft_events = workspace / "no-res-ft-events.jsonl"
-    append_nodes(str(no_res_ft_events), [
-        {"id": "m_root2", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
-        {
-            "kind": "block",
-            "payload": {
-                "block_id": "blk_nores_ft", "run_id": "offline_nores_ft", "head_id": "m_root2",
-                "block_kind": "authorization", "response_shape": "free_text", "summary": "Missing results",
-                "decision": {"error": "denied"}, "context": [], "session_path": str(no_res_ft_session),
+    append_nodes(
+        str(no_res_ft_events),
+        [
+            {"id": "m_root2", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
+            {
+                "kind": "block",
+                "payload": {
+                    "block_id": "blk_nores_ft",
+                    "run_id": "offline_nores_ft",
+                    "head_id": "m_root2",
+                    "block_kind": "authorization",
+                    "response_shape": "free_text",
+                    "summary": "Missing results",
+                    "decision": {"error": "denied"},
+                    "context": [],
+                    "session_path": str(no_res_ft_session),
+                },
             },
-        },
-    ])
-    assert resume_offline(
-        events_path=no_res_ft_events,
-        reply="Continue.",
-        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "No results ft OK."}),
-    ).status == "quiescent"
+        ],
+    )
+    assert (
+        resume_offline(
+            events_path=no_res_ft_events,
+            reply="Continue.",
+            options=OfflineRunOptions(
+                emit_stdout=False,
+                generate=lambda _m: {"role": "assistant", "content": "No results ft OK."},
+            ),
+        ).status
+        == "quiescent"
+    )
 
 
-@pytest.mark.parametrize(("plan_index", "reply"), [(None, "deny"), (None, "allow"), (1, "deny"), (1, "allow")])
+@pytest.mark.parametrize(
+    ("plan_index", "reply"), [(None, "deny"), (None, "allow"), (1, "deny"), (1, "allow")]
+)
 def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, reply):
     captured: list[dict] = []
 
@@ -1139,12 +1311,20 @@ def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, 
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
             captured.append(json.loads(self.rfile.read(length).decode("utf-8")))
-            raw = json.dumps({
-                "id": "chatcmpl-test",
-                "object": "chat.completion",
-                "model": "test-model",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "Fresh CLI quiescent."}, "finish_reason": "stop"}],
-            }).encode("utf-8")
+            raw = json.dumps(
+                {
+                    "id": "chatcmpl-test",
+                    "object": "chat.completion",
+                    "model": "test-model",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "Fresh CLI quiescent."},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                }
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
@@ -1186,7 +1366,13 @@ def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, 
             "XDG_CONFIG_HOME": str(fake_home / ".config"),
             "TOAS_LLM_API_KEY": "sk-test",
         }
-        p1 = subprocess.run([sys.executable, "-m", "toas", "offline", "run", "--max-turns", "1"], cwd=work, env=env, capture_output=True, text=True)
+        p1 = subprocess.run(
+            [sys.executable, "-m", "toas", "offline", "run", "--max-turns", "1"],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
         assert p1.returncode == 2, (p1.returncode, p1.stdout, p1.stderr)
         block_id = json.loads(p1.stdout)["block_id"]
         journal_prefix = events.read_bytes()
@@ -1194,8 +1380,22 @@ def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, 
         transcript.unlink()
 
         p2 = subprocess.run(
-            [sys.executable, "-m", "toas", "offline", "resume", block_id, "--reply", reply, "--max-turns", "4"],
-            cwd=work, env=env, capture_output=True, text=True,
+            [
+                sys.executable,
+                "-m",
+                "toas",
+                "offline",
+                "resume",
+                block_id,
+                "--reply",
+                reply,
+                "--max-turns",
+                "4",
+            ],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
         )
         assert p2.returncode == 0, (p2.returncode, p2.stdout, p2.stderr)
         assert "quiescent" in p2.stdout
@@ -1204,7 +1404,9 @@ def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, 
         assert not (work / "suffix-marker").exists()
         assert events.read_bytes().startswith(journal_prefix)
         assert len(captured) == 1
-        user_payload = "\n".join(m["content"] for m in captured[0]["messages"] if m["role"] == "user")
+        user_payload = "\n".join(
+            m["content"] for m in captured[0]["messages"] if m["role"] == "user"
+        )
         assert "[OK] exec: exit=0" in user_payload
         assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_payload
         assert reply in user_payload

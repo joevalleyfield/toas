@@ -90,9 +90,13 @@ def run_code_survey(args: dict, *, workspace_path_fn) -> dict:
     path_arg = args.get("path", "src")
     top_n = args.get("top_n", 20)
     if not isinstance(path_arg, str) or not path_arg.strip():
-        raise RuntimeError("invalid arguments for tool code_survey: path must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool code_survey: path must be a non-empty string"
+        )
     if not isinstance(top_n, int) or top_n < 1 or top_n > 200:
-        raise RuntimeError("invalid arguments for tool code_survey: top_n must be an int between 1 and 200")
+        raise RuntimeError(
+            "invalid arguments for tool code_survey: top_n must be an int between 1 and 200"
+        )
 
     path = workspace_path_fn(path_arg)
     if path.is_file():
@@ -125,7 +129,9 @@ def run_code_survey(args: dict, *, workspace_path_fn) -> dict:
     functions_top = sorted(
         function_entries, key=lambda item: (-item["lines"], item["path"], item["start_line"])
     )[:top_n]
-    classes_top = sorted(class_entries, key=lambda item: (-item["lines"], item["path"], item["start_line"]))[:top_n]
+    classes_top = sorted(
+        class_entries, key=lambda item: (-item["lines"], item["path"], item["start_line"])
+    )[:top_n]
     content = format_code_survey_content(files_top, functions_top, classes_top, skipped)
     return {
         "tool_name": "code_survey",

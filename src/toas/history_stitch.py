@@ -69,9 +69,7 @@ def read_jsonl_events(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
 
 
@@ -152,7 +150,9 @@ def _remap_non_message_record(event: dict, collapsed_map: dict[str, str]) -> tup
 def _fold_message_events(
     events: list[dict],
 ) -> tuple[list[dict], dict[str, str], list[CollapsedDuplicate], list[ReparentedMessage]]:
-    has_real_root = any(_is_message_event(e) and e.get("id") == _VIRTUAL_ROOT_SENTINEL_ID for e in events)
+    has_real_root = any(
+        _is_message_event(e) and e.get("id") == _VIRTUAL_ROOT_SENTINEL_ID for e in events
+    )
     seen_keys: dict[tuple[str | None, str | None, str, str], str] = {}
     equiv: dict[str, str] = {}
     collapsed: list[CollapsedDuplicate] = []
@@ -161,23 +161,39 @@ def _fold_message_events(
 
     for event in events:
         event_id, role, content = event.get("id"), event.get("role"), event.get("content")
-        if not (_is_message_event(event) and isinstance(event_id, str) and event_id and isinstance(role, str) and isinstance(content, str)):
+        if not (
+            _is_message_event(event)
+            and isinstance(event_id, str)
+            and event_id
+            and isinstance(role, str)
+            and isinstance(content, str)
+        ):
             repaired.append(dict(event))
             continue
 
         raw_parent = event.get("parent")
-        resolved_parent = equiv.get(raw_parent, raw_parent) if isinstance(raw_parent, str) and raw_parent else raw_parent
+        resolved_parent = (
+            equiv.get(raw_parent, raw_parent)
+            if isinstance(raw_parent, str) and raw_parent
+            else raw_parent
+        )
         norm_parent = _normalize_parent(resolved_parent, has_real_virtual_root=has_real_root)
         key = (norm_parent, message_channel(event), role, content)
 
         if key in seen_keys:
             equiv[event_id] = seen_keys[key]
-            collapsed.append(CollapsedDuplicate(event_id, seen_keys[key], norm_parent, role, key[1]))
+            collapsed.append(
+                CollapsedDuplicate(event_id, seen_keys[key], norm_parent, role, key[1])
+            )
             continue
 
         seen_keys[key] = event_id
         equiv[event_id] = event_id
-        if isinstance(raw_parent, str) and isinstance(resolved_parent, str) and resolved_parent != raw_parent:
+        if (
+            isinstance(raw_parent, str)
+            and isinstance(resolved_parent, str)
+            and resolved_parent != raw_parent
+        ):
             reparented.append(ReparentedMessage(event_id, raw_parent, resolved_parent))
             repaired.append({**event, "parent": resolved_parent})
         else:
@@ -186,7 +202,9 @@ def _fold_message_events(
     return repaired, equiv, collapsed, reparented
 
 
-def _remap_sidecar_records(repaired: list[dict], collapsed_map: dict[str, str]) -> tuple[list[dict], int, int]:
+def _remap_sidecar_records(
+    repaired: list[dict], collapsed_map: dict[str, str]
+) -> tuple[list[dict], int, int]:
     if not collapsed_map:
         return repaired, 0, 0
     final_events: list[dict] = []
@@ -204,10 +222,16 @@ def _remap_sidecar_records(repaired: list[dict], collapsed_map: dict[str, str]) 
     return final_events, remapped_record_count, remapped_field_count
 
 
-def stitch_duplicate_siblings(events: list[dict], *, source: str | None = None) -> HistoryStitchResult:
+def stitch_duplicate_siblings(
+    events: list[dict], *, source: str | None = None
+) -> HistoryStitchResult:
     repaired, equivalence_map, collapsed, reparented = _fold_message_events(events)
-    collapsed_map = {old_id: new_id for old_id, new_id in equivalence_map.items() if old_id != new_id}
-    repaired, remapped_record_count, remapped_field_count = _remap_sidecar_records(repaired, collapsed_map)
+    collapsed_map = {
+        old_id: new_id for old_id, new_id in equivalence_map.items() if old_id != new_id
+    }
+    repaired, remapped_record_count, remapped_field_count = _remap_sidecar_records(
+        repaired, collapsed_map
+    )
     ensure_message_graph_integrity(repaired, source=source)
 
     return HistoryStitchResult(

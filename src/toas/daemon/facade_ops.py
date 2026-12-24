@@ -13,7 +13,9 @@ def request_workdir_wrapper(*, payload: dict, process_state_lock):
         yield
 
 
-def handle_default_op_wrapper(*, payload: dict, op: str, process_state_lock, run_op_capture_stdout_fn):
+def handle_default_op_wrapper(
+    *, payload: dict, op: str, process_state_lock, run_op_capture_stdout_fn
+):
     return handle_default_op(
         payload,
         op=op,

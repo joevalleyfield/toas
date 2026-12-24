@@ -64,9 +64,15 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
         child.expect(EOF)
         child.close()
         if not out.exists():
-            return {"ok": False, "result": None, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
+            return {
+                "ok": False,
+                "result": None,
+                "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+            }
         result = json.loads(out.read_text(encoding="utf-8").strip())
-        ok = result.get("ok") is True and "empty or partial local_host response" in result.get("exception", "")
+        ok = result.get("ok") is True and "empty or partial local_host response" in result.get(
+            "exception", ""
+        )
         return {"ok": ok, "result": result}
 
 

@@ -111,12 +111,23 @@ def _make_preview_generation_fn(
             "base_url": plan.selected_settings.llm_base_url,
             "transport_mode": plan.selected_settings.llm_transport_mode,
             "messages": plan.messages,
-            "effort_wire_outcome": getattr(plan.generation, "effort_outcome", "") or "suppressed (unset)",
-            **({} if (adv := getattr(plan, "native_tool_advertisement", None)) is None else {"native_tool_advertisement": adv}),
-            **({} if (cont := getattr(plan.generation, "continuation", None)) is None else {"continuation": cont.audit_dict()}),
+            "effort_wire_outcome": getattr(plan.generation, "effort_outcome", "")
+            or "suppressed (unset)",
+            **(
+                {}
+                if (adv := getattr(plan, "native_tool_advertisement", None)) is None
+                else {"native_tool_advertisement": adv}
+            ),
+            **(
+                {}
+                if (cont := getattr(plan.generation, "continuation", None)) is None
+                else {"continuation": cont.audit_dict()}
+            ),
         }
         if opts.preview.preview:
-            print(preview_request_display(request_payload, pretty=opts.preview.preview_request_pretty))
+            print(
+                preview_request_display(request_payload, pretty=opts.preview.preview_request_pretty)
+            )
         if opts.preview.preview_response:
             response_node = (
                 opts.generate(working)
@@ -164,7 +175,9 @@ def _build_ordinary_step_outcome(
     from .operator_api import StepOutcome
 
     step_error, grant_denial, command_decision_id = classify_step_error(results[0], results[1])
-    has_executable, quiescent = _classify_ordinary_quiescence(results[0], runtime_ctx, operator_config)
+    has_executable, quiescent = _classify_ordinary_quiescence(
+        results[0], runtime_ctx, operator_config
+    )
     if (
         step_error is not None
         and step_error.recoverable
@@ -185,7 +198,9 @@ def _build_ordinary_step_outcome(
         completed=step_error is None,
         quiescent=quiescent,
         has_executable_content=has_executable,
-        stop_reason="blocked" if grant_denial is not None else ("error" if step_error is not None else ("quiescent" if quiescent else None)),
+        stop_reason="blocked"
+        if grant_denial is not None
+        else ("error" if step_error is not None else ("quiescent" if quiescent else None)),
         turns_executed=1,
         error=step_error,
         rendered_text=transcripts[1],
@@ -212,8 +227,10 @@ def _prepare_conventional_env(
         ordinary_turns=None if episode_closed else turns,
         selected_head=(
             _derive_best_prefix_head_id(
-                events=events, normalized_transcript=files.normalized_transcript,
-                session_path=files.session_path, workdir=Path.cwd(),
+                events=events,
+                normalized_transcript=files.normalized_transcript,
+                session_path=files.session_path,
+                workdir=Path.cwd(),
             )
             if episode_closed
             else None
@@ -222,12 +239,14 @@ def _prepare_conventional_env(
     runtime_ctx["events"] = events
     step_lineage = runtime_ctx.get("lineage") or []
     try:
-        operator_config, config_sources, generation_runner, stream_state = _resolve_runtime_generation_context(
-            deps=deps,
-            events_path=files.events_path,
-            events=events,
-            head_id=step_lineage[-1].get("id") if step_lineage else None,
-            lineage_ids={e.get("id") for e in step_lineage if e.get("id")},
+        operator_config, config_sources, generation_runner, stream_state = (
+            _resolve_runtime_generation_context(
+                deps=deps,
+                events_path=files.events_path,
+                events=events,
+                head_id=step_lineage[-1].get("id") if step_lineage else None,
+                lineage_ids={e.get("id") for e in step_lineage if e.get("id")},
+            )
         )
         opts.callbacks.apply_to_runner(generation_runner)
     except RuntimeError as exc:
@@ -235,7 +254,9 @@ def _prepare_conventional_env(
 
     opts.stream.apply_to_runner(generation_runner)
     runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
-    return _ConventionalEnv(runtime_ctx, operator_config, config_sources, generation_runner, stream_state)
+    return _ConventionalEnv(
+        runtime_ctx, operator_config, config_sources, generation_runner, stream_state
+    )
 
 
 def _run_conventional_step(
@@ -248,11 +269,18 @@ def _run_conventional_step(
     opts: StepRunOptions,
 ) -> StepOutcome:
     env = _prepare_conventional_env(
-        deps=deps, files=files, events=events, turns=turns, episode_closed=episode_closed, opts=opts,
+        deps=deps,
+        files=files,
+        events=events,
+        turns=turns,
+        episode_closed=episode_closed,
+        opts=opts,
     )
     preview_state = {"captured": False}
     generation_fn = (
-        _make_preview_generation_fn(generation_runner=env.generation_runner, opts=opts, preview_state=preview_state)
+        _make_preview_generation_fn(
+            generation_runner=env.generation_runner, opts=opts, preview_state=preview_state
+        )
         if opts.preview.active
         else (opts.generate or env.generation_runner.generate)
     )
@@ -274,7 +302,9 @@ def _run_conventional_step(
         executable_grant_pause(opts.pause_on_grant_denial),
         tool_error_feedback_scope(recovery_active),
     ):
-        append_set, stdout_set = deps.step_fn(files.normalized_transcript, env.runtime_ctx["log"], **step_kwargs)
+        append_set, stdout_set = deps.step_fn(
+            files.normalized_transcript, env.runtime_ctx["log"], **step_kwargs
+        )
     if opts.preview.active:
         if not preview_state["captured"]:
             print(
@@ -316,15 +346,21 @@ def _run_main_transcript_step(
     turns: list[dict],
     opts: StepRunOptions,
 ) -> Any:
-    state_turn_indices = [index for index, turn in enumerate(turns) if turn.get("role") in {"state", "state-diff"}]
+    state_turn_indices = [
+        index for index, turn in enumerate(turns) if turn.get("role") in {"state", "state-diff"}
+    ]
     episode_closed = False
     if state_turn_indices:
-        episode_closed = any(state_turn_indices[-1] in episode for episode in closed_state_episode_ranges(turns))
+        episode_closed = any(
+            state_turn_indices[-1] in episode for episode in closed_state_episode_ranges(turns)
+        )
         if not episode_closed:
             if opts.preview.active:
                 deps.ensure_file(files.events_path)
             if opts.pause_on_grant_denial:
-                raise ValueError("pausing on an executable grant denial requires a conventional transcript")
+                raise ValueError(
+                    "pausing on an executable grant denial requires a conventional transcript"
+                )
             with active_single_turn_ephemeral(True):
                 return run_state_step(
                     StateStepRequest(
@@ -342,14 +378,22 @@ def _run_main_transcript_step(
     if opts.target.infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     return _run_conventional_step(
-        deps=deps, files=files, events=events, turns=turns, episode_closed=episode_closed, opts=opts,
+        deps=deps,
+        files=files,
+        events=events,
+        turns=turns,
+        episode_closed=episode_closed,
+        opts=opts,
     )
 
 
 def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
     """Run one CLI session step from grouped options or flat keyword arguments."""
     opts = StepRunOptions.from_kwargs(
-        kwargs, base=options, generate_key="generate_override", allow_command_error_feedback=True,
+        kwargs,
+        base=options,
+        generate_key="generate_override",
+        allow_command_error_feedback=True,
     )
     deps = _build_step_cli_deps()
     events_path = deps.resolve_events_path()
@@ -379,7 +423,9 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
             run_step_fn=run_step,
         )
 
-    files = StateSessionFiles(events_path, resolved_session_path, normalized_transcript, session_newline)
+    files = StateSessionFiles(
+        events_path, resolved_session_path, normalized_transcript, session_newline
+    )
     document = parse_transcript_document(normalized_transcript)
     if document.active_channel is not None:
         return run_active_channel_step(
@@ -399,5 +445,9 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
             session_path=resolved_session_path,
         )
     return _run_main_transcript_step(
-        deps=deps, files=files, events=events, turns=document.main_turns, opts=opts,
+        deps=deps,
+        files=files,
+        events=events,
+        turns=document.main_turns,
+        opts=opts,
     )

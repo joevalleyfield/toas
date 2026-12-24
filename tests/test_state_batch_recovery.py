@@ -57,7 +57,10 @@ def test_transcript_recovers_original_attempt_for_adoption(state_batch):
     messages = json.loads(cli("step", "--preview-request"))["request_messages"]
     observation = json.loads(messages[0]["content"])["observation"]
     outcomes = observation["tool_outcomes"]
-    assert [(item["index"], item["status"]) for item in outcomes] == [(0, "completed"), (1, "failed")]
+    assert [(item["index"], item["status"]) for item in outcomes] == [
+        (0, "completed"),
+        (1, "failed"),
+    ]
     assert "First recorded body" in outcomes[0]["result"][0]["content"]
     assert "Second recorded body" not in json.dumps(observation)
     assert session.read_bytes() == adopted
@@ -131,16 +134,25 @@ def test_attempt_recovery_keeps_source_qualification_when_state_prefix_is_shared
     hot_output = cli("step")
     before = (session.read_bytes(), journal.read_bytes(), sealed.read_bytes())
     anchor = journal_rows(journal)[0]["id"]
-    cli("transcript", anchor, "--attempt", "attempt1", "--sources", "segments", "hot", error="ambiguous")
-    assert (
-        cli("transcript", f"000001:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot")
-        == sealed_output.lstrip("\n")
+    cli(
+        "transcript",
+        anchor,
+        "--attempt",
+        "attempt1",
+        "--sources",
+        "segments",
+        "hot",
+        error="ambiguous",
     )
-    assert (
-        cli("transcript", f"hot:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot")
-        == hot_output.lstrip("\n")
-    )
-    assert cli("transcript", anchor, "--attempt", "attempt1", "--sources", str(sealed)) == sealed_output.lstrip("\n")
+    assert cli(
+        "transcript", f"000001:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot"
+    ) == sealed_output.lstrip("\n")
+    assert cli(
+        "transcript", f"hot:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot"
+    ) == hot_output.lstrip("\n")
+    assert cli(
+        "transcript", anchor, "--attempt", "attempt1", "--sources", str(sealed)
+    ) == sealed_output.lstrip("\n")
     cli("transcript", f"000001:{anchor}", "--attempt", "attempt1", error="source not selected")
     assert (session.read_bytes(), journal.read_bytes(), sealed.read_bytes()) == before
 
@@ -161,7 +173,10 @@ def test_attempt_recovery_keeps_source_qualification_when_state_prefix_is_shared
         (["n1", "--attempt", "--record"], "usage: toas transcript"),
         (["n1", "--attempt", "attempt1"], "anchor not found"),
         (["n1", "--attempt", "attempt1", "--sources", "hot"], "source unavailable"),
-        (["n1", "--attempt", "attempt1", "--sources", "missing.jsonl"], "source path does not exist"),
+        (
+            ["n1", "--attempt", "attempt1", "--sources", "missing.jsonl"],
+            "source path does not exist",
+        ),
         (["n1", "--attempt", "attempt1", "--sources", "segments"], "anchor not found"),
     ],
 )
@@ -198,7 +213,11 @@ def test_attempt_recovery_refuses_unverifiable_history(state_batch, fault, error
     state = rows[0]
     pending = next(row for row in rows if row.get("status") == "pending")
     running = next(row for row in rows if row.get("status") == "running")
-    terminal = next(row for row in rows if row.get("kind") == "state_transition" and row.get("status") == "failed")
+    terminal = next(
+        row
+        for row in rows
+        if row.get("kind") == "state_transition" and row.get("status") == "failed"
+    )
     if fault == "missing-start":
         rows.remove(running)
     if fault == "bad-handle":
@@ -231,22 +250,33 @@ def test_attempt_recovery_refuses_unverifiable_history(state_batch, fault, error
 def test_attempt_recovery_emits_only_recorded_parts(state_batch, terminal_status):
     cli, session, journal, sample = state_batch
     sample.write_text("Recorded body\n")
-    session.write_text(session.read_text().replace("continue_on_error: true\n", "").replace(
-        "path: sample.txt", "path: absent.txt",
-    ))
+    session.write_text(
+        session.read_text()
+        .replace("continue_on_error: true\n", "")
+        .replace(
+            "path: sample.txt",
+            "path: absent.txt",
+        )
+    )
     stdout = cli("step")
     assert "### RESULT" in stdout
     assert "missing.txt" not in stdout
     rows = journal_rows(journal)
     outcome = next(row for row in rows if row.get("kind") == "state_tool_result")
-    terminal = next(row for row in rows if row.get("kind") == "state_transition" and row.get("status") == "failed")
+    terminal = next(
+        row
+        for row in rows
+        if row.get("kind") == "state_transition" and row.get("status") == "failed"
+    )
     # A real failed batch supplies the outcome shape; vary its durable settlement.
     outcome["status"] = terminal_status
     terminal["status"] = terminal_status
     write_journal_rows(journal, rows)
     before = journal.read_bytes()
     expected = stdout.replace("[FAILED]", f"[{terminal_status.upper()}]")
-    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == expected.lstrip("\n")
+    assert cli(
+        "transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1"
+    ) == expected.lstrip("\n")
     assert journal.read_bytes() == before
 
 
@@ -258,9 +288,9 @@ def test_attempt_recovery_preserves_model_authored_pending_transition(state_batc
     run_step(
         session_path=str(session),
         generate_override=lambda _: {
-            "content": 'Inspection needed.\nSTATE_DIFF/2\n'
-                       '{"state_patch": {}, "tool_calls": [{"tool_name": "read_file", '
-                       '"args": {"path": "sample.txt"}}]}',
+            "content": "Inspection needed.\nSTATE_DIFF/2\n"
+            '{"state_patch": {}, "tool_calls": [{"tool_name": "read_file", '
+            '"args": {"path": "sample.txt"}}]}',
         },
     )
     inferred = capsys.readouterr().out
@@ -290,14 +320,17 @@ def test_attempt_recovery_dispatches_through_rpc(state_batch, monkeypatch):
         assert op == "transcript_attempt"
         assert payload["attempt"] == "attempt1"
         monkeypatch.setenv("TOAS_RPC_MODE", "off")
-        stdout = run_op_capture_stdout(op, payload, cli_module=cli_module, capture_stdout=capture_stdout)
+        stdout = run_op_capture_stdout(
+            op, payload, cli_module=cli_module, capture_stdout=capture_stdout
+        )
         return {"stdout": stdout}
 
     monkeypatch.setenv("TOAS_RPC_MODE", "on")
     monkeypatch.setattr(cli_module, "rpc_request", dispatch)
-    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == original.lstrip("\n")
+    assert cli(
+        "transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1"
+    ) == original.lstrip("\n")
     assert journal.read_bytes() == before
-
 
 
 def test_attempt_recovery_falls_back_when_daemon_does_not_support_it(state_batch, monkeypatch):
@@ -315,7 +348,9 @@ def test_attempt_recovery_falls_back_when_daemon_does_not_support_it(state_batch
 
     monkeypatch.setenv("TOAS_RPC_MODE", "on")
     monkeypatch.setattr(cli_module, "rpc_request", unsupported)
-    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == original.lstrip("\n")
+    assert cli(
+        "transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1"
+    ) == original.lstrip("\n")
     assert journal.read_bytes() == before
 
 
@@ -344,7 +379,9 @@ def test_daemon_recovery_with_null_attempt_leaves_missing_journal_absent(state_b
     _, _, journal, _ = state_batch
     with pytest.raises(SystemExit, match="requires an ordinal"):
         run_op_capture_stdout(
-            "transcript_attempt", {"head_id": "n1", "attempt": None},
-            cli_module=cli_module, capture_stdout=capture_stdout,
+            "transcript_attempt",
+            {"head_id": "n1", "attempt": None},
+            cli_module=cli_module,
+            capture_stdout=capture_stdout,
         )
     assert not journal.exists()

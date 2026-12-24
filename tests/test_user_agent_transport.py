@@ -30,7 +30,9 @@ def test_user_agent_validation_and_dotted_override():
         "llm.wire.user_agent",
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CustomAgent/3.1",
     )
-    assert cfg.llm.wire.user_agent == "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CustomAgent/3.1"
+    assert (
+        cfg.llm.wire.user_agent == "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CustomAgent/3.1"
+    )
 
     reset = apply_dotted_override(cfg, "llm.wire.user_agent", "off")
     assert reset.llm.wire.user_agent == ""
@@ -154,10 +156,16 @@ def test_openai_driver_sends_configured_or_default_user_agent_on_wire():
                     "object": "chat.completion.chunk",
                     "created": 0,
                     "model": "m",
-                    "choices": [{"index": 0, "delta": {"content": "streamed"}, "finish_reason": "stop"}],
+                    "choices": [
+                        {"index": 0, "delta": {"content": "streamed"}, "finish_reason": "stop"}
+                    ],
                 }
             )
-            return httpx.Response(200, content=f"data: {chunk}\n\ndata: [DONE]\n\n".encode(), headers={"content-type": "text/event-stream"})
+            return httpx.Response(
+                200,
+                content=f"data: {chunk}\n\ndata: [DONE]\n\n".encode(),
+                headers={"content-type": "text/event-stream"},
+            )
         return httpx.Response(
             200,
             json={
@@ -165,7 +173,13 @@ def test_openai_driver_sends_configured_or_default_user_agent_on_wire():
                 "object": "chat.completion",
                 "created": 0,
                 "model": "m",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
             },
         )
 
@@ -203,7 +217,9 @@ def test_openai_driver_sends_configured_or_default_user_agent_on_wire():
     spoof = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) SpoofedAgent/9.9"
     resp = call_backend(
         [{"role": "user", "content": "hi"}],
-        settings=Settings(llm_model="m", llm_api_key="oc_sk_test", llm_stream_mode="enabled", llm_user_agent=spoof),
+        settings=Settings(
+            llm_model="m", llm_api_key="oc_sk_test", llm_stream_mode="enabled", llm_user_agent=spoof
+        ),
         client=client,
     )
     assert resp.content == "streamed"
@@ -227,7 +243,11 @@ def test_gemini_rest_driver_sends_configured_or_default_user_agent_on_loopback()
                 self.wfile.write(body)
             else:
                 body = json.dumps(
-                    {"candidates": [{"content": {"parts": [{"text": "hi-rest"}]}, "finishReason": "STOP"}]}
+                    {
+                        "candidates": [
+                            {"content": {"parts": [{"text": "hi-rest"}]}, "finishReason": "STOP"}
+                        ]
+                    }
                 ).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -248,7 +268,10 @@ def test_gemini_rest_driver_sends_configured_or_default_user_agent_on_loopback()
         r1 = call_backend(
             [{"role": "user", "content": "hi"}],
             settings=Settings(
-                llm_provider="gemini-rest", llm_base_url=base_url, llm_api_key="gk", llm_model="gemini-2.5-flash",
+                llm_provider="gemini-rest",
+                llm_base_url=base_url,
+                llm_api_key="gk",
+                llm_model="gemini-2.5-flash",
                 llm_stream_mode="disabled",
             ),
         )
@@ -259,8 +282,12 @@ def test_gemini_rest_driver_sends_configured_or_default_user_agent_on_loopback()
         r2 = call_backend(
             [{"role": "user", "content": "hi"}],
             settings=Settings(
-                llm_provider="gemini-rest", llm_base_url=base_url, llm_api_key="gk", llm_model="gemini-2.5-flash",
-                llm_stream_mode="disabled", llm_user_agent="my-gemini-agent/2.0",
+                llm_provider="gemini-rest",
+                llm_base_url=base_url,
+                llm_api_key="gk",
+                llm_model="gemini-2.5-flash",
+                llm_stream_mode="disabled",
+                llm_user_agent="my-gemini-agent/2.0",
             ),
         )
         assert r2.content == "hi-rest"
@@ -270,8 +297,12 @@ def test_gemini_rest_driver_sends_configured_or_default_user_agent_on_loopback()
         r3 = call_backend(
             [{"role": "user", "content": "hi"}],
             settings=Settings(
-                llm_provider="gemini-rest", llm_base_url=base_url, llm_api_key="gk", llm_model="gemini-2.5-flash",
-                llm_stream_mode="enabled", llm_user_agent="my-gemini-stream/3.0",
+                llm_provider="gemini-rest",
+                llm_base_url=base_url,
+                llm_api_key="gk",
+                llm_model="gemini-2.5-flash",
+                llm_stream_mode="enabled",
+                llm_user_agent="my-gemini-stream/3.0",
             ),
         )
         assert r3.content == "hi-stream"

@@ -33,8 +33,7 @@ def test_render_transcript_blocks_formats_result_and_escapes_markers():
         ]
     )
     assert rendered == (
-        "## TOAS:USER\n\nhello\n\n"
-        "## TOAS:USER\n\n### RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n"
+        "## TOAS:USER\n\nhello\n\n## TOAS:USER\n\n### RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n"
     )
 
 
@@ -87,8 +86,7 @@ def test_render_transcript_blocks_can_project_command_result_as_assistant_messag
     )
 
     assert rendered == (
-        "## TOAS:ASSISTANT\n\n"
-        "# Handoff Summary\n\n## Current Objective\nContinue.\n\n"
+        "## TOAS:ASSISTANT\n\n# Handoff Summary\n\n## Current Objective\nContinue.\n\n"
     )
 
 
@@ -96,12 +94,7 @@ def test_render_transcript_blocks_preserves_leading_spaces_in_raw_result_content
     rendered = render_transcript_blocks(
         [
             _result(
-                "best-window diff:\n"
-                "```diff\n"
-                "     alpha\n"
-                "-      beta\n"
-                "+    beta\n"
-                "```",
+                "best-window diff:\n```diff\n     alpha\n-      beta\n+    beta\n```",
                 transcript_render="raw",
             ),
         ]
@@ -117,9 +110,7 @@ def test_render_transcript_blocks_preserves_fenced_tool_output_and_next_turn():
 
     payload = "```text\n/config show\n```"
     output = render_fenced_output(content=payload, kind="file", language="markdown")
-    rendered = render_transcript_blocks(
-        [_result(output), {"role": "user", "content": "Continue."}]
-    )
+    rendered = render_transcript_blocks([_result(output), {"role": "user", "content": "Continue."}])
 
     assert rendered == f"## TOAS:USER\n\n### RESULT\n\n{output}\n\n## TOAS:USER\n\nContinue.\n\n"
     turns = parse_transcript(rendered)
@@ -131,7 +122,10 @@ def test_render_transcript_blocks_allows_raw_turn_result_rendering():
     rendered = render_transcript_blocks(
         [
             {"role": "user", "content": "/prompt state/swe_v1"},
-            _result("## TOAS:STATE/1\n\nprotocol: toas.state-step/1\nstate: {}\n", transcript_render="raw_turn"),
+            _result(
+                "## TOAS:STATE/1\n\nprotocol: toas.state-step/1\nstate: {}\n",
+                transcript_render="raw_turn",
+            ),
         ]
     )
     assert rendered == (
@@ -162,7 +156,10 @@ def test_render_transcript_blocks_with_telemetry_decorations():
         telemetry_comment="<!-- toas: status=OK duration=42ms -->",
     )
     rendered_result = render_transcript_blocks([result_node])
-    assert "### RESULT [status=OK duration=42ms]\n<!-- toas: status=OK duration=42ms -->\n\nsummary: OK" in rendered_result
+    assert (
+        "### RESULT [status=OK duration=42ms]\n<!-- toas: status=OK duration=42ms -->\n\nsummary: OK"
+        in rendered_result
+    )
 
     # Result node rendered as assistant message with telemetry
     as_msg_result = _result(
@@ -172,5 +169,7 @@ def test_render_transcript_blocks_with_telemetry_decorations():
         telemetry_comment="<!-- toas: id=bravo target=gpt-4o -->",
     )
     rendered_as_msg = render_transcript_blocks([as_msg_result])
-    assert "## TOAS:ASSISTANT [bravo claude 1.0s]\n<!-- toas: id=bravo target=gpt-4o -->\n\nassistant content" in rendered_as_msg
-
+    assert (
+        "## TOAS:ASSISTANT [bravo claude 1.0s]\n<!-- toas: id=bravo target=gpt-4o -->\n\nassistant content"
+        in rendered_as_msg
+    )

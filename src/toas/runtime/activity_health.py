@@ -50,9 +50,7 @@ HEALTH_TIMING_PROFILES = {
 }
 
 
-def resolve_health_timing_profile(
-    name: str = "default", **overrides: int
-) -> HealthTimingProfile:
+def resolve_health_timing_profile(name: str = "default", **overrides: int) -> HealthTimingProfile:
     """Resolve a named preset and apply independent field overrides."""
     try:
         profile = HEALTH_TIMING_PROFILES[name]
@@ -63,9 +61,8 @@ def resolve_health_timing_profile(
         raise ValueError(f"unknown health timing override: {sorted(unknown)[0]}")
     return replace(profile, **overrides)
 
-HEALTH_STATES = frozenset(
-    {"progressing", "idle", "backlogged", "transport_lost", "terminal"}
-)
+
+HEALTH_STATES = frozenset({"progressing", "idle", "backlogged", "transport_lost", "terminal"})
 HEALTH_SEVERITIES = frozenset({"info", "warning", "critical"})
 HEALTH_REASONS = frozenset(
     {
@@ -158,7 +155,14 @@ def validate_transition_summary(summary: Any) -> dict[str, Any]:
     """Validate bounded adapter transition counters without inferring causes."""
     if not isinstance(summary, dict):
         raise ValueError("invalid transition summary")
-    for field_name in ("resubscribe_attempts", "recovery_count", "transport_loss_count", "transport_recovery_count", "terminal_count", "last_at_ms"):
+    for field_name in (
+        "resubscribe_attempts",
+        "recovery_count",
+        "transport_loss_count",
+        "transport_recovery_count",
+        "terminal_count",
+        "last_at_ms",
+    ):
         value = summary.get(field_name)
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise ValueError(f"invalid transition counter: {field_name}")
@@ -180,7 +184,9 @@ def build_activity_health(
 ) -> dict[str, Any]:
     """Build a bounded producer-owned health snapshot without mutating ``run``."""
     profile = timing_profile or HEALTH_TIMING_PROFILES["default"]
-    warning_threshold_ms = profile.idle_warning_ms if idle_warning_ms is None else max(0, int(idle_warning_ms))
+    warning_threshold_ms = (
+        profile.idle_warning_ms if idle_warning_ms is None else max(0, int(idle_warning_ms))
+    )
     observed_at = _now(run, now)
     status = str(getattr(run, "status", "unknown"))
     events = list(getattr(run, "events", []))
@@ -188,7 +194,11 @@ def build_activity_health(
     terminal = status in {"succeeded", "failed", "cancelled"}
 
     last_activity_ts = _event_timestamp(activity)
-    basis = last_activity_ts if last_activity_ts is not None else float(getattr(run, "started_at", observed_at))
+    basis = (
+        last_activity_ts
+        if last_activity_ts is not None
+        else float(getattr(run, "started_at", observed_at))
+    )
     idle_ms = max(0, int((observed_at - basis) * 1000))
 
     if terminal:

@@ -44,7 +44,14 @@ from .yaml_healing import heal_assistant_completion
 
 
 class StructuredGenerationFailure(TerminalGenerationFailure):
-    def __init__(self, message: str, *, error_class: str | None = None, attempt: int | None = None, max_attempts: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        error_class: str | None = None,
+        attempt: int | None = None,
+        max_attempts: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.error_class, self.attempt, self.max_attempts = error_class, attempt, max_attempts
 
@@ -93,18 +100,28 @@ def build_step_cli_deps() -> StepCliDeps:
 
     deps = _build_step_cli_deps()
     return StepCliDeps(
-        resolve_events_path=deps.resolve_events_path, ensure_file=deps.ensure_file,
-        resolve_session_path=deps.resolve_session_path, read_text_preserve_newlines=deps.read_text_preserve_newlines,
-        detect_newline_style=deps.detect_newline_style, apply_newline_style=deps.apply_newline_style,
-        build_config_sources=deps.build_config_sources, settings_for_runtime=deps.settings_for_runtime,
+        resolve_events_path=deps.resolve_events_path,
+        ensure_file=deps.ensure_file,
+        resolve_session_path=deps.resolve_session_path,
+        read_text_preserve_newlines=deps.read_text_preserve_newlines,
+        detect_newline_style=deps.detect_newline_style,
+        apply_newline_style=deps.apply_newline_style,
+        build_config_sources=deps.build_config_sources,
+        settings_for_runtime=deps.settings_for_runtime,
         generation_policy_from_config=deps.generation_policy_from_config,
         project_llm_input_from_messages=project_llm_input_from_messages,
-        resolve_selected_endpoint=resolve_selected_endpoint, resolve_selected_model=resolve_selected_model,
-        resolve_secret=resolve_secret, step_fn=step_fn, split_append_nodes=deps.split_append_nodes,
-        redact_secret_lines=deps.redact_secret_lines, persist_messages_and_llm_calls=deps.persist_messages_and_llm_calls,
-        stitch_frontier_records=deps.stitch_frontier_records, apply_result_side_effects=deps.apply_result_side_effects,
+        resolve_selected_endpoint=resolve_selected_endpoint,
+        resolve_selected_model=resolve_selected_model,
+        resolve_secret=resolve_secret,
+        step_fn=step_fn,
+        split_append_nodes=deps.split_append_nodes,
+        redact_secret_lines=deps.redact_secret_lines,
+        persist_messages_and_llm_calls=deps.persist_messages_and_llm_calls,
+        stitch_frontier_records=deps.stitch_frontier_records,
+        apply_result_side_effects=deps.apply_result_side_effects,
         render_output_with_newline_style=deps.render_output_with_newline_style,
-        render_blocks=deps.render_blocks, print_blocks_with_newline=deps.print_blocks_with_newline,
+        render_blocks=deps.render_blocks,
+        print_blocks_with_newline=deps.print_blocks_with_newline,
     )
 
 
@@ -112,9 +129,13 @@ def _default_invocation_port() -> ModelInvocationPort:
     # Keep module-level seams patchable for existing CLI and daemon tests while
     # the invocation port becomes the explicit runtime boundary.
     return ModelInvocationPort(
-        generate=generate_assistant_message, classify_error=classify_generation_error, model_name=model_name,
-        transient_error=TransientGenerationError, permanent_error=PermanentGenerationError,
-        stream_presenter=_StreamPresenter, write_audit=write_llm_call_record,
+        generate=generate_assistant_message,
+        classify_error=classify_generation_error,
+        model_name=model_name,
+        transient_error=TransientGenerationError,
+        permanent_error=PermanentGenerationError,
+        stream_presenter=_StreamPresenter,
+        write_audit=write_llm_call_record,
     )
 
 
@@ -170,11 +191,22 @@ class GenerationRunner:
 
     def prepare_request(self, working: list[dict]) -> ResolvedModelInvocation:
         return resolve_model_invocation(
-            working=working, operator_config=replace(self.operator_config, llm=replace(self.operator_config.llm, target=self.file_config.llm.target)) if self.file_config is not None else self.operator_config, base_settings=self.base_settings,
-            settings_sources=self.settings_sources, policy=self.policy, events_path=self.events_path,
+            working=working,
+            operator_config=replace(
+                self.operator_config,
+                llm=replace(self.operator_config.llm, target=self.file_config.llm.target),
+            )
+            if self.file_config is not None
+            else self.operator_config,
+            base_settings=self.base_settings,
+            settings_sources=self.settings_sources,
+            policy=self.policy,
+            events_path=self.events_path,
             project_messages=self.deps.project_llm_input_from_messages,
-            selected_endpoint=self.deps.resolve_selected_endpoint, selected_model=self.deps.resolve_selected_model,
-            secret_resolver=self.deps.resolve_secret, llm_stream_mode=self.llm_stream_mode,
+            selected_endpoint=self.deps.resolve_selected_endpoint,
+            selected_model=self.deps.resolve_selected_model,
+            secret_resolver=self.deps.resolve_secret,
+            llm_stream_mode=self.llm_stream_mode,
         )
 
     def prepare_state_request(self, packet: dict) -> ResolvedModelInvocation:
@@ -184,19 +216,38 @@ class GenerationRunner:
             if "request_messages" in packet
             else [{"role": "user", "content": json.dumps(packet, ensure_ascii=False)}]
         )
-        working = list(packet.get("events") or packet.get("history") or getattr(self, "state_lineage", ()) or [])
+        working = list(
+            packet.get("events")
+            or packet.get("history")
+            or getattr(self, "state_lineage", ())
+            or []
+        )
         plan = resolve_model_invocation(
-            working=working, request_messages=request_messages, operator_config=self.operator_config,
-            base_settings=self.base_settings, settings_sources=self.settings_sources, policy=self.policy,
-            events_path=self.events_path, project_messages=self.deps.project_llm_input_from_messages,
-            selected_endpoint=self.deps.resolve_selected_endpoint, selected_model=self.deps.resolve_selected_model,
-            secret_resolver=self.deps.resolve_secret, llm_stream_mode=self.llm_stream_mode,
+            working=working,
+            request_messages=request_messages,
+            operator_config=self.operator_config,
+            base_settings=self.base_settings,
+            settings_sources=self.settings_sources,
+            policy=self.policy,
+            events_path=self.events_path,
+            project_messages=self.deps.project_llm_input_from_messages,
+            selected_endpoint=self.deps.resolve_selected_endpoint,
+            selected_model=self.deps.resolve_selected_model,
+            secret_resolver=self.deps.resolve_secret,
+            llm_stream_mode=self.llm_stream_mode,
         )
         if channel_tools := packet.get("channel_native_tools"):
-            config, sources = resolve_route_native_lane(self.operator_config, endpoint_id=plan.endpoint_id, target_id=plan.target_id, settings_sources=self.settings_sources)
+            config, sources = resolve_route_native_lane(
+                self.operator_config,
+                endpoint_id=plan.endpoint_id,
+                target_id=plan.target_id,
+                settings_sources=self.settings_sources,
+            )
             advertisement, _ = build_native_tool_advertisement(
-                selected_settings=plan.selected_settings, operator_config=config,
-                settings_sources=sources, override_tools=channel_tools,
+                selected_settings=plan.selected_settings,
+                operator_config=config,
+                settings_sources=sources,
+                override_tools=channel_tools,
             )
             return replace(plan, native_tool_advertisement=advertisement)
         return plan
@@ -229,9 +280,15 @@ class GenerationRunner:
                     response = {}
                 on_completion(
                     GenerationCompletion(
-                        content=result.node.get("content") if isinstance(result.node.get("content"), str) else "",
-                        reasoning_content=response.get("reasoning_content") if isinstance(response.get("reasoning_content"), str) else None,
-                        content_origin=response.get("content_origin", "answer") if isinstance(response.get("content_origin", "answer"), str) else "",
+                        content=result.node.get("content")
+                        if isinstance(result.node.get("content"), str)
+                        else "",
+                        reasoning_content=response.get("reasoning_content")
+                        if isinstance(response.get("reasoning_content"), str)
+                        else None,
+                        content_origin=response.get("content_origin", "answer")
+                        if isinstance(response.get("content_origin", "answer"), str)
+                        else "",
                         attempt=result.attempt,
                         max_attempts=result.max_attempts,
                     )
@@ -255,10 +312,16 @@ class GenerationRunner:
             except Exception as exc:
                 classified = self.invocation_port.classify_error(exc)
                 last_error = classified
-                last_error_class = "transient" if isinstance(classified, self.invocation_port.transient_error) else "permanent"
+                last_error_class = (
+                    "transient"
+                    if isinstance(classified, self.invocation_port.transient_error)
+                    else "permanent"
+                )
                 context_bits = [
-                    f"endpoint={plan.selected_settings.llm_base_url}", f"endpoint_source={plan.selected_endpoint_source}",
-                    f"model={self.invocation_port.model_name(plan.selected_settings)}", f"model_source={plan.selected_model_source}",
+                    f"endpoint={plan.selected_settings.llm_base_url}",
+                    f"endpoint_source={plan.selected_endpoint_source}",
+                    f"model={self.invocation_port.model_name(plan.selected_settings)}",
+                    f"model_source={plan.selected_model_source}",
                     f"api_key_source={plan.selected_api_key_source}",
                 ]
                 if plan.selected_settings.llm_transport_mode != "chat_messages":
@@ -267,15 +330,26 @@ class GenerationRunner:
                 last_error_context = ", ".join(context_bits)
                 if record_failures:
                     self.invocation_port.write_audit(
-                        str(self.events_path), request_messages=plan.messages,
+                        str(self.events_path),
+                        request_messages=plan.messages,
                         native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
                         requested_model=self.invocation_port.model_name(plan.selected_settings),
-                        error=f"{classified} ({last_error_context})", error_class=last_error_class,
-                        attempt=attempt, max_attempts=plan.attempts, trace_mode=plan.selected_settings.llm_trace,
-                        transport_mode=(plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None),
+                        error=f"{classified} ({last_error_context})",
+                        error_class=last_error_class,
+                        attempt=attempt,
+                        max_attempts=plan.attempts,
+                        trace_mode=plan.selected_settings.llm_trace,
+                        transport_mode=(
+                            plan.selected_settings.llm_transport_mode
+                            if plan.selected_settings.llm_transport_mode != "chat_messages"
+                            else None
+                        ),
                         **plan_provenance_fields(plan),
                     )
-                if isinstance(classified, self.invocation_port.permanent_error) or attempt >= plan.attempts:
+                if (
+                    isinstance(classified, self.invocation_port.permanent_error)
+                    or attempt >= plan.attempts
+                ):
                     break
                 if plan.retry_delay_s > 0:
                     time.sleep(plan.retry_delay_s)
@@ -289,10 +363,14 @@ class GenerationRunner:
         suffix = f" ({last_error_context})" if last_error_context else ""
         raise StructuredGenerationFailure(
             f"llm generation failed after {attempt} attempt(s): {last_error}{suffix}",
-            error_class=last_error_class, attempt=attempt, max_attempts=plan.attempts,
+            error_class=last_error_class,
+            attempt=attempt,
+            max_attempts=plan.attempts,
         )
 
-    def build_artifacts(self, plan, result, *, telemetry_scope: tuple[list[dict], str | None] | None = None) -> dict:
+    def build_artifacts(
+        self, plan, result, *, telemetry_scope: tuple[list[dict], str | None] | None = None
+    ) -> dict:
         outcome = self.build_outcome(plan, result)
         node = dict(outcome.node)
         node["_llm_call"] = outcome.model_call
@@ -310,19 +388,26 @@ class GenerationRunner:
             )
 
             history_items = list(
-                telemetry_scope[0] if telemetry_scope is not None else (getattr(plan, "history", None) or [])
+                telemetry_scope[0]
+                if telemetry_scope is not None
+                else (getattr(plan, "history", None) or [])
             )
             session_policy = getattr(self.operator_config, "session", None)
             mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
             turn_idx = count_actual_turns(
-                history_items, role="assistant" if mode in {"role_partitioned", "role"} else None, mode=mode,
+                history_items,
+                role="assistant" if mode in {"role_partitioned", "role"} else None,
+                mode=mode,
             )
             turn_id = node.get("turn_id") or allocate_turn_handle(
-                turn_idx, namespace=getattr(session_policy, "turn_assistant_namespace", "nato"), role="assistant",
+                turn_idx,
+                namespace=getattr(session_policy, "turn_assistant_namespace", "nato"),
+                role="assistant",
             )
             model_call: dict = outcome.model_call if isinstance(outcome.model_call, dict) else {}
             tokens_count = compute_cumulative_tokens(
-                history_items, node,
+                history_items,
+                node,
                 heuristic=getattr(session_policy, "telemetry_token_estimator", "adaptive"),
                 current_usage=model_call.get("usage"),
             )
@@ -334,11 +419,16 @@ class GenerationRunner:
                 if isinstance((eid := item.get("id")), str)
             ]
             parent_id = next(
-                (item["id"] for item in reversed(history_items) if "role" in item and "content" in item and isinstance(item.get("id"), str)),
+                (
+                    item["id"]
+                    for item in reversed(history_items)
+                    if "role" in item and "content" in item and isinstance(item.get("id"), str)
+                ),
                 None,
             )
             predicted_id = message_id_for(
-                parent=parent_id, role=str(node.get("role", "assistant")),
+                parent=parent_id,
+                role=str(node.get("role", "assistant")),
                 content=str(node.get("content", "")),
                 channel=telemetry_scope[1] if telemetry_scope is not None else None,
             )
@@ -365,10 +455,22 @@ class GenerationRunner:
         response = node.pop("response", {})
         node["provenance"] = {"source": "llm_generated"}
         raw_content = node["content"]
-        healed_content = normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content)) if isinstance(raw_content, str) else raw_content
+        healed_content = (
+            normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content))
+            if isinstance(raw_content, str)
+            else raw_content
+        )
         native_calls = response.get("tool_calls")
         if native_calls:
-            healed_content = project_native_tool_calls(raw_content, native_calls, view=resolve_route_native_lane(self.operator_config, endpoint_id=getattr(plan, "endpoint_id", None), target_id=getattr(plan, "target_id", None))[0].extraction.native_call_view)
+            healed_content = project_native_tool_calls(
+                raw_content,
+                native_calls,
+                view=resolve_route_native_lane(
+                    self.operator_config,
+                    endpoint_id=getattr(plan, "endpoint_id", None),
+                    target_id=getattr(plan, "target_id", None),
+                )[0].extraction.native_call_view,
+            )
         elif isinstance(raw_content, str) and healed_content != raw_content:
             node["projection_replaces_answer"] = True
         node["content"] = healed_content
@@ -385,7 +487,9 @@ class GenerationRunner:
             "max_attempts": result.max_attempts,
             "trace_mode": plan.selected_settings.llm_trace,
             "reasoning_retention": self.operator_config.storage.reasoning_retention,
-            "transport_mode": plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None,
+            "transport_mode": plan.selected_settings.llm_transport_mode
+            if plan.selected_settings.llm_transport_mode != "chat_messages"
+            else None,
             **plan_provenance_fields(plan),
         }
         if (adv := getattr(plan, "native_tool_advertisement", None)) is not None:
@@ -397,25 +501,47 @@ class GenerationRunner:
             model_call["response_tool_calls"] = native_calls
             if (
                 plan.selected_settings.llm_provider in {"openai", "openai-responses", "gemini-rest"}
-                and adv and adv["request_fields"]
+                and adv
+                and adv["request_fields"]
             ):
                 node.setdefault("metadata", {})["native_tool_round_trip"] = True
-        return GenerationOutcome(node=node, attempt=result.attempt, max_attempts=result.max_attempts, model_call=model_call)
+        return GenerationOutcome(
+            node=node,
+            attempt=result.attempt,
+            max_attempts=result.max_attempts,
+            model_call=model_call,
+        )
 
     def generate(self, working: list[dict]) -> dict:
         plan = self.prepare_request(working)
         result = self.execute_with_retry(plan)
         if self.on_llm_completion is not None:
-            response = raw_response if isinstance((raw_response := result.node.get("response")), dict) else {}
+            response = (
+                raw_response
+                if isinstance((raw_response := result.node.get("response")), dict)
+                else {}
+            )
             content = result.node.get("content")
-            if (native_calls := response.get("tool_calls")) and not (isinstance(content, str) and content.strip()):
-                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls, view=resolve_route_native_lane(self.operator_config, endpoint_id=getattr(plan, "endpoint_id", None), target_id=getattr(plan, "target_id", None))[0].extraction.native_call_view)
+            if (native_calls := response.get("tool_calls")) and not (
+                isinstance(content, str) and content.strip()
+            ):
+                content = project_native_tool_calls(
+                    content if isinstance(content, str) else "",
+                    native_calls,
+                    view=resolve_route_native_lane(
+                        self.operator_config,
+                        endpoint_id=getattr(plan, "endpoint_id", None),
+                        target_id=getattr(plan, "target_id", None),
+                    )[0].extraction.native_call_view,
+                )
             reasoning_content = response.get("reasoning_content")
             content_origin = response.get("content_origin", "answer")
             self.on_llm_completion(
                 GenerationCompletion(
                     content=content if isinstance(content, str) else "",
-                    reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
+                    reasoning_content=reasoning_content
+                    if isinstance(reasoning_content, str)
+                    else None,
                     content_origin=content_origin if isinstance(content_origin, str) else "",
                     attempt=result.attempt,
                     max_attempts=result.max_attempts,
@@ -427,7 +553,10 @@ class GenerationRunner:
         if self.on_llm_request_sending is not None:
             self.on_llm_request_sending(
                 build_request_sending_payload(
-                    plan, call_settings, self.invocation_port.model_name, attempt=_GENERATION_ATTEMPT.get(),
+                    plan,
+                    call_settings,
+                    self.invocation_port.model_name,
+                    attempt=_GENERATION_ATTEMPT.get(),
                 )
             )
 
@@ -442,11 +571,17 @@ class GenerationRunner:
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
         self._notify_request_sending(plan, call_settings)
 
-        def _call_generate(*, messages, settings, extra_body, on_delta, on_reasoning_delta, on_prompt_progress):
+        def _call_generate(
+            *, messages, settings, extra_body, on_delta, on_reasoning_delta, on_prompt_progress
+        ):
             kwargs = {
-                "settings": settings, "extra_body": extra_body, "max_tokens": getattr(generation, "max_tokens", None),
-                "on_delta": on_delta, "on_reasoning_delta": on_reasoning_delta,
-                "on_prompt_progress": on_prompt_progress, "on_stream_open": self.on_llm_stream_open,
+                "settings": settings,
+                "extra_body": extra_body,
+                "max_tokens": getattr(generation, "max_tokens", None),
+                "on_delta": on_delta,
+                "on_reasoning_delta": on_reasoning_delta,
+                "on_prompt_progress": on_prompt_progress,
+                "on_stream_open": self.on_llm_stream_open,
             }
             while True:
                 try:
@@ -456,7 +591,12 @@ class GenerationRunner:
                     if "unexpected keyword argument" not in text:
                         raise
                     removed = False
-                    for key in ("max_tokens", "on_stream_open", "on_reasoning_delta", "on_prompt_progress"):
+                    for key in (
+                        "max_tokens",
+                        "on_stream_open",
+                        "on_reasoning_delta",
+                        "on_prompt_progress",
+                    ):
                         if key in kwargs and f"'{key}'" in text:
                             kwargs.pop(key, None)
                             removed = True
@@ -512,8 +652,14 @@ class GenerationRunner:
             settings=call_settings,
             extra_body=extra_body,
             on_delta=(self.on_llm_answer_delta or presenter.on_delta),
-            on_reasoning_delta=(self.on_llm_reasoning_delta or (presenter.on_reasoning_delta if stream_thinking else None)),
-            on_prompt_progress=(self.on_llm_prompt_progress or (presenter.on_prompt_progress if stream_prompt_progress else None)),
+            on_reasoning_delta=(
+                self.on_llm_reasoning_delta
+                or (presenter.on_reasoning_delta if stream_thinking else None)
+            ),
+            on_prompt_progress=(
+                self.on_llm_prompt_progress
+                or (presenter.on_prompt_progress if stream_prompt_progress else None)
+            ),
         )
         presenter.finalize()
         if debug_prompt_progress:
@@ -525,7 +671,9 @@ class GenerationRunner:
                     if self.debug_prompt_progress_file is not None
                     else os.getenv("TOAS_DEBUG_PROMPT_PROGRESS_FILE", "").strip()
                 )
-                diag_path = Path(raw_path) if raw_path else Path(".toas") / "prompt-progress-debug.log"
+                diag_path = (
+                    Path(raw_path) if raw_path else Path(".toas") / "prompt-progress-debug.log"
+                )
                 diag_path.parent.mkdir(parents=True, exist_ok=True)
                 with diag_path.open("a", encoding="utf-8") as f:
                     f.write(diag_line + "\n")

@@ -28,12 +28,20 @@ from .search_paths import normalize_workspace_path, resolve_read_file_display, s
 from .spill_ops import extract_spill_preview
 
 _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemeral", default=False)
-_ACTIVE_SPILL_POLICY: ContextVar[object | None] = ContextVar("toas_active_spill_policy", default=None)
-_SPILL_OBSERVATIONS: ContextVar[list[dict] | None] = ContextVar("toas_spill_observations", default=None)
+_ACTIVE_SPILL_POLICY: ContextVar[object | None] = ContextVar(
+    "toas_active_spill_policy", default=None
+)
+_SPILL_OBSERVATIONS: ContextVar[list[dict] | None] = ContextVar(
+    "toas_spill_observations", default=None
+)
 _SPILL_TOOL_NAME: ContextVar[str | None] = ContextVar("toas_spill_tool_name", default=None)
 _RESULT_SPILL: ContextVar["SpillRequest | None"] = ContextVar("toas_result_spill", default=None)
-_LIMITS_SEEN: ContextVar[list[tuple[bool, "ResolvedSpill"]] | None] = ContextVar("toas_limits_seen", default=None)
-_SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar("toas_spill_results", default=None)
+_LIMITS_SEEN: ContextVar[list[tuple[bool, "ResolvedSpill"]] | None] = ContextVar(
+    "toas_limits_seen", default=None
+)
+_SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar(
+    "toas_spill_results", default=None
+)
 
 
 @contextmanager
@@ -95,7 +103,12 @@ def active_spill_policy(policy) -> Iterator[None]:
 
 
 def is_single_turn_ephemeral() -> bool:
-    if os.environ.get("TOAS_SINGLE_TURN_EPHEMERAL", "").strip().lower() in {"1", "true", "yes", "on"}:
+    if os.environ.get("TOAS_SINGLE_TURN_EPHEMERAL", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
         return True
     return _SINGLE_TURN_EPHEMERAL.get()
 
@@ -107,6 +120,7 @@ def active_single_turn_ephemeral(enabled: bool = True) -> Iterator[None]:
         yield
     finally:
         _SINGLE_TURN_EPHEMERAL.reset(token)
+
 
 _LANGUAGE_BY_EXTENSION = {
     ".bash": "bash",
@@ -160,17 +174,29 @@ def redirect_target_display(target: str) -> str:
     return target if target.isprintable() else json.dumps(target)
 
 
-def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "SpillRequest") -> str:
+def _render_shell_stream(
+    result: dict, *, stream: str, tool_name: str, spill: "SpillRequest"
+) -> str:
     content, sections_mode = result[stream], result.get("sections")
     renderer = partial(render_fenced_output, kind=stream, source=f"tool.{tool_name}", spill=spill)
     if sections_mode in {"auto", "xtrace"}:
         options = SectionRenderOptions.from_result(
-            result, stream=stream, tool_name=tool_name, render_block=renderer, fence_for=sized_backtick_fence,
-            render_reader=lambda *, bounded=False, **kw: render_import_block(allow_spill=True, spill=replace(spill, bounded=bounded or spill.bounded), **kw),
+            result,
+            stream=stream,
+            tool_name=tool_name,
+            render_block=renderer,
+            fence_for=sized_backtick_fence,
+            render_reader=lambda *, bounded=False, **kw: render_import_block(
+                allow_spill=True, spill=replace(spill, bounded=bounded or spill.bounded), **kw
+            ),
         )
         if (sectioned := render_sectioned_output(content, options=options)) is not None:
             return sectioned
-    if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result, spill=spill)) is not None:
+    if (
+        stream == "stdout"
+        and result.get("streams") != "combined"
+        and (import_block := render_shell_stdout_import_block(result, spill=spill)) is not None
+    ):
         return import_block
     return renderer(content=content)
 
@@ -196,14 +222,18 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
         target = result["out_target"]
         lines.append(f"stdout redirected to {redirect_target_display(target)}")
     elif result.get("stdout"):
-        if rendered_stdout := _render_shell_stream(result, stream="stdout", tool_name=tool_name, spill=spill):
+        if rendered_stdout := _render_shell_stream(
+            result, stream="stdout", tool_name=tool_name, spill=spill
+        ):
             lines.append("combined output:" if result.get("streams") == "combined" else "stdout:")
             lines.append(rendered_stdout)
     if result.get("err_redirected"):
         target = result["err_target"]
         lines.append(f"stderr redirected to {redirect_target_display(target)}")
     elif result.get("stderr"):
-        if rendered_stderr := _render_shell_stream(result, stream="stderr", tool_name=tool_name, spill=spill):
+        if rendered_stderr := _render_shell_stream(
+            result, stream="stderr", tool_name=tool_name, spill=spill
+        ):
             lines.append("stderr:")
             lines.append(rendered_stderr)
     return lines
@@ -217,8 +247,14 @@ def render_read_file_success(
     allow_spill: bool = True,
     scratch_dir: Path | None = None,
 ) -> str:
-    clean_path, summary, line_start, line_end = resolve_read_file_display(result, workspace_root=SCRIPT_WORKSPACE_ROOT.get())
-    is_scratch = Path(str(result["path"])).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
+    clean_path, summary, line_start, line_end = resolve_read_file_display(
+        result, workspace_root=SCRIPT_WORKSPACE_ROOT.get()
+    )
+    is_scratch = (
+        Path(str(result["path"]))
+        .resolve()
+        .is_relative_to((scratch_dir or default_scratch_dir()).resolve())
+    )
     spill = SpillRequest.from_result(result, bounded=is_scratch)
     with _limits_report() as seen:
         block = render_import_block(
@@ -262,7 +298,15 @@ class SpillRequest:
 
     @classmethod
     def from_result(cls, result: dict, *, bounded: bool = False) -> "SpillRequest":
-        ints = ("threshold_lines", "threshold_bytes", "preview_lines", "head_lines", "tail_lines", "max_line_width", "max_preview_bytes")
+        ints = (
+            "threshold_lines",
+            "threshold_bytes",
+            "preview_lines",
+            "head_lines",
+            "tail_lines",
+            "max_line_width",
+            "max_preview_bytes",
+        )
         declared: dict = {key: int(result[key]) for key in ints if result.get(key) is not None}
         if result.get("elide_duplicates") is not None:
             declared["elide_duplicates"] = bool(result["elide_duplicates"])
@@ -302,7 +346,9 @@ class ResolvedSpill:
                 continue
             notes = [self.sources[name]]
             if name in self.clamped_from:
-                notes.append(f"clamped from {self.clamped_from[name]} by safety brake {self.safety_brakes[name]}")
+                notes.append(
+                    f"clamped from {self.clamped_from[name]} by safety brake {self.safety_brakes[name]}"
+                )
             parts.append(f"{template.format(getattr(self, name))} ({', '.join(notes)})")
         return f"Limits: {', '.join(parts)}"
 
@@ -328,7 +374,9 @@ def _scale_head_tail(head: int, tail: int, preview_lines: int) -> tuple[int, int
     return scaled_head, preview_lines - scaled_head
 
 
-def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None) -> ResolvedSpill:
+def resolve_spill_settings(
+    request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None
+) -> ResolvedSpill:
     """Pick each spill setting once, for thresholding and for preview extraction alike.
 
     One order per field: the declared value, then the named profile, then (thresholds
@@ -345,7 +393,9 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
     """
     policy = policy or get_active_spill_policy()
     spill_mode = request.spill_mode
-    named = policy.resolve_profile(spill_mode) if spill_mode and spill_mode in policy.profiles else None
+    named = (
+        policy.resolve_profile(spill_mode) if spill_mode and spill_mode in policy.profiles else None
+    )
     raw_named = policy.profiles.get(spill_mode or "")
     bounded = policy.resolve_profile("bounded") if request.bounded else None
     declared = ("declared", request, request)
@@ -354,10 +404,20 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
     base = ("default", policy, policy)
     layers = (declared, named_layer, base)
     picks = {
-        **{name: _pick(name, declared, named_layer, bounded_layer, base) for name in ("threshold_lines", "threshold_bytes")},
+        **{
+            name: _pick(name, declared, named_layer, bounded_layer, base)
+            for name in ("threshold_lines", "threshold_bytes")
+        },
         **{
             name: _pick(name, *layers)
-            for name in ("head_lines", "tail_lines", "elide_duplicates", "preview_lines", "max_line_width", "max_preview_bytes")
+            for name in (
+                "head_lines",
+                "tail_lines",
+                "elide_duplicates",
+                "preview_lines",
+                "max_line_width",
+                "max_preview_bytes",
+            )
         },
     }
     brakes = {
@@ -368,7 +428,11 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
     values = {name: value for name, (value, _) in picks.items()}
     clamped_from = {name: values[name] for name, brake in brakes.items() if values[name] > brake}
     values.update({name: min(values[name], brake) for name, brake in brakes.items()})
-    if request.preview_lines is not None and request.head_lines is None and request.tail_lines is None:
+    if (
+        request.preview_lines is not None
+        and request.head_lines is None
+        and request.tail_lines is None
+    ):
         values["head_lines"], values["tail_lines"] = _scale_head_tail(
             values["head_lines"], values["tail_lines"], values["preview_lines"]
         )
@@ -379,7 +443,9 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
     ):
         values["max_preview_bytes"] = values["threshold_bytes"]
     return ResolvedSpill(
-        mode=(named and named.mode) or spill_mode or (policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"),
+        mode=(named and named.mode)
+        or spill_mode
+        or (policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"),
         sources={name: source for name, (_, source) in picks.items()},
         clamped_from=clamped_from,
         safety_brakes=brakes,
@@ -422,7 +488,9 @@ def spill_inert_block(  # noqa: PLR0913
     effective_block_id = block_id or f"ib_{sha256(content.encode('utf-8')).hexdigest()[:16]}"
     target_dir = scratch_dir or default_scratch_dir()
     try:
-        scratch_rel_path = (target_dir.resolve().relative_to(Path.cwd().resolve()) / f"{effective_block_id}.txt").as_posix()
+        scratch_rel_path = (
+            target_dir.resolve().relative_to(Path.cwd().resolve()) / f"{effective_block_id}.txt"
+        ).as_posix()
     except Exception:
         scratch_rel_path = f".toas/scratch/{effective_block_id}.txt"
 
@@ -503,15 +571,22 @@ def render_fenced_output(  # noqa: PLR0913
 
     spill = spill or _RESULT_SPILL.get() or SpillRequest()
     settings = resolve_spill_settings(spill, kind=kind)
-    should_allow_spill = (kind in {"result", "stdout", "stderr"} and not source.startswith("command.")) if allow_spill is None else allow_spill
-    spilled = should_allow_spill and (total_lines > settings.threshold_lines or total_bytes > settings.threshold_bytes)
+    should_allow_spill = (
+        (kind in {"result", "stdout", "stderr"} and not source.startswith("command."))
+        if allow_spill is None
+        else allow_spill
+    )
+    spilled = should_allow_spill and (
+        total_lines > settings.threshold_lines or total_bytes > settings.threshold_bytes
+    )
     if should_allow_spill and (seen := _LIMITS_SEEN.get()) is not None:
         seen.append((bool(spilled), settings))
     observations = _SPILL_OBSERVATIONS.get()
     if should_allow_spill and observations is not None:
         obs = {
             "observation_id": uuid4().hex,
-            "tool_name": _SPILL_TOOL_NAME.get() or (source[5:] if source.startswith("tool.") else "other"),
+            "tool_name": _SPILL_TOOL_NAME.get()
+            or (source[5:] if source.startswith("tool.") else "other"),
             "original_lines": original_lines,
             "original_bytes": original_bytes,
             "spilled": bool(spilled),
@@ -542,7 +617,11 @@ def render_fenced_output(  # noqa: PLR0913
         except OSError:
             pass
 
-    if kind in {"result", "stdout", "stderr"} and settings.max_line_width and settings.max_line_width > 0:
+    if (
+        kind in {"result", "stdout", "stderr"}
+        and settings.max_line_width
+        and settings.max_line_width > 0
+    ):
         if any(len(line) > settings.max_line_width for line in lines):
             from .spill_ops import truncate_line
 
@@ -595,7 +674,8 @@ def render_import_block(  # noqa: PLR0913
         path=path,
         line_start=line_start,
         line_end=line_end,
-        block_id=block_id or stable_import_block_id(
+        block_id=block_id
+        or stable_import_block_id(
             kind=kind,
             path=path,
             source=effective_source,
@@ -611,7 +691,9 @@ def render_import_block(  # noqa: PLR0913
     )
 
 
-def render_shell_stdout_import_block(result: dict, *, spill: SpillRequest | None = None) -> str | None:
+def render_shell_stdout_import_block(
+    result: dict, *, spill: SpillRequest | None = None
+) -> str | None:
     if not result.get("ok"):
         return None
     stdout = result.get("stdout")
@@ -625,14 +707,20 @@ def render_shell_stdout_import_block(result: dict, *, spill: SpillRequest | None
     if reader is None:
         return None
     workspace_root = workspace_root_from_result(result) or SCRIPT_WORKSPACE_ROOT.get()
-    clean_path = normalize_workspace_path(reader.path, cwd=result.get("cwd"), workspace_root=workspace_root)
+    clean_path = normalize_workspace_path(
+        reader.path, cwd=result.get("cwd"), workspace_root=workspace_root
+    )
     line_start, line_end = resolve_reader_line_bounds(reader, stdout)
     return render_import_block(
         content=stdout,
         path=clean_path,
         source=_shell_source_text(argv),
-        line_start=line_start, line_end=line_end, allow_spill=True,
-        spill=replace(spill or SpillRequest(), bounded=reader.bounded or bool(spill and spill.bounded)),
+        line_start=line_start,
+        line_end=line_end,
+        allow_spill=True,
+        spill=replace(
+            spill or SpillRequest(), bounded=reader.bounded or bool(spill and spill.bounded)
+        ),
     )
 
 
@@ -926,17 +1014,21 @@ SUCCESS_RENDERERS: dict[str, Callable[[dict], str]] = {
         tool_name=result["tool_name"],
     ),
     "get_structure": lambda result: (
-        f"[OK] get_structure: {result.get('summary', '')}\n"
-        + render_fenced_output(
-            content="\n".join(
-                f"{item['kind']}.{item['name']} ({item['start_line']}-{item['end_line']}) {item.get('path', '')}"
-                for item in result.get("structure", [])
-            ),
-            kind="result",
-            source="tool.get_structure",
-            potency="inert",
+        (
+            f"[OK] get_structure: {result.get('summary', '')}\n"
+            + render_fenced_output(
+                content="\n".join(
+                    f"{item['kind']}.{item['name']} ({item['start_line']}-{item['end_line']}) {item.get('path', '')}"
+                    for item in result.get("structure", [])
+                ),
+                kind="result",
+                source="tool.get_structure",
+                potency="inert",
+            )
         )
-    ) if result.get("structure") else f"[OK] get_structure: {result.get('summary', '')}",
+        if result.get("structure")
+        else f"[OK] get_structure: {result.get('summary', '')}"
+    ),
     "replace_range": lambda result: f"[OK] replace_range: {result.get('summary', '')}",
     "replace_block": lambda result: render_replace_block_success(
         result,
@@ -947,7 +1039,11 @@ SUCCESS_RENDERERS: dict[str, Callable[[dict], str]] = {
 
 
 def _render_with_scopes(
-    result: dict, *, single_turn_ephemeral: bool | None, visible_tools: Iterable[str] | None, lane: str | None,
+    result: dict,
+    *,
+    single_turn_ephemeral: bool | None,
+    visible_tools: Iterable[str] | None,
+    lane: str | None,
 ) -> str:
     with ExitStack() as stack:
         if single_turn_ephemeral is not None:
@@ -974,7 +1070,10 @@ def shape_result_content(
     captured = _SPILL_RESULTS.get()
     if not collect_spill_telemetry or captured is None or id(result) in captured:
         return _render_with_scopes(
-            result, single_turn_ephemeral=single_turn_ephemeral, visible_tools=visible_tools, lane=lane,
+            result,
+            single_turn_ephemeral=single_turn_ephemeral,
+            visible_tools=visible_tools,
+            lane=lane,
         )
 
     observations: list[dict] = []
@@ -983,13 +1082,21 @@ def shape_result_content(
     tool_token = _SPILL_TOOL_NAME.set(tool_name)
     try:
         rendered = _render_with_scopes(
-            result, single_turn_ephemeral=single_turn_ephemeral, visible_tools=visible_tools, lane=lane,
+            result,
+            single_turn_ephemeral=single_turn_ephemeral,
+            visible_tools=visible_tools,
+            lane=lane,
         )
     finally:
         _SPILL_TOOL_NAME.reset(tool_token)
         _SPILL_OBSERVATIONS.reset(observation_token)
 
-    telemetry = {"schema": "spill_observation.v0", "result_id": uuid4().hex, "coverage": "complete", "outputs": observations}
+    telemetry = {
+        "schema": "spill_observation.v0",
+        "result_id": uuid4().hex,
+        "coverage": "complete",
+        "outputs": observations,
+    }
     if tool_name == "read_file" and result.get("ok") is True:
         read_block_id = _scratch_block_id(result.get("path"))
         if read_block_id is not None:

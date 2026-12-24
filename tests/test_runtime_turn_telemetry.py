@@ -123,7 +123,10 @@ def test_format_turn_telemetry():
         timestamp=dt,
         style="comment",
     )
-    assert comment == "<!-- toas: id=bravo target=gemini-2.5-flash timestamp=2026-11-04T11:30:45+00:00 duration=45ms status=ERROR -->"
+    assert (
+        comment
+        == "<!-- toas: id=bravo target=gemini-2.5-flash timestamp=2026-11-04T11:30:45+00:00 duration=45ms status=ERROR -->"
+    )
 
 
 def test_parse_turn_stamp():
@@ -249,32 +252,62 @@ def test_decorate_result_node():
     # compact style
     node_compact = {
         "role": "result",
-        "payload": {"tool_name": "shell", "ok": True, "duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"},
+        "payload": {
+            "tool_name": "shell",
+            "ok": True,
+            "duration_ms": 120,
+            "timestamp": "2026-11-12T10:18:20Z",
+        },
     }
     decorated_compact = decorate_result_node(node_compact, style="compact", turn_id="charlie")
     assert decorated_compact["result_marker"] == "### RESULT [charlie OK shell 10:18:20 120ms]"
     assert decorated_compact["duration_ms"] == 120
     assert decorated_compact["timestamp"] == "2026-11-12T10:18:20Z"
-    assert decorated_compact["metadata"] == {"duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"}
+    assert decorated_compact["metadata"] == {
+        "duration_ms": 120,
+        "timestamp": "2026-11-12T10:18:20Z",
+    }
 
     # inline style
     node_inline = {
         "role": "result",
-        "payload": {"tool_name": "shell", "ok": True, "duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"},
+        "payload": {
+            "tool_name": "shell",
+            "ok": True,
+            "duration_ms": 120,
+            "timestamp": "2026-11-12T10:18:20Z",
+        },
     }
     decorated_inline = decorate_result_node(node_inline, style="inline")
-    assert decorated_inline["result_marker"] == "### RESULT [target=shell t=10:18:20 duration=120ms status=OK]"
+    assert (
+        decorated_inline["result_marker"]
+        == "### RESULT [target=shell t=10:18:20 duration=120ms status=OK]"
+    )
 
     # comment style with failure
     node_comment = {
         "role": "result",
-        "payload": {"tool_name": "shell", "ok": False, "timestamp": "2026-11-12T10:18:20Z", "duration_ms": 50},
+        "payload": {
+            "tool_name": "shell",
+            "ok": False,
+            "timestamp": "2026-11-12T10:18:20Z",
+            "duration_ms": 50,
+        },
     }
-    decorated_comment = decorate_result_node(node_comment, style="comment", turn_id="delta", duration_ms=50)
-    assert decorated_comment["telemetry_comment"] == "<!-- toas: id=delta target=shell timestamp=2026-11-12T10:18:20+00:00 duration=50ms status=ERROR -->"
+    decorated_comment = decorate_result_node(
+        node_comment, style="comment", turn_id="delta", duration_ms=50
+    )
+    assert (
+        decorated_comment["telemetry_comment"]
+        == "<!-- toas: id=delta target=shell timestamp=2026-11-12T10:18:20+00:00 duration=50ms status=ERROR -->"
+    )
 
     # error inferred from [ERROR] content prefix without payload
-    node_err_prefix = {"role": "result", "content": "[ERROR] /unknown: not found", "origin_kind": "slash_command"}
+    node_err_prefix = {
+        "role": "result",
+        "content": "[ERROR] /unknown: not found",
+        "origin_kind": "slash_command",
+    }
     dec_err = decorate_result_node(node_err_prefix, style="compact", turn_id="bravo.p1.o1")
     assert dec_err["result_marker"] == "### RESULT [bravo.p1.o1 ERROR slash_command]"
 
@@ -304,7 +337,11 @@ def test_compute_human_dwell_ms():
     assert compute_human_dwell_ms([{"role": "user", "content": "hi"}]) is None
 
     # Epoch int timestamp
-    events = [{"role": "assistant", "timestamp": None}, {"role": "assistant", "timestamp": 1000}, "invalid-event"]
+    events = [
+        {"role": "assistant", "timestamp": None},
+        {"role": "assistant", "timestamp": 1000},
+        "invalid-event",
+    ]
     assert compute_human_dwell_ms(events, current_time=1005) == 5000
     assert compute_human_dwell_ms(events, current_time=999) == 0
     # current_time None and fallback string
@@ -328,12 +365,7 @@ def test_extract_human_user_content():
     assert extract_human_user_content("Hello, can you help me?") == "Hello, can you help me?"
 
     # Pure result fenced
-    fenced_result = (
-        "### RESULT [bravo.p1.o1 OK shell 12ms]\n"
-        "```text\n"
-        "some output\n"
-        "```\n"
-    )
+    fenced_result = "### RESULT [bravo.p1.o1 OK shell 12ms]\n```text\nsome output\n```\n"
     assert extract_human_user_content(fenced_result) == ""
 
     # Result with harness status and footer
@@ -367,7 +399,10 @@ def test_extract_human_user_content():
         "```\n\n"
         "That failed because the directory is missing. Can you create it?"
     )
-    assert extract_human_user_content(after) == "That failed because the directory is missing. Can you create it?"
+    assert (
+        extract_human_user_content(after)
+        == "That failed because the directory is missing. Can you create it?"
+    )
 
     # Human content between results
     between = (
@@ -407,8 +442,12 @@ def test_is_human_user_turn():
     assert is_human_user_turn({"role": "user"})
     assert is_human_user_turn({"role": "user", "content": "What is the weather?"})
     assert is_human_user_turn({"role": "user", "content": "$ ls -la"})
-    assert is_human_user_turn({"role": "user", "content": "Human note\n\n### RESULT [bravo.p1.o1]\noutput"})
-    assert is_human_user_turn({"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```\nUser comment"})
+    assert is_human_user_turn(
+        {"role": "user", "content": "Human note\n\n### RESULT [bravo.p1.o1]\noutput"}
+    )
+    assert is_human_user_turn(
+        {"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```\nUser comment"}
+    )
 
 
 def test_is_actual_turn():
@@ -418,7 +457,9 @@ def test_is_actual_turn():
     assert is_actual_turn({"role": "state", "content": "state content"})
     assert is_actual_turn({"role": "state-diff", "content": "diff content"})
     assert is_actual_turn({"role": "user", "content": "Hello"})
-    assert not is_actual_turn({"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```"})
+    assert not is_actual_turn(
+        {"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```"}
+    )
     assert not is_actual_turn({"role": "result", "payload": {}})
     assert not is_actual_turn({"role": "system", "content": "prompt"})
 
@@ -462,24 +503,35 @@ def test_decorate_user_turn_node():
 
     # compact with dwell duration (e.g. 4m12s)
     human_next = {"role": "user", "content": "Second turn"}
-    dec_next = decorate_user_turn_node(human_next, style="compact", turn_id="delta", duration_ms=252000, timestamp=dt)
+    dec_next = decorate_user_turn_node(
+        human_next, style="compact", turn_id="delta", duration_ms=252000, timestamp=dt
+    )
     assert dec_next["marker"] == "## TOAS:USER [delta 12:00:00 4m12s]"
     assert dec_next["duration_ms"] == 252000
     assert dec_next["metadata"]["duration_ms"] == 252000
 
     # inline style
     human_inline = {"role": "user", "content": "Inline turn"}
-    dec_inline = decorate_user_turn_node(human_inline, style="inline", turn_id="echo", duration_ms=1500, timestamp=dt)
+    dec_inline = decorate_user_turn_node(
+        human_inline, style="inline", turn_id="echo", duration_ms=1500, timestamp=dt
+    )
     assert dec_inline["marker"] == "## TOAS:USER [id=echo t=12:00:00 duration=1.5s]"
 
     # comment style
     human_comment = {"role": "user", "content": "Comment turn"}
-    dec_comment = decorate_user_turn_node(human_comment, style="comment", turn_id="foxtrot", duration_ms=60000, timestamp=dt)
-    assert dec_comment["telemetry_comment"] == "<!-- toas: id=foxtrot timestamp=2026-11-05T12:00:00+00:00 duration=1m -->"
+    dec_comment = decorate_user_turn_node(
+        human_comment, style="comment", turn_id="foxtrot", duration_ms=60000, timestamp=dt
+    )
+    assert (
+        dec_comment["telemetry_comment"]
+        == "<!-- toas: id=foxtrot timestamp=2026-11-05T12:00:00+00:00 duration=1m -->"
+    )
 
     # existing marker preserved when turn_id is None
     human_existing = {"role": "user", "content": "Existing", "marker": "## TOAS:USER [custom_id]"}
-    dec_existing = decorate_user_turn_node(human_existing, style="compact", turn_id=None, timestamp=dt)
+    dec_existing = decorate_user_turn_node(
+        human_existing, style="compact", turn_id=None, timestamp=dt
+    )
     assert dec_existing["marker"] == "## TOAS:USER [custom_id 12:00:00]"
 
     # with tokens
@@ -510,7 +562,10 @@ def test_decorate_user_turn_node():
     assert dec_hinted["marker"] == "## TOAS:USER [alpha 12:00:00 m_a*b3f91c]"
     reparsed = parse_transcript(render_transcript([dec_hinted], spaced=True))
     assert reparsed[0]["content"] == "Turn with hint"
-    assert message_id_for(parent=None, role=reparsed[0]["role"], content=reparsed[0]["content"]) == expected_id
+    assert (
+        message_id_for(parent=None, role=reparsed[0]["role"], content=reparsed[0]["content"])
+        == expected_id
+    )
     assert dec_tokens["tokens"] == 420
     assert dec_tokens["metadata"]["tokens"] == 420
 
@@ -630,7 +685,10 @@ def test_calibrate_token_estimator_ratio():
     assert calibrate_token_estimator_ratio([bad_usage]) == 4.0
 
     # 7. Empty combined text skipped
-    empty_text_call = {"kind": "llm_call", "payload": {"usage": {"total_tokens": 100}, "response": {"content": "   "}}}
+    empty_text_call = {
+        "kind": "llm_call",
+        "payload": {"usage": {"total_tokens": 100}, "response": {"content": "   "}},
+    }
     assert calibrate_token_estimator_ratio([empty_text_call]) == 4.0
 
 
@@ -785,7 +843,9 @@ def test_format_turn_telemetry_with_tokens():
     direct = format_turn_telemetry(turn_id="bravo", tokens="1.8k", style="compact")
     assert direct == "[bravo 1.8k]"
 
-    hinted_compact = format_turn_telemetry(turn_id="bravo", tokens="1.8k", node_hint="m_a*b3f91c", style="compact")
+    hinted_compact = format_turn_telemetry(
+        turn_id="bravo", tokens="1.8k", node_hint="m_a*b3f91c", style="compact"
+    )
     assert hinted_compact == "[bravo 1.8k m_a*b3f91c]"
     hinted_inline = format_turn_telemetry(turn_id="bravo", node_hint="m_a*b3f91c", style="inline")
     assert hinted_inline == "[id=bravo hash=m_a*b3f91c]"

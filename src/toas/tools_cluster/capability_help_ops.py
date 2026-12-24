@@ -10,8 +10,26 @@ import yaml
 from ..assets.loader import load_packaged_asset
 
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
-    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure", "claim"),
-    "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
+    "core": (
+        "read_file",
+        "search",
+        "find",
+        "replace_block",
+        "apply_patch",
+        "exec",
+        "shell_script",
+        "procedure",
+        "claim",
+    ),
+    "editing": (
+        "read_file",
+        "search",
+        "find",
+        "replace_block",
+        "apply_patch",
+        "replace_range",
+        "write_file",
+    ),
     "shell": ("exec", "shell_script"),
     "runtimes": ("shell_script", "python_script", "powershell_script", "interpreter_script"),
     "debug": ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range"),
@@ -26,7 +44,7 @@ TOOL_EXAMPLES: dict[str, str] = {
         "    end_line: 20\n"
         "    show_line_numbers: true"
     ),
-    "search": '- operation: search\n  arguments:\n    query: TODO\n    path: .',
+    "search": "- operation: search\n  arguments:\n    query: TODO\n    path: .",
     "find": '- operation: find\n  arguments:\n    pattern: "*.py"\n    path: .',
     "replace_block": (
         "- operation: replace_block\n"
@@ -99,15 +117,10 @@ TOOL_EXAMPLES: dict[str, str] = {
         "      +new line\n"
         "      *** End Patch"
     ),
-    "echo_block": '- operation: echo_block\n  arguments:\n    block: |\n      line one\n      line two',
-    "get_structure": '- operation: get_structure\n  arguments:\n    path: src',
-    "code_survey": (
-        "- operation: code_survey\n"
-        "  arguments:\n"
-        "    path: src/toas\n"
-        "    top_n: 15"
-    ),
-    "capability_help": '- operation: capability_help\n  arguments:\n    topic: core',
+    "echo_block": "- operation: echo_block\n  arguments:\n    block: |\n      line one\n      line two",
+    "get_structure": "- operation: get_structure\n  arguments:\n    path: src",
+    "code_survey": ("- operation: code_survey\n  arguments:\n    path: src/toas\n    top_n: 15"),
+    "capability_help": "- operation: capability_help\n  arguments:\n    topic: core",
     "claim": (
         "- operation: claim\n"
         "  arguments:\n"
@@ -115,7 +128,7 @@ TOOL_EXAMPLES: dict[str, str] = {
         "    claim_id: coordinate_order\n"
         '    text: "dataset_b stores (lat, lon) while dataset_a stores (lon, lat)"'
     ),
-    "procedure": '- operation: procedure\n  arguments:\n    name: repo_discovery_triage_v1',
+    "procedure": "- operation: procedure\n  arguments:\n    name: repo_discovery_triage_v1",
 }
 
 
@@ -173,19 +186,19 @@ _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
         "  topics: core, editing, shell, runtimes, debug, all, operator-commands, config, config.<topic>, or any single tool name",
     ),
     "shell_script": (
-        "  runtime: fence `bash exec [runtime=\"...\"]`; default auto-selects `sh -lc` (or `bash`/`sh`/`cmd.exe` on Windows) unless `runtime.shell_runtime` is set",
+        '  runtime: fence `bash exec [runtime="..."]`; default auto-selects `sh -lc` (or `bash`/`sh`/`cmd.exe` on Windows) unless `runtime.shell_runtime` is set',
         "  argv shape: inline `script` runs `[*runtime, <script_text>]` (include any command flag like `-lc` or `-Command`); staged `path` runs `[*runtime, <path>]`",
     ),
     "python_script": (
-        "  runtime: fence `python exec [runtime=\"...\"]`; default is the active Python interpreter unless `runtime.python_runtime` is set",
-        "  argv shape: stages to `.py` and runs `[*runtime, <path>]` (e.g. `runtime=\"uv run python\"`)",
+        '  runtime: fence `python exec [runtime="..."]`; default is the active Python interpreter unless `runtime.python_runtime` is set',
+        '  argv shape: stages to `.py` and runs `[*runtime, <path>]` (e.g. `runtime="uv run python"`)',
     ),
     "powershell_script": (
-        "  runtime: fence `powershell exec [runtime=\"...\"]`; default is `pwsh` (falling back to `powershell` on Windows) unless `runtime.powershell_runtime` is set",
+        '  runtime: fence `powershell exec [runtime="..."]`; default is `pwsh` (falling back to `powershell` on Windows) unless `runtime.powershell_runtime` is set',
         "  argv shape: stages to `.ps1` and runs `[*runtime, <path>]`; auto-inserts `-File` before `<path>` for `pwsh`/`powershell` when no mode flag (`-File`/`-Command`/`-EncodedCommand`) is given",
     ),
     "interpreter_script": (
-        "  runtime: fence `<lang> exec runtime=\"...\"`; explicit `runtime` is required (no default)",
+        '  runtime: fence `<lang> exec runtime="..."`; explicit `runtime` is required (no default)',
         "  argv shape: stages to a scratch file and runs `[*runtime, <path>]` (include any file-execution flag the interpreter needs)",
     ),
     "claim": (
@@ -256,7 +269,9 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
     if name not in deps.registry:
         raise RuntimeError(f"unknown tool for capability help: {name}")
     required = ", ".join(deps.registry[name].required_args) or "none"
-    timeout_label = "unbounded" if deps.assistant_timeout_s is None else f"{deps.assistant_timeout_s}s"
+    timeout_label = (
+        "unbounded" if deps.assistant_timeout_s is None else f"{deps.assistant_timeout_s}s"
+    )
     lines = [f"- `{name}`: {tool_summary(name)}", f"  required args: {required}"]
     if name in {"exec", "shell_script"}:
         if name == "exec":
@@ -266,7 +281,9 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
             )
             limit = "allowed commands (shell.allowed_commands)"
         else:
-            lines.append("  callable shape: use `arguments.script` as shell text for multiline/operators")
+            lines.append(
+                "  callable shape: use `arguments.script` as shell text for multiline/operators"
+            )
             limit = "leading command must be allowed"
         lines.append(
             "  working directory: optional `arguments.cwd` defaults to the workspace root (`.`). "
@@ -280,7 +297,9 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         )
         lines.append(f"  limits: workspace-bounded; {limit}: {allowed}")
     if name in {"write_file", "replace_range", "replace_block", "apply_patch"}:
-        lines.append("  newline policy: writes obey `tool_writes.newline_style` (`auto` preserves existing file style and defaults new files to LF; `lf`/`crlf` force that style)")
+        lines.append(
+            "  newline policy: writes obey `tool_writes.newline_style` (`auto` preserves existing file style and defaults new files to LF; `lf`/`crlf` force that style)"
+        )
     lines.extend(_STATIC_TOOL_DETAILS.get(name, ()))
     example = TOOL_EXAMPLES.get(name)
     if name == "delegate_skill":
@@ -311,7 +330,9 @@ def resolve_capability_topic(topic: str, *, deps: CapabilityHelpDeps) -> str:
     if topic in aliases:
         return aliases[topic]
 
-    candidates = sorted(set(CAPABILITY_TOPICS) | set(deps.registry) | {"all", OPERATOR_COMMAND_TOPIC})
+    candidates = sorted(
+        set(CAPABILITY_TOPICS) | set(deps.registry) | {"all", OPERATOR_COMMAND_TOPIC}
+    )
     best_name = ""
     best_ratio = 0.0
     for candidate in candidates:
@@ -354,7 +375,7 @@ def _run_config_capability_help(requested: str) -> dict | None:
     from ..assets.help_catalog import render_config_help
     from ..config import valid_config_keys
 
-    subtopic = requested[len("config"):].lstrip(". ").strip() or None
+    subtopic = requested[len("config") :].lstrip(". ").strip() or None
     body = render_config_help(subtopic, valid_keys=valid_config_keys())
     user_cmd = f"/help config {subtopic}" if subtopic else "/help config"
     header = "\n".join((f"user command: {user_cmd}", *OPERATOR_COMMAND_USER_ONLY_LINES))
@@ -373,22 +394,36 @@ def _run_config_capability_help(requested: str) -> dict | None:
 def run_capability_help(args: dict, *, deps: CapabilityHelpDeps) -> dict:
     topic = args.get("topic", "core")
     if not isinstance(topic, str) or not topic.strip():
-        raise RuntimeError("invalid arguments for tool capability_help: topic must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool capability_help: topic must be a non-empty string"
+        )
     requested = topic.strip().lower()
     if config_result := _run_config_capability_help(requested):
         return config_result
     normalized = resolve_capability_topic(requested, deps=deps)
     operator_topic = normalized == OPERATOR_COMMAND_TOPIC
-    user_cmd = "/help commands" if operator_topic else "/help runtime" if normalized == "runtimes" else "/help tools"
+    user_cmd = (
+        "/help commands"
+        if operator_topic
+        else "/help runtime"
+        if normalized == "runtimes"
+        else "/help tools"
+    )
     if operator_topic:
         entries = [entry.name for entry in deps.operator_commands]
-        lines = [f"capability help: {normalized}", f"user command: {user_cmd}", *operator_command_lines(deps=deps)]
+        lines = [
+            f"capability help: {normalized}",
+            f"user command: {user_cmd}",
+            *operator_command_lines(deps=deps),
+        ]
     else:
         entries = list(select_tools_for_topic(normalized, deps=deps))
         lines = [f"capability help: {normalized}", f"user command: {user_cmd}"]
         if normalized != requested:
             lines.append(f"normalized from topic: {requested}")
-        lines.append("aliases accepted: operation/tool_name, arguments/args/params, intent/intention")
+        lines.append(
+            "aliases accepted: operation/tool_name, arguments/args/params, intent/intention"
+        )
         for name in entries:
             lines.extend(tool_detail_lines(name, deps=deps))
     label = "command(s)" if operator_topic else "tool(s)"

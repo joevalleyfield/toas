@@ -117,19 +117,18 @@ def test_replace_block_mismatch_diagnostics_preserves_first_line_indentation_in_
         "    config_default = OperatorConfig()\n"
         "    enabled, source = resolver.resolve_stdout_stream(config_default)\n"
         "    assert enabled\n"
-        "    assert source == \"default\"\n"
+        '    assert source == "default"\n'
         "\n"
         "    # Env override enabled\n",
         "# Default config (streaming mode enabled)\n"
         "config_default = OperatorConfig()\n"
         "enabled, source = resolver.resolve_stdout_stream(config_default)\n"
         "assert enabled\n"
-        "assert source == \"default\"\n",
+        'assert source == "default"\n',
     )
 
     assert msg == (
-        "full-block indent-only mismatch: search_indent=4\n"
-        "staged repair: /heal search_indent=4"
+        "full-block indent-only mismatch: search_indent=4\nstaged repair: /heal search_indent=4"
     )
 
 
@@ -168,33 +167,32 @@ def test_replace_block_mismatch_diagnostics_suggests_search_indent_for_yaml_full
     msg = replace_block_mismatch_diagnostics(
         "    for name in sorted(TOOL_REGISTRY):\n"
         "        tool = TOOL_REGISTRY[name]\n"
-        "        args_str = \", \".join(tool.required_args) if tool.required_args else \"none\"\n"
-        "        if name == \"shell\":\n"
-        "            allowed = \", \".join(sorted(SHELL_ALLOWED))\n"
-        "            lines.append(f\"  {name}  (args: {args_str})\")\n"
-        "            lines.append(f\"    allowed commands: {allowed}\")\n"
-        "            lines.append(\"    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s\")\n"
-        "            lines.append(\"    limits: workspace-bounded\")\n"
+        '        args_str = ", ".join(tool.required_args) if tool.required_args else "none"\n'
+        '        if name == "shell":\n'
+        '            allowed = ", ".join(sorted(SHELL_ALLOWED))\n'
+        '            lines.append(f"  {name}  (args: {args_str})")\n'
+        '            lines.append(f"    allowed commands: {allowed}")\n'
+        '            lines.append("    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")\n'
+        '            lines.append("    limits: workspace-bounded")\n'
         "        else:\n"
-        "            lines.append(f\"  {name}  (args: {args_str})\")\n"
-        "    lines.append(\"  callable aliases: operation/tool_name, arguments/args/params, intent/intention\")\n",
+        '            lines.append(f"  {name}  (args: {args_str})")\n'
+        '    lines.append("  callable aliases: operation/tool_name, arguments/args/params, intent/intention")\n',
         "for name in sorted(TOOL_REGISTRY):\n"
         "    tool = TOOL_REGISTRY[name]\n"
-        "    args_str = \", \".join(tool.required_args) if tool.required_args else \"none\"\n"
-        "    if name == \"shell\":\n"
-        "        allowed = \", \".join(sorted(SHELL_ALLOWED))\n"
-        "        lines.append(f\"  {name}  (args: {args_str})\")\n"
-        "        lines.append(f\"    allowed commands: {allowed}\")\n"
-        "        lines.append(\"    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s\")\n"
-        "        lines.append(\"    limits: workspace-bounded\")\n"
+        '    args_str = ", ".join(tool.required_args) if tool.required_args else "none"\n'
+        '    if name == "shell":\n'
+        '        allowed = ", ".join(sorted(SHELL_ALLOWED))\n'
+        '        lines.append(f"  {name}  (args: {args_str})")\n'
+        '        lines.append(f"    allowed commands: {allowed}")\n'
+        '        lines.append("    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")\n'
+        '        lines.append("    limits: workspace-bounded")\n'
         "    else:\n"
-        "        lines.append(f\"  {name}  (args: {args_str})\")\n"
-        "lines.append(\"  callable aliases: operation/tool_name, arguments/args/params, intent/intention\")\n",
+        '        lines.append(f"  {name}  (args: {args_str})")\n'
+        'lines.append("  callable aliases: operation/tool_name, arguments/args/params, intent/intention")\n',
     )
 
     assert msg == (
-        "full-block indent-only mismatch: search_indent=4\n"
-        "staged repair: /heal search_indent=4"
+        "full-block indent-only mismatch: search_indent=4\nstaged repair: /heal search_indent=4"
     )
 
 
@@ -294,9 +292,7 @@ def test_run_replace_block_infers_and_retains_uniform_leading_indent(tmp_path, m
     monkeypatch.chdir(tmp_path)
     test_file = Path("test.py")
     test_file.write_text(
-        "class Example:\n"
-        "    def old(self):\n"
-        "        return 1\n",
+        "class Example:\n    def old(self):\n        return 1\n",
         encoding="utf-8",
     )
 
@@ -310,10 +306,7 @@ def test_run_replace_block_infers_and_retains_uniform_leading_indent(tmp_path, m
 
     assert out["ok"] is True
     assert test_file.read_text(encoding="utf-8") == (
-        "class Example:\n"
-        "    def new(self):\n"
-        "        if ready:\n"
-        "            return 2\n"
+        "class Example:\n    def new(self):\n        if ready:\n            return 2\n"
     )
 
 
@@ -323,12 +316,7 @@ def test_run_replace_block_inferred_matches_keep_per_match_indent_and_count_safe
 ):
     monkeypatch.chdir(tmp_path)
     test_file = Path("test.py")
-    original = (
-        "    target:\n"
-        "        value\n"
-        "        target:\n"
-        "            value\n"
-    )
+    original = "    target:\n        value\n        target:\n            value\n"
     test_file.write_text(original, encoding="utf-8")
     args = {
         "path": "test.py",
@@ -344,10 +332,7 @@ def test_run_replace_block_inferred_matches_keep_per_match_indent_and_count_safe
 
     assert out["replacements"] == 2
     assert test_file.read_text(encoding="utf-8") == (
-        "    replacement:\n"
-        "        changed\n"
-        "        replacement:\n"
-        "            changed\n"
+        "    replacement:\n        changed\n        replacement:\n            changed\n"
     )
 
 
@@ -388,10 +373,7 @@ def test_run_replace_block_explicit_indent_controls_override_inference(tmp_path,
     )
 
     assert out["ok"] is True
-    assert test_file.read_text(encoding="utf-8") == (
-        "  replacement:\n"
-        "      changed\n"
-    )
+    assert test_file.read_text(encoding="utf-8") == ("  replacement:\n      changed\n")
 
 
 def test_run_replace_block_inference_rejects_relative_indent_drift(tmp_path, monkeypatch):
@@ -446,9 +428,7 @@ def test_run_replace_block_infers_mixed_horizontal_prefix_and_tolerates_blank_li
     )
 
     assert out["ok"] is True
-    assert test_file.read_text(encoding="utf-8") == (
-        " \treplacement\n\n \tcontinued\n"
-    )
+    assert test_file.read_text(encoding="utf-8") == (" \treplacement\n\n \tcontinued\n")
 
 
 def test_run_replace_block_strict_mode_does_not_infer_indent(tmp_path, monkeypatch):
@@ -547,31 +527,57 @@ def test_run_replace_range_validation_errors(tmp_path, monkeypatch):
 
     # start_line must be a positive int
     with pytest.raises(RuntimeError, match="start_line must be a positive int"):
-        run_replace_range({"path": "test.txt", "start_line": 0, "end_line": 1, "replacement_block": "x"})
+        run_replace_range(
+            {"path": "test.txt", "start_line": 0, "end_line": 1, "replacement_block": "x"}
+        )
 
     with pytest.raises(RuntimeError, match="start_line must be a positive int"):
-        run_replace_range({"path": "test.txt", "start_line": "bad", "end_line": 1, "replacement_block": "x"})
+        run_replace_range(
+            {"path": "test.txt", "start_line": "bad", "end_line": 1, "replacement_block": "x"}
+        )
 
     # end_line must be >= start_line
     with pytest.raises(RuntimeError, match="end_line must be >= start_line"):
-        run_replace_range({"path": "test.txt", "start_line": 2, "end_line": 1, "replacement_block": "x"})
+        run_replace_range(
+            {"path": "test.txt", "start_line": 2, "end_line": 1, "replacement_block": "x"}
+        )
 
     # replacement_block must be a string
     with pytest.raises(RuntimeError, match="replacement_block must be a string"):
-        run_replace_range({"path": "test.txt", "start_line": 1, "end_line": 1, "replacement_block": 123})
+        run_replace_range(
+            {"path": "test.txt", "start_line": 1, "end_line": 1, "replacement_block": 123}
+        )
 
     # context_start must be a string
     with pytest.raises(RuntimeError, match="context_start must be a string"):
-        run_replace_range({"path": "test.txt", "start_line": 1, "end_line": 1, "replacement_block": "x", "context_start": 123})
+        run_replace_range(
+            {
+                "path": "test.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "replacement_block": "x",
+                "context_start": 123,
+            }
+        )
 
     # context_end must be a string
     with pytest.raises(RuntimeError, match="context_end must be a string"):
-        run_replace_range({"path": "test.txt", "start_line": 1, "end_line": 1, "replacement_block": "x", "context_end": 123})
+        run_replace_range(
+            {
+                "path": "test.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "replacement_block": "x",
+                "context_end": 123,
+            }
+        )
 
     # end_line beyond file length
     (tmp_path / "test.txt").write_text("a\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="end_line.*is beyond file length"):
-        run_replace_range({"path": "test.txt", "start_line": 1, "end_line": 5, "replacement_block": "x"})
+        run_replace_range(
+            {"path": "test.txt", "start_line": 1, "end_line": 5, "replacement_block": "x"}
+        )
 
 
 def test_run_replace_block_validation_errors(tmp_path, monkeypatch):
@@ -594,14 +600,25 @@ def test_run_replace_block_validation_errors(tmp_path, monkeypatch):
 
     # expected_count must be a positive int
     with pytest.raises(RuntimeError, match="expected_count must be a positive int"):
-        run_replace_block({"path": "test.txt", "search_block": "a", "replacement_block": "x", "expected_count": 0})
+        run_replace_block(
+            {"path": "test.txt", "search_block": "a", "replacement_block": "x", "expected_count": 0}
+        )
 
     with pytest.raises(RuntimeError, match="expected_count must be a positive int"):
-        run_replace_block({"path": "test.txt", "search_block": "a", "replacement_block": "x", "expected_count": "bad"})
+        run_replace_block(
+            {
+                "path": "test.txt",
+                "search_block": "a",
+                "replacement_block": "x",
+                "expected_count": "bad",
+            }
+        )
 
     # match_mode must be one of strict, default, lax
     with pytest.raises(RuntimeError, match="match_mode must be one of"):
-        run_replace_block({"path": "test.txt", "search_block": "a", "replacement_block": "x", "match_mode": 123})
+        run_replace_block(
+            {"path": "test.txt", "search_block": "a", "replacement_block": "x", "match_mode": 123}
+        )
 
     # requires a file
     with pytest.raises(RuntimeError, match="requires a file"):
@@ -611,7 +628,9 @@ def test_run_replace_block_validation_errors(tmp_path, monkeypatch):
 def test_run_replace_range_requires_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(RuntimeError, match="requires a file"):
-        run_replace_range({"path": "missing.txt", "start_line": 1, "end_line": 1, "replacement_block": "x"})
+        run_replace_range(
+            {"path": "missing.txt", "start_line": 1, "end_line": 1, "replacement_block": "x"}
+        )
 
 
 def test_normalize_indent_validation(tmp_path, monkeypatch):

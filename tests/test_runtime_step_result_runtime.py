@@ -139,8 +139,15 @@ def test_runtime_persistence_repeatedly_seals_complete_oversized_steps(tmp_path)
         "000002-events.jsonl",
     ]
     hot_records = read_log(str(events_path))
-    assert [r.get("role") or r.get("kind") for r in hot_records] == ["user", "assistant", "rollover_carryover"]
-    assert [event["content"][:6] for event in read_logical_history(str(events_path))] == ["first-", "second"]
+    assert [r.get("role") or r.get("kind") for r in hot_records] == [
+        "user",
+        "assistant",
+        "rollover_carryover",
+    ]
+    assert [event["content"][:6] for event in read_logical_history(str(events_path))] == [
+        "first-",
+        "second",
+    ]
 
 
 def test_runtime_persistence_releases_active_guard_after_small_successful_successor(tmp_path):
@@ -154,16 +161,18 @@ def test_runtime_persistence_releases_active_guard_after_small_successful_succes
         events_path=events_path,
         session_path=session_path,
         config=config,
-        append_set=[{
-            "role": "assistant",
-            "content": "large-response-" + "x" * 1_100_000,
-            "_llm_call": {
-                "request_messages": [],
-                "requested_model": "test",
-                "response_content": "large response",
-                "usage": {"prompt_tokens": 50_000, "completion_tokens": 50_000},
-            },
-        }],
+        append_set=[
+            {
+                "role": "assistant",
+                "content": "large-response-" + "x" * 1_100_000,
+                "_llm_call": {
+                    "request_messages": [],
+                    "requested_model": "test",
+                    "response_content": "large response",
+                    "usage": {"prompt_tokens": 50_000, "completion_tokens": 50_000},
+                },
+            }
+        ],
     )
     assert not (events_path.parent / "segments").exists()
     assert events_path.stat().st_size > 1_000_000
@@ -278,9 +287,19 @@ def test_has_durable_mutation_classification():
     assert has_durable_mutation([{"origin_kind": "user_shell"}], [{"role": "control"}]) is True
 
     # Side effect keys with truthy values are durable
-    assert has_durable_mutation([{"policy_update": {"key": "shell.allowed"}}], [{"role": "control"}]) is True
-    assert has_durable_mutation([{"policy_updates": [{"key": "shell.allowed"}]}], [{"role": "control"}]) is True
-    assert has_durable_mutation([{"context_update": {"cwd": "/tmp"}}], [{"role": "control"}]) is True
+    assert (
+        has_durable_mutation([{"policy_update": {"key": "shell.allowed"}}], [{"role": "control"}])
+        is True
+    )
+    assert (
+        has_durable_mutation(
+            [{"policy_updates": [{"key": "shell.allowed"}]}], [{"role": "control"}]
+        )
+        is True
+    )
+    assert (
+        has_durable_mutation([{"context_update": {"cwd": "/tmp"}}], [{"role": "control"}]) is True
+    )
 
     # Empty or None values for side effect keys are not durable
     assert has_durable_mutation([{"policy_updates": []}], [{"role": "control"}]) is False
@@ -288,7 +307,10 @@ def test_has_durable_mutation_classification():
     assert has_durable_mutation([{"context_update": None}], [{"role": "control"}]) is False
 
     # Pure query projection is not durable
-    assert has_durable_mutation([{"role": "result", "content": "help text"}], [{"role": "control"}]) is False
+    assert (
+        has_durable_mutation([{"role": "result", "content": "help text"}], [{"role": "control"}])
+        is False
+    )
 
 
 def test_persist_step_outputs_injected_control_ephemeral_query_does_not_touch_storage(tmp_path):
@@ -296,7 +318,11 @@ def test_persist_step_outputs_injected_control_ephemeral_query_does_not_touch_st
     session_path = tmp_path / ".toas" / "session.md"
 
     deps = SimpleNamespace(
-        split_append_nodes=lambda _nodes: ([], [{"role": "control", "content": "/help"}], [{"role": "result", "content": "help text"}]),
+        split_append_nodes=lambda _nodes: (
+            [],
+            [{"role": "control", "content": "/help"}],
+            [{"role": "result", "content": "help text"}],
+        ),
         redact_secret_lines=lambda text: text,
         apply_newline_style=lambda text, _newline: text,
         persist_messages_and_llm_calls=lambda _path, _nodes: [],
@@ -402,7 +428,12 @@ def test_rollover_carries_active_policy_and_lcp_and_dedups_logical_history(tmp_p
             {
                 "role": "result",
                 "content": "selected model target: qwen4",
-                "policy_update": {"key": "llm.target", "scope": "session", "action": "set", "value": "qwen4"},
+                "policy_update": {
+                    "key": "llm.target",
+                    "scope": "session",
+                    "action": "set",
+                    "value": "qwen4",
+                },
             },
         ],
     )
@@ -440,5 +471,3 @@ def test_rollover_carries_active_policy_and_lcp_and_dedups_logical_history(tmp_p
     from toas.graph_rotation_edges import branch_carryover_records
 
     assert branch_carryover_records([], head_id="missing") == []
-
-

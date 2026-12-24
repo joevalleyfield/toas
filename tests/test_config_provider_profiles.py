@@ -75,7 +75,10 @@ def test_unknown_provider_profile_raises_clear_error(tmp_path):
         '[[llm.endpoints]]\nid = "bad"\nbase_url = "https://bad.example/v1"\nprofile = "no-such-provider"\n',
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match=r"llm\.endpoints\.bad\.profile: unknown provider profile 'no-such-provider'"):
+    with pytest.raises(
+        ValueError,
+        match=r"llm\.endpoints\.bad\.profile: unknown provider profile 'no-such-provider'",
+    ):
         config_from_file(cfg_path)
 
 
@@ -178,7 +181,13 @@ def test_multilayer_profile_preservation_and_replacement(tmp_path):
     # Switching profile in a higher-precedence layer replaces the old profile's carrier.
     switched = apply_overrides(
         cfg,
-        {"llm": {"endpoints": [{"id": "gw", "base_url": "https://api.fireworks.ai/v1", "profile": "fireworks"}]}},
+        {
+            "llm": {
+                "endpoints": [
+                    {"id": "gw", "base_url": "https://api.fireworks.ai/v1", "profile": "fireworks"}
+                ]
+            }
+        },
     )
     assert switched.llm.continuation.carriers == {"gw": ("header:x-session-affinity",)}
     assert switched.llm.wire.endpoint_profiles == {"gw": "fireworks"}
@@ -226,7 +235,10 @@ def test_build_config_sources_attributes_profile_vs_explicit_overrides():
         "asset:provider_profiles.toml:openrouter, asset:provider_profiles.toml:xai"
     )
     assert sources["llm.endpoints.local.provider"] == "asset:provider_profiles.toml:llama-cpp"
-    assert sources["llm.endpoints.local.generation.cache_prompt"] == "asset:provider_profiles.toml:llama-cpp"
+    assert (
+        sources["llm.endpoints.local.generation.cache_prompt"]
+        == "asset:provider_profiles.toml:llama-cpp"
+    )
     assert sources["llm.endpoints.override-ep.provider"] == "/tmp/toas.toml"
     assert sources["llm.endpoints.override-ep.generation.cache_prompt"] == "/tmp/toas.toml"
 
@@ -267,12 +279,20 @@ def test_build_config_sources_explicit_carrier_override_precedence():
         file_nested={},
         session_overrides={
             "llm": {
-                "endpoints": [{"id": "or", "base_url": "https://openrouter.ai/api/v1", "profile": "openrouter"}],
+                "endpoints": [
+                    {
+                        "id": "or",
+                        "base_url": "https://openrouter.ai/api/v1",
+                        "profile": "openrouter",
+                    }
+                ],
                 "wire": {"continuation": {"carriers": {"or": ["body:prompt_cache_key"]}}},
             }
         },
         operator_config=cfg,
-        policy_sources={"llm.wire.continuation.carriers.x": {"scope": "session", "source_id": "m5"}},
+        policy_sources={
+            "llm.wire.continuation.carriers.x": {"scope": "session", "source_id": "m5"}
+        },
     )
     assert sources_session["llm.endpoints.or.profile"] == "session_override"
     assert sources_session["llm.wire.continuation.carriers.or"] == "session_override"
@@ -287,7 +307,9 @@ def test_build_config_sources_explicit_carrier_override_precedence():
     assert sources_missing_raw["llm.endpoints.or.profile"] == "config_file"
 
 
-def test_config_show_sources_renders_provider_profile_attribution_end_to_end(tmp_path, monkeypatch, capsys):
+def test_config_show_sources_renders_provider_profile_attribution_end_to_end(
+    tmp_path, monkeypatch, capsys
+):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -321,7 +343,10 @@ profile = "llama-cpp"
     rendered = capsys.readouterr().out
     resolved_cfg = cfg_path.resolve()
     assert f"llm.endpoints.or.profile = openrouter    [source={resolved_cfg}]" in rendered
-    assert "llm.endpoints.or.provider = openai    [source=asset:provider_profiles.toml:openrouter]" in rendered
+    assert (
+        "llm.endpoints.or.provider = openai    [source=asset:provider_profiles.toml:openrouter]"
+        in rendered
+    )
     assert (
         "llm.wire.continuation.carriers = {'or': ('header:x-session-id',)}    "
         "[source=asset:provider_profiles.toml:openrouter]"
@@ -330,7 +355,10 @@ profile = "llama-cpp"
         "llm.wire.continuation.carriers.or = ('header:x-session-id',)    "
         "[source=asset:provider_profiles.toml:openrouter]"
     ) in rendered
-    assert "llm.endpoints.local.provider = openai    [source=asset:provider_profiles.toml:llama-cpp]" in rendered
+    assert (
+        "llm.endpoints.local.provider = openai    [source=asset:provider_profiles.toml:llama-cpp]"
+        in rendered
+    )
     assert (
         "llm.endpoints.local.generation.cache_prompt = True    "
         "[source=asset:provider_profiles.toml:llama-cpp]"
@@ -387,7 +415,13 @@ base_url = "https://plain.example/v1"
     # Switching away from opencode-go drops its stale profile user_agent cleanly.
     switched = apply_overrides(
         cfg,
-        {"llm": {"endpoints": [{"id": "go", "base_url": "https://api.fireworks.ai/v1", "profile": "fireworks"}]}},
+        {
+            "llm": {
+                "endpoints": [
+                    {"id": "go", "base_url": "https://api.fireworks.ai/v1", "profile": "fireworks"}
+                ]
+            }
+        },
     )
     assert "go" not in switched.llm.wire.user_agents
     assert switched.llm.resolve_user_agent("go") == "global-agent/1.0"
@@ -401,8 +435,14 @@ base_url = "https://plain.example/v1"
     rendered = capsys.readouterr().out
     resolved_cfg = cfg_path.resolve()
     assert f"llm.wire.user_agent = global-agent/1.0    [source={resolved_cfg}]" in rendered
-    assert "llm.wire.user_agents.go = toas/0.1.0    [source=asset:provider_profiles.toml:opencode-go]" in rendered
-    assert f"llm.wire.user_agents.go-inline = custom-harness/2.0    [source={resolved_cfg}]" in rendered
+    assert (
+        "llm.wire.user_agents.go = toas/0.1.0    [source=asset:provider_profiles.toml:opencode-go]"
+        in rendered
+    )
+    assert (
+        f"llm.wire.user_agents.go-inline = custom-harness/2.0    [source={resolved_cfg}]"
+        in rendered
+    )
     assert f"llm.wire.user_agents.go-suppressed =     [source={resolved_cfg}]" in rendered
     assert "llm.wire.user_agents = " in rendered
     assert "[source=asset:provider_profiles.toml:opencode-go]" in rendered

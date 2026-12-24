@@ -84,7 +84,10 @@ def test_run_python_script_uses_explicit_runtime_and_records_source(tmp_path: Pa
 
 
 def test_run_python_script_reports_missing_explicit_runtime(tmp_path: Path):
-    with pytest.raises(RuntimeError, match=re.escape("tool python_script runtime not found: definitely-not-a-python-runtime")):
+    with pytest.raises(
+        RuntimeError,
+        match=re.escape("tool python_script runtime not found: definitely-not-a-python-runtime"),
+    ):
         run_python_script(
             {"script": "print(1)", "runtime": ["definitely-not-a-python-runtime"]},
             workspace_path_fn=_workspace(tmp_path),
@@ -95,13 +98,31 @@ def test_run_python_script_reports_missing_explicit_runtime(tmp_path: Path):
     ("args", "message"),
     [
         ({}, "invalid arguments for tool python_script: script or path is required"),
-        ({"script": "x", "path": "a.py"}, "invalid arguments for tool python_script: specify either script or path, not both"),
-        ({"script": 1}, "invalid arguments for tool python_script: script must be a non-empty string"),
+        (
+            {"script": "x", "path": "a.py"},
+            "invalid arguments for tool python_script: specify either script or path, not both",
+        ),
+        (
+            {"script": 1},
+            "invalid arguments for tool python_script: script must be a non-empty string",
+        ),
         ({"path": ""}, "invalid arguments for tool python_script: path must be a non-empty string"),
-        ({"script": "x", "cwd": 1}, "invalid arguments for tool python_script: cwd must be a string"),
-        ({"script": "x", "timeout_s": 0}, "invalid arguments for tool python_script: timeout_s must be a positive int"),
-        ({"script": "x", "runtime": []}, "invalid arguments for tool python_script: runtime must be a non-empty list[str]"),
-        ({"script": "x", "input": 123}, "invalid arguments for tool python_script: input must be a string"),
+        (
+            {"script": "x", "cwd": 1},
+            "invalid arguments for tool python_script: cwd must be a string",
+        ),
+        (
+            {"script": "x", "timeout_s": 0},
+            "invalid arguments for tool python_script: timeout_s must be a positive int",
+        ),
+        (
+            {"script": "x", "runtime": []},
+            "invalid arguments for tool python_script: runtime must be a non-empty list[str]",
+        ),
+        (
+            {"script": "x", "input": 123},
+            "invalid arguments for tool python_script: input must be a string",
+        ),
     ],
 )
 def test_validate_python_script_rejects_invalid_argument_shapes(tmp_path: Path, args, message):
@@ -123,12 +144,17 @@ def test_validate_python_script_rejects_workspace_and_path_errors(tmp_path: Path
             {"script": "print(1)", "cwd": "missing"},
             workspace_path_fn=_workspace(tmp_path),
         )
-    with pytest.raises(RuntimeError, match="tool python_script requires path to be an existing file: missing.py"):
+    with pytest.raises(
+        RuntimeError, match="tool python_script requires path to be an existing file: missing.py"
+    ):
         validate_python_script_args(
             {"path": "missing.py"},
             workspace_path_fn=_workspace(tmp_path),
         )
-    with pytest.raises(RuntimeError, match="invalid arguments for tool python_script: script must be a non-empty string"):
+    with pytest.raises(
+        RuntimeError,
+        match="invalid arguments for tool python_script: script must be a non-empty string",
+    ):
         validate_python_script_args(
             {"path": "empty.py"},
             workspace_path_fn=_workspace(tmp_path),
@@ -141,7 +167,9 @@ def test_validate_python_script_rejects_workspace_and_path_errors(tmp_path: Path
 
     with pytest.raises(RuntimeError, match="tool python_script disallows path outside workspace"):
         validate_python_script_args({"path": "script.py"}, workspace_path_fn=reject_non_cwd)
-    with pytest.raises(RuntimeError, match="tool python_script disallows scratch path outside workspace"):
+    with pytest.raises(
+        RuntimeError, match="tool python_script disallows scratch path outside workspace"
+    ):
         validate_python_script_args({"script": "x"}, workspace_path_fn=reject_non_cwd)
 
 

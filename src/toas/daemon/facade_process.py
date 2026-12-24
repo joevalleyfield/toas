@@ -44,4 +44,8 @@ def is_pid_running(pid: int) -> bool:
 
 def endpoint_state() -> dict:
     endpoint = default_endpoint()
-    return {"path": endpoint, "exists": endpoint_exists(endpoint), "label": endpoint_label(endpoint)}
+    return {
+        "path": endpoint,
+        "exists": endpoint_exists(endpoint),
+        "label": endpoint_label(endpoint),
+    }

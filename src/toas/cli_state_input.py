@@ -102,7 +102,9 @@ def _prepare_input_runtime(
     step_working: list[dict],
 ) -> _InputRuntimePlan:
     ordinary_transcript = render_transcript(
-        step_working, spaced=True, title=extract_transcript_title(files.normalized_transcript),
+        step_working,
+        spaced=True,
+        title=extract_transcript_title(files.normalized_transcript),
     )
     events = read_log(str(files.events_path))
     runtime_ctx = build_runtime_context(
@@ -114,13 +116,17 @@ def _prepare_input_runtime(
     runtime_ctx["events"] = events
     state_lineage = runtime_ctx.get("lineage") or []
     state_head_id = state_lineage[-1].get("id") if state_lineage else None
-    state_lineage_ids = {eid for event in state_lineage if isinstance((eid := event.get("id")), str)}
-    operator_config, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
-        deps=deps,
-        events_path=files.events_path,
-        events=events,
-        head_id=state_head_id,
-        lineage_ids=state_lineage_ids,
+    state_lineage_ids = {
+        eid for event in state_lineage if isinstance((eid := event.get("id")), str)
+    }
+    operator_config, config_sources, generation_runner, stream_state = (
+        resolve_runtime_generation_context(
+            deps=deps,
+            events_path=files.events_path,
+            events=events,
+            head_id=state_head_id,
+            lineage_ids=state_lineage_ids,
+        )
     )
     runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
     if isinstance(stream_state, dict):
@@ -128,7 +134,13 @@ def _prepare_input_runtime(
         stream_state.setdefault("emitted", False)
         stream_state.setdefault("ends_with_newline", True)
     return _InputRuntimePlan(
-        ordinary_transcript, events, runtime_ctx, operator_config, config_sources, generation_runner, stream_state,
+        ordinary_transcript,
+        events,
+        runtime_ctx,
+        operator_config,
+        config_sources,
+        generation_runner,
+        stream_state,
     )
 
 
@@ -152,7 +164,10 @@ def _run_callable_state_input(
     ]
     plan = _prepare_input_runtime(deps, files, step_working)
     if not _frontier_has_callable_intent(
-        step_mod=step_mod, frontier=resolved_inputs[-1], working=step_working, config=plan.operator_config,
+        step_mod=step_mod,
+        frontier=resolved_inputs[-1],
+        working=step_working,
+        config=plan.operator_config,
     ):
         return [], plan.events, False
 
@@ -164,13 +179,18 @@ def _run_callable_state_input(
         generation_fn=getattr(plan.generation_runner, "generate", None),
     )
     with collect_result_spill_telemetry():
-        append_set, stdout_set = deps.step_fn(plan.ordinary_transcript, plan.runtime_ctx["log"], **step_kwargs)
+        append_set, stdout_set = deps.step_fn(
+            plan.ordinary_transcript, plan.runtime_ctx["log"], **step_kwargs
+        )
     if append_set or stdout_set:
         persist_step_outputs(
             StepPersistRequest(
                 deps=deps,
                 files=StateSessionFiles(
-                    files.events_path, files.session_path, plan.ordinary_transcript, files.session_newline,
+                    files.events_path,
+                    files.session_path,
+                    plan.ordinary_transcript,
+                    files.session_newline,
                 ),
                 outputs=StepOutputs(append_set, stdout_set, plan.stream_state, callbacks),
                 operator_config=plan.operator_config,
@@ -192,13 +212,19 @@ def resolve_state_input_turns(
     callbacks: StreamCallbacks | None = None,
 ) -> tuple[str, list[dict], list[dict], bool]:
     """Resolve appended USER/CONTROL turns through the ordinary step runtime."""
-    p_turns, s_turn, resolved_inputs = _reconcile_input_turns(files, prefix_turns, state_turn, input_turns)
+    p_turns, s_turn, resolved_inputs = _reconcile_input_turns(
+        files, prefix_turns, state_turn, input_turns
+    )
     if not resolved_inputs:
         return files.normalized_transcript, resolved_inputs, read_log(str(files.events_path)), False
 
     prefix_and_state = [*p_turns, s_turn] if s_turn and "role" in s_turn else list(p_turns)
     result_nodes, events, resolved = _run_callable_state_input(
-        deps, files, prefix_and_state, resolved_inputs, callbacks=callbacks or StreamCallbacks(),
+        deps,
+        files,
+        prefix_and_state,
+        resolved_inputs,
+        callbacks=callbacks or StreamCallbacks(),
     )
     if not resolved:
         return files.normalized_transcript, resolved_inputs, events, False
@@ -214,23 +240,29 @@ def resolve_state_input_turns(
     return normalized_transcript, resolved_inputs, read_log(str(files.events_path)), True
 
 
-def approve_pending_shell_commands(req: PendingShellApprovalRequest) -> tuple[list[dict], list[dict], tuple[str, ...]]:
+def approve_pending_shell_commands(
+    req: PendingShellApprovalRequest,
+) -> tuple[list[dict], list[dict], tuple[str, ...]]:
     """Materialize /approve turn and attach session shell grants to that turn."""
     requested = req.pending_cmds_fn(req.pending_tools)
     allowed = set(req.resolve_allowed_fn(req.state_lineage, req.operator_config, req.events))
     missing = tuple(
-        cmd for cmd in requested
-        if cmd not in allowed and (cmd.startswith("glob:") or not shell_command_allowed(cmd, allowed))
+        cmd
+        for cmd in requested
+        if cmd not in allowed
+        and (cmd.startswith("glob:") or not shell_command_allowed(cmd, allowed))
     )
     if not missing:
         return req.events, req.state_lineage, missing
     materialized = write_message_events(
         str(req.events_path),
-        [{
-            "role": req.approve_turn.get("role", "control"),
-            "content": str(req.approve_turn.get("content", "/approve")),
-            "parent": req.current_state_message_id,
-        }],
+        [
+            {
+                "role": req.approve_turn.get("role", "control"),
+                "content": str(req.approve_turn.get("content", "/approve")),
+                "parent": req.current_state_message_id,
+            }
+        ],
     )
     approve_node = materialized[-1]
     write_policy_override_record(
@@ -260,7 +292,11 @@ def close_state_episode_handoff(
         preview=req.preview.active,
     )
     rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
-    prefix = "" if not req.files.normalized_transcript or req.files.normalized_transcript.endswith("\n\n") else "\n"
+    prefix = (
+        ""
+        if not req.files.normalized_transcript or req.files.normalized_transcript.endswith("\n\n")
+        else "\n"
+    )
     output_chunk = prefix + rendered_handoff
     if req.callbacks.on_projection_delta is not None:
         req.callbacks.on_projection_delta(output_chunk)

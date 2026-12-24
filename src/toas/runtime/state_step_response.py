@@ -11,7 +11,9 @@ from typing import Any
 class StateProposalDecodeError(json.JSONDecodeError):
     """JSONDecodeError surfacing the inner proposal syntax error without bogus l1 c1 offsets."""
 
-    def __init__(self, msg: str, doc: str = "", pos: int = 0, *, show_location: bool = True) -> None:
+    def __init__(
+        self, msg: str, doc: str = "", pos: int = 0, *, show_location: bool = True
+    ) -> None:
         super().__init__(msg, doc, pos)
         if not show_location:
             self.args = (msg,)
@@ -118,7 +120,11 @@ def _is_proposal_dict(parsed: Any) -> bool:
 
 def _try_direct_json(candidate: str, tracker: _DecodeErrorTracker) -> tuple[bool, Any]:
     lines = candidate.splitlines()
-    if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
+    if (
+        len(lines) >= 3
+        and lines[0].strip().lower() in {"```", "```json"}
+        and lines[-1].strip() == "```"
+    ):
         inner_raw = "\n".join(lines[1:-1])
         try:
             return True, json.loads(inner_raw.strip())

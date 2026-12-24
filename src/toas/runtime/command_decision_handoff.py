@@ -1,4 +1,5 @@
 """Adopt an offline pause and its reply into the working transcript."""
+
 from __future__ import annotations
 
 import os
@@ -32,8 +33,10 @@ def _append(path: Path, before: str, addition: str) -> None:
     if read_text_preserve_newlines(path) != before:
         raise ValueError("transcript changed before adoption; inspect it before continuing")
     newline = detect_newline_style(before)
-    separator = "" if not before or before.endswith(newline * 2) else (
-        newline if before.endswith(newline) else newline * 2
+    separator = (
+        ""
+        if not before or before.endswith(newline * 2)
+        else (newline if before.endswith(newline) else newline * 2)
     )
     with path.open("a", encoding="utf-8", newline="") as transcript:
         transcript.write(separator + apply_newline_style(addition, newline))
@@ -46,7 +49,9 @@ def start_command_decision(*, session: Path, max_turns: int) -> StepOutcome:
         before = read_text_preserve_newlines(session)
         turns = parse_transcript(before)
         if turns and _pause_marker_from_turn(turns[-1]):
-            raise ValueError("transcript is awaiting a command decision; publish or adopt its reply")
+            raise ValueError(
+                "transcript is awaiting a command decision; publish or adopt its reply"
+            )
         outcome = step_bounded(
             options=StepRunOptions(
                 target=StepTargetOptions(session_path=str(session), session_text=before),
@@ -60,7 +65,9 @@ def start_command_decision(*, session: Path, max_turns: int) -> StepOutcome:
         if outcome.rendered_text:
             addition = outcome.rendered_text
             if outcome.command_decision_id is not None:
-                addition = addition.rstrip() + "\n\n" + _pause_marker(outcome.command_decision_id) + "\n"
+                addition = (
+                    addition.rstrip() + "\n\n" + _pause_marker(outcome.command_decision_id) + "\n"
+                )
             _append(session, before, addition)
         return outcome
 
@@ -73,19 +80,22 @@ def _pause_marker_from_turn(turn: dict) -> str:
 
 
 def _at_pause(turns: list[dict], decision_id: str) -> bool:
-    return (
-        bool(turns)
-        and _pause_marker_from_turn(turns[-1]) == _pause_marker(decision_id)
-    )
+    return bool(turns) and _pause_marker_from_turn(turns[-1]) == _pause_marker(decision_id)
 
 
 def publish_transcript_decision(
-    *, session: Path, events: Path, decision_id: str, transport: DecisionTransport,
+    *,
+    session: Path,
+    events: Path,
+    decision_id: str,
+    transport: DecisionTransport,
 ) -> DecisionMessage:
     """Publish only after the working transcript contains the current pause."""
     if not _at_pause(parse_transcript(read_text_preserve_newlines(session)), decision_id):
         raise ValueError(f"transcript is not awaiting command decision {decision_id}")
-    return publish_command_decision(events_path=events, decision_id=decision_id, transport=transport)
+    return publish_command_decision(
+        events_path=events, decision_id=decision_id, transport=transport
+    )
 
 
 def _decision_reply_bodies(decision_id: str) -> dict[str, str]:
@@ -96,7 +106,10 @@ def _decision_reply_bodies(decision_id: str) -> dict[str, str]:
 
 
 def adopt_decision_reply(
-    *, session: Path, decision_id: str, transport: DecisionTransport,
+    *,
+    session: Path,
+    decision_id: str,
+    transport: DecisionTransport,
 ) -> Literal["pending", "adopted", "already adopted"]:
     """Append the selected allow or deny reply as ordinary user text without launching an operation."""
     session = session.resolve()
@@ -114,8 +127,12 @@ def adopt_decision_reply(
             return "pending"
         body = bodies.get(choice)
         if body is None:
-            raise ValueError(f"cannot adopt {choice!r} for {decision_id}; take over in the transcript")
-        _append(session, before, render_transcript([{"role": "user", "content": body}], spaced=True))
+            raise ValueError(
+                f"cannot adopt {choice!r} for {decision_id}; take over in the transcript"
+            )
+        _append(
+            session, before, render_transcript([{"role": "user", "content": body}], spaced=True)
+        )
     return "adopted"
 
 
@@ -152,10 +169,13 @@ def _one_shot_grant_policy(*, decision_id: str, payload: dict) -> ExecutableGran
 
     def _authorize(request: ExecutionRequest) -> bool:
         if os.path.normcase(str(request.cwd.resolve())) != expected_cwd:
-            raise RuntimeError(f"command decision {decision_id} working directory changed since denial")
+            raise RuntimeError(
+                f"command decision {decision_id} working directory changed since denial"
+            )
         if (
             request.resolved_executable is None
-            or os.path.normcase(str(Path(request.resolved_executable).resolve())) != expected_executable
+            or os.path.normcase(str(Path(request.resolved_executable).resolve()))
+            != expected_executable
         ):
             raise RuntimeError(f"command decision {decision_id} executable changed since denial")
         return request.tool_name == "exec" and request.argv == expected_argv
@@ -184,11 +204,15 @@ def handle_decision_command(
         workspace_roots=context.workspace_roots,
         env_modifiers=step_mod.resolve_effective_env_modifiers(context.working),
         shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
-            context.working, context.config, context.events,
+            context.working,
+            context.config,
+            context.events,
         ),
         executable_grant_policy=one_shot_policy,
         assistant_timeout_s=context.config.shell.assistant_timeout_s,
-        assistant_timeout_source=(context.config_sources or {}).get("shell.assistant_timeout_s", "default"),
+        assistant_timeout_source=(context.config_sources or {}).get(
+            "shell.assistant_timeout_s", "default"
+        ),
     )
 
 
@@ -220,7 +244,9 @@ def wait_for_decision_reply(
         raise ValueError("timeout must be a finite positive number")
     deadline = monotonic() + timeout if timeout is not None else None
     while True:
-        outcome = adopt_decision_reply(session=session, decision_id=decision_id, transport=transport)
+        outcome = adopt_decision_reply(
+            session=session, decision_id=decision_id, transport=transport
+        )
         if outcome != "pending":
             return outcome
         if deadline is None:

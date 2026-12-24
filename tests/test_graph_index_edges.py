@@ -69,7 +69,7 @@ def test_append_and_seek_index_records_roundtrip(tmp_path):
 def test_rebuild_index_ignores_non_message_rows(tmp_path):
     events = tmp_path / "events.jsonl"
     events.write_text(
-        '\n'.join(
+        "\n".join(
             [
                 '{"kind":"anchor","payload":{"offset":3,"node_id":"n1"}}',
                 '{"id":"n1","role":"user","content":"hi"}',

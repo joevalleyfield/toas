@@ -1,4 +1,5 @@
 """Operator commands for model and endpoint configuration and inspection."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -65,10 +66,14 @@ def handle_endpoint_command(args: list[str], context: OperatorCommandContext, st
     if available and selected not in available:
         options = "\n".join(f"/endpoint {name}" for name in available)
         unavailable_block = f"\n\nchosen endpoint unavailable in current capability space\nchoose one of:\n{options}"
-    return render_template("models", "endpoint_intent", selected=selected, unavailable_block=unavailable_block)
+    return render_template(
+        "models", "endpoint_intent", selected=selected, unavailable_block=unavailable_block
+    )
 
 
-def handle_endpoints_command(args: list[str], context: OperatorCommandContext, step_mod: Any) -> Any:
+def handle_endpoints_command(
+    args: list[str], context: OperatorCommandContext, step_mod: Any
+) -> Any:
     """Handle /endpoints command."""
     if args:
         raise ValueError("usage: /endpoints")
@@ -85,7 +90,8 @@ def handle_endpoints_command(args: list[str], context: OperatorCommandContext, s
         unseen = [
             observation.id
             for observation in endpoint.model_observations
-            if endpoint.models_last_refreshed_at and observation.last_seen != endpoint.models_last_refreshed_at
+            if endpoint.models_last_refreshed_at
+            and observation.last_seen != endpoint.models_last_refreshed_at
         ]
         unseen_text = ", ".join(unseen) if unseen else "(none)"
         lines.append(
@@ -103,39 +109,66 @@ def handle_model_command(args: list[str], context: OperatorCommandContext, step_
     handlers = {"targets": _handle_model_targets, "select": _handle_model_select}
     if args[0] in handlers:
         return handlers[args[0]](args[1:], step_mod=step_mod, context=context)
-    raise ValueError("usage: /model | /model targets | /model select <target> | /model select ENDPOINT MODEL")
+    raise ValueError(
+        "usage: /model | /model targets | /model select <target> | /model select ENDPOINT MODEL"
+    )
 
 
 def _handle_model_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     from .model_targets import resolve_branch_model_selection, resolve_model_target
 
-    config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    config, active_id = resolve_branch_model_selection(
+        working=context.working, events=context.events, config=context.config
+    )
     active = resolve_model_target(config, active_id) if active_id else None
     if active is None:
-        return render_template("models", "model_fallback_overview", fallback=context.config.llm.model.strip() or "(none)")
-    return render_template("models", "model_overview", active_id=active.id, endpoint=active.endpoint or "(default)", model=active.model or "(inferred)")
+        return render_template(
+            "models",
+            "model_fallback_overview",
+            fallback=context.config.llm.model.strip() or "(none)",
+        )
+    return render_template(
+        "models",
+        "model_overview",
+        active_id=active.id,
+        endpoint=active.endpoint or "(default)",
+        model=active.model or "(inferred)",
+    )
 
 
-def _handle_model_targets(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> str:
+def _handle_model_targets(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> str:
     if args:
         raise ValueError("usage: /model targets")
     from .model_targets import resolve_branch_model_selection, resolve_target_invocation
 
-    config, active = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    config, active = resolve_branch_model_selection(
+        working=context.working, events=context.events, config=context.config
+    )
     if not config.llm.targets:
         return "no configured model targets"
     lines = []
     for target in config.llm.targets:
         resolved = resolve_target_invocation(config, target, step_mod.Settings.from_env())
         endpoint = target.endpoint or "(default)"
-        model = target.model or (resolved.settings.llm_model if resolved is not None else "(unresolved)")
+        model = target.model or (
+            resolved.settings.llm_model if resolved is not None else "(unresolved)"
+        )
         status = "ready" if resolved is not None else "unresolved endpoint"
         marker = " *" if target.id == active else ""
         lines.append(f"- {target.id}{marker}: endpoint={endpoint}, model={model}, status={status}")
-    return render_template("models", "model_targets_list", targets_block="\n".join(lines), active_target=active or "(none)")
+    return render_template(
+        "models",
+        "model_targets_list",
+        targets_block="\n".join(lines),
+        active_target=active or "(none)",
+    )
 
 
-def _handle_model_select(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _handle_model_select(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) == 2:
         fields = discovered_model_selection(context.config, args[0], args[1])
         content = fields.pop("content")
@@ -153,11 +186,20 @@ def _handle_model_select(args: list[str], *, step_mod: Any, context: OperatorCom
         raise ValueError(f"model target endpoint is not configured: {target_id}")
     return (
         render_model_selection(target.id),
-        {"policy_update": {"key": "llm.target", "scope": "session", "action": "set", "value": target.id}},
+        {
+            "policy_update": {
+                "key": "llm.target",
+                "scope": "session",
+                "action": "set",
+                "value": target.id,
+            }
+        },
     )
 
 
-def _endpoint_runtime_settings(endpoint: Any, context: OperatorCommandContext, step_mod: Any) -> Any:
+def _endpoint_runtime_settings(
+    endpoint: Any, context: OperatorCommandContext, step_mod: Any
+) -> Any:
     from ..secrets import resolve_secret
     from .policy_edges import settings_for_runtime
 
@@ -190,37 +232,87 @@ def handle_models_command(args: list[str], context: OperatorCommandContext, step
         raise ValueError("usage: /models live|known|refresh ENDPOINT (configured endpoint name)")
     endpoint_id, details, raw = _parse_models_flags(args[1:])
     if raw and mode == "known":
-        raise ValueError("/models known does not support --raw; the known catalog has no stored response body")
+        raise ValueError(
+            "/models known does not support --raw; the known catalog has no stored response body"
+        )
     endpoint_id = _resolve_models_endpoint(endpoint_id, context)
-    endpoint = next((entry for entry in context.config.llm.endpoints if entry.id == endpoint_id), None)
+    endpoint = next(
+        (entry for entry in context.config.llm.endpoints if entry.id == endpoint_id), None
+    )
     if endpoint is None:
         raise ValueError(f"unknown endpoint: {endpoint_id}")
     if mode == "known":
         models = ", ".join(endpoint.models) if endpoint.models else "(none)"
-        unseen = ", ".join(
-            observation.id
-            for observation in endpoint.model_observations
-            if endpoint.models_last_refreshed_at and observation.last_seen != endpoint.models_last_refreshed_at
-        ) or "(none)"
-        details_block = "\n  details: normalized endpoint metadata is not available yet; use /models live ENDPOINT --raw" if details else ""
-        return render_template("models", "known_catalog", endpoint_id=endpoint.id, models=models, last_refresh=endpoint.models_last_refreshed_at or "(never)", unseen=unseen, details_block=details_block, selection_block="\n".join(selection_commands(endpoint)))
+        unseen = (
+            ", ".join(
+                observation.id
+                for observation in endpoint.model_observations
+                if endpoint.models_last_refreshed_at
+                and observation.last_seen != endpoint.models_last_refreshed_at
+            )
+            or "(none)"
+        )
+        details_block = (
+            "\n  details: normalized endpoint metadata is not available yet; use /models live ENDPOINT --raw"
+            if details
+            else ""
+        )
+        return render_template(
+            "models",
+            "known_catalog",
+            endpoint_id=endpoint.id,
+            models=models,
+            last_refresh=endpoint.models_last_refreshed_at or "(never)",
+            unseen=unseen,
+            details_block=details_block,
+            selection_block="\n".join(selection_commands(endpoint)),
+        )
 
     from ..llm_harness import fetch_models
     from .model_observations import observe_endpoint_models
 
     settings = _endpoint_runtime_settings(endpoint, context, step_mod)
     observation = observe_endpoint_models(settings, fetcher=fetch_models, include_raw=raw)
-    models_text = ", ".join(_display_model_id(m) for m in observation.get("models", ())) if observation.get("models") else "(none)"
-    status_details = f"  reported models: {models_text}" if observation["status"] == "ok" else f"  error: {observation['error']}"
-    details_block = "\n  details: normalized model metadata is not available yet; use --raw for the endpoint response" if details else ""
-    raw_block = f"\n  raw response:\n{observation.get('raw_response', observation.get('error', '(none)'))}" if raw else ""
-    return render_template("models", "live_observation", endpoint=observation["endpoint"] or "(default)", protocol=observation["protocol"] or "(unknown)", status=observation["status"], status_details=status_details, details_block=details_block, raw_block=raw_block)
+    models_text = (
+        ", ".join(_display_model_id(m) for m in observation.get("models", ()))
+        if observation.get("models")
+        else "(none)"
+    )
+    status_details = (
+        f"  reported models: {models_text}"
+        if observation["status"] == "ok"
+        else f"  error: {observation['error']}"
+    )
+    details_block = (
+        "\n  details: normalized model metadata is not available yet; use --raw for the endpoint response"
+        if details
+        else ""
+    )
+    raw_block = (
+        f"\n  raw response:\n{observation.get('raw_response', observation.get('error', '(none)'))}"
+        if raw
+        else ""
+    )
+    return render_template(
+        "models",
+        "live_observation",
+        endpoint=observation["endpoint"] or "(default)",
+        protocol=observation["protocol"] or "(unknown)",
+        status=observation["status"],
+        status_details=status_details,
+        details_block=details_block,
+        raw_block=raw_block,
+    )
 
 
-def _handle_models_refresh(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> Any:
+def _handle_models_refresh(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> Any:
     endpoint_id, details, raw = _parse_models_flags(args)
     endpoint_id = _resolve_models_endpoint(endpoint_id, context)
-    endpoint = next((entry for entry in context.config.llm.endpoints if entry.id == endpoint_id), None)
+    endpoint = next(
+        (entry for entry in context.config.llm.endpoints if entry.id == endpoint_id), None
+    )
     if endpoint is None:
         raise ValueError(f"unknown endpoint: {endpoint_id}")
 
@@ -235,7 +327,12 @@ def _handle_models_refresh(args: list[str], *, step_mod: Any, context: OperatorC
             f"error: {observation['error']}",
         ]
         if raw:
-            lines.extend(["raw response:", str(observation.get("raw_response", observation.get("error", "(none)")))])
+            lines.extend(
+                [
+                    "raw response:",
+                    str(observation.get("raw_response", observation.get("error", "(none)"))),
+                ]
+            )
         return "\n".join(lines)
 
     refreshed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -245,11 +342,16 @@ def _handle_models_refresh(args: list[str], *, step_mod: Any, context: OperatorC
         observed_at=refreshed_at,
     )
     updated_endpoint = replace(updated_endpoint, models_last_refreshed_at=refreshed_at)
-    endpoints = {endpoint_id: {
-        "models": list(updated_endpoint.models),
-        "models_last_refreshed_at": refreshed_at,
-        "model_observations": [{"id": item.id, "last_seen": item.last_seen} for item in updated_endpoint.model_observations],
-    }}
+    endpoints = {
+        endpoint_id: {
+            "models": list(updated_endpoint.models),
+            "models_last_refreshed_at": refreshed_at,
+            "model_observations": [
+                {"id": item.id, "last_seen": item.last_seen}
+                for item in updated_endpoint.model_observations
+            ],
+        }
+    }
     observed = observation.get("models", ())
     added = [model_id for model_id in observed if model_id not in endpoint.models]
     content = (
@@ -269,8 +371,32 @@ def _handle_models_refresh(args: list[str], *, step_mod: Any, context: OperatorC
 def get_models_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for model and endpoint operator commands."""
     return (
-        OperatorCommandDescriptor("endpoint", "Inspect or select available endpoint intent", "usage: /endpoint [id]", "models", handle_endpoint_command),
-        OperatorCommandDescriptor("endpoints", "List configured model endpoints and catalog status", "usage: /endpoints", "models", handle_endpoints_command),
-        OperatorCommandDescriptor("model", "Inspect or select active model target", "usage: /model | /model targets | /model select <target> | /model select ENDPOINT MODEL", "models", handle_model_command),
-        OperatorCommandDescriptor("models", "Query live endpoints or inspect durable model catalog", "usage: /models live|known|refresh ENDPOINT (configured endpoint name)", "models", handle_models_command),
+        OperatorCommandDescriptor(
+            "endpoint",
+            "Inspect or select available endpoint intent",
+            "usage: /endpoint [id]",
+            "models",
+            handle_endpoint_command,
+        ),
+        OperatorCommandDescriptor(
+            "endpoints",
+            "List configured model endpoints and catalog status",
+            "usage: /endpoints",
+            "models",
+            handle_endpoints_command,
+        ),
+        OperatorCommandDescriptor(
+            "model",
+            "Inspect or select active model target",
+            "usage: /model | /model targets | /model select <target> | /model select ENDPOINT MODEL",
+            "models",
+            handle_model_command,
+        ),
+        OperatorCommandDescriptor(
+            "models",
+            "Query live endpoints or inspect durable model catalog",
+            "usage: /models live|known|refresh ENDPOINT (configured endpoint name)",
+            "models",
+            handle_models_command,
+        ),
     )

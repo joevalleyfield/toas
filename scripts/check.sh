@@ -24,6 +24,7 @@ fi
 uv run python scripts/check_test_timing.py "$TIMING_REPORT"
 uv run pytest tests/acceptance -m acceptance --no-cov -q
 uv run ruff check src tests
+uv run ruff format --check src tests
 uv run mypy
 uv run python tasks/scripts/sync_workboard.py --check
 uv run python scripts/check_metrics.py

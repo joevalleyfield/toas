@@ -21,7 +21,9 @@ def test_rpc_request_or_exit_returns_response_on_success():
         seen["payload"] = payload
         return {"ok": True, "run_id": "r123"}
 
-    response = rpc_request_or_exit("step_async", {"workdir": "/tmp"}, error_prefix="failed", request=_request)
+    response = rpc_request_or_exit(
+        "step_async", {"workdir": "/tmp"}, error_prefix="failed", request=_request
+    )
 
     assert response == {"ok": True, "run_id": "r123"}
     assert seen == {"op": "step_async", "payload": {"workdir": "/tmp"}}
@@ -32,4 +34,6 @@ def test_rpc_request_or_exit_wraps_rpc_client_error():
         raise RpcClientError("socket closed")
 
     with pytest.raises(SystemExit, match="watch failed: socket closed"):
-        rpc_request_or_exit("watch", {"run_id": "r1"}, error_prefix="watch failed", request=_request)
+        rpc_request_or_exit(
+            "watch", {"run_id": "r1"}, error_prefix="watch failed", request=_request
+        )

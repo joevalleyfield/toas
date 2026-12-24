@@ -1,4 +1,5 @@
 """Wire conversion and response normalization helpers for OpenAI /v1/responses."""
+
 from __future__ import annotations
 
 import json
@@ -6,7 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-_IGNORED_EXTRA_BODY_KEYS = frozenset({"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"})
+_IGNORED_EXTRA_BODY_KEYS = frozenset(
+    {"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"}
+)
 _TOP_LEVEL_SDK_KEYS = (
     "tools",
     "tool_choice",
@@ -173,7 +176,12 @@ def extract_responses_function_call(raw_item: object) -> dict[str, Any]:
         "type": "function",
         "function": {"name": str(item.get("name") or ""), "arguments": args},
     }
-    if isinstance(raw_item_id, str) and raw_item_id and isinstance(raw_call_id, str) and raw_call_id:
+    if (
+        isinstance(raw_item_id, str)
+        and raw_item_id
+        and isinstance(raw_call_id, str)
+        and raw_call_id
+    ):
         call["item_id"] = raw_item_id
     if item.get("status") == "incomplete":
         call["_incomplete"] = True
@@ -185,9 +193,17 @@ def _extract_message_text(item: dict[str, Any]) -> str:
     for part in item.get("content") or ():
         part_dict = as_dict(part)
         part_type = part_dict.get("type")
-        if part_type in {"output_text", "text"} and isinstance(text := part_dict.get("text"), str) and text:
+        if (
+            part_type in {"output_text", "text"}
+            and isinstance(text := part_dict.get("text"), str)
+            and text
+        ):
             texts.append(text)
-        elif part_type == "refusal" and isinstance(refusal := part_dict.get("refusal"), str) and refusal:
+        elif (
+            part_type == "refusal"
+            and isinstance(refusal := part_dict.get("refusal"), str)
+            and refusal
+        ):
             texts.append(refusal)
     return "".join(texts)
 
@@ -199,7 +215,11 @@ def _raise_if_failed_response(response: object) -> None:
         return
     code = str(resp_err.get("code") or "")
     message = str(resp_err.get("message") or "OpenAI responses generation failed")
-    detail = f"OpenAI responses error ({code}): {message}" if code else f"OpenAI responses error: {message}"
+    detail = (
+        f"OpenAI responses error ({code}): {message}"
+        if code
+        else f"OpenAI responses error: {message}"
+    )
     raise ResponsesWireError(detail, transient=code in _TRANSIENT_ERROR_CODES)
 
 
@@ -241,7 +261,9 @@ def parse_responses_response(response: object) -> ResponsesOutcome:
     _sync_response_envelope(response, state)
     output = getattr(response, "output", None)
     if not isinstance(output, list):
-        raise ResponsesWireError("invalid responses API payload (missing output list)", transient=False)
+        raise ResponsesWireError(
+            "invalid responses API payload (missing output list)", transient=False
+        )
     for index, raw_item in enumerate(output):
         _apply_output_item(index, raw_item, state, allow_text=True, allow_reasoning_text=True)
     return finalize_responses_outcome(state)
@@ -283,12 +305,16 @@ class ResponsesStreamHooks:
     buffer_text_fn: Callable[[Any, str, Callable[[str], None] | None], bool] | None = None
 
 
-def _on_stream_envelope(event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_envelope(
+    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     _sync_response_envelope(getattr(event, "response", None), state)
     return False
 
 
-def _on_stream_item_added(event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_item_added(
+    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     item = as_dict(getattr(event, "item", None))
     if item.get("type") == "function_call":
         idx = getattr(event, "output_index", len(state.tool_calls))
@@ -296,14 +322,18 @@ def _on_stream_item_added(event: object, state: ResponsesStreamState, _hooks: Re
     return False
 
 
-def _on_stream_text_delta(event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_text_delta(
+    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
+) -> bool:
     delta = getattr(event, "delta", "")
     if isinstance(delta, str) and delta and hooks.buffer_text_fn is not None:
         return hooks.buffer_text_fn(state, delta, hooks.on_delta)
     return False
 
 
-def _on_stream_reasoning_delta(event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_reasoning_delta(
+    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
+) -> bool:
     delta = getattr(event, "delta", "")
     if isinstance(delta, str) and delta:
         state.reasoning_parts.append(delta)
@@ -312,18 +342,26 @@ def _on_stream_reasoning_delta(event: object, state: ResponsesStreamState, hooks
     return False
 
 
-def _on_stream_args_delta(event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_args_delta(
+    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     idx = getattr(event, "output_index", 0)
     delta = getattr(event, "delta", "")
     if isinstance(delta, str) and delta:
-        call = state.tool_calls.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        call = state.tool_calls.setdefault(
+            idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+        )
         call["function"]["arguments"] += delta
     return False
 
 
-def _on_stream_args_done(event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_args_done(
+    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     idx = getattr(event, "output_index", 0)
-    call = state.tool_calls.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+    call = state.tool_calls.setdefault(
+        idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+    )
     if isinstance(args := getattr(event, "arguments", None), str):
         call["function"]["arguments"] = args
     if isinstance(name := getattr(event, "name", None), str) and name:
@@ -331,35 +369,54 @@ def _on_stream_args_done(event: object, state: ResponsesStreamState, _hooks: Res
     return False
 
 
-def _on_stream_item_done(event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_item_done(
+    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
+) -> bool:
     _handle_output_item_done(
-        event, state, on_delta=hooks.on_delta, on_reasoning_delta=hooks.on_reasoning_delta, buffer_text_fn=hooks.buffer_text_fn,
+        event,
+        state,
+        on_delta=hooks.on_delta,
+        on_reasoning_delta=hooks.on_reasoning_delta,
+        buffer_text_fn=hooks.buffer_text_fn,
     )
     return state.overrun_detected
 
 
-def _on_stream_completed(event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_completed(
+    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     resp = getattr(event, "response", None)
     _sync_response_envelope(resp, state)
     allow_text = not state.content_parts and not state.pending_content
     allow_reasoning = not state.reasoning_parts
     for idx, raw_item in enumerate(getattr(resp, "output", None) or ()):
-        _apply_output_item(idx, raw_item, state, allow_text=allow_text, allow_reasoning_text=allow_reasoning)
+        _apply_output_item(
+            idx, raw_item, state, allow_text=allow_text, allow_reasoning_text=allow_reasoning
+        )
     return False
 
 
-def _on_stream_failed(event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_failed(
+    event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     _raise_if_failed_response(getattr(event, "response", None))
     raise ResponsesWireError("OpenAI responses error: response.failed", transient=False)
 
 
-def _on_stream_error(event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks) -> bool:
+def _on_stream_error(
+    event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+) -> bool:
     code = str(getattr(event, "code", "") or "")
     msg = str(getattr(event, "message", "") or "OpenAI responses stream error")
-    raise ResponsesWireError(f"OpenAI responses error ({code}): {msg}" if code else msg, transient=code in _TRANSIENT_ERROR_CODES)
+    raise ResponsesWireError(
+        f"OpenAI responses error ({code}): {msg}" if code else msg,
+        transient=code in _TRANSIENT_ERROR_CODES,
+    )
 
 
-_STREAM_EVENT_HANDLERS: dict[str, Callable[[object, ResponsesStreamState, ResponsesStreamHooks], bool]] = {
+_STREAM_EVENT_HANDLERS: dict[
+    str, Callable[[object, ResponsesStreamState, ResponsesStreamHooks], bool]
+] = {
     "response.created": _on_stream_envelope,
     "response.in_progress": _on_stream_envelope,
     "response.output_item.added": _on_stream_item_added,
@@ -389,7 +446,9 @@ def apply_responses_stream_event(
     handler = _STREAM_EVENT_HANDLERS.get(getattr(event, "type", ""))
     if handler is None:
         return False
-    hooks = ResponsesStreamHooks(on_delta=on_delta, on_reasoning_delta=on_reasoning_delta, buffer_text_fn=buffer_text_fn)
+    hooks = ResponsesStreamHooks(
+        on_delta=on_delta, on_reasoning_delta=on_reasoning_delta, buffer_text_fn=buffer_text_fn
+    )
     return handler(event, state, hooks)
 
 
@@ -413,7 +472,10 @@ def execute_responses_call(
             on_stream_open(lambda: abort_fn(stream_resp))
         for event in stream_resp:
             if apply_responses_stream_event(
-                event, state, on_delta=on_delta, on_reasoning_delta=callbacks.get("on_reasoning_delta"),
+                event,
+                state,
+                on_delta=on_delta,
+                on_reasoning_delta=callbacks.get("on_reasoning_delta"),
                 buffer_text_fn=callbacks.get("buffer_text_fn"),
             ):
                 break

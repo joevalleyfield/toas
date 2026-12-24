@@ -131,7 +131,9 @@ def _reconcile_and_resolve_state(
 ) -> _ResolvedState:
     current_events = read_log_fn(str(events_path)) if events_path.exists() else events
     reconciliation = reconcile_state_lineage(
-        events=current_events, transcript_turns=part.turns, state_index=part.state_index,
+        events=current_events,
+        transcript_turns=part.turns,
+        state_index=part.state_index,
     )
     state_msg_id = reconciliation.state_message_id
     if not preview.active:
@@ -140,7 +142,8 @@ def _reconcile_and_resolve_state(
             events_path.touch()
         if reconciliation.unmaterialized_turns:
             materialized = materialize_state_turns(
-                events_path=events_path, unmaterialized_turns=reconciliation.unmaterialized_turns,
+                events_path=events_path,
+                unmaterialized_turns=reconciliation.unmaterialized_turns,
                 parent_id=reconciliation.parent_id,
             )
             if materialized:
@@ -154,12 +157,18 @@ def _reconcile_and_resolve_state(
             ensure_initial_state_snapshot(events_path, part.parsed_turn, state_msg_id)
     else:
         snapshot_lineage = (
-            (reconciliation.lineage if reconciliation.state_message_id is None else reconciliation.lineage[:-1])
+            (
+                reconciliation.lineage
+                if reconciliation.state_message_id is None
+                else reconciliation.lineage[:-1]
+            )
             if reconciliation.anchored_head_id is not None
             else reconciliation.lineage[: part.state_index]
         )
         snapshot = find_lineage_state_snapshot(
-            events_path=events_path, events=current_events, lineage=snapshot_lineage,
+            events_path=events_path,
+            events=current_events,
+            lineage=snapshot_lineage,
         )
         if snapshot is None:
             raise ValueError("state-diff turn has no earlier accepted state snapshot")
@@ -167,17 +176,25 @@ def _reconcile_and_resolve_state(
     return _ResolvedState(events, reconciliation, state_msg_id, current_state)
 
 
-def _parse_directives(part: _StatePartition, explicit_infer_from: str | None) -> tuple[bool, _StateDirectives]:
+def _parse_directives(
+    part: _StatePartition, explicit_infer_from: str | None
+) -> tuple[bool, _StateDirectives]:
     input_turns = [t for t in part.suffix_turns if t.get("role") in {"user", "control"}]
-    directive_infer, cleaned = parse_infer_from_directive(input_turns) if input_turns else (None, input_turns)
+    directive_infer, cleaned = (
+        parse_infer_from_directive(input_turns) if input_turns else (None, input_turns)
+    )
     directive_sync, cleaned = parse_sync_directive(cleaned) if cleaned else (False, cleaned)
     approve_turn = next((t for t in input_turns if parse_approve_directive([t])[0]), None)
     directive_approve, cleaned = parse_approve_directive(cleaned) if cleaned else (False, cleaned)
-    return directive_sync, _StateDirectives(cleaned, explicit_infer_from or directive_infer, approve_turn, directive_approve)
+    return directive_sync, _StateDirectives(
+        cleaned, explicit_infer_from or directive_infer, approve_turn, directive_approve
+    )
 
 
 def _apply_sync_directive(events_path: Path, part: _StatePartition) -> None:
-    all_state_turns = [t for t in [*part.prefix_turns, part.state_turn] if t.get("role") in {"state", "state-diff"}]
+    all_state_turns = [
+        t for t in [*part.prefix_turns, part.state_turn] if t.get("role") in {"state", "state-diff"}
+    ]
     key_designations = {
         (parsed := parse_state_turn(st_turn))["handle"]: parsed["is_key"]
         for st_turn in all_state_turns
@@ -188,7 +205,9 @@ def _apply_sync_directive(events_path: Path, part: _StatePartition) -> None:
     print(f"[OK] synchronized transcript state: {key_designations}")
 
 
-def _preview_unresolved_intent(part: _StatePartition, cleaned_input_turns: list[dict], events: list[dict]) -> StepOutcome | None:
+def _preview_unresolved_intent(
+    part: _StatePartition, cleaned_input_turns: list[dict], events: list[dict]
+) -> StepOutcome | None:
     from . import step as step_mod
 
     if not cleaned_input_turns:
@@ -206,15 +225,26 @@ def _preview_unresolved_intent(part: _StatePartition, cleaned_input_turns: list[
         config=preview_config,
     ):
         return None
-    print(json.dumps({
-        "phase": "resolve_user_intent",
-        "status": "input_turns_have_unresolved_executable_intent",
-    }, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "phase": "resolve_user_intent",
+                "status": "input_turns_have_unresolved_executable_intent",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return StepOutcome(completed=False, quiescent=True, turns_executed=1)
 
 
 def _run_preview_phase(
-    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, *, directives: _StateDirectives, observation: Any,
+    req: StateStepRequest,
+    part: _StatePartition,
+    resolved: _ResolvedState,
+    *,
+    directives: _StateDirectives,
+    observation: Any,
 ) -> tuple[dict[str, Any] | None, Any, bool]:
     unresolved = _preview_unresolved_intent(part, directives.cleaned_input_turns, resolved.events)
     if unresolved is not None:
@@ -229,7 +259,9 @@ def _run_preview_phase(
         session_text=req.files.normalized_transcript,
         infer_from=directives.effective_infer_from,
         transcript_turns=cleaned_all if directives.effective_infer_from else None,
-        pending_tool_calls=[] if directives.cleaned_input_turns else part.parsed_turn.get("pending_tools"),
+        pending_tool_calls=[]
+        if directives.cleaned_input_turns
+        else part.parsed_turn.get("pending_tools"),
         state_message_id=resolved.state_message_id,
     )
     if request.get("phase") != "infer":
@@ -241,7 +273,10 @@ def _run_preview_phase(
 
 
 def _prepare_execution(
-    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, directives: _StateDirectives,
+    req: StateStepRequest,
+    part: _StatePartition,
+    resolved: _ResolvedState,
+    directives: _StateDirectives,
 ) -> tuple[_PreparedExecution | None, Any]:
     transcript = req.files.normalized_transcript
     cleaned_inputs = directives.cleaned_input_turns
@@ -249,30 +284,50 @@ def _prepare_execution(
     if directives.effective_infer_from:
         find_state_turn_index_by_label(cleaned_all, directives.effective_infer_from)
     base_obs = part.parsed_turn.get("observation")
-    observation = observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
+    observation = (
+        observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
+    )
     preview_request = None
     if req.preview.active:
         preview_request, early_outcome, done = _run_preview_phase(
-            req, part, resolved, directives=directives, observation=observation,
+            req,
+            part,
+            resolved,
+            directives=directives,
+            observation=observation,
         )
         if done:
             return None, early_outcome
     elif cleaned_inputs:
         transcript, cleaned_inputs, new_events, intent_resolved = resolve_state_input_turns(
             deps=req.deps,
-            files=StateSessionFiles(req.files.events_path, req.files.session_path, transcript, req.files.session_newline),
-            prefix_turns=part.prefix_turns, state_turn=part.state_turn, input_turns=cleaned_inputs, callbacks=req.callbacks,
+            files=StateSessionFiles(
+                req.files.events_path, req.files.session_path, transcript, req.files.session_newline
+            ),
+            prefix_turns=part.prefix_turns,
+            state_turn=part.state_turn,
+            input_turns=cleaned_inputs,
+            callbacks=req.callbacks,
         )
         if intent_resolved:
             return None, None
-        resolved = _ResolvedState(new_events, resolved.reconciliation, resolved.state_message_id, resolved.current_state)
+        resolved = _ResolvedState(
+            new_events, resolved.reconciliation, resolved.state_message_id, resolved.current_state
+        )
         cleaned_all = [*part.prefix_turns, part.state_turn, *(cleaned_inputs or [])]
-        observation = observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
-    return _PreparedExecution(transcript, cleaned_inputs, cleaned_all, observation, resolved, preview_request), None
+        observation = (
+            observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
+        )
+    return _PreparedExecution(
+        transcript, cleaned_inputs, cleaned_all, observation, resolved, preview_request
+    ), None
 
 
 def _build_runtime_env(
-    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, normalized_transcript: str,
+    req: StateStepRequest,
+    part: _StatePartition,
+    resolved: _ResolvedState,
+    normalized_transcript: str,
 ) -> _StateRuntimeEnv:
     runtime_ctx = build_runtime_context(
         events=resolved.events,
@@ -285,20 +340,28 @@ def _build_runtime_env(
         if resolved.reconciliation and resolved.reconciliation.lineage
         else (runtime_ctx.get("lineage") or [])
     )
-    state_head_id = resolved.state_message_id or (state_lineage[-1].get("id") if state_lineage else None)
+    state_head_id = resolved.state_message_id or (
+        state_lineage[-1].get("id") if state_lineage else None
+    )
     state_lineage_ids = {eid for e in state_lineage if isinstance((eid := e.get("id")), str)}
     operator_config = apply_overrides(
         config_from_discovered_paths(workdir=Path.cwd()),
-        active_config_overrides(resolved.events, head_id=state_head_id, lineage_ids=state_lineage_ids),
+        active_config_overrides(
+            resolved.events, head_id=state_head_id, lineage_ids=state_lineage_ids
+        ),
     )
     session_context = ExecutionSessionContext(
         path=req.files.session_path.absolute(),
         turns=tuple((t["role"], t["content"]) for t in part.turns),
     )
     return _StateRuntimeEnv(
-        events=resolved.events, runtime_ctx=runtime_ctx, state_lineage=state_lineage,
-        state_head_id=state_head_id, state_lineage_ids=state_lineage_ids,
-        operator_config=operator_config, session_context=session_context,
+        events=resolved.events,
+        runtime_ctx=runtime_ctx,
+        state_lineage=state_lineage,
+        state_head_id=state_head_id,
+        state_lineage_ids=state_lineage_ids,
+        operator_config=operator_config,
+        session_context=session_context,
     )
 
 
@@ -338,10 +401,14 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
         executable_policy = (
             ExecutableGrantPolicy(default=True)
             if env.approved
-            else resolve_executable_grant_policy(workspace_root=Path.cwd(), config=env.operator_config)
+            else resolve_executable_grant_policy(
+                workspace_root=Path.cwd(), config=env.operator_config
+            )
         )
         effective_config = resolve_branch_native_lane(
-            env.operator_config, working=env.state_lineage, events=env.events,
+            env.operator_config,
+            working=env.state_lineage,
+            events=env.events,
         )
         with (
             active_spill_policy(env.operator_config.spill),
@@ -352,7 +419,9 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
                 show_silent=env.operator_config.shell.show_silent,
             ),
             delegation_runtime_context(
-                operator_config=env.operator_config, working=env.state_lineage, events=env.events,
+                operator_config=env.operator_config,
+                working=env.state_lineage,
+                events=env.events,
             ),
         ):
             results = step_mod._execute_plan(
@@ -363,7 +432,9 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
                 workspace_roots=env.runtime_ctx["workspace_roots"],
                 env_modifiers=step_mod.resolve_effective_env_modifiers([]),
                 shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
-                    env.state_lineage, env.operator_config, env.events,
+                    env.state_lineage,
+                    env.operator_config,
+                    env.events,
                 ),
                 executable_grant_policy=executable_policy,
                 session_context=env.session_context,
@@ -377,13 +448,17 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
             outcome = payload.get("outcome", payload.get("status"))
             if outcome in {"cancelled", "indeterminate"}:
                 raise ToolOutcomeError(
-                    str(outcome), str(payload.get("summary", outcome)),
-                    tool_name=payload.get("tool_name"), traceback=payload.get("traceback"),
+                    str(outcome),
+                    str(payload.get("summary", outcome)),
+                    tool_name=payload.get("tool_name"),
+                    traceback=payload.get("traceback"),
                 )
             if payload.get("ok") is False:
                 raise ToolOutcomeError(
-                    "failed", str(payload.get("summary", "tool call failed")),
-                    tool_name=payload.get("tool_name"), traceback=payload.get("traceback"),
+                    "failed",
+                    str(payload.get("summary", "tool call failed")),
+                    tool_name=payload.get("tool_name"),
+                    traceback=payload.get("traceback"),
                 )
         return results
 
@@ -434,9 +509,15 @@ def _maybe_approve_pending(
         return env, None
     events, state_lineage, approval_grants = approve_pending_shell_commands(
         PendingShellApprovalRequest(
-            req.files.events_path, env.events, directives.approve_turn, part.parsed_turn.get("pending_tools"),
-            env.state_lineage, env.operator_config, resolved.state_message_id,
-            step_mod.resolve_effective_shell_allowed, pending_shell_commands,
+            req.files.events_path,
+            env.events,
+            directives.approve_turn,
+            part.parsed_turn.get("pending_tools"),
+            env.state_lineage,
+            env.operator_config,
+            resolved.state_message_id,
+            step_mod.resolve_effective_shell_allowed,
+            pending_shell_commands,
         )
     )
     return replace(env, events=events, state_lineage=state_lineage, approved=True), approval_grants
@@ -447,11 +528,18 @@ def run_state_step(req: StateStepRequest, hints: StateTurnHints | None = None) -
     part = _partition_and_parse(req.files.normalized_transcript, hints or StateTurnHints())
     if parse_done_directive(part.suffix_turns)[0]:
         return close_state_episode_handoff(
-            req, turns=part.turns, state_index=part.state_index, parsed_turn=part.parsed_turn,
+            req,
+            turns=part.turns,
+            state_index=part.state_index,
+            parsed_turn=part.parsed_turn,
         )
 
     resolved = _reconcile_and_resolve_state(
-        req.files.events_path, req.events, part, req.preview, read_log_fn=read_log,
+        req.files.events_path,
+        req.events,
+        part,
+        req.preview,
+        read_log_fn=read_log,
     )
     directive_sync, directives = _parse_directives(part, req.infer_from)
     if directive_sync:
@@ -463,27 +551,43 @@ def run_state_step(req: StateStepRequest, hints: StateTurnHints | None = None) -
         return early
 
     env = _build_runtime_env(req, part, prepared.resolved, prepared.transcript)
-    env, approval_grants = _maybe_approve_pending(req, part, prepared.resolved, directives=directives, env=env)
+    env, approval_grants = _maybe_approve_pending(
+        req, part, prepared.resolved, directives=directives, env=env
+    )
     generate_fn = _make_generate_fn(req, env)
     if req.preview.preview_response:
         assert prepared.preview_request is not None
-        return proj.emit_preview_response(req.files.events_path, prepared.preview_request, req.callbacks, generate_fn)
+        return proj.emit_preview_response(
+            req.files.events_path, prepared.preview_request, req.callbacks, generate_fn
+        )
 
     try:
         result = state_step_mod.step_state(
-            events_path=req.files.events_path, state=prepared.resolved.current_state,
-            observation=prepared.observation, instructions=part.parsed_turn.get("instructions"),
-            protocol=part.parsed_turn.get("protocol"), session_text=prepared.transcript,
-            pending_tool_calls=[] if prepared.cleaned_inputs else part.parsed_turn.get("pending_tools"),
+            events_path=req.files.events_path,
+            state=prepared.resolved.current_state,
+            observation=prepared.observation,
+            instructions=part.parsed_turn.get("instructions"),
+            protocol=part.parsed_turn.get("protocol"),
+            session_text=prepared.transcript,
+            pending_tool_calls=[]
+            if prepared.cleaned_inputs
+            else part.parsed_turn.get("pending_tools"),
             continue_on_error=bool(part.parsed_turn.get("continue_on_error", False)),
-            reopen_terminal=bool(prepared.cleaned_inputs), generate=generate_fn,
-            execute_call=_make_execute_call_fn(env), message_id=None,
+            reopen_terminal=bool(prepared.cleaned_inputs),
+            generate=generate_fn,
+            execute_call=_make_execute_call_fn(env),
+            message_id=None,
             resolve_infer_message_id=lambda payload: _persist_inferred_state(
-                req.files.events_path, part, prepared.resolved, payload,
+                req.files.events_path,
+                part,
+                prepared.resolved,
+                payload,
             ),
-            state_message_id=prepared.resolved.state_message_id, infer_from=directives.effective_infer_from,
+            state_message_id=prepared.resolved.state_message_id,
+            infer_from=directives.effective_infer_from,
             transcript_turns=prepared.cleaned_all if directives.effective_infer_from else None,
-            on_delta=req.callbacks.on_llm_answer_delta, on_reasoning_delta=req.callbacks.on_llm_reasoning_delta,
+            on_delta=req.callbacks.on_llm_answer_delta,
+            on_reasoning_delta=req.callbacks.on_llm_reasoning_delta,
             on_prompt_progress=req.callbacks.on_llm_prompt_progress,
         )
     except ValueError as exc:
@@ -491,5 +595,7 @@ def run_state_step(req: StateStepRequest, hints: StateTurnHints | None = None) -
         raise
 
     if result["phase"] == "infer":
-        return proj.emit_inferred_state(prepared.transcript, part.parsed_turn, result, req.callbacks)
+        return proj.emit_inferred_state(
+            prepared.transcript, part.parsed_turn, result, req.callbacks
+        )
     return proj.emit_batch_or_terminal(prepared.transcript, result, approval_grants, req.callbacks)

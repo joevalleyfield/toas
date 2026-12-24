@@ -15,8 +15,14 @@ from toas.shell_grants import (
 
 
 def test_normalize_shell_grants_supports_exact_prefix_and_glob():
-    assert normalize_shell_grants(("echo", "prefix:py", "glob:git*")) == ("echo", "prefix:py", "glob:git*")
-    assert normalize_shell_grants(("./scripts/check.sh", "/usr/bin/python3", "prefix:./scripts/")) == (
+    assert normalize_shell_grants(("echo", "prefix:py", "glob:git*")) == (
+        "echo",
+        "prefix:py",
+        "glob:git*",
+    )
+    assert normalize_shell_grants(
+        ("./scripts/check.sh", "/usr/bin/python3", "prefix:./scripts/")
+    ) == (
         "./scripts/check.sh",
         "/usr/bin/python3",
         "prefix:./scripts/",
@@ -58,7 +64,10 @@ def test_shell_script_segment_commands_treats_newline_as_command_boundary():
 
 def test_shell_script_segment_commands_preserves_quoted_newlines_and_heredoc_bodies():
     assert shell_script_segment_commands('printf "one\ntwo"\necho done') == ["printf", "echo"]
-    assert shell_script_segment_commands("cat <<'EOF'\none\ntwo\nEOF\npython -V") == ["cat", "python"]
+    assert shell_script_segment_commands("cat <<'EOF'\none\ntwo\nEOF\npython -V") == [
+        "cat",
+        "python",
+    ]
 
 
 def test_shell_script_segment_commands_handles_incomplete_tail_and_unterminated_quotes():
@@ -146,7 +155,9 @@ def test_segment_shell_script_distinguishes_empty_ok_and_parse_error():
 
     err_sub = segment_shell_script("echo $(wc -l")
     assert err_sub.status == "parse_error"
-    assert err_sub.error is not None and "shell_tokens: unclosed command substitution" in err_sub.error
+    assert (
+        err_sub.error is not None and "shell_tokens: unclosed command substitution" in err_sub.error
+    )
 
 
 def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
@@ -158,7 +169,7 @@ def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
     mint_call = (
         "uv run python .agents/skills/record-task/scripts/mint_task.py \\\n"
         '  --title "test" \\\n'
-        '  --intent "shlex.shlex with punctuation_chars=\'|&;()\' does not re-enter quoting inside $(). '
+        "  --intent \"shlex.shlex with punctuation_chars='|&;()' does not re-enter quoting inside $(). "
         'Scripts like echo \\"count: $(wc -l < \\"$f\\")\\" produce a lex failure. '
         "Mode A converts this to a hard reject with 'could not parse command segments'; "
         'mode B silently bypasses checks." \\\n'
@@ -170,7 +181,11 @@ def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
     deep = 'echo "outer $(printf \'%s\' \\"$(date)\\") done"\n# trailing comment\nls'
     assert segment_shell_script(deep).commands == ("echo", "ls")
     assert segment_shell_script("echo $(foo \\; bar) && pwd").commands == ("echo", "pwd")
-    assert segment_shell_script("echo foo\\ bar || ls\n# comment\necho end").commands == ("echo", "ls", "echo")
+    assert segment_shell_script("echo foo\\ bar || ls\n# comment\necho end").commands == (
+        "echo",
+        "ls",
+        "echo",
+    )
     assert shell_tokens("echo a # comment\nls") == ["echo", "a", "ls"]
 
 
@@ -216,8 +231,18 @@ def test_shell_grants_accept_windows_drive_and_backslash_paths():
     assert shell_command_allowed(cmake_win, ["glob:/c/Program Files/*/cmake.exe"]) is True
     assert shell_command_allowed(unc_fwd, [unc_tool]) is True
     assert shell_command_allowed(short_tool, [short_tool]) is True
-    assert shell_command_allowed(r"C:\Program Files (x86)\Tool\tool.exe", ["prefix:C:\\Program Files\\"]) is False
-    assert shell_command_allowed("/c/Program Files/Tool/tool.exe", [r"C:\Program Files\Tool\other.exe"]) is False
+    assert (
+        shell_command_allowed(
+            r"C:\Program Files (x86)\Tool\tool.exe", ["prefix:C:\\Program Files\\"]
+        )
+        is False
+    )
+    assert (
+        shell_command_allowed(
+            "/c/Program Files/Tool/tool.exe", [r"C:\Program Files\Tool\other.exe"]
+        )
+        is False
+    )
 
     # Preserve strict validation for non-path tokens, POSIX space paths, colons, and metacharacters.
     for bad in (
@@ -253,10 +278,13 @@ def test_shell_grants_windows_relative_backslash_and_segmenter(monkeypatch):
     assert segmenter(r'"/c/Program Files/CMake/bin/cmake.exe" --version') == [
         "/c/Program Files/CMake/bin/cmake.exe"
     ]
-    assert shell_command_allowed(
-        segmenter(r'"C:\Program Files (x86)\GnuWin32\bin\make.exe" all')[0],
-        ["/c/Program Files (x86)/GnuWin32/bin/make.exe"],
-    ) is True
+    assert (
+        shell_command_allowed(
+            segmenter(r'"C:\Program Files (x86)\GnuWin32\bin\make.exe" all')[0],
+            ["/c/Program Files (x86)/GnuWin32/bin/make.exe"],
+        )
+        is True
+    )
 
     monkeypatch.setattr(shell_grants, "_WINDOWS", True)
     assert shell_command_allowed(r".\scripts\check.bat", ["./scripts/check.bat"]) is True

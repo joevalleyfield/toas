@@ -51,7 +51,18 @@ _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
 _ACTIVE_QUEUE_STATUSES = {"pending", "running", "blocked", "awaiting_approval"}
 _DELIBERATE_READ_COMMANDS = frozenset({"sed", "head", "tail", "rg", "grep"})
-_SKIP_CONFIG_OVERRIDE_KEYS = frozenset({"llm.target", "llm.targets", "llm.endpoints", "llm.backends", "backend.managed_local", "spill.profiles", "shell.allowed", "shell.allowed_commands"})
+_SKIP_CONFIG_OVERRIDE_KEYS = frozenset(
+    {
+        "llm.target",
+        "llm.targets",
+        "llm.endpoints",
+        "llm.backends",
+        "backend.managed_local",
+        "spill.profiles",
+        "shell.allowed",
+        "shell.allowed_commands",
+    }
+)
 _USER_TOAS_MD_TOKEN = "~/.toas/TOAS.md"
 
 
@@ -88,7 +99,9 @@ def continuation_blocker(events: list[dict]) -> str | None:
         if status in _ACTIVE_QUEUE_STATUSES
     )
     if active_queues:
-        return f"unresolved execution queue prevents session continuation: {', '.join(active_queues)}"
+        return (
+            f"unresolved execution queue prevents session continuation: {', '.join(active_queues)}"
+        )
     return None
 
 
@@ -102,7 +115,9 @@ def _file_wc_comment(workdir: Path, rel_path: str) -> str:
     target = _user_toas_md_path() if is_user_toas else (workdir / rel_path)
     try:
         resolved = target.resolve()
-        if (not is_user_toas and not resolved.is_relative_to(workdir.resolve())) or not resolved.is_file():
+        if (
+            not is_user_toas and not resolved.is_relative_to(workdir.resolve())
+        ) or not resolved.is_file():
             return ""
         raw = resolved.read_bytes()
     except OSError:
@@ -120,15 +135,25 @@ def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> st
     session_cfg = config.session if config is not None else None
     compaction_enabled = session_cfg.restoration_compaction if session_cfg is not None else True
     if compaction_enabled and path.rsplit("/", 1)[-1] != "AGENTS.md":
-        compactors = session_cfg.restoration_compactors if session_cfg is not None else DEFAULT_RESTORATION_COMPACTORS
+        compactors = (
+            session_cfg.restoration_compactors
+            if session_cfg is not None
+            else DEFAULT_RESTORATION_COMPACTORS
+        )
         ext = Path(path).suffix.lstrip(".").lower()
         template = compactors.get(ext, "") if ext else ""
         if template:
-            return template.replace("{file}", quoted) if "{file}" in template else f"{template} {quoted}"
+            return (
+                template.replace("{file}", quoted)
+                if "{file}" in template
+                else f"{template} {quoted}"
+            )
     return f"cat {quoted}"
 
 
-def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
+def restoration_commands(
+    handoff: str, *, workdir: Path, config: OperatorConfig | None = None
+) -> list[str]:
     file_commands = handoff_shell_entries(handoff, "### Files to Restore")
     user_toas_path = _user_toas_md_path()
     user_toas_tokens = {_USER_TOAS_MD_TOKEN, "$HOME/.toas/TOAS.md", user_toas_path.as_posix()}
@@ -152,8 +177,14 @@ def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig 
             entries.append(item)
 
     agents_path = workdir / "AGENTS.md"
-    agents_entries = [item for item in entries if item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md"]
-    entries = [item for item in entries if not (item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md")]
+    agents_entries = [
+        item for item in entries if item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md"
+    ]
+    entries = [
+        item
+        for item in entries
+        if not (item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md")
+    ]
     if agents_entries:
         entries.insert(0, agents_entries[0])
     elif agents_path.is_file():
@@ -165,7 +196,9 @@ def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig 
     commands: list[str] = []
     for kind, value in entries:
         if kind == "cat":
-            commands.append(f"{_restoration_file_command(value, config=config)}{_file_wc_comment(workdir, value)}")
+            commands.append(
+                f"{_restoration_file_command(value, config=config)}{_file_wc_comment(workdir, value)}"
+            )
             continue
         tail = shlex.split(value)[-1].replace("\\", "/")
         wc_comment = "" if tail.startswith("-") else _file_wc_comment(workdir, tail)
@@ -174,7 +207,9 @@ def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig 
     return commands
 
 
-def restoration_plan(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
+def restoration_plan(
+    handoff: str, *, workdir: Path, config: OperatorConfig | None = None
+) -> list[str]:
     """Compatibility alias; restoration is now literal user command text."""
     return restoration_commands(handoff, workdir=workdir, config=config)
 
@@ -182,7 +217,7 @@ def restoration_plan(handoff: str, *, workdir: Path, config: OperatorConfig | No
 def _resolve_target_path(name: str, *, sessions_dir: Path) -> Path:
     normalized = name.strip()
     if normalized.startswith("session-"):
-        normalized = normalized[len("session-"):]
+        normalized = normalized[len("session-") :]
     if normalized.endswith(".md"):
         normalized = normalized[:-3]
     normalized = normalized.strip()
@@ -229,7 +264,9 @@ def _workspace_path(path: str | Path, *, workdir: Path, label: str) -> Path:
     return candidate
 
 
-def _command_is(node: dict, name: str, *, allowed_args: tuple[tuple[str, ...], ...] = ((),)) -> bool:
+def _command_is(
+    node: dict, name: str, *, allowed_args: tuple[tuple[str, ...], ...] = ((),)
+) -> bool:
     if node.get("role") != "user":
         return False
     command = extract_operator_command_tail(str(node.get("content", "")))
@@ -237,7 +274,9 @@ def _command_is(node: dict, name: str, *, allowed_args: tuple[tuple[str, ...], .
 
 
 def _visible_prompt_is(node: dict, prompt_ref: str) -> bool:
-    return node.get("role") == "user" and str(node.get("content", "")) == load_prompt_ref(prompt_ref)
+    return node.get("role") == "user" and str(node.get("content", "")) == load_prompt_ref(
+        prompt_ref
+    )
 
 
 def _visible_compaction_prompt_is(node: dict) -> bool:
@@ -252,7 +291,9 @@ def _find_handoff(nodes: list[dict]) -> dict:
         if nodes[assistant_index].get("role") != "assistant":
             continue
         compact_args = ((), ("--verbose",))
-        if assistant_index >= 1 and _command_is(nodes[assistant_index - 1], "compact", allowed_args=compact_args):
+        if assistant_index >= 1 and _command_is(
+            nodes[assistant_index - 1], "compact", allowed_args=compact_args
+        ):
             return {
                 "handoff": str(nodes[assistant_index].get("content", "")),
                 "assistant_index": assistant_index,
@@ -268,7 +309,9 @@ def _find_handoff(nodes: list[dict]) -> dict:
                 "assistant_index": assistant_index,
                 "command_index": assistant_index - 2,
             }
-    raise RuntimeError("session continuation requires /compact followed by an assistant handoff at the end of the last user turn")
+    raise RuntimeError(
+        "session continuation requires /compact followed by an assistant handoff at the end of the last user turn"
+    )
 
 
 def _leading_graph_start(nodes: list[dict], *, command_index: int) -> int:
@@ -297,7 +340,9 @@ def _seed_message(seed: str) -> dict:
 
 def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dict]:
     refusal = f"historical continuation requires an exact recorded handoff ID: {handoff_id}"
-    if not any(event.get("id") == handoff_id and event.get("role") == "assistant" for event in events):
+    if not any(
+        event.get("id") == handoff_id and event.get("role") == "assistant" for event in events
+    ):
         raise RuntimeError(refusal)
     nodes = message_lineage(events, head_id=handoff_id)
     projection = active_compaction_projection(events, head_id=handoff_id)
@@ -332,16 +377,29 @@ def _continuation_inputs(
 
     file_config = config_from_discovered_paths(workdir=workdir)
     requested = predecessor_path or (
-        file_config.session.transcript_path if handoff_id is not None else _default_predecessor_path(file_config, events)
+        file_config.session.transcript_path
+        if handoff_id is not None
+        else _default_predecessor_path(file_config, events)
     )
     predecessor = _workspace_path(requested, workdir=workdir, label="predecessor")
     if not predecessor.is_file() and handoff_id is None:
         raise RuntimeError(f"predecessor transcript does not exist: {predecessor}")
     predecessor_text = read_text_preserve_newlines(predecessor) if predecessor.is_file() else ""
-    nodes = parse_transcript(predecessor_text) if handoff_id is None else _historical_handoff_lineage(events, handoff_id)
+    nodes = (
+        parse_transcript(predecessor_text)
+        if handoff_id is None
+        else _historical_handoff_lineage(events, handoff_id)
+    )
     handoff_info = _find_handoff(nodes)
     if handoff_id is None:
-        matched = match_predecessor_for_handoff(events, workdir=workdir, predecessor=predecessor, text=predecessor_text, nodes=nodes, handoff_index=int(handoff_info["assistant_index"]))
+        matched = match_predecessor_for_handoff(
+            events,
+            workdir=workdir,
+            predecessor=predecessor,
+            text=predecessor_text,
+            nodes=nodes,
+            handoff_index=int(handoff_info["assistant_index"]),
+        )
         provenance_lineage = message_lineage(events)
         continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
     else:
@@ -352,8 +410,14 @@ def _continuation_inputs(
     handoff = str(handoff_info["handoff"])
     policy_head_id = matched.lineage[-1]["id"] if matched.lineage else None
     lineage_ids = {node["id"] for node in matched.lineage}
-    policy_journal = events if handoff_id is None else [event for event in events if event.get("kind") != "session_successor"]
-    config_overrides = active_config_overrides(policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids)
+    policy_journal = (
+        events
+        if handoff_id is None
+        else [event for event in events if event.get("kind") != "session_successor"]
+    )
+    config_overrides = active_config_overrides(
+        policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids
+    )
     config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
     policy_events = transcript_shell_policy_events(nodes, policy_journal)
@@ -368,7 +432,9 @@ def _continuation_inputs(
         mode=config.prompt.mode,
         constraints=list(config.prompt.constraints),
         options=PromptRenderOptions.from_config(
-            config, working=nodes, events=policy_journal,
+            config,
+            working=nodes,
+            events=policy_journal,
             policy=generation_policy_from_config(config),
             shell_allowed_commands=resolved_grants.effective,
         ),
@@ -407,7 +473,9 @@ def _continuation_inputs(
         "title": extract_transcript_title(predecessor_text),
         "commands": commands,
         "grant_commands": grant_commands,
-        "workspace_commands": workspace_grant_commands(workdir=workdir, events=events, matched=matched.handoff_scope),
+        "workspace_commands": workspace_grant_commands(
+            workdir=workdir, events=events, matched=matched.handoff_scope
+        ),
         "continuation_parent_id": continuation_parent_id,
         "config": config,
     }
@@ -429,17 +497,31 @@ def _predecessor_grant_commands(
     effective_config = apply_overrides(config, config_overrides) if config_overrides else config
 
     if config_overrides:
-        commands.extend(endpoint_override_commands(config.llm.endpoints, effective_config.llm.endpoints, config_overrides.get("llm", {}).get("endpoints")))
+        commands.extend(
+            endpoint_override_commands(
+                config.llm.endpoints,
+                effective_config.llm.endpoints,
+                config_overrides.get("llm", {}).get("endpoints"),
+            )
+        )
         valid_keys = valid_config_keys()
         for dotted_key, value in sorted(flatten_nested_config(config_overrides).items()):
             if dotted_key not in _SKIP_CONFIG_OVERRIDE_KEYS and dotted_key in valid_keys:
-                commands.append(shlex.join(["/config", "set", dotted_key, format_config_set_value(dotted_key, value)]))
+                commands.append(
+                    shlex.join(
+                        ["/config", "set", dotted_key, format_config_set_value(dotted_key, value)]
+                    )
+                )
 
-    effective_config, target = resolve_branch_model_selection(working=predecessor_nodes, events=events, config=effective_config)
+    effective_config, target = resolve_branch_model_selection(
+        working=predecessor_nodes, events=events, config=effective_config
+    )
     if target:
         commands.append(model_select_command(config, effective_config, target))
 
-    resolved = PolicyResolver().resolve_shell_grants(config, events, head_id=head_id, lineage_ids=lineage_ids)
+    resolved = PolicyResolver().resolve_shell_grants(
+        config, events, head_id=head_id, lineage_ids=lineage_ids
+    )
     configured_set = set(resolved.configured)
     effective_set = set(resolved.effective)
     added = sorted(effective_set - configured_set)
@@ -477,14 +559,22 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
         for cmd in grant_commands:
             parts = split_operator_command(cmd.removeprefix("/"))
             if len(parts) >= 3 and parts[0] == "shell" and parts[1] in {"add", "remove"}:
-                if pending := [g for g in parts[2:] if g not in (existing_added if parts[1] == "add" else existing_removed)]:
+                if pending := [
+                    g
+                    for g in parts[2:]
+                    if g not in (existing_added if parts[1] == "add" else existing_removed)
+                ]:
                     needed.append(shlex.join(["/shell", parts[1], *pending]))
             elif cmd not in existing_lines:
                 needed.append(cmd)
     if inputs["exclude_tail"]:
         if needed:
-            declarations = [command.replace("/shell ", SHELL_DECLARATION_PREFIX, 1) for command in needed]
-            replay_nodes.insert(handoff_index + 1, {"role": "control", "content": "\n".join(declarations)})
+            declarations = [
+                command.replace("/shell ", SHELL_DECLARATION_PREFIX, 1) for command in needed
+            ]
+            replay_nodes.insert(
+                handoff_index + 1, {"role": "control", "content": "\n".join(declarations)}
+            )
     else:
         commands = inputs["commands"]
         restoration = _restoration_content(commands, [])
@@ -495,7 +585,9 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
             replay_nodes[position] = {**tail, "content": content}
         elif not tail or content:
             replay_nodes.insert(position, {"role": "user", "content": content})
-    transcript = render_transcript([_seed_message(seed), *replay_nodes], spaced=True, title=inputs.get("title"))
+    transcript = render_transcript(
+        [_seed_message(seed), *replay_nodes], spaced=True, title=inputs.get("title")
+    )
     return apply_newline_style(transcript, newline)
 
 
@@ -563,7 +655,11 @@ def continue_session(
     active_format = (
         name_format
         if name_format is not None
-        else (getattr(config.session, "continuation_name_format", "datetime-slug") if config is not None else "datetime-slug")
+        else (
+            getattr(config.session, "continuation_name_format", "datetime-slug")
+            if config is not None
+            else "datetime-slug"
+        )
     )
     suggestion = suggested_continuation_name(
         inputs["handoff"],
@@ -581,7 +677,9 @@ def continue_session(
             "predecessor_path": inputs["predecessor"].relative_to(root).as_posix(),
         }
 
-    relative_target = _write_successor(root, inputs, accepted_name, historical=handoff_id is not None)
+    relative_target = _write_successor(
+        root, inputs, accepted_name, historical=handoff_id is not None
+    )
     return {
         "status": "continued",
         **handoff_result,

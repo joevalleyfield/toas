@@ -1,4 +1,5 @@
 """Plan content-addressed scratch or staged repo script paths before authorization."""
+
 from __future__ import annotations
 
 import hashlib
@@ -78,13 +79,17 @@ def resolve_staged_script_source(
     has_script = "script" in args
     has_path = "path" in args
     if has_script and has_path:
-        raise RuntimeError(f"invalid arguments for tool {tool_name}: specify either script or path, not both")
+        raise RuntimeError(
+            f"invalid arguments for tool {tool_name}: specify either script or path, not both"
+        )
     if not has_script and not has_path:
         raise RuntimeError(f"invalid arguments for tool {tool_name}: script or path is required")
     if has_path:
         path_arg = args["path"]
         if not isinstance(path_arg, str) or not path_arg.strip():
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: path must be a non-empty string")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: path must be a non-empty string"
+            )
         try:
             target = workspace_path_fn(path_arg)
         except RuntimeError as exc:
@@ -93,11 +98,15 @@ def resolve_staged_script_source(
             raise RuntimeError(f"tool {tool_name} requires path to be an existing file: {path_arg}")
         script = target.read_text(encoding="utf-8")
         if not script.strip():
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: script must be a non-empty string")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: script must be a non-empty string"
+            )
         return script, target, None, False
     script = args["script"]
     if not isinstance(script, str) or not script.strip():
-        raise RuntimeError(f"invalid arguments for tool {tool_name}: script must be a non-empty string")
+        raise RuntimeError(
+            f"invalid arguments for tool {tool_name}: script must be a non-empty string"
+        )
     try:
         scratch_dir = workspace_path_fn(".toas/scratch")
     except RuntimeError as exc:
@@ -125,10 +134,18 @@ def validate_staged_script_args(
         raise RuntimeError(f"tool {tool_name} requires cwd to be a directory")
     timeout_s = args.get("timeout_s", 5)
     if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
-        raise RuntimeError(f"invalid arguments for tool {tool_name}: timeout_s must be a positive int")
+        raise RuntimeError(
+            f"invalid arguments for tool {tool_name}: timeout_s must be a positive int"
+        )
     runtime = args.get("runtime", default_runtime)
-    if not isinstance(runtime, list) or not runtime or not all(isinstance(part, str) and part for part in runtime):
-        raise RuntimeError(f"invalid arguments for tool {tool_name}: runtime must be a non-empty list[str]")
+    if (
+        not isinstance(runtime, list)
+        or not runtime
+        or not all(isinstance(part, str) and part for part in runtime)
+    ):
+        raise RuntimeError(
+            f"invalid arguments for tool {tool_name}: runtime must be a non-empty list[str]"
+        )
     stdin = args.get("input")
     if stdin is not None and not isinstance(stdin, str):
         raise RuntimeError(f"invalid arguments for tool {tool_name}: input must be a string")
@@ -207,11 +224,15 @@ def execute_staged_script(
 def prepare_user_script(args: dict, workdir: Path) -> tuple[Path | None, dict]:
     """Resolve an explicitly authored script without imposing assistant workspace bounds."""
     script_path, script = resolve_shell_script_source(
-        args, workspace_path_fn=lambda path: (workdir / Path(path).expanduser()).resolve(),
+        args,
+        workspace_path_fn=lambda path: (workdir / Path(path).expanduser()).resolve(),
     )
     runtime = args.get("runtime")
-    argv = (shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
-            if script_path is not None else shell_launcher_argv(script, runtime=runtime, workdir=workdir))
+    argv = (
+        shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
+        if script_path is not None
+        else shell_launcher_argv(script, runtime=runtime, workdir=workdir)
+    )
     shell_args = {**args, "argv": argv, "script": script}
     shell_args.pop("command", None)
     return script_path, shell_args
@@ -249,14 +270,21 @@ def maybe_apply_xtrace_launch(
     if SCRIPT_SECTIONS.get() != "xtrace":
         return argv, env
     next_argv, next_env = apply_xtrace_to_shell_launch(
-        argv, env, is_file=is_file, default_runtime=runtime is None and not configured_shell_runtime(cwd),
+        argv,
+        env,
+        is_file=is_file,
+        default_runtime=runtime is None and not configured_shell_runtime(cwd),
     )
-    return next_argv, {k: v for k, v in next_env.items() if v is not None} if next_env is not None else None
+    return next_argv, {
+        k: v for k, v in next_env.items() if v is not None
+    } if next_env is not None else None
 
 
 @contextmanager
 def script_execution_context(*, workspace_root: Path | None, authority: str) -> Iterator[None]:
-    default_token = SCRIPT_DEFAULT_SECTIONS.set(resolve_default_shell_sections(authority, workdir=workspace_root))
+    default_token = SCRIPT_DEFAULT_SECTIONS.set(
+        resolve_default_shell_sections(authority, workdir=workspace_root)
+    )
     root_token = SCRIPT_WORKSPACE_ROOT.set(workspace_root)
     try:
         yield
@@ -281,14 +309,25 @@ def user_script_execution_context(
         shell_args,
         call,
         tool_name=tool_name,
-        default_sections=resolve_default_shell_sections(origin_role, workdir=Path(base_cwd)) if is_shell_script else None,
-        default_show_silent=resolve_default_show_silent(workdir=Path(base_cwd)) if is_shell_script else False,
+        default_sections=resolve_default_shell_sections(origin_role, workdir=Path(base_cwd))
+        if is_shell_script
+        else None,
+        default_show_silent=resolve_default_show_silent(workdir=Path(base_cwd))
+        if is_shell_script
+        else False,
     )
     effective_env = env_overrides
-    if is_shell_script and settings["sections"] == "xtrace" and isinstance(shell_args.get("argv"), list):
+    if (
+        is_shell_script
+        and settings["sections"] == "xtrace"
+        and isinstance(shell_args.get("argv"), list)
+    ):
         next_argv, next_env = apply_xtrace_to_shell_launch(
-            shell_args["argv"], dict(env_overrides), is_file=script_path is not None,
-            default_runtime=shell_args.get("runtime") is None and not configured_shell_runtime(Path(base_cwd)),
+            shell_args["argv"],
+            dict(env_overrides),
+            is_file=script_path is not None,
+            default_runtime=shell_args.get("runtime") is None
+            and not configured_shell_runtime(Path(base_cwd)),
         )
         shell_args["argv"] = next_argv
         if next_env is not None:

@@ -77,10 +77,30 @@ def _handle_step(argv: list[str], deps: DispatchDeps) -> None:
             step_async_kwargs["max_turns"] = max_turns
         deps.run_step_async(**step_async_kwargs)
     else:
-        stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns, offline = parse_step_options(argv)
+        (
+            stdin_mode,
+            preview_request,
+            preview_request_pretty,
+            preview_response,
+            control,
+            session_path,
+            surface_id,
+            infer_from,
+            max_turns,
+            offline,
+        ) = parse_step_options(argv)
         if session_path is not None and surface_id is not None:
             raise SystemExit("step accepts only one of --session or --surface")
-        if not offline and not stdin_mode and not preview_request and not preview_response and control is None and session_path is None and infer_from is None and max_turns is None:
+        if (
+            not offline
+            and not stdin_mode
+            and not preview_request
+            and not preview_response
+            and control is None
+            and session_path is None
+            and infer_from is None
+            and max_turns is None
+        ):
             if surface_id is None:
                 deps.run_step()
             else:
@@ -131,7 +151,9 @@ def _handle_heads(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_graph(argv: list[str], deps: DispatchDeps) -> None:
-    projection, source_tokens, stitch_diagnostics, anchor_id, before, after = parse_graph_options(argv)
+    projection, source_tokens, stitch_diagnostics, anchor_id, before, after = parse_graph_options(
+        argv
+    )
     graph_kwargs: dict[str, object] = {}
     if source_tokens is not None:
         graph_kwargs["source_tokens"] = source_tokens
@@ -147,7 +169,9 @@ def _handle_graph(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_transcript(argv: list[str], deps: DispatchDeps) -> None:
-    anchor_id, source_tokens, snapshots, diffs, projection_alias, record, attempt = parse_transcript_options(argv)
+    anchor_id, source_tokens, snapshots, diffs, projection_alias, record, attempt = (
+        parse_transcript_options(argv)
+    )
     transcript_kwargs: dict[str, object] = {}
     if source_tokens is not None:
         transcript_kwargs["source_tokens"] = source_tokens
@@ -173,7 +197,9 @@ def _handle_llm_input(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_prompt(argv: list[str], deps: DispatchDeps) -> None:
-    ref = require_arg(argv, 1, "toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]")
+    ref = require_arg(
+        argv, 1, "toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]"
+    )
     mode, constraints = parse_prompt_options(argv)
     deps.run_prompt(ref, mode=mode, constraints=constraints)
 
@@ -218,8 +244,13 @@ def _handle_session_path(argv: list[str], deps: DispatchDeps) -> None:
 def _handle_session(argv: list[str], deps: DispatchDeps) -> None:
     if deps.run_session_continue is None:
         raise SystemExit("session continuation is unavailable")
-    predecessor_path, accepted_name, ignore_preceding_graph, exclude_tail, handoff_id = parse_session_continue_options(argv)
-    continue_kwargs: dict[str, object] = {"predecessor_path": predecessor_path, "accepted_name": accepted_name}
+    predecessor_path, accepted_name, ignore_preceding_graph, exclude_tail, handoff_id = (
+        parse_session_continue_options(argv)
+    )
+    continue_kwargs: dict[str, object] = {
+        "predecessor_path": predecessor_path,
+        "accepted_name": accepted_name,
+    }
     if ignore_preceding_graph:
         continue_kwargs["ignore_preceding_graph"] = True
     if exclude_tail:
@@ -285,7 +316,9 @@ def _handle_host(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_replay_script(argv: list[str], deps: DispatchDeps) -> None:
-    script_path = require_arg(argv, 1, "toas replay-script <script_path> [--output <path>] [--dry-run]")
+    script_path = require_arg(
+        argv, 1, "toas replay-script <script_path> [--output <path>] [--dry-run]"
+    )
     output_path = None
     dry_run = False
     i = 2
@@ -297,7 +330,9 @@ def _handle_replay_script(argv: list[str], deps: DispatchDeps) -> None:
             continue
         if arg == "--output":
             if i + 1 >= len(argv):
-                raise SystemExit("usage: toas replay-script <script_path> [--output <path>] [--dry-run]")
+                raise SystemExit(
+                    "usage: toas replay-script <script_path> [--output <path>] [--dry-run]"
+                )
             output_path = argv[i + 1]
             i += 2
             continue

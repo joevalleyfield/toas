@@ -33,7 +33,9 @@ def feeds_back_tool_errors() -> bool:
     return _FEED_BACK_TOOL_ERRORS.get()
 
 
-def bounded_turn_feedback(*, offline: bool, turns_executed: int, effective_limit: int) -> str | None:
+def bounded_turn_feedback(
+    *, offline: bool, turns_executed: int, effective_limit: int
+) -> str | None:
     """Return command_error_feedback mode token for one bounded step turn."""
     mode = "offline" if offline else "plain"
     if turns_executed + 1 < effective_limit:
@@ -229,7 +231,9 @@ class StepRunOptions:
         allowed = _RUN_STEP_OPTION_MAP if generate_key == "generate_override" else _API_OPTION_MAP
         grouped: dict[str | None, dict[str, Any]] = {}
         for key, value in kwargs.items():
-            if key not in allowed or (not allow_command_error_feedback and key == "command_error_feedback"):
+            if key not in allowed or (
+                not allow_command_error_feedback and key == "command_error_feedback"
+            ):
                 raise TypeError(f"got an unexpected keyword argument {key!r}")
             group_attr, field_name = allowed[key]
             grouped.setdefault(group_attr, {})[field_name] = value

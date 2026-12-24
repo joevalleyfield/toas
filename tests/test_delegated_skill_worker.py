@@ -178,11 +178,13 @@ def test_delegate_skill_blocks_parent_history_in_multi_path_search(tmp_path: Pat
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("ok\n", encoding="utf-8")
 
-    responses = iter([
-        "```yaml\noperation: search\narguments:\n  query: secret\n  path: src .toas/events.jsonl\n```",
-        "```yaml\noperation: search\narguments:\n  query: secret\n  path:\n    - src\n    - .toas/events.jsonl\n```",
-        "All checks finished safely.",
-    ])
+    responses = iter(
+        [
+            "```yaml\noperation: search\narguments:\n  query: secret\n  path: src .toas/events.jsonl\n```",
+            "```yaml\noperation: search\narguments:\n  query: secret\n  path:\n    - src\n    - .toas/events.jsonl\n```",
+            "All checks finished safely.",
+        ]
+    )
     observed_feedback: list[str] = []
 
     def stand_in(messages: list[dict[str, str]]) -> str:
@@ -278,7 +280,9 @@ def test_delegate_skill_turn_budget_and_timeout_and_failure(tmp_path: Path):
     assert "backend unreachable" in res_fail["worker_summary"]
 
 
-def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_delegate_skill_handoff_variants_and_default_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     _write_skill(tmp_path, "reviewer")
     (tmp_path / "doc.txt").write_text("x" * 5000, encoding="utf-8")
 
@@ -349,8 +353,14 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
         ({"name": "v", "task": "ok", "context_files": "bad"}, "context_files must be a list"),
         ({"name": "v", "task": "ok", "context_files": [123]}, "context_files items must be"),
         ({"name": "v", "task": "ok", "context_files": [{}]}, "context_files entry requires path"),
-        ({"name": "v", "task": "ok", "context_files": [{"path": "a.txt", "start_line": 0}]}, "start_line must be a positive int"),
-        ({"name": "v", "task": "ok", "context_files": [{"path": "a.txt", "end_line": True}]}, "end_line must be a positive int"),
+        (
+            {"name": "v", "task": "ok", "context_files": [{"path": "a.txt", "start_line": 0}]},
+            "start_line must be a positive int",
+        ),
+        (
+            {"name": "v", "task": "ok", "context_files": [{"path": "a.txt", "end_line": True}]},
+            "end_line must be a positive int",
+        ),
         ({"name": "v", "task": "ok", "allowed_tools": "read_file"}, "allowed_tools must be a list"),
         ({"name": "v", "task": "ok", "max_turns": 0}, "max_turns must be a positive int"),
         ({"name": "v", "task": "ok", "max_tokens": True}, "max_tokens must be a positive int"),
@@ -368,7 +378,9 @@ def test_delegate_skill_argument_validation(tmp_path: Path, args: dict[str, Any]
 
 
 def test_delegate_skill_trace_persistence_multi_turn_and_parent_isolation(tmp_path: Path):
-    _write_skill(tmp_path, "auditor", frontmatter="allowed_tools: [read_file, write_file]\nmax_turns: 6")
+    _write_skill(
+        tmp_path, "auditor", frontmatter="allowed_tools: [read_file, write_file]\nmax_turns: 6"
+    )
     (tmp_path / ".toas").mkdir()
     parent_events = tmp_path / "events.jsonl"
     parent_session = tmp_path / "session.md"
@@ -425,7 +437,15 @@ def test_delegate_skill_trace_persistence_multi_turn_and_parent_isolation(tmp_pa
     assert "PARENT_SESSION_ONLY" not in text
 
     records = [json.loads(line) for line in text.splitlines()]
-    assert [rec["kind"] for rec in records] == ["start", "turn", "turn", "turn", "turn", "turn", "handoff"]
+    assert [rec["kind"] for rec in records] == [
+        "start",
+        "turn",
+        "turn",
+        "turn",
+        "turn",
+        "turn",
+        "handoff",
+    ]
     assert all(rec["run_id"] == run_id and rec["ts"].endswith("Z") for rec in records)
 
     start = records[0]
@@ -458,7 +478,9 @@ def test_delegate_skill_trace_opt_in_opt_out_and_error_records(tmp_path: Path):
 
     # 1. No .toas/ dir + default -> no trace created
     res_no_toas = dsw.run_delegate_skill_tool(
-        {"name": "worker", "task": "Quick check"}, workspace_root=tmp_path, model_runner=lambda _m: "done",
+        {"name": "worker", "task": "Quick check"},
+        workspace_root=tmp_path,
+        model_runner=lambda _m: "done",
     )
     assert "trace_path" not in res_no_toas
     assert not (tmp_path / ".toas").exists()
@@ -483,7 +505,9 @@ def test_delegate_skill_trace_opt_in_opt_out_and_error_records(tmp_path: Path):
 
     # 4. Blocked skill + model failure record start/turn/handoff traces
     res_blocked = dsw.run_delegate_skill_tool(
-        {"name": "blocked-skill", "task": "Blocked"}, workspace_root=tmp_path, model_runner=lambda _m: "unused",
+        {"name": "blocked-skill", "task": "Blocked"},
+        workspace_root=tmp_path,
+        model_runner=lambda _m: "unused",
     )
     blocked_lines = [
         json.loads(line)
@@ -496,7 +520,9 @@ def test_delegate_skill_trace_opt_in_opt_out_and_error_records(tmp_path: Path):
         raise RuntimeError("offline")
 
     res_failed = dsw.run_delegate_skill_tool(
-        {"name": "worker", "task": "Fail"}, workspace_root=tmp_path, model_runner=fail_model,
+        {"name": "worker", "task": "Fail"},
+        workspace_root=tmp_path,
+        model_runner=fail_model,
     )
     failed_lines = [
         json.loads(line)
@@ -531,7 +557,13 @@ def _start_openai_capture_server(responses: list[str]):
                     "id": f"chatcmpl-{idx}",
                     "object": "chat.completion",
                     "model": captured[-1]["body"].get("model", "stub"),
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": content},
+                            "finish_reason": "stop",
+                        }
+                    ],
                 }
             ).encode("utf-8")
             self.send_response(200)
@@ -550,13 +582,17 @@ def _start_openai_capture_server(responses: list[str]):
 
 
 def test_delegate_skill_step_and_execute_plan_use_configured_endpoint_route(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
     _write_skill(tmp_path, "inspector", frontmatter="allowed_tools: [read_file, search]")
     (tmp_path / "app.py").write_text("VALUE = 42\n", encoding="utf-8")
     (tmp_path / ".toas").mkdir()
     session_file = tmp_path / ".toas" / "session.md"
-    session_file.write_text("## TOAS:USER\nPARENT_ONLY_PROMPT: please inspect app.py\n", encoding="utf-8")
+    session_file.write_text(
+        "## TOAS:USER\nPARENT_ONLY_PROMPT: please inspect app.py\n", encoding="utf-8"
+    )
 
     server, captured = _start_openai_capture_server(
         [
@@ -603,7 +639,9 @@ def test_delegate_skill_step_and_execute_plan_use_configured_endpoint_route(
         monkeypatch.setattr(sys, "argv", ["toas", "step"])
         cli_main()
         out1 = capsys.readouterr().out
-        session_file.write_text(session_file.read_text(encoding="utf-8") + "\n" + out1, encoding="utf-8")
+        session_file.write_text(
+            session_file.read_text(encoding="utf-8") + "\n" + out1, encoding="utf-8"
+        )
         cli_main()
         out2 = capsys.readouterr().out
 
@@ -625,12 +663,19 @@ def test_delegate_skill_step_and_execute_plan_use_configured_endpoint_route(
         run_id = tool_results[0]["payload"]["run_id"]
         trace_file = tmp_path / ".toas" / "delegations" / f"{run_id}.jsonl"
         assert trace_file.is_file()
-        trace_kinds = [json.loads(line)["kind"] for line in trace_file.read_text(encoding="utf-8").splitlines()]
+        trace_kinds = [
+            json.loads(line)["kind"] for line in trace_file.read_text(encoding="utf-8").splitlines()
+        ]
         assert trace_kinds == ["start", "turn", "turn", "handoff"]
 
         # Direct execute_plan also resolves .toas/config.toml route without outer step_runtime
         [direct_result] = execute_plan(
-            [{"tool_name": "delegate_skill", "args": {"name": "inspector", "task": "Direct route check"}}],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {"name": "inspector", "task": "Direct route check"},
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
         )
@@ -690,7 +735,12 @@ def test_delegate_skill_capability_advertisement_hidden_tools(tmp_path: Path):
 
     with dsw.delegated_model_runner(lambda _m: "done"):
         [res_default] = execute_plan(
-            [{"tool_name": "delegate_skill", "args": {"name": "open-worker", "task": "Check defaults"}}],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {"name": "open-worker", "task": "Check defaults"},
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
         )
@@ -717,7 +767,12 @@ def test_delegate_skill_capability_advertisement_allowlist_and_denylist(tmp_path
     )
     with dsw.delegated_model_runner(counting_runner):
         [res_denied] = execute_plan(
-            [{"tool_name": "delegate_skill", "args": {"name": "denied-one", "task": "Should be blocked"}}],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {"name": "denied-one", "task": "Should be blocked"},
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
         )
@@ -741,12 +796,22 @@ def test_delegate_skill_capability_advertisement_allowlist_and_denylist(tmp_path
     )
     with dsw.delegated_model_runner(counting_runner):
         [res_unlisted] = execute_plan(
-            [{"tool_name": "delegate_skill", "args": {"name": "denied-one", "task": "Not in allowlist"}}],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {"name": "denied-one", "task": "Not in allowlist"},
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
         )
         [res_alias] = execute_plan(
-            [{"tool_name": "delegate_skill", "args": {"name": "allowed-alias", "task": "Allowed via alias"}}],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {"name": "allowed-alias", "task": "Allowed via alias"},
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
         )
@@ -766,12 +831,16 @@ def test_delegate_skill_capability_advertisement_allowlist_and_denylist(tmp_path
 
 
 def test_delegate_skill_step_respects_transcript_endpoint_model_and_hidden_tools(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
     _write_skill(tmp_path, "inspector", frontmatter="allowed_tools: [read_file, search]")
     (tmp_path / ".toas").mkdir()
     server, captured = _start_openai_capture_server(
-        ['```json\n{"status": "completed", "summary": "Alt route ok", "outputs": {"ok": true}}\n```']
+        [
+            '```json\n{"status": "completed", "summary": "Alt route ok", "outputs": {"ok": true}}\n```'
+        ]
     )
     try:
         alt_url = f"http://127.0.0.1:{server.server_port}/v1"
@@ -822,7 +891,9 @@ def test_delegate_skill_step_respects_transcript_endpoint_model_and_hidden_tools
 
 @pytest.mark.parametrize("isolated", [False, True])
 def test_write_delegation_cli_handoff(tmp_path: Path, monkeypatch, capsys, isolated):
-    _write_skill(tmp_path, "recorder", frontmatter="allowed_tools: [write_file, exec, delegate_skill]")
+    _write_skill(
+        tmp_path, "recorder", frontmatter="allowed_tools: [write_file, exec, delegate_skill]"
+    )
     (tmp_path / ".toas").mkdir()
     worker_root = tmp_path / "child" if isolated else tmp_path
     worker_root.mkdir(exist_ok=True)
@@ -831,17 +902,22 @@ def test_write_delegation_cli_handoff(tmp_path: Path, monkeypatch, capsys, isola
         "## TOAS:USER\nPRIVATE_PARENT_CANARY\n\n## TOAS:ASSISTANT\n```yaml\n"
         "operation: delegate_skill\narguments:\n  name: recorder\n  task: Record task\n"
         "  write_enabled: true\n  allowed_tools: [write_file, exec, delegate_skill]\n"
-        + ("  workspace: child\n" if isolated else "") + "```\n", encoding="utf-8",
+        + ("  workspace: child\n" if isolated else "")
+        + "```\n",
+        encoding="utf-8",
     )
-    server, captured = _start_openai_capture_server([
-        "```yaml\noperation: write_file\narguments:\n  path: task.md\n  content: Task recorded\n```",
-        f"```yaml\noperation: write_file\narguments:\n  path: {session.as_posix()}\n  content: corrupt\n  force: true\n```",
-        "```yaml\noperation: delegate_skill\narguments:\n  name: recorder\n  task: recurse\n```",
-        '```json\n{"status": "completed", "summary": "Recorded task"}\n```',
-    ])
+    server, captured = _start_openai_capture_server(
+        [
+            "```yaml\noperation: write_file\narguments:\n  path: task.md\n  content: Task recorded\n```",
+            f"```yaml\noperation: write_file\narguments:\n  path: {session.as_posix()}\n  content: corrupt\n  force: true\n```",
+            "```yaml\noperation: delegate_skill\narguments:\n  name: recorder\n  task: recurse\n```",
+            '```json\n{"status": "completed", "summary": "Recorded task"}\n```',
+        ]
+    )
     try:
         (tmp_path / ".toas/config.toml").write_text(
-            f'[runtime]\nstreaming_mode = "disabled"\n[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n', encoding="utf-8",
+            f'[runtime]\nstreaming_mode = "disabled"\n[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n',
+            encoding="utf-8",
         )
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -855,7 +931,10 @@ def test_write_delegation_cli_handoff(tmp_path: Path, monkeypatch, capsys, isola
         assert "PRIVATE_PARENT_CANARY" in session.read_text(encoding="utf-8")
         assert "PRIVATE_PARENT_CANARY" not in json.dumps(captured[0]["body"]["messages"])
         assert "[ERROR] write_file" in captured[2]["body"]["messages"][-1]["content"]
-        assert "tool not permitted for delegated worker" in captured[3]["body"]["messages"][-1]["content"]
+        assert (
+            "tool not permitted for delegated worker"
+            in captured[3]["body"]["messages"][-1]["content"]
+        )
         events = read_log(str(tmp_path / ".toas/events.jsonl"))
         result = next(e["payload"] for e in events if e.get("kind") == "tool_result")
         assert result["artifacts"] == ["task.md"]
@@ -869,11 +948,13 @@ def test_write_delegation_cli_handoff(tmp_path: Path, monkeypatch, capsys, isola
 
 def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, monkeypatch):
     _write_skill(tmp_path, "worker")
-    responses = iter([
-        '```yaml\noperation: exec\narguments:\n  argv: [echo, denied]\n```',
-        f'```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -m, toas, step]\n```',
-        'Done.',
-    ])
+    responses = iter(
+        [
+            "```yaml\noperation: exec\narguments:\n  argv: [echo, denied]\n```",
+            f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -m, toas, step]\n```",
+            "Done.",
+        ]
+    )
     seen = []
 
     def runner(messages):
@@ -881,9 +962,22 @@ def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, m
         return next(responses)
 
     with dsw.delegated_model_runner(runner):
-        [result] = execute_plan([
-            {"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "allowed_tools": ["exec"]}},
-        ], default_shell_cwd=str(tmp_path), workspace_roots=[str(tmp_path)], shell_allowed_commands=[sys.executable])
+        [result] = execute_plan(
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {
+                        "name": "worker",
+                        "task": "Check",
+                        "write_enabled": True,
+                        "allowed_tools": ["exec"],
+                    },
+                },
+            ],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+            shell_allowed_commands=[sys.executable],
+        )
     assert result["ok"]
     assert "disallows command: echo" in seen[1]
     assert "TOAS CLI invocation is prohibited" in seen[2]
@@ -892,16 +986,24 @@ def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, m
         cli_main()
 
 
-@pytest.mark.parametrize("args, match", [
-    ({"write_enabled": "true"}, "must be a bool"),
-    ({"write_enabled": True}, "requires explicit allowed_tools"),
-    ({"workspace": "missing"}, "existing authorized directory"),
-    ({"workspace": ".."}, "outside workspace"),
-])
+@pytest.mark.parametrize(
+    "args, match",
+    [
+        ({"write_enabled": "true"}, "must be a bool"),
+        ({"write_enabled": True}, "requires explicit allowed_tools"),
+        ({"workspace": "missing"}, "existing authorized directory"),
+        ({"workspace": ".."}, "outside workspace"),
+    ],
+)
 def test_delegation_workspace_authority_validation(tmp_path, args, match):
     _write_skill(tmp_path, "worker")
-    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), pytest.raises(RuntimeError, match=match):
-        execute_call({"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Record", **args}})
+    with (
+        workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)),
+        pytest.raises(RuntimeError, match=match),
+    ):
+        execute_call(
+            {"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Record", **args}}
+        )
 
 
 def test_delegation_direct_nested_entry_is_guarded(tmp_path):
@@ -919,17 +1021,34 @@ def test_delegation_direct_nested_entry_is_guarded(tmp_path):
 def test_write_enabled_worker_cannot_expand_hidden_tools_or_parent_path(tmp_path):
     _write_skill(tmp_path, "worker")
     (tmp_path / ".toas").mkdir()
-    (tmp_path / ".toas/config.toml").write_text('[capability_advertisement]\nhidden_tools = ["write_file"]\n', encoding="utf-8")
+    (tmp_path / ".toas/config.toml").write_text(
+        '[capability_advertisement]\nhidden_tools = ["write_file"]\n', encoding="utf-8"
+    )
     allowed = tmp_path / "allowed"
     allowed.mkdir()
-    responses = iter([
-        '```yaml\noperation: write_file\narguments:\n  path: bad.txt\n  content: x\n```',
-        'Done.',
-    ])
+    responses = iter(
+        [
+            "```yaml\noperation: write_file\narguments:\n  path: bad.txt\n  content: x\n```",
+            "Done.",
+        ]
+    )
     with dsw.delegated_model_runner(lambda _m: next(responses)):
-        [result] = execute_plan([
-            {"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "workspace": "allowed", "allowed_tools": ["write_file"]}},
-        ], default_shell_cwd=str(tmp_path), workspace_roots=[str(allowed)])
+        [result] = execute_plan(
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {
+                        "name": "worker",
+                        "task": "Check",
+                        "write_enabled": True,
+                        "workspace": "allowed",
+                        "allowed_tools": ["write_file"],
+                    },
+                },
+            ],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(allowed)],
+        )
     assert result["allowed_tools"] == []
     assert "rejected disallowed tool 'write_file'" in result["diagnostics"][-1]
     assert not (allowed / "bad.txt").exists()
@@ -938,13 +1057,28 @@ def test_write_enabled_worker_cannot_expand_hidden_tools_or_parent_path(tmp_path
 def test_delegation_exec_without_explicit_environment_policy(tmp_path):
     _write_skill(tmp_path, "worker")
     replies = iter(["```yaml\noperation: exec\narguments:\n  argv: [echo, ok]\n```", "Done."])
-    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), dsw.delegated_model_runner(lambda _m: next(replies)):
-        result = execute_call({"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "allowed_tools": ["exec"]}})
+    with (
+        workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)),
+        dsw.delegated_model_runner(lambda _m: next(replies)),
+    ):
+        result = execute_call(
+            {
+                "tool_name": "delegate_skill",
+                "args": {
+                    "name": "worker",
+                    "task": "Check",
+                    "write_enabled": True,
+                    "allowed_tools": ["exec"],
+                },
+            }
+        )
     assert result["ok"]
 
 
 def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
     _write_skill(tmp_path, "capped-skill", frontmatter="max_tokens: 400")
     _write_skill(tmp_path, "open-skill")
@@ -967,13 +1101,13 @@ def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
     try:
         url = f"http://127.0.0.1:{server.server_port}/v1"
         (tmp_path / ".toas" / "config.toml").write_text(
-            "[runtime]\nstreaming_mode = \"disabled\"\n"
+            '[runtime]\nstreaming_mode = "disabled"\n'
             "[generation]\nmax_tokens = 2000\n"
-            f"[llm]\nbase_url = \"{url}\"\nmodel = \"parent-model\"\n"
-            "[[llm.endpoints]]\nid = \"ep1\"\n"
-            f"base_url = \"{url}\"\ndefault_model = \"ep-model\"\n"
+            f'[llm]\nbase_url = "{url}"\nmodel = "parent-model"\n'
+            '[[llm.endpoints]]\nid = "ep1"\n'
+            f'base_url = "{url}"\ndefault_model = "ep-model"\n'
             "[llm.endpoints.generation]\nmax_tokens = 600\n"
-            "[llm.targets.t1]\nendpoint = \"ep1\"\n"
+            '[llm.targets.t1]\nendpoint = "ep1"\n'
             "[llm.targets.t1.generation]\nmax_tokens = 350\n",
             encoding="utf-8",
         )
@@ -1001,7 +1135,8 @@ def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
         assert res_skill_cap["max_tokens"] == 400
 
         (tmp_path / ".toas" / "config.toml").write_text(
-            "[generation]\nmax_tokens = 250\n", encoding="utf-8",
+            "[generation]\nmax_tokens = 250\n",
+            encoding="utf-8",
         )
         res_parent_cap = dsw.run_delegate_skill_tool(
             {"name": "capped-skill", "task": "Escalate past parent", "max_tokens": 900},
@@ -1018,24 +1153,55 @@ def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
         cfg_target = OperatorConfig(
             llm=LLMPolicy(
                 target="t1",
-                endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://127.0.0.1:1/v1", generation=TargetGenerationOverrides(max_tokens=600)),),
-                targets=(TargetCatalogEntry(id="t1", endpoint="ep1", generation=TargetGenerationOverrides(max_tokens=333)),),
+                endpoints=(
+                    EndpointCatalogEntry(
+                        id="ep1",
+                        base_url="http://127.0.0.1:1/v1",
+                        generation=TargetGenerationOverrides(max_tokens=600),
+                    ),
+                ),
+                targets=(
+                    TargetCatalogEntry(
+                        id="t1",
+                        endpoint="ep1",
+                        generation=TargetGenerationOverrides(max_tokens=333),
+                    ),
+                ),
             )
         )
-        assert resolve_parent_max_tokens(workspace_root=tmp_path, operator_config=cfg_target, working=[], events=[]) == 333
+        assert (
+            resolve_parent_max_tokens(
+                workspace_root=tmp_path, operator_config=cfg_target, working=[], events=[]
+            )
+            == 333
+        )
         cfg_ep = OperatorConfig(
             llm=LLMPolicy(
-                endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://127.0.0.1:1/v1", generation=TargetGenerationOverrides(max_tokens=444)),),
+                endpoints=(
+                    EndpointCatalogEntry(
+                        id="ep1",
+                        base_url="http://127.0.0.1:1/v1",
+                        generation=TargetGenerationOverrides(max_tokens=444),
+                    ),
+                ),
             )
         )
-        assert resolve_parent_max_tokens(
-            workspace_root=tmp_path, operator_config=cfg_ep, working=[{"role": "user", "content": "/endpoint ep1"}], events=[],
-        ) == 444
+        assert (
+            resolve_parent_max_tokens(
+                workspace_root=tmp_path,
+                operator_config=cfg_ep,
+                working=[{"role": "user", "content": "/endpoint ep1"}],
+                events=[],
+            )
+            == 444
+        )
     finally:
         server.shutdown()
 
 
-def _start_stalling_openai_server(*, streaming: bool, delay_s: float = 3.0) -> tuple[http.server.ThreadingHTTPServer, threading.Event]:
+def _start_stalling_openai_server(
+    *, streaming: bool, delay_s: float = 3.0
+) -> tuple[http.server.ThreadingHTTPServer, threading.Event]:
     import time
 
     opened = threading.Event()
@@ -1069,7 +1235,9 @@ def _start_stalling_openai_server(*, streaming: bool, delay_s: float = 3.0) -> t
 
 
 @pytest.mark.parametrize("streaming", [True, False])
-def test_delegate_skill_in_flight_http_timeout_aborts_promptly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, streaming: bool):
+def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, streaming: bool
+):
     import time
 
     _write_skill(tmp_path, "inspector")
@@ -1077,8 +1245,8 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(tmp_path: Path, m
     server, opened = _start_stalling_openai_server(streaming=streaming, delay_s=4.0)
     try:
         (tmp_path / ".toas" / "config.toml").write_text(
-            f"[runtime]\nstreaming_mode = \"{'enabled' if streaming else 'disabled'}\"\n"
-            f"[llm]\nbase_url = \"http://127.0.0.1:{server.server_port}/v1\"\nmodel = \"test\"\n",
+            f'[runtime]\nstreaming_mode = "{"enabled" if streaming else "disabled"}"\n'
+            f'[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n',
             encoding="utf-8",
         )
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
@@ -1094,7 +1262,10 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(tmp_path: Path, m
         assert result["status"] == "timed_out"
         assert result["turns_used"] == 1
         assert any("timed out" in d or "timeout" in d for d in result["diagnostics"])
-        trace_records = [json.loads(line) for line in (tmp_path / result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        trace_records = [
+            json.loads(line)
+            for line in (tmp_path / result["trace_path"]).read_text(encoding="utf-8").splitlines()
+        ]
         assert [rec["kind"] for rec in trace_records] == ["start", "turn", "handoff"]
         assert trace_records[1]["error"] == "timed out on turn"
         assert trace_records[-1]["status"] == "timed_out"
@@ -1103,7 +1274,8 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(tmp_path: Path, m
 
 
 def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_trace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     import time
 
@@ -1124,8 +1296,8 @@ def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_tr
     store.register_run(run)
     try:
         (tmp_path / ".toas" / "config.toml").write_text(
-            "[runtime]\nstreaming_mode = \"enabled\"\n"
-            f"[llm]\nbase_url = \"http://127.0.0.1:{server.server_port}/v1\"\nmodel = \"test\"\n",
+            '[runtime]\nstreaming_mode = "enabled"\n'
+            f'[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n',
             encoding="utf-8",
         )
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
@@ -1133,10 +1305,14 @@ def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_tr
         monkeypatch.chdir(tmp_path)
 
         out_box: list[Any] = []
+
         def _run_step() -> None:
             with active_shell_run(run):
                 from toas.operator_api import step_once
-                out_box.append(step_once(session_path=str(session_file), stream_stdout_enabled=False))
+
+                out_box.append(
+                    step_once(session_path=str(session_file), stream_stdout_enabled=False)
+                )
 
         worker = threading.Thread(target=_run_step, daemon=True)
         worker.start()
@@ -1159,7 +1335,10 @@ def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_tr
         payload = tool_results[0]["payload"]
         assert payload["status"] == "cancelled"
         assert payload["ok"] is False
-        trace_records = [json.loads(line) for line in (tmp_path / payload["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        trace_records = [
+            json.loads(line)
+            for line in (tmp_path / payload["trace_path"]).read_text(encoding="utf-8").splitlines()
+        ]
         assert [rec["kind"] for rec in trace_records] == ["start", "turn", "handoff"]
         assert trace_records[-1]["status"] == "cancelled"
     finally:
@@ -1217,7 +1396,7 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     try:
         exec_plan = (
             "```yaml\n"
-            f"- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, \"import time; time.sleep(5)\"]\n"
+            f'- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]\n'
             "- operation: write_file\n  arguments:\n    path: after_cancel.txt\n    content: nope\n"
             "```"
         )
@@ -1225,13 +1404,18 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
         timer.start()
         with active_shell_run(exec_run), dsw.delegated_model_runner(lambda _m: exec_plan):
             [res_exec_cancel] = execute_plan(
-                [{
-                    "tool_name": "delegate_skill",
-                    "args": {
-                        "name": "worker", "task": "Run shell then write",
-                        "write_enabled": True, "allowed_tools": ["exec", "write_file"], "timeout_s": 5.0,
-                    },
-                }],
+                [
+                    {
+                        "tool_name": "delegate_skill",
+                        "args": {
+                            "name": "worker",
+                            "task": "Run shell then write",
+                            "write_enabled": True,
+                            "allowed_tools": ["exec", "write_file"],
+                            "timeout_s": 5.0,
+                        },
+                    }
+                ],
                 default_shell_cwd=str(tmp_path),
                 workspace_roots=[str(tmp_path)],
                 shell_allowed_commands=[sys.executable],
@@ -1239,7 +1423,12 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
         timer.cancel()
         assert res_exec_cancel["status"] == "cancelled"
         assert not (tmp_path / "after_cancel.txt").exists()
-        trace = [json.loads(line) for line in (tmp_path / res_exec_cancel["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        trace = [
+            json.loads(line)
+            for line in (tmp_path / res_exec_cancel["trace_path"])
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
         assert trace[1]["tool_outcomes"][0]["status"] == "cancelled"
     finally:
         store._RUNS.pop(exec_run.run_id, None)
@@ -1247,19 +1436,24 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     # 4. Timeout during active exec subprocess without AsyncRun (active_execution_limit)
     exec_to_plan = (
         "```yaml\n"
-        f"- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, \"import time; time.sleep(5)\"]\n"
+        f'- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]\n'
         "- operation: write_file\n  arguments:\n    path: after_timeout.txt\n    content: nope\n"
         "```"
     )
     with dsw.delegated_model_runner(lambda _m: exec_to_plan):
         [res_exec_to] = execute_plan(
-            [{
-                "tool_name": "delegate_skill",
-                "args": {
-                    "name": "worker", "task": "Run slow shell",
-                    "write_enabled": True, "allowed_tools": ["exec", "write_file"], "timeout_s": 0.15,
-                },
-            }],
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {
+                        "name": "worker",
+                        "task": "Run slow shell",
+                        "write_enabled": True,
+                        "allowed_tools": ["exec", "write_file"],
+                        "timeout_s": 0.15,
+                    },
+                }
+            ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
             shell_allowed_commands=[sys.executable],
@@ -1271,7 +1465,13 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     ticks = iter([0.0, 1.0, 2.0])
     with workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)):
         res_between = dsw.run_delegate_skill_tool(
-            {"name": "worker", "task": "Multi-tool timeout", "write_enabled": True, "allowed_tools": ["read_file", "write_file"], "timeout_s": 1.5},
+            {
+                "name": "worker",
+                "task": "Multi-tool timeout",
+                "write_enabled": True,
+                "allowed_tools": ["read_file", "write_file"],
+                "timeout_s": 1.5,
+            },
             workspace_root=tmp_path,
             model_runner=lambda _m: (
                 "```yaml\n"
@@ -1308,13 +1508,22 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     pre_run.cancel_requested = False
     closed = {"count": 0}
 
-    def _cancel_on_stream_call(messages: list[dict[str, str]], *, settings=None, max_tokens=None, on_delta=None, on_stream_open=None):
+    def _cancel_on_stream_call(
+        messages: list[dict[str, str]],
+        *,
+        settings=None,
+        max_tokens=None,
+        on_delta=None,
+        on_stream_open=None,
+    ):
         pre_run.cancel_requested = True
         if on_stream_open is not None:
             on_stream_open(lambda: closed.__setitem__("count", closed["count"] + 1))
         if on_delta is not None:  # pragma: no cover
             on_delta("chunk")
-        return BackendResponse(content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1)
+        return BackendResponse(
+            content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1
+        )
 
     monkeypatch_ctx.setattr(dsw, "call_backend", _cancel_on_stream_call)
     try:
@@ -1331,13 +1540,22 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     # 8. Streaming on_delta abort when cancellation flips mid-stream
     delta_flag = {"cancelled": False}
 
-    def _cancel_on_delta_call(messages: list[dict[str, str]], *, settings=None, max_tokens=None, on_delta=None, on_stream_open=None):
+    def _cancel_on_delta_call(
+        messages: list[dict[str, str]],
+        *,
+        settings=None,
+        max_tokens=None,
+        on_delta=None,
+        on_stream_open=None,
+    ):
         if on_stream_open is not None:
             on_stream_open(lambda: None)
         delta_flag["cancelled"] = True
         if on_delta is not None:
             on_delta("chunk")
-        return BackendResponse(content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1)
+        return BackendResponse(
+            content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1
+        )
 
     monkeypatch_ctx2 = pytest.MonkeyPatch()
     monkeypatch_ctx2.setattr(dsw, "call_backend", _cancel_on_delta_call)
@@ -1360,7 +1578,10 @@ def test_delegate_skill_advertises_exact_allowed_tool_signatures(tmp_path: Path)
         seen_system.append(messages[0]["content"])
         return "Done."
 
-    with workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)), dsw.delegated_model_runner(runner):
+    with (
+        workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)),
+        dsw.delegated_model_runner(runner),
+    ):
         res = execute_call(
             {
                 "tool_name": "delegate_skill",
@@ -1381,7 +1602,9 @@ def test_delegate_skill_advertises_exact_allowed_tool_signatures(tmp_path: Path)
 
 
 def test_user_turn_delegate_skill_honors_parent_shell_grants_and_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
     _write_skill(tmp_path, "runner", frontmatter="allowed_tools: [exec]")
     (tmp_path / ".toas").mkdir()
@@ -1400,11 +1623,13 @@ def test_user_turn_delegate_skill_honors_parent_shell_grants_and_policy(
         ")\n",
         encoding="utf-8",
     )
-    server, captured = _start_openai_capture_server([
-        f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -c, \"print('worker_ok')\"]\n```",
-        "```yaml\noperation: exec\narguments:\n  argv: [echo, blocked_by_policy]\n```",
-        '```json\n{"status": "completed", "summary": "Ran python; echo blocked"}\n```',
-    ])
+    server, captured = _start_openai_capture_server(
+        [
+            f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -c, \"print('worker_ok')\"]\n```",
+            "```yaml\noperation: exec\narguments:\n  argv: [echo, blocked_by_policy]\n```",
+            '```json\n{"status": "completed", "summary": "Ran python; echo blocked"}\n```',
+        ]
+    )
     try:
         (tmp_path / ".toas/config.toml").write_text(
             f'[runtime]\nstreaming_mode = "disabled"\n'
@@ -1420,7 +1645,10 @@ def test_user_turn_delegate_skill_honors_parent_shell_grants_and_policy(
         out = capsys.readouterr().out
         assert "[OK] delegate_skill: runner [completed]: Ran python; echo blocked" in out, out
         assert "worker_ok" in captured[1]["body"]["messages"][-1]["content"]
-        assert "disallows runtime: echo blocked_by_policy" in captured[2]["body"]["messages"][-1]["content"]
+        assert (
+            "disallows runtime: echo blocked_by_policy"
+            in captured[2]["body"]["messages"][-1]["content"]
+        )
     finally:
         server.shutdown()
 
@@ -1439,19 +1667,30 @@ def test_delegate_skill_scopes_unknown_tool_rendering_to_allowed_tools(tmp_path:
         observed.append(
             shape_result_content({"tool_name": "Bash", "ok": False, "error": "unknown tool: Bash"})
         )
-        return {"tool_name": "read_file", "ok": True, "summary": "ok", "path": "note.txt", "content": "hi", "display_content": "hi"}
+        return {
+            "tool_name": "read_file",
+            "ok": True,
+            "summary": "ok",
+            "path": "note.txt",
+            "content": "hi",
+            "display_content": "hi",
+        }
 
     monkeypatch.setitem(
         REGISTRY,
         "read_file",
-        Tool(name="read_file", required_args=("path",), runner=fake_read, arg_types={"path": "str"}),
+        Tool(
+            name="read_file", required_args=("path",), runner=fake_read, arg_types={"path": "str"}
+        ),
     )
 
-    responses = iter([
-        "```yaml\noperation: Read\narguments:\n  path: note.txt\n```",
-        "```yaml\noperation: read_file\narguments:\n  path: note.txt\n```",
-        "Done.",
-    ])
+    responses = iter(
+        [
+            "```yaml\noperation: Read\narguments:\n  path: note.txt\n```",
+            "```yaml\noperation: read_file\narguments:\n  path: note.txt\n```",
+            "Done.",
+        ]
+    )
     feedback: list[str] = []
 
     def stand_in(messages: list[dict[str, str]]) -> str:
@@ -1472,5 +1711,3 @@ def test_delegate_skill_scopes_unknown_tool_rendering_to_allowed_tools(tmp_path:
     assert "exec" not in observed[0]
     assert "shell_script" not in observed[0]
     assert "write_file" not in observed[0]
-
-

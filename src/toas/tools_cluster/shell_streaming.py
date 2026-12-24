@@ -66,7 +66,11 @@ def build_captured_run_kwargs(spec: ShellSpawnSpec) -> dict[str, Any]:
         "cwd": str(spec.cwd),
         "stdin": subprocess.DEVNULL if spec.input_bytes is None else None,
         "input": spec.input_bytes,
-        **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if spec.merge_stderr else {"capture_output": True}),
+        **(
+            {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
+            if spec.merge_stderr
+            else {"capture_output": True}
+        ),
         "env": spec.env,
         "timeout": spec.timeout_s,
         "check": False,
@@ -219,7 +223,9 @@ def _reader_event_loop(
                 config=config,
                 emit_chunk=emit_chunk,
             )
-        if active and _reader_should_exit(proc=proc, pending_any=any(pending.values()), events=events):
+        if active and _reader_should_exit(
+            proc=proc, pending_any=any(pending.values()), events=events
+        ):
             break
 
 
@@ -285,7 +291,9 @@ def _wait_for_process(*, proc: subprocess.Popen, timeout_s: int | None) -> int:
     )
 
 
-def _drain_stream_tail(*, stream_name: str, stream, emit_chunk: Callable[[str, bytes], None]) -> None:
+def _drain_stream_tail(
+    *, stream_name: str, stream, emit_chunk: Callable[[str, bytes], None]
+) -> None:
     try:
         fd = stream.fileno()
         _os.set_blocking(fd, False)
@@ -294,44 +302,65 @@ def _drain_stream_tail(*, stream_name: str, stream, emit_chunk: Callable[[str, b
         return
     if not remainder:
         return
-    remainder_b = remainder if isinstance(remainder, bytes) else remainder.encode("utf-8", errors="replace")
+    remainder_b = (
+        remainder if isinstance(remainder, bytes) else remainder.encode("utf-8", errors="replace")
+    )
     emit_chunk(stream_name, remainder_b)
 
 
 def _drain_if_readers_alive(
-    *, proc: subprocess.Popen, readers: list[threading.Thread], emit_chunk: Callable[[str, bytes], None],
+    *,
+    proc: subprocess.Popen,
+    readers: list[threading.Thread],
+    emit_chunk: Callable[[str, bytes], None],
 ) -> None:
     for reader in readers:
         reader.join(timeout=1.0)
     if not any(reader.is_alive() for reader in readers):
         return
     if _is_windows():
-        _stream_debug("shell_stream_reader_still_alive", {"platform": "windows", "pid": getattr(proc, "pid", None)})
+        _stream_debug(
+            "shell_stream_reader_still_alive",
+            {"platform": "windows", "pid": getattr(proc, "pid", None)},
+        )
         return
     for stream_name, stream in _active_process_streams(proc):
         _drain_stream_tail(stream_name=stream_name, stream=stream, emit_chunk=emit_chunk)
 
 
 def _decode_stream_chunks(chunks: list[bytes]) -> str:
-    return b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return (
+        b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    )
 
 
 def _completed_process(
-    *, argv: list[str], returncode: int, stdout_chunks: list[bytes], stderr_chunks: list[bytes],
+    *,
+    argv: list[str],
+    returncode: int,
+    stdout_chunks: list[bytes],
+    stderr_chunks: list[bytes],
 ) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(
-        argv, returncode, stdout=_decode_stream_chunks(stdout_chunks), stderr=_decode_stream_chunks(stderr_chunks),
+        argv,
+        returncode,
+        stdout=_decode_stream_chunks(stdout_chunks),
+        stderr=_decode_stream_chunks(stderr_chunks),
     )
 
 
 def _make_emit_chunk(
-    *, chunks_by_stream: dict[str, list[bytes]], chunks_lock: threading.Lock,
+    *,
+    chunks_by_stream: dict[str, list[bytes]],
+    chunks_lock: threading.Lock,
 ) -> Callable[[str, bytes], None]:
     tool_stream_emitter = current_tool_stream_emitter()
 
     if tool_stream_emitter is None and SCRIPT_STREAMS.get() is not None:
+
         def local_progress(_kind, payload):
             print(payload["text"], end="", file=sys.stderr, flush=True)
+
         tool_stream_emitter = local_progress
 
     if SCRIPT_SECTIONS.get() == "xtrace":
@@ -392,7 +421,7 @@ def _feed_stdin(stream: BinaryIO, data: bytes) -> None:
     pending = memoryview(data)
     with suppress(OSError), stream:
         while pending:
-            pending = pending[stream.write(pending):]
+            pending = pending[stream.write(pending) :]
 
 
 def run_streaming_subprocess(
@@ -480,7 +509,12 @@ def run_captured_subprocess_with_time_limit(
 
 
 def _stream_debug_enabled() -> bool:
-    return os.environ.get("TOAS_DAEMON_STREAM_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("TOAS_DAEMON_STREAM_DEBUG", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _stream_debug(kind: str, payload: dict) -> None:

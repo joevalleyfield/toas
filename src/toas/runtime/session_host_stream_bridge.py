@@ -54,7 +54,9 @@ def bridge_stream_subscribe_request(  # noqa: PLR0913
     debug_log_fn,
 ) -> None:
     """Bridge host push frames to activity-owned stream reads."""
-    state = _build_bridge_state(request, deadline_cap_s_fn=deadline_cap_s_fn, debug_log_fn=debug_log_fn)
+    state = _build_bridge_state(
+        request, deadline_cap_s_fn=deadline_cap_s_fn, debug_log_fn=debug_log_fn
+    )
     while True:
         remaining_idle, remaining_request = _remaining_deadlines(state)
         if remaining_idle <= 0.0:
@@ -105,7 +107,9 @@ def bridge_stream_subscribe_request(  # noqa: PLR0913
     _finish_bridge(state, emit_frame=emit_frame, debug_log_fn=debug_log_fn)
 
 
-def _build_bridge_state(request: dict[str, Any], *, deadline_cap_s_fn, debug_log_fn) -> _BridgeState:
+def _build_bridge_state(
+    request: dict[str, Any], *, deadline_cap_s_fn, debug_log_fn
+) -> _BridgeState:
     request_id = str(request.get("request_id", "invalid"))
     payload = dict(request.get("payload", {}))
     payload.setdefault("mode", "follow")
@@ -191,7 +195,9 @@ def _read_upstream_with_fuse(
     return resp, prev_offset, prev_seq
 
 
-def _call_upstream_in_thread(read_req: dict[str, Any], handle_runtime_request, read_timeout_s: float):
+def _call_upstream_in_thread(
+    read_req: dict[str, Any], handle_runtime_request, read_timeout_s: float
+):
     result_box: dict[str, Any] = {}
     error_box: dict[str, BaseException] = {}
 
@@ -237,7 +243,9 @@ def _consume_successful_read(
     )
     read_result = consume_subscribe_read_payload(
         rsp_payload,
-        state=SubscribeReadState(seen_seq=state.seen_seq, prev_seq=prev_seq, prev_offset=prev_offset),
+        state=SubscribeReadState(
+            seen_seq=state.seen_seq, prev_seq=prev_seq, prev_offset=prev_offset
+        ),
     )
     if read_result.new_events:
         progress_at = time.time()
@@ -252,14 +260,20 @@ def _consume_successful_read(
     state.done = read_result.done
     if state.done:
         state.complete_reason = read_result.complete_reason
-        state.terminal_status = read_result.run_status if read_result.run_status in {"succeeded", "failed", "cancelled"} else ""
+        state.terminal_status = (
+            read_result.run_status
+            if read_result.run_status in {"succeeded", "failed", "cancelled"}
+            else ""
+        )
         state.terminal_error = _terminal_error_text(rsp_payload, read_result.new_events)
         _record_transition(
             state,
             "terminal",
-            {"succeeded": "terminal_success", "failed": "terminal_failure", "cancelled": "cancelled"}.get(
-                state.terminal_status, "unknown"
-            ),
+            {
+                "succeeded": "terminal_success",
+                "failed": "terminal_failure",
+                "cancelled": "cancelled",
+            }.get(state.terminal_status, "unknown"),
         )
     state.seen_seq = max(state.seen_seq, read_result.max_event_seq)
     state.payload["offset"] = read_result.next_offset

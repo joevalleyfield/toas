@@ -115,19 +115,24 @@ def test_stream_bridge_reports_upstream_thread_timeout(monkeypatch, elapsed_s, e
                 "emit_batches": 0,
                 "events_emitted": 0,
                 "avg_batch_events": None,
-                "inter_emit_ms": {"sample_count": 0, "p50_ms": None, "p95_ms": None, "max_ms": None},
-                },
-                "transition_summary": {
-                    "resubscribe_attempts": 0,
-                    "recovery_count": 0,
-                    "transport_loss_count": 1,
-                    "transport_recovery_count": 0,
-                    "terminal_count": 0,
-                    "last_kind": "transport_lost",
-                    "last_reason": "host_unavailable",
-                    "last_at_ms": elapsed_ms,
+                "inter_emit_ms": {
+                    "sample_count": 0,
+                    "p50_ms": None,
+                    "p95_ms": None,
+                    "max_ms": None,
                 },
             },
+            "transition_summary": {
+                "resubscribe_attempts": 0,
+                "recovery_count": 0,
+                "transport_loss_count": 1,
+                "transport_recovery_count": 0,
+                "terminal_count": 0,
+                "last_kind": "transport_lost",
+                "last_reason": "host_unavailable",
+                "last_at_ms": elapsed_ms,
+            },
+        },
     }
     assert any(event == "stream_subscribe_upstream_read_timeout" for event, _fields in debug_events)
 
@@ -152,7 +157,9 @@ def test_stream_bridge_reports_upstream_exception_without_activity_terminality()
         ("cancelled", "terminal_status", "cancelled"),
     ],
 )
-def test_stream_bridge_terminal_matrix_reports_one_terminal_transition(status, reason, severity_reason):
+def test_stream_bridge_terminal_matrix_reports_one_terminal_transition(
+    status, reason, severity_reason
+):
     frames, _debug_events = _run_bridge(
         _request(),
         lambda _request: {
@@ -171,7 +178,9 @@ def test_stream_bridge_terminal_matrix_reports_one_terminal_transition(status, r
     assert summary["last_reason"] == severity_reason
 
 
-@pytest.mark.parametrize("failure_reason", ["upstream_exception", "upstream_invalid_response", "upstream_error"])
+@pytest.mark.parametrize(
+    "failure_reason", ["upstream_exception", "upstream_invalid_response", "upstream_error"]
+)
 def test_stream_bridge_transport_failure_matrix_reports_loss_without_recovery(failure_reason):
     if failure_reason == "upstream_exception":
         handler = lambda _request: (_ for _ in ()).throw(RuntimeError("boom"))
@@ -182,7 +191,11 @@ def test_stream_bridge_transport_failure_matrix_reports_loss_without_recovery(fa
 
         def handler(_request):
             calls["n"] += 1
-            return {"ok": True, "payload": {}} if calls["n"] == 1 else {"ok": False, "error": {"message": "boom"}}
+            return (
+                {"ok": True, "payload": {}}
+                if calls["n"] == 1
+                else {"ok": False, "error": {"message": "boom"}}
+            )
 
     frames, _debug_events = _run_bridge(_request(), handler)
     summary = frames[-1]["payload"]["observer"]["transition_summary"]
@@ -198,7 +211,12 @@ def test_stream_bridge_reports_request_deadline_before_first_read(monkeypatch):
 
     frames, debug_events = _run_bridge(
         _request({"timeout_s": 0.1}),
-        lambda _request: {"protocol_version": 1, "request_id": "req-bridge", "ok": True, "payload": {}},
+        lambda _request: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {},
+        },
     )
 
     assert frames[-1]["payload"]["complete"] is False
@@ -213,7 +231,12 @@ def test_stream_bridge_reports_idle_timeout_before_first_read(monkeypatch):
 
     frames, _debug_events = _run_bridge(
         _request({"timeout_s": 0.1}),
-        lambda _request: {"protocol_version": 1, "request_id": "req-bridge", "ok": True, "payload": {}},
+        lambda _request: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {},
+        },
     )
 
     assert frames[-1]["payload"]["complete"] is False
@@ -232,7 +255,9 @@ def test_stream_bridge_passes_upstream_rejection_through_before_ack():
     frames, debug_events = _run_bridge(_request(), lambda _request: resp)
 
     assert frames == [resp]
-    assert any(event == "stream_subscribe_upstream_reject_pre_ack" for event, _fields in debug_events)
+    assert any(
+        event == "stream_subscribe_upstream_reject_pre_ack" for event, _fields in debug_events
+    )
 
 
 def test_stream_bridge_reports_invalid_upstream_response():
@@ -241,7 +266,9 @@ def test_stream_bridge_reports_invalid_upstream_response():
     assert frames[-1]["payload"]["complete"] is False
     assert frames[-1]["payload"]["reason"] == "upstream_invalid_response"
     assert frames[-1]["payload"]["observer"]["transport"] == "lost"
-    assert any(event == "stream_subscribe_upstream_invalid_response" for event, _fields in debug_events)
+    assert any(
+        event == "stream_subscribe_upstream_invalid_response" for event, _fields in debug_events
+    )
 
 
 def test_stream_bridge_logs_idle_timeout_after_successful_empty_read(monkeypatch):
@@ -250,7 +277,12 @@ def test_stream_bridge_logs_idle_timeout_after_successful_empty_read(monkeypatch
 
     frames, debug_events = _run_bridge(
         _request({"timeout_s": 0.1}),
-        lambda _request: {"protocol_version": 1, "request_id": "req-bridge", "ok": True, "payload": {}},
+        lambda _request: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {},
+        },
     )
 
     assert [frame["payload"]["kind"] for frame in frames] == ["push_ack", "push_complete"]
@@ -283,7 +315,9 @@ def test_stream_bridge_reports_upstream_error_after_ack():
     assert [frame["payload"]["kind"] for frame in frames] == ["push_ack", "push_complete"]
     assert frames[-1]["payload"]["reason"] == "upstream_error"
     assert frames[-1]["payload"]["observer"]["transport"] == "lost"
-    assert any(event == "stream_subscribe_upstream_error_post_ack" for event, _fields in debug_events)
+    assert any(
+        event == "stream_subscribe_upstream_error_post_ack" for event, _fields in debug_events
+    )
 
 
 def test_stream_bridge_logs_request_deadline_after_successful_empty_read(monkeypatch):
@@ -292,7 +326,12 @@ def test_stream_bridge_logs_request_deadline_after_successful_empty_read(monkeyp
 
     frames, debug_events = _run_bridge(
         _request({"timeout_s": 0.1}),
-        lambda _request: {"protocol_version": 1, "request_id": "req-bridge", "ok": True, "payload": {}},
+        lambda _request: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {},
+        },
     )
 
     assert [frame["payload"]["kind"] for frame in frames] == ["push_ack", "push_complete"]
@@ -309,7 +348,13 @@ def test_stream_bridge_carries_terminal_error_on_push_complete():
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "error", "lane": "run", "phase": "end", "seq": 1, "payload": {"message": "boom"}},
+                    {
+                        "type": "error",
+                        "lane": "run",
+                        "phase": "end",
+                        "seq": 1,
+                        "payload": {"message": "boom"},
+                    },
                 ],
                 "status": "failed",
                 "error": "boom",
@@ -328,13 +373,16 @@ def test_stream_bridge_carries_terminal_error_on_push_complete():
 
 
 def test_terminal_error_text_falls_back_to_event_message():
-    assert bridge._terminal_error_text(
-        {},
-        [
-            {"type": "other", "payload": {"message": "ignore"}},
-            {"type": "error", "payload": {"message": "event boom"}},
-        ],
-    ) == "event boom"
+    assert (
+        bridge._terminal_error_text(
+            {},
+            [
+                {"type": "other", "payload": {"message": "ignore"}},
+                {"type": "error", "payload": {"message": "event boom"}},
+            ],
+        )
+        == "event boom"
+    )
 
 
 def test_terminal_error_text_returns_empty_when_no_message():
@@ -346,4 +394,7 @@ def test_terminal_error_text_skips_non_mapping_payload():
 
 
 def test_terminal_error_text_skips_non_error_events():
-    assert bridge._terminal_error_text({}, [{"type": "llm_delta", "payload": {"message": "ignore"}}]) == ""
+    assert (
+        bridge._terminal_error_text({}, [{"type": "llm_delta", "payload": {"message": "ignore"}}])
+        == ""
+    )

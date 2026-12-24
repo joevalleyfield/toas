@@ -81,7 +81,8 @@ def _result_sections(content: str) -> list[tuple[str | None, str]]:
 def _user_result_sections(turns: list[dict[str, str]]) -> list[tuple[str, str]]:
     return [
         (heading, body)
-        for turn in turns if turn.get("role") == "user"
+        for turn in turns
+        if turn.get("role") == "user"
         for heading, body in _result_sections(turn.get("content", ""))
         if heading is not None
     ]
@@ -104,18 +105,24 @@ def _user_input_observations(turns: list[dict[str, str]]) -> list[dict[str, str]
 
 
 def observation_with_user_turns(
-    observation: Any, turns: list[dict[str, str]],
+    observation: Any,
+    turns: list[dict[str, str]],
 ) -> dict[str, Any]:
     """Project trailing USER turns into one observation envelope."""
     inputs = _user_input_observations(turns)
     user_results = _user_result_observations(turns)
-    is_compound = isinstance(observation, dict) and observation.get("kind") == "toas.compound-observation/1"
+    is_compound = (
+        isinstance(observation, dict) and observation.get("kind") == "toas.compound-observation/1"
+    )
     result: dict[str, Any] = {
         "kind": "toas.compound-observation/1",
         "operator_observation": _operator_observation(observation),
         "tool_outcomes": observation.get("tool_outcomes", []) if is_compound else [],
         "control_results": observation.get("control_results", []) if is_compound else [],
-        "user_results": [*(observation.get("user_results", []) if is_compound else []), *user_results],
+        "user_results": [
+            *(observation.get("user_results", []) if is_compound else []),
+            *user_results,
+        ],
     }
     combined_inputs = [*_user_observation_inputs(observation), *inputs]
     if combined_inputs:
@@ -129,7 +136,8 @@ def observation_with_user_turns(
 
 
 def transcript_observation_with_tool_outcomes(
-    operator_observation: Any, outcomes: list[dict],
+    operator_observation: Any,
+    outcomes: list[dict],
 ) -> dict[str, Any]:
     """Return the editable observation envelope shown after batch execution."""
     result: dict[str, Any] = {
@@ -175,7 +183,11 @@ def _reconcile_tool_outcomes(
                     kept_nodes.append(node_copy)
                 else:
                     kept_nodes.append(
-                        {"role": "result", "content": user_results[res_idx], "projection_lane": "user"}
+                        {
+                            "role": "result",
+                            "content": user_results[res_idx],
+                            "projection_lane": "user",
+                        }
                     )
                 res_idx += 1
             outcome_copy["result"] = kept_nodes
@@ -220,7 +232,8 @@ def state_batch_result_nodes(transition_id: str, outcomes: list[dict]) -> list[d
     nodes = []
     for outcome in outcomes:
         parts = [
-            node for node in (outcome.get("result") or [])
+            node
+            for node in (outcome.get("result") or [])
             if isinstance(node, dict) and node.get("role") == "result"
         ]
         if not parts:
@@ -228,12 +241,15 @@ def state_batch_result_nodes(transition_id: str, outcomes: list[dict]) -> list[d
             status = outcome["status"]
             tool = outcome["tool_name"]
             detail = outcome.get("error") or f"status={status}"
-            parts = [make_result_node(
-                f"[{status.upper()}] tool {index} ({tool}): {detail}",
-                origin_role="assistant", origin_kind="tool_call",
-            )]
+            parts = [
+                make_result_node(
+                    f"[{status.upper()}] tool {index} ({tool}): {detail}",
+                    origin_role="assistant",
+                    origin_kind="tool_call",
+                )
+            ]
         for part, node in enumerate(parts):
-            identity = f'{transition_id}/{outcome["operation_id"]}/{outcome["index"]}/{part}'
+            identity = f"{transition_id}/{outcome['operation_id']}/{outcome['index']}/{part}"
             heading = node.get("result_marker") or "### RESULT"
             nodes.append({**node, "result_marker": f"{heading} state_result={identity}"})
     return nodes
@@ -246,7 +262,9 @@ def _settled_batch_parts(
     tool_results: list[dict],
 ) -> defaultdict[str, list[tuple[dict, int, dict]]] | None:
     reconciliation = reconcile_state_lineage(
-        events=records, transcript_turns=[*prefix, state_turn], state_index=len(prefix),
+        events=records,
+        transcript_turns=[*prefix, state_turn],
+        state_index=len(prefix),
     )
     anchor = reconciliation.parent_id if not reconciliation.unmaterialized_turns else None
     attempts = {
@@ -292,7 +310,9 @@ def _collect_identified_outcomes(
             continue
         if len(keys) == 1 and counts[keys[0]] == 1 and len(parts.get(keys[0], [])) == 1:
             row, part, node = parts[keys[0]][0]
-            matched[(row["index"], row["transition_id"])].append((part, row, {**node, "content": body}))
+            matched[(row["index"], row["transition_id"])].append(
+                (part, row, {**node, "content": body})
+            )
         else:
             untyped.append(condense_inert_blocks(body))
 
@@ -307,12 +327,14 @@ def _collect_identified_outcomes(
 
 
 def _identified_batch_observation(
-    records: list[dict], prefix: list[dict], state_turn: dict, sections: list[tuple[str, str]],
+    records: list[dict],
+    prefix: list[dict],
+    state_turn: dict,
+    sections: list[tuple[str, str]],
 ) -> tuple[list[dict], list[str]] | None:
     """Accept only unique parts from settled attempts on the selected state."""
     tags = [
-        [match["key"] for match in _STATE_RESULT_TAG.finditer(heading)]
-        for heading, _ in sections
+        [match["key"] for match in _STATE_RESULT_TAG.finditer(heading)] for heading, _ in sections
     ]
     has_tag = any("state_result=" in heading for heading, _ in sections)
     tool_results = [row for row in records if row.get("kind") == "state_tool_result"]
@@ -333,7 +355,10 @@ def _prior_transition_outcomes(
     format_rejection: dict[str, Any] | None = None
     settled_statuses = {"completed", "failed", "cancelled", "indeterminate"}
     for transition in reversed(records):
-        if transition.get("kind") != "state_transition" or transition.get("status") not in settled_statuses:
+        if (
+            transition.get("kind") != "state_transition"
+            or transition.get("status") not in settled_statuses
+        ):
             continue
         if transition.get("failure_phase") == "response_validation" and format_rejection is None:
             format_rejection = {
@@ -347,7 +372,8 @@ def _prior_transition_outcomes(
         transition_id = transition.get("transition_id")
         origin = next(
             (
-                record for record in reversed(records)
+                record
+                for record in reversed(records)
                 if record.get("kind") == "state_transition"
                 and record.get("transition_id") == transition_id
                 and record.get("source") == "user"
@@ -356,8 +382,10 @@ def _prior_transition_outcomes(
         )
         if origin is not None:
             observations = [
-                record for record in records
-                if record.get("kind") == "state_observation" and record.get("transition_id") == transition_id
+                record
+                for record in records
+                if record.get("kind") == "state_observation"
+                and record.get("transition_id") == transition_id
             ]
             if observations and isinstance(observations[-1].get("observation"), dict):
                 obs_dict = dict(observations[-1]["observation"])
@@ -367,7 +395,8 @@ def _prior_transition_outcomes(
         prior_outcomes = [
             {key: value for key, value in record.items() if key not in {"kind", "transition_id"}}
             for record in records
-            if record.get("kind") == "state_tool_result" and record.get("transition_id") == transition_id
+            if record.get("kind") == "state_tool_result"
+            and record.get("transition_id") == transition_id
         ]
         break
     return prior_outcomes, format_rejection, None
@@ -394,7 +423,11 @@ def _resolve_compound_outcomes(
             identified = _identified_batch_observation(records, prefix, state_turn, sections)
             has_transcript = True
 
-    if not has_transcript and isinstance(operator_observation, dict) and "user_results" in operator_observation:
+    if (
+        not has_transcript
+        and isinstance(operator_observation, dict)
+        and "user_results" in operator_observation
+    ):
         user_results = operator_observation["user_results"]
         has_transcript = True
 
@@ -402,9 +435,17 @@ def _resolve_compound_outcomes(
         outcomes, user_results = identified
         return outcomes, user_results, True
     if user_results:
-        return _reconcile_tool_outcomes(prior_outcomes if not session_text else [], user_results), user_results, False
+        return (
+            _reconcile_tool_outcomes(prior_outcomes if not session_text else [], user_results),
+            user_results,
+            False,
+        )
     if has_transcript:
-        outcomes = operator_observation.get("tool_outcomes", []) if isinstance(operator_observation, dict) else []
+        outcomes = (
+            operator_observation.get("tool_outcomes", [])
+            if isinstance(operator_observation, dict)
+            else []
+        )
         return outcomes or [], user_results, False
     if isinstance(operator_observation, dict) and "tool_outcomes" in operator_observation:
         return operator_observation["tool_outcomes"], user_results, False
@@ -421,7 +462,10 @@ def _compound_observation(
         return early_obs
 
     outcomes, user_results, has_identified = _resolve_compound_outcomes(
-        records, operator_observation, session_text, prior_outcomes,
+        records,
+        operator_observation,
+        session_text,
+        prior_outcomes,
     )
     result: dict[str, Any] = {
         "operator_observation": _operator_observation(operator_observation),
@@ -449,7 +493,9 @@ def _sanitize_projected_tool_outcomes(tool_outcomes: list[dict[str, Any]]) -> li
         results = outcome_copy.get("result")
         if isinstance(results, list):
             outcome_copy["result"] = [
-                {k: v for k, v in node.items() if k != "payload"} if isinstance(node, dict) else node
+                {k: v for k, v in node.items() if k != "payload"}
+                if isinstance(node, dict)
+                else node
                 for node in results
             ]
         elif isinstance(results, dict):

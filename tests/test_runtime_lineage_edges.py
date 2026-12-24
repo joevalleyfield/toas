@@ -27,8 +27,17 @@ def test_first_after_returns_next_or_none():
 
 
 def test_lineage_formatters_render_expected_rows():
-    assert format_common_ancestor_line(ancestor_id="root", marker="[U]", preview="hello") == 'common ancestor: root  [U]  "hello"'
+    assert (
+        format_common_ancestor_line(ancestor_id="root", marker="[U]", preview="hello")
+        == 'common ancestor: root  [U]  "hello"'
+    )
     assert format_branch_header(label="A", head_id="n1") == "branch A (head n1):"
     assert format_no_diverging_line() == "  (no diverging message)"
-    assert format_diverging_line(event_id="n2", role="assistant", marker="[G]", preview="x") == '  n2  ASSISTANT  [G]  "x"'
-    assert format_ancestry_line(event_id="n3", role="user", marker="[U]", display="msg") == "n3  USER  [U]  msg"
+    assert (
+        format_diverging_line(event_id="n2", role="assistant", marker="[G]", preview="x")
+        == '  n2  ASSISTANT  [G]  "x"'
+    )
+    assert (
+        format_ancestry_line(event_id="n3", role="user", marker="[U]", display="msg")
+        == "n3  USER  [U]  msg"
+    )

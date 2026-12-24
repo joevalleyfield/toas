@@ -33,7 +33,13 @@ def _step(session, capsys, transcript):
 
 
 def _claim_yaml(action: str, claim_id: str, text: str | None = None) -> str:
-    lines = ["```yaml", "operation: claim", "arguments:", f"  action: {action}", f"  claim_id: {claim_id}"]
+    lines = [
+        "```yaml",
+        "operation: claim",
+        "arguments:",
+        f"  action: {action}",
+        f"  claim_id: {claim_id}",
+    ]
     if text is not None:
         lines.append(f'  text: "{text}"')
     lines.append("```")
@@ -54,26 +60,36 @@ def test_settled_claims_follow_adopted_lineage_in_live_and_preview(tmp_path, mon
     initial_journal = journal.read_bytes()
 
     historical_output = "Old result " + "data " * 1000
-    request = pin + f"## TOAS:USER\n\n{historical_output}\n\n## TOAS:USER\n\nConvert these coordinates.\n\n"
+    request = (
+        pin
+        + f"## TOAS:USER\n\n{historical_output}\n\n## TOAS:USER\n\nConvert these coordinates.\n\n"
+    )
     suggestion = _step(session, capsys, request)
-    user_id = next(row["id"] for row in read_log(str(journal)) if row.get("content") == "Convert these coordinates.")
+    user_id = next(
+        row["id"]
+        for row in read_log(str(journal))
+        if row.get("content") == "Convert these coordinates."
+    )
     inspected = llm_input_messages(events_path=journal, head_id=user_id, envelope=True).messages
     assert requests[-1] == inspected
     content = inspected[-1]["content"]
     assert content.index(historical_output.strip()) < content.index("Operator-confirmed claims")
-    assert 'A is (lon, lat)' in content
-    assert "Operator-confirmed claims" not in llm_input_messages(events_path=journal, head_id=user_id).messages[-1]["content"]
+    assert "A is (lon, lat)" in content
+    assert (
+        "Operator-confirmed claims"
+        not in llm_input_messages(events_path=journal, head_id=user_id).messages[-1]["content"]
+    )
 
     followup = request + suggestion + "\n## TOAS:USER\n\nContinue after that suggestion.\n\n"
     _step(session, capsys, followup)
-    assert 'A is (lon, lat)' in requests[-1][-1]["content"]
+    assert "A is (lon, lat)" in requests[-1][-1]["content"]
     assert "wrong convention" not in requests[-1][-1]["content"]
 
     correction = followup + '## TOAS:CONTROL\n\n/claim set coords "A is (lat, lon)"\n\n'
     assert "Settled claim pinned: coords" in _step(session, capsys, correction)
     _step(session, capsys, correction + "## TOAS:USER\n\nCheck the correction.\n\n")
-    assert 'A is (lat, lon)' in requests[-1][-1]["content"]
-    assert 'A is (lon, lat)' not in requests[-1][-1]["content"]
+    assert "A is (lat, lon)" in requests[-1][-1]["content"]
+    assert "A is (lon, lat)" not in requests[-1][-1]["content"]
 
     retirement = correction + "## TOAS:CONTROL\n\n/claim retire coords\n\n"
     assert "Settled claim retired: coords" in _step(session, capsys, retirement)
@@ -81,7 +97,7 @@ def test_settled_claims_follow_adopted_lineage_in_live_and_preview(tmp_path, mon
     assert "Operator-confirmed claims" not in requests[-1][-1]["content"]
 
     _step(session, capsys, pin + "## TOAS:USER\n\nBranch from the initial convention.\n\n")
-    assert 'A is (lon, lat)' in requests[-1][-1]["content"]
+    assert "A is (lon, lat)" in requests[-1][-1]["content"]
     _step(session, capsys, "## TOAS:USER\n\nBranch without the control.\n\n")
     assert "Operator-confirmed claims" not in requests[-1][-1]["content"]
     assert journal.read_bytes().startswith(initial_journal)
@@ -98,31 +114,44 @@ def test_settled_claims_follow_adopted_lineage_in_live_and_preview(tmp_path, mon
 
 def test_claim_rejects_non_control_mutation_and_invalid_syntax(tmp_path, monkeypatch, capsys):
     session, journal = _workspace(tmp_path, monkeypatch)
-    assert "requires a TOAS:CONTROL turn" in _step(session, capsys, "## TOAS:USER\n\n/claim set coords invented\n")
+    assert "requires a TOAS:CONTROL turn" in _step(
+        session, capsys, "## TOAS:USER\n\n/claim set coords invented\n"
+    )
     assert "usage:" in _step(session, capsys, "## TOAS:CONTROL\n\n/claim set\n")
     assert "usage:" in _step(session, capsys, '## TOAS:CONTROL\n\n/claim set "bad id" invented\n')
     assert "usage:" in _step(session, capsys, "## TOAS:CONTROL\n\n/claim retire coords extra\n")
     assert "usage:" in _step(session, capsys, "## TOAS:CONTROL\n\n/claim unknown coords\n")
-    assert "no active claim: missing" in _step(session, capsys, "## TOAS:CONTROL\n\n/claim retire missing\n")
-    assert "no active claim: missing" in _step(session, capsys, "## TOAS:CONTROL\n\n/claim promote missing\n")
+    assert "no active claim: missing" in _step(
+        session, capsys, "## TOAS:CONTROL\n\n/claim retire missing\n"
+    )
+    assert "no active claim: missing" in _step(
+        session, capsys, "## TOAS:CONTROL\n\n/claim promote missing\n"
+    )
     assert not any(row.get("kind") == "claim_delta" for row in read_log(str(journal)))
 
 
-def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path, monkeypatch, capsys):
+def test_model_emitted_claims_authority_promotion_and_projection_modes(
+    tmp_path, monkeypatch, capsys
+):
     session, journal = _workspace(tmp_path, monkeypatch)
     requests = []
-    replies = iter([
-        {"role": "assistant", "content": _claim_yaml("set", "datum", "Dataset B uses WGS84")},
-        {"role": "assistant", "content": "Checking under default operator-only projection."},
-        {"role": "assistant", "content": "Checking under all-claims projection."},
-        {"role": "assistant", "content": _claim_yaml("set", "coords", "Try hijacking operator claim")},
-        {"role": "assistant", "content": _claim_yaml("retire", "coords")},
-        {"role": "assistant", "content": _claim_yaml("set", "datum", "Dataset B uses NAD83")},
-        {"role": "assistant", "content": _claim_yaml("set", "temp", "Temporary note")},
-        {"role": "assistant", "content": _claim_yaml("retire", "temp")},
-        {"role": "assistant", "content": "Checking after promotion."},
-        {"role": "assistant", "content": "Checking with projection off."},
-    ])
+    replies = iter(
+        [
+            {"role": "assistant", "content": _claim_yaml("set", "datum", "Dataset B uses WGS84")},
+            {"role": "assistant", "content": "Checking under default operator-only projection."},
+            {"role": "assistant", "content": "Checking under all-claims projection."},
+            {
+                "role": "assistant",
+                "content": _claim_yaml("set", "coords", "Try hijacking operator claim"),
+            },
+            {"role": "assistant", "content": _claim_yaml("retire", "coords")},
+            {"role": "assistant", "content": _claim_yaml("set", "datum", "Dataset B uses NAD83")},
+            {"role": "assistant", "content": _claim_yaml("set", "temp", "Temporary note")},
+            {"role": "assistant", "content": _claim_yaml("retire", "temp")},
+            {"role": "assistant", "content": "Checking after promotion."},
+            {"role": "assistant", "content": "Checking with projection off."},
+        ]
+    )
 
     def generate(messages, **_kwargs):
         requests.append(messages)
@@ -149,7 +178,11 @@ def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path,
     assert "operator -> all" in _step(session, capsys, cfg_all)
     t4 = cfg_all + "## TOAS:USER\n\nNow what claims do you see?\n\n"
     asst3 = _step(session, capsys, t4)
-    user4_id = next(row["id"] for row in read_log(str(journal)) if row.get("content") == "Now what claims do you see?")
+    user4_id = next(
+        row["id"]
+        for row in read_log(str(journal))
+        if row.get("content") == "Now what claims do you see?"
+    )
     env4 = llm_input_messages(events_path=journal, head_id=user4_id, envelope=True).messages
     assert requests[-1] == env4
     assert "Model-proposed claims for this branch (unconfirmed)" in env4[-1]["content"]
@@ -164,7 +197,9 @@ def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path,
     assert "Settled claim already operator-confirmed: coords" in _step(session, capsys, already_op)
 
     # 4. Model attempts to overwrite or retire operator claim -> rejected, no claim_delta written.
-    delta_count_before_block = sum(1 for r in read_log(str(journal)) if r.get("kind") == "claim_delta")
+    delta_count_before_block = sum(
+        1 for r in read_log(str(journal)) if r.get("kind") == "claim_delta"
+    )
     t5 = already_op + "## TOAS:USER\n\nTry changing coords.\n\n"
     asst4 = _step(session, capsys, t5)
     assert "Operator-confirmed claims for this branch" in requests[-1][-1]["content"]
@@ -176,7 +211,10 @@ def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path,
     asst5 = _step(session, capsys, t6)
     res_block_retire = _step(session, capsys, t6 + asst5 + "\n")
     assert "cannot retire operator-confirmed claim: coords" in res_block_retire
-    assert sum(1 for r in read_log(str(journal)) if r.get("kind") == "claim_delta") == delta_count_before_block
+    assert (
+        sum(1 for r in read_log(str(journal)) if r.get("kind") == "claim_delta")
+        == delta_count_before_block
+    )
 
     # 5. Model updates its own claim and retires a temporary model claim.
     t7 = t6 + asst5 + "\n" + res_block_retire + "\n## TOAS:USER\n\nUpdate datum.\n\n"
@@ -212,13 +250,22 @@ def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path,
     assert "operator -> off" in _step(session, capsys, turn_off)
     t11 = turn_off + "## TOAS:USER\n\nVerify projection off.\n\n"
     _step(session, capsys, t11)
-    user11_id = next(row["id"] for row in read_log(str(journal)) if row.get("content") == "Verify projection off.")
-    assert requests[-1] == llm_input_messages(events_path=journal, head_id=user11_id, envelope=True).messages
+    user11_id = next(
+        row["id"]
+        for row in read_log(str(journal))
+        if row.get("content") == "Verify projection off."
+    )
+    assert (
+        requests[-1]
+        == llm_input_messages(events_path=journal, head_id=user11_id, envelope=True).messages
+    )
     assert "Operator-confirmed claims" not in requests[-1][-1]["content"]
     assert "Model-proposed claims" not in requests[-1][-1]["content"]
 
     # 8. Sibling branch isolation: a branch before datum update sees WGS84 (and not NAD83 or coords).
-    (tmp_path / ".toas" / "config.toml").write_text('[prompt]\nsettled_claims = "all"\n', encoding="utf-8")
+    (tmp_path / ".toas" / "config.toml").write_text(
+        '[prompt]\nsettled_claims = "all"\n', encoding="utf-8"
+    )
     user4_branch = llm_input_messages(events_path=journal, head_id=user4_id, envelope=True).messages
     assert "Dataset B uses WGS84" in user4_branch[-1]["content"]
     assert "NAD83" not in user4_branch[-1]["content"]
@@ -228,7 +275,15 @@ def test_model_emitted_claims_authority_promotion_and_projection_modes(tmp_path,
     rows = read_log(str(journal))
     by_id = {row["id"]: row for row in rows if "id" in row}
     deltas = [row for row in rows if row.get("kind") == "claim_delta"]
-    assert [(d["payload"]["action"], d["payload"]["claim_id"], d["payload"]["authority"], by_id[d["related_to"]]["role"]) for d in deltas] == [
+    assert [
+        (
+            d["payload"]["action"],
+            d["payload"]["claim_id"],
+            d["payload"]["authority"],
+            by_id[d["related_to"]]["role"],
+        )
+        for d in deltas
+    ] == [
         ("set", "datum", "model", "assistant"),
         ("set", "coords", "operator", "control"),
         ("set", "datum", "model", "assistant"),
@@ -245,13 +300,19 @@ def test_claim_rollover_and_operator_retire_of_model_claim(tmp_path, monkeypatch
         encoding="utf-8",
     )
     requests = []
-    replies = iter([
-        {"role": "assistant", "content": _claim_yaml("set", "m1", "Model fact 1")},
-        {"role": "assistant", "content": _claim_yaml("set", "m2", "Model fact 2")},
-        {"role": "assistant", "content": "Big filler " + "x" * 1_100_000},
-        {"role": "assistant", "content": "After rollover."},
-    ])
-    monkeypatch.setattr(generation, "generate_assistant_message", lambda msgs, **_kw: requests.append(msgs) or next(replies))
+    replies = iter(
+        [
+            {"role": "assistant", "content": _claim_yaml("set", "m1", "Model fact 1")},
+            {"role": "assistant", "content": _claim_yaml("set", "m2", "Model fact 2")},
+            {"role": "assistant", "content": "Big filler " + "x" * 1_100_000},
+            {"role": "assistant", "content": "After rollover."},
+        ]
+    )
+    monkeypatch.setattr(
+        generation,
+        "generate_assistant_message",
+        lambda msgs, **_kw: requests.append(msgs) or next(replies),
+    )
 
     t = "## TOAS:USER\n\nRecord two model claims.\n\n"
     a1 = _step(session, capsys, t)
@@ -263,7 +324,13 @@ def test_claim_rollover_and_operator_retire_of_model_claim(tmp_path, monkeypatch
     assert "Model claim recorded: m2" in r2
 
     # Operator can retire an unpromoted model claim (`m2`) and pin an operator claim (`op1`).
-    t = t + a2 + "\n" + r2 + '\n## TOAS:CONTROL\n\n/claim set op1 "Pinned fact"\n/claim retire m2\n\n'
+    t = (
+        t
+        + a2
+        + "\n"
+        + r2
+        + '\n## TOAS:CONTROL\n\n/claim set op1 "Pinned fact"\n/claim retire m2\n\n'
+    )
     out_ctrl = _step(session, capsys, t)
     assert "Settled claim pinned: op1" in out_ctrl
     assert "Settled claim retired: m2" in out_ctrl
@@ -284,33 +351,66 @@ def test_claim_rollover_and_operator_retire_of_model_claim(tmp_path, monkeypatch
 def test_claim_tool_validation_discovery_and_fold_defense():
     # Tool validation errors & spoofing prevention.
     with pytest.raises(RuntimeError, match="authority is fixed to model"):
-        execute_call({"tool_name": "claim", "args": {"action": "set", "claim_id": "x", "text": "y", "authority": "operator"}})
+        execute_call(
+            {
+                "tool_name": "claim",
+                "args": {"action": "set", "claim_id": "x", "text": "y", "authority": "operator"},
+            }
+        )
     with pytest.raises(RuntimeError, match="action must be 'set' or 'retire'"):
         execute_call({"tool_name": "claim", "args": {"action": "promote", "claim_id": "x"}})
     with pytest.raises(RuntimeError, match="invalid claim_id"):
-        execute_call({"tool_name": "claim", "args": {"action": "set", "claim_id": "bad id", "text": "y"}})
+        execute_call(
+            {"tool_name": "claim", "args": {"action": "set", "claim_id": "bad id", "text": "y"}}
+        )
     with pytest.raises(RuntimeError, match="text must be a non-empty string"):
-        execute_call({"tool_name": "claim", "args": {"action": "set", "claim_id": "x", "text": "   "}})
+        execute_call(
+            {"tool_name": "claim", "args": {"action": "set", "claim_id": "x", "text": "   "}}
+        )
     with pytest.raises(RuntimeError, match="text is not allowed"):
-        execute_call({"tool_name": "claim", "args": {"action": "retire", "claim_id": "x", "text": "nope"}})
+        execute_call(
+            {"tool_name": "claim", "args": {"action": "retire", "claim_id": "x", "text": "nope"}}
+        )
 
-    missing = execute_call({"tool_name": "claim", "args": {"action": "retire", "claim_id": "missing"}})
+    missing = execute_call(
+        {"tool_name": "claim", "args": {"action": "retire", "claim_id": "missing"}}
+    )
     assert missing["ok"] is False
     assert "no active model claim: missing" in missing["error"]
 
     # Defense-in-depth at fold time: a model delta cannot overwrite or retire an operator claim.
-    working = [{"id": "m1", "role": "control", "content": "/claim set x op"}, {"id": "m2", "role": "assistant", "content": "..."}]
+    working = [
+        {"id": "m1", "role": "control", "content": "/claim set x op"},
+        {"id": "m2", "role": "assistant", "content": "..."},
+    ]
     events = [
-        {"kind": "claim_delta", "related_to": "m1", "payload": {"action": "set", "claim_id": "x", "text": "op", "authority": "operator"}},
-        {"kind": "claim_delta", "related_to": "m2", "payload": {"action": "set", "claim_id": "x", "text": "hijack", "authority": "model"}},
-        {"kind": "claim_delta", "related_to": "m2", "payload": {"action": "retire", "claim_id": "x", "text": None, "authority": "model"}},
+        {
+            "kind": "claim_delta",
+            "related_to": "m1",
+            "payload": {"action": "set", "claim_id": "x", "text": "op", "authority": "operator"},
+        },
+        {
+            "kind": "claim_delta",
+            "related_to": "m2",
+            "payload": {"action": "set", "claim_id": "x", "text": "hijack", "authority": "model"},
+        },
+        {
+            "kind": "claim_delta",
+            "related_to": "m2",
+            "payload": {"action": "retire", "claim_id": "x", "text": None, "authority": "model"},
+        },
     ]
     folded = fold_settled_claims(working, events)
     assert folded["x"].text == "op" and folded["x"].authority == "operator"
 
     # Model discoverability across prompts & capability_help.
-    assert "claim (args: action, claim_id, optional: text)" in render_tool_definitions(profile="core")
-    assert "`claim` for proposing, updating, or retiring a model-attributed branch claim" in render_capability_repo_work(profile="core")
+    assert "claim (args: action, claim_id, optional: text)" in render_tool_definitions(
+        profile="core"
+    )
+    assert (
+        "`claim` for proposing, updating, or retiring a model-attributed branch claim"
+        in render_capability_repo_work(profile="core")
+    )
     help_out = execute_call({"tool_name": "capability_help", "args": {"topic": "claim"}})
     assert help_out["ok"] is True
     assert "authority=model" in help_out["content"]
@@ -320,7 +420,12 @@ def test_settled_claims_config_choices_validation_and_help():
     assert OperatorConfig().prompt.settled_claims == "operator"
     assert config_value_choices("prompt.settled_claims") == ("off", "operator", "all")
     assert parse_config_value("prompt.settled_claims", "ALL") == "all"
-    assert apply_dotted_override(OperatorConfig(), "prompt.settled_claims", "off").prompt.settled_claims == "off"
+    assert (
+        apply_dotted_override(
+            OperatorConfig(), "prompt.settled_claims", "off"
+        ).prompt.settled_claims
+        == "off"
+    )
     with pytest.raises(ValueError, match="prompt.settled_claims"):
         apply_overrides(OperatorConfig(), {"prompt": {"settled_claims": "bogus"}})
 

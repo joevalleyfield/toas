@@ -11,16 +11,12 @@ from toas.coverage_gate import coverage_file_stats
 def test_coverage_file_stats_counts_partial_file(tmp_path: Path) -> None:
     mod = tmp_path / "mod.py"
     mod.write_text(
-        "def f(x):\n"
-        "    if x:\n"
-        "        return 1\n"
-        "    return 0\n",
+        "def f(x):\n    if x:\n        return 1\n    return 0\n",
         encoding="utf-8",
     )
     script = tmp_path / "run_mod.py"
     script.write_text(
-        "from mod import f\n"
-        "f(True)\n",
+        "from mod import f\nf(True)\n",
         encoding="utf-8",
     )
 
@@ -41,7 +37,9 @@ def test_coverage_file_stats_counts_partial_file(tmp_path: Path) -> None:
     assert stats.files_below_full >= 1
 
 
-def test_coverage_file_stats_skips_files_with_no_relevant_statements(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_coverage_file_stats_skips_files_with_no_relevant_statements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class _FakeData:
         def measured_files(self) -> list[str]:
             return ["only_excluded.py"]

@@ -32,11 +32,17 @@ TIMEOUT_PLAN = """## TOAS:ASSISTANT
 
 
 def _events(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _message_events(events: list[dict]) -> list[dict]:
-    return [event for event in events if isinstance(event.get("id"), str) and isinstance(event.get("role"), str)]
+    return [
+        event
+        for event in events
+        if isinstance(event.get("id"), str) and isinstance(event.get("role"), str)
+    ]
 
 
 def _assistant_results(events: list[dict]) -> list[dict]:
@@ -59,42 +65,62 @@ def _step(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transcript: str) -> l
     return _events(events_path)
 
 
-def test_earlier_nonpolicy_edit_retains_a_recreated_policy_delta(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_earlier_nonpolicy_edit_retains_a_recreated_policy_delta(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     """An adopted declaration survives a harmless edit before its control."""
-    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0 original wording\n\n## TOAS:CONTROL\nShell policy: add sh\n")
+    _step(
+        monkeypatch,
+        tmp_path,
+        "## TOAS:USER\nP0 original wording\n\n## TOAS:CONTROL\nShell policy: add sh\n",
+    )
 
     events = _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0 corrected wording only\n\n## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
+        "## TOAS:USER\nP0 corrected wording only\n\n## TOAS:CONTROL\nShell policy: add sh\n\n"
+        + ASSISTANT_PLAN,
     )
 
     messages = _message_events(events)
     corrected = next(event for event in messages if event["content"] == "P0 corrected wording only")
-    recreated_control = next(event for event in messages if event["parent"] == corrected["id"] and event["role"] == "control")
+    recreated_control = next(
+        event
+        for event in messages
+        if event["parent"] == corrected["id"] and event["role"] == "control"
+    )
     assistant = [event for event in messages if event["role"] == "assistant"][-1]
     assert assistant["parent"] == recreated_control["id"]
     assert _assistant_results(events)[-1]["payload"]["ok"] is True
 
 
 def test_direct_control_records_link_their_source_message(monkeypatch, tmp_path):
-    events = _step(monkeypatch, tmp_path, "## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n")
+    events = _step(
+        monkeypatch, tmp_path, "## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n"
+    )
 
     source = _message_events(events)[-1]
     override = next(event for event in events if event.get("kind") == "policy_override")
     assert override["related_to"] == source["id"]
 
 
-def test_recreated_config_load_reuses_its_durable_result_after_file_removal(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_recreated_config_load_reuses_its_durable_result_after_file_removal(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     config_path = tmp_path / "branch-policy.toml"
     config_path.write_text("[shell]\nassistant_timeout_s = 900\n", encoding="utf-8")
-    _step(monkeypatch, tmp_path, f"## TOAS:USER\nP0 original\n\n## TOAS:CONTROL\n/config load {config_path}\n")
+    _step(
+        monkeypatch,
+        tmp_path,
+        f"## TOAS:USER\nP0 original\n\n## TOAS:CONTROL\n/config load {config_path}\n",
+    )
 
     config_path.unlink()
     events = _step(
         monkeypatch,
         tmp_path,
-        f"## TOAS:USER\nP0 corrected\n\n## TOAS:CONTROL\n/config load {config_path}\n\n" + TIMEOUT_PLAN,
+        f"## TOAS:USER\nP0 corrected\n\n## TOAS:CONTROL\n/config load {config_path}\n\n"
+        + TIMEOUT_PLAN,
     )
 
     assert fake_shell_subprocess.call_args.kwargs["timeout_s"] == 900
@@ -102,10 +128,16 @@ def test_recreated_config_load_reuses_its_durable_result_after_file_removal(monk
     assert resolution["related_to"]
 
 
-def test_config_load_on_one_sibling_does_not_change_another_sibling(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_config_load_on_one_sibling_does_not_change_another_sibling(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     config_path = tmp_path / "branch-policy.toml"
     config_path.write_text("[shell]\nassistant_timeout_s = 900\n", encoding="utf-8")
-    _step(monkeypatch, tmp_path, f"## TOAS:USER\nP0 original\n\n## TOAS:CONTROL\n/config load {config_path}\n")
+    _step(
+        monkeypatch,
+        tmp_path,
+        f"## TOAS:USER\nP0 original\n\n## TOAS:CONTROL\n/config load {config_path}\n",
+    )
 
     _step(
         monkeypatch,
@@ -116,27 +148,38 @@ def test_config_load_on_one_sibling_does_not_change_another_sibling(monkeypatch,
     assert fake_shell_subprocess.call_args.kwargs["timeout_s"] == 5
 
 
-def test_inserted_config_timeout_applies_to_restepped_assistant(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_inserted_config_timeout_applies_to_restepped_assistant(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n" + TIMEOUT_PLAN)
 
     _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n\n" + TIMEOUT_PLAN,
+        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n\n"
+        + TIMEOUT_PLAN,
     )
 
     assert fake_shell_subprocess.call_args.kwargs["timeout_s"] == 900
 
 
-def test_config_delta_on_one_sibling_does_not_change_another_sibling(monkeypatch, tmp_path, fake_shell_subprocess):
-    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n")
+def test_config_delta_on_one_sibling_does_not_change_another_sibling(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
+    _step(
+        monkeypatch,
+        tmp_path,
+        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/config set shell.assistant_timeout_s 900\n",
+    )
 
     _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n" + TIMEOUT_PLAN)
 
     assert fake_shell_subprocess.call_args.kwargs["timeout_s"] == 5
 
 
-def test_restep_after_inserted_control_creates_related_assistant_under_new_policy(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_restep_after_inserted_control_creates_related_assistant_under_new_policy(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     """Desired recovery: P1 changes policy for A2 without regenerating A1."""
     before = _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n" + ASSISTANT_PLAN)
     original = [event for event in _message_events(before) if event["role"] == "assistant"][-1]
@@ -152,7 +195,9 @@ def test_restep_after_inserted_control_creates_related_assistant_under_new_polic
     assert _assistant_results(events)[-1]["payload"]["ok"] is True
 
 
-def test_policy_delta_on_one_sibling_does_not_authorize_another_sibling(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_policy_delta_on_one_sibling_does_not_authorize_another_sibling(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     """Desired isolation: a P1 grant is visible only below its branch."""
     _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n## TOAS:CONTROL\nShell policy: add sh\n")
 
@@ -170,14 +215,15 @@ def test_inserted_cd_applies_to_restepped_assistant(monkeypatch, tmp_path, fake_
         tmp_path,
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/cd {target}\n\n"
-        "## TOAS:CONTROL\nShell policy: add sh\n\n"
-        + ASSISTANT_PLAN,
+        "## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     assert Path(fake_shell_subprocess.call_args.kwargs["cwd"]) == target
 
 
-def test_cd_on_one_sibling_does_not_change_another_sibling(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_cd_on_one_sibling_does_not_change_another_sibling(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     target = tmp_path / "target"
     target.mkdir()
     _step(monkeypatch, tmp_path, f"## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/cd {target}\n")
@@ -201,7 +247,9 @@ def test_cd_context_record_links_its_source_message(monkeypatch, tmp_path):
     assert record["related_to"] == source["id"]
 
 
-def test_workspace_add_allows_cd_before_restepped_assistant(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_workspace_add_allows_cd_before_restepped_assistant(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
     outside.mkdir()
     _step(
@@ -210,14 +258,15 @@ def test_workspace_add_allows_cd_before_restepped_assistant(monkeypatch, tmp_pat
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/workspace add {outside}\n\n"
         f"## TOAS:CONTROL\n/cd {outside}\n\n"
-        "## TOAS:CONTROL\nShell policy: add sh\n\n"
-        + ASSISTANT_PLAN,
+        "## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     assert Path(fake_shell_subprocess.call_args.kwargs["cwd"]) == outside
 
 
-def test_workspace_add_on_one_sibling_does_not_expand_another(monkeypatch, tmp_path, fake_shell_subprocess):
+def test_workspace_add_on_one_sibling_does_not_expand_another(
+    monkeypatch, tmp_path, fake_shell_subprocess
+):
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
     outside.mkdir()
     _step(monkeypatch, tmp_path, f"## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/workspace add {outside}\n")
@@ -227,8 +276,7 @@ def test_workspace_add_on_one_sibling_does_not_expand_another(monkeypatch, tmp_p
         tmp_path,
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/cd {outside}\n\n"
-        "## TOAS:CONTROL\nShell policy: add sh\n\n"
-        + ASSISTANT_PLAN,
+        "## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     assert Path(fake_shell_subprocess.call_args.kwargs["cwd"]) == tmp_path

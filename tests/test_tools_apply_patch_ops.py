@@ -60,7 +60,9 @@ def test_run_apply_patch_update_auto_preserves_existing_crlf(tmp_path, monkeypat
 
 @pytest.mark.parametrize("atomic", [True, False])
 @pytest.mark.parametrize("policy, newline", [("auto", b"\r\n"), ("lf", b"\n"), ("crlf", b"\r\n")])
-def test_run_apply_patch_move_preserves_or_normalizes_source_newlines(tmp_path, monkeypatch, atomic, policy, newline):
+def test_run_apply_patch_move_preserves_or_normalizes_source_newlines(
+    tmp_path, monkeypatch, atomic, policy, newline
+):
     monkeypatch.chdir(tmp_path)
     Path("toas.toml").write_text(f'[tool_writes]\nnewline_style = "{policy}"\n', encoding="utf-8")
     source = Path("source.txt")
@@ -80,7 +82,9 @@ def test_run_apply_patch_move_preserves_or_normalizes_source_newlines(tmp_path, 
  keep
 *** End Patch"""
 
-    result = run_apply_patch({"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve())
+    result = run_apply_patch(
+        {"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve()
+    )
 
     assert result["ok"]
     assert not source.exists()
@@ -104,7 +108,9 @@ def test_run_apply_patch_crlf_context_mismatch_diagnostics(tmp_path, monkeypatch
 *** End Patch"""
 
     with pytest.raises(RuntimeError, match="context mismatch") as exc:
-        run_apply_patch({"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
     message = str(exc.value)
     assert "Line endings: patch LF, target CRLF." in message
@@ -349,7 +355,10 @@ def test_apply_patch_helpers_edge_cases(tmp_path, monkeypatch):
     assert res is not None and res[0] == 0
 
     lines_non_empty = ["not empty", "    target"]
-    assert find_unique_indent_shifted_chunk(lines_non_empty, chunk_with_empty, chunk_with_empty) is None
+    assert (
+        find_unique_indent_shifted_chunk(lines_non_empty, chunk_with_empty, chunk_with_empty)
+        is None
+    )
 
     # format_chunk_mismatch_diff empty inputs
     assert format_chunk_mismatch_diff([], ["x"]) == ""
@@ -404,8 +413,15 @@ def test_render_apply_patch_hunks_and_normalization():
     assert _normalize_chunk_diff_lines(["", "   "]) == ["", "   "]
     assert _normalize_chunk_diff_lines(["-already"]) == ["-already"]
     assert _normalize_chunk_diff_lines(["  -first", "  +second"]) == ["-first", "+second"]
-    assert _normalize_chunk_diff_lines(["   context", "  -first", "  +second"]) == [" context", "-first", "+second"]
-    assert _normalize_chunk_diff_lines(["  no_marker_1", "  no_marker_2"]) == ["  no_marker_1", "  no_marker_2"]
+    assert _normalize_chunk_diff_lines(["   context", "  -first", "  +second"]) == [
+        " context",
+        "-first",
+        "+second",
+    ]
+    assert _normalize_chunk_diff_lines(["  no_marker_1", "  no_marker_2"]) == [
+        "  no_marker_1",
+        "  no_marker_2",
+    ]
 
 
 def test_parse_apply_patch_hunks_healing_indentation_and_blank_lines():
@@ -475,10 +491,7 @@ def test_apply_patch_unique_stripped_reconciliation_integration(tmp_path, monkey
     monkeypatch.chdir(tmp_path)
     target = Path("sample.py")
     target.write_text(
-        "def example():\n"
-        "    if True:\n"
-        "        print('old')\n"
-        "        return True\n",
+        "def example():\n    if True:\n        print('old')\n        return True\n",
         encoding="utf-8",
     )
     # Hunk uses 2-space indentation instead of 4-space / 8-space
@@ -530,7 +543,9 @@ def test_run_apply_patch_atomic_failure_rollback(tmp_path, monkeypatch):
     )
 
     with pytest.raises(RuntimeError) as exc_info:
-        run_apply_patch({"patch": patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
     exc = exc_info.value
     assert "update failed: file does not exist: missing.txt" in str(exc)
@@ -567,7 +582,9 @@ def test_run_apply_patch_atomic_success_and_edge_cases(tmp_path, monkeypatch):
         ]
     )
 
-    out = run_apply_patch({"patch": patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve())
+    out = run_apply_patch(
+        {"patch": patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve()
+    )
     assert out["ok"] is True
     assert out["atomic"] is True
     assert Path("added.txt").read_text(encoding="utf-8") == "added content\n"
@@ -581,7 +598,9 @@ def test_run_apply_patch_atomic_success_and_edge_cases(tmp_path, monkeypatch):
         lambda _p: [{"kind": "add", "path": ""}],
     )
     with pytest.raises(RuntimeError, match="missing file path"):
-        run_apply_patch({"patch": "dummy", "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": "dummy", "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
 
 def test_run_apply_patch_non_atomic_partial_and_unapplied_patch(tmp_path, monkeypatch):
@@ -608,7 +627,9 @@ def test_run_apply_patch_non_atomic_partial_and_unapplied_patch(tmp_path, monkey
     )
 
     with pytest.raises(RuntimeError) as exc_info:
-        run_apply_patch({"patch": patch, "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": patch, "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
     exc = exc_info.value
     assert "tool apply_patch non-atomic execution failed" in str(exc)
@@ -635,7 +656,9 @@ def test_run_apply_patch_non_atomic_partial_and_unapplied_patch(tmp_path, monkey
         lambda _p: [{"kind": "add", "path": ""}],
     )
     with pytest.raises(RuntimeError, match="missing file path"):
-        run_apply_patch({"patch": "dummy", "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": "dummy", "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
 
 def test_run_apply_patch_non_atomic_success_and_string_atomic_arg(tmp_path, monkeypatch):
@@ -660,7 +683,9 @@ def test_run_apply_patch_non_atomic_success_and_string_atomic_arg(tmp_path, monk
         ]
     )
 
-    out = run_apply_patch({"patch": patch, "atomic": "false"}, workspace_path_fn=lambda p: Path(p).resolve())
+    out = run_apply_patch(
+        {"patch": patch, "atomic": "false"}, workspace_path_fn=lambda p: Path(p).resolve()
+    )
     assert out["ok"] is True
     assert out["atomic"] is False
     assert Path("f_added.txt").read_text(encoding="utf-8") == "added\n"
@@ -674,7 +699,9 @@ def test_run_apply_patch_non_atomic_success_and_string_atomic_arg(tmp_path, monk
         lambda _p: [{"kind": "unsupported", "path": "x.txt"}],
     )
     with pytest.raises(RuntimeError, match="invalid apply_patch hunk kind"):
-        run_apply_patch({"patch": "dummy", "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": "dummy", "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve()
+        )
 
 
 def test_apply_patch_coverage_edge_cases(tmp_path, monkeypatch):
@@ -688,15 +715,11 @@ def test_apply_patch_coverage_edge_cases(tmp_path, monkeypatch):
 
     # Line 131: multi-chunk update with invalid line in first chunk
     invalid_patch = (
-        "*** Begin Patch\n"
-        "*** Update File: u.txt\n"
-        "@@\n"
-        "bad_line\n"
-        "@@\n"
-        " context\n"
-        "*** End Patch"
+        "*** Begin Patch\n*** Update File: u.txt\n@@\nbad_line\n@@\n context\n*** End Patch"
     )
-    with pytest.raises(RuntimeError, match="invalid apply_patch update hunk: expected context/add/remove lines"):
+    with pytest.raises(
+        RuntimeError, match="invalid apply_patch update hunk: expected context/add/remove lines"
+    ):
         parse_apply_patch_hunks(invalid_patch)
 
     # Line 449 & 458: atomic simulation modifying a file added in an earlier hunk of the same patch,
@@ -714,7 +737,9 @@ def test_apply_patch_coverage_edge_cases(tmp_path, monkeypatch):
         "+new_line\n"
         "*** End Patch"
     )
-    out = run_apply_patch({"patch": chained_patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve())
+    out = run_apply_patch(
+        {"patch": chained_patch, "atomic": True}, workspace_path_fn=lambda p: Path(p).resolve()
+    )
     assert out["ok"] is True
     assert Path("chained.txt").read_text(encoding="utf-8") == "new_line\n"
 
@@ -723,14 +748,20 @@ def test_apply_patch_coverage_edge_cases(tmp_path, monkeypatch):
     Path("already_exists.txt").write_text("exists\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="add failed: file already exists"):
         run_apply_patch(
-            {"patch": "*** Begin Patch\n*** Add File: already_exists.txt\n+line\n*** End Patch", "atomic": False},
+            {
+                "patch": "*** Begin Patch\n*** Add File: already_exists.txt\n+line\n*** End Patch",
+                "atomic": False,
+            },
             workspace_path_fn=lambda p: Path(p).resolve(),
         )
 
     # 604: delete non-existent file in non-atomic mode
     with pytest.raises(RuntimeError, match="delete failed: file does not exist"):
         run_apply_patch(
-            {"patch": "*** Begin Patch\n*** Delete File: non_existent.txt\n*** End Patch", "atomic": False},
+            {
+                "patch": "*** Begin Patch\n*** Delete File: non_existent.txt\n*** End Patch",
+                "atomic": False,
+            },
             workspace_path_fn=lambda p: Path(p).resolve(),
         )
 
@@ -755,4 +786,6 @@ def test_apply_patch_coverage_edge_cases(tmp_path, monkeypatch):
         "*** End Patch"
     )
     with pytest.raises(RuntimeError, match="move failed: target exists"):
-        run_apply_patch({"patch": move_patch, "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve())
+        run_apply_patch(
+            {"patch": move_patch, "atomic": False}, workspace_path_fn=lambda p: Path(p).resolve()
+        )

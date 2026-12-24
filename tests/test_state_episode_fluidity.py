@@ -8,7 +8,9 @@ from toas.graph import write_message_events
 from toas.graph_message_edges import project_llm_input_from_messages
 
 
-def _setup_session(tmp_path: Path, monkeypatch, messages: list[dict] | None = None) -> tuple[Path, Path]:
+def _setup_session(
+    tmp_path: Path, monkeypatch, messages: list[dict] | None = None
+) -> tuple[Path, Path]:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     monkeypatch.chdir(tmp_path)
@@ -45,7 +47,9 @@ def test_state_command_seeds_with_inference_assist_and_blank(tmp_path, monkeypat
             "content": "```yaml\nstate:\n  goal: Fix refresh token expiry\n  context: Naive UTC in auth.py\n```",
         }
 
-    out = run_step(session_path=str(session_path), session_text=transcript, generate_override=fake_seed_gen)
+    out = run_step(
+        session_path=str(session_path), session_text=transcript, generate_override=fake_seed_gen
+    )
     assert "## TOAS:STATE [[alpha]]" in (out.rendered_text or "")
     assert "goal: Fix refresh token expiry" in (out.rendered_text or "")
     assert "context: Naive UTC in auth.py" in (out.rendered_text or "")
@@ -74,7 +78,9 @@ def test_state_command_missing_template_arg_raises_usage(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("entry_role", "exit_role"), [("USER", "CONTROL"), ("CONTROL", "USER")])
-def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkeypatch, entry_role, exit_role):
+def test_state_episode_sticky_across_complete_and_exits_on_done(
+    tmp_path, monkeypatch, entry_role, exit_role
+):
     _, session_path = _setup_session(
         tmp_path,
         monkeypatch,
@@ -94,7 +100,10 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
     out1 = run_step(
         session_path=str(session_path),
         session_text=t1,
-        generate_override=lambda msgs, **kw: {"role": "assistant", "content": "goal: Fix refresh token expiry\n"},
+        generate_override=lambda msgs, **kw: {
+            "role": "assistant",
+            "content": "goal: Fix refresh token expiry\n",
+        },
     )
 
     # 2. Step in state mode -> model proposes outcome: complete
@@ -102,10 +111,24 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
     session_path.write_text(t2, encoding="utf-8")
 
     def fake_state_gen_1(packet, **kwargs):
-        ans = {"state_patch": {"progress": "Fixed auth.py"}, "tool_calls": [], "outcome": "complete", "report": "Fixed naive UTC."}
-        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+        ans = {
+            "state_patch": {"progress": "Fixed auth.py"},
+            "tool_calls": [],
+            "outcome": "complete",
+            "report": "Fixed naive UTC.",
+        }
+        return {
+            "content": json.dumps(ans),
+            "_llm_call": {
+                "model": "fake",
+                "request_messages": [{"role": "user", "content": json.dumps(packet)}],
+                "response_content": json.dumps(ans),
+            },
+        }
 
-    out2 = run_step(session_path=str(session_path), session_text=t2, generate_override=fake_state_gen_1)
+    out2 = run_step(
+        session_path=str(session_path), session_text=t2, generate_override=fake_state_gen_1
+    )
     assert "outcome: complete" in (out2.rendered_text or "")
 
     # 3. Operator disagrees with complete and appends USER follow-up without /done -> stays in state mode
@@ -115,10 +138,24 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
 
     def fake_state_gen_2(packet, **kwargs):
         state_packets.append(packet)
-        ans = {"state_patch": {"progress": "Fixed auth.py + cookie path"}, "tool_calls": [], "outcome": "complete", "report": "Fixed UTC and cookie path."}
-        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+        ans = {
+            "state_patch": {"progress": "Fixed auth.py + cookie path"},
+            "tool_calls": [],
+            "outcome": "complete",
+            "report": "Fixed UTC and cookie path.",
+        }
+        return {
+            "content": json.dumps(ans),
+            "_llm_call": {
+                "model": "fake",
+                "request_messages": [{"role": "user", "content": json.dumps(packet)}],
+                "response_content": json.dumps(ans),
+            },
+        }
 
-    out3 = run_step(session_path=str(session_path), session_text=t3, generate_override=fake_state_gen_2)
+    out3 = run_step(
+        session_path=str(session_path), session_text=t3, generate_override=fake_state_gen_2
+    )
     assert len(state_packets) == 1
     assert "Fixed UTC and cookie path." in (out3.rendered_text or "")
 
@@ -138,7 +175,9 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
         chat_calls.append(messages)
         return {"role": "assistant", "content": "fix(auth): use aware UTC and root cookie path"}
 
-    out5 = run_step(session_path=str(session_path), session_text=t5, generate_override=fake_chat_gen)
+    out5 = run_step(
+        session_path=str(session_path), session_text=t5, generate_override=fake_chat_gen
+    )
     assert len(chat_calls) == 1
     assert "fix(auth): use aware UTC and root cookie path" in (out5.rendered_text or "")
 
@@ -160,7 +199,9 @@ def test_done_fallback_summary_without_report(tmp_path, monkeypatch):
     )
     session_path.write_text(transcript, encoding="utf-8")
     deltas: list[str] = []
-    out = run_step(session_path=str(session_path), session_text=transcript, on_projection_delta=deltas.append)
+    out = run_step(
+        session_path=str(session_path), session_text=transcript, on_projection_delta=deltas.append
+    )
     assert "Goal: Ship feature" in (out.rendered_text or "")
     assert "Progress: Halfway" in (out.rendered_text or "")
     assert deltas == [out.rendered_text]
@@ -190,7 +231,10 @@ def test_state_command_uses_current_turn_prose_when_no_args(tmp_path, monkeypatc
     out = run_step(
         session_path=str(session_path),
         session_text=transcript,
-        generate_override=lambda msgs, **kw: {"role": "assistant", "content": "goal: Let's build BRL-CAD.\n"},
+        generate_override=lambda msgs, **kw: {
+            "role": "assistant",
+            "content": "goal: Let's build BRL-CAD.\n",
+        },
     )
     assert "## TOAS:STATE [[alpha]]" in (out.rendered_text or "")
     assert "goal: Let's build BRL-CAD." in (out.rendered_text or "")
@@ -201,7 +245,7 @@ def test_stray_assistant_after_state_does_not_exit_without_done(tmp_path, monkey
     transcript = (
         "## TOAS:STATE [[alpha]]\n\n"
         "state:\n  goal: Build BRL-CAD\n\n"
-        "## TOAS:ASSISTANT\n\n. Awaiting user instructions.\"}\n\n"
+        '## TOAS:ASSISTANT\n\n. Awaiting user instructions."}\n\n'
         "## TOAS:USER\n\nContinue building.\n"
     )
     session_path.write_text(transcript, encoding="utf-8")
@@ -210,9 +254,18 @@ def test_stray_assistant_after_state_does_not_exit_without_done(tmp_path, monkey
     def fake_state_gen(packet, **kwargs):
         state_packets.append(packet)
         ans = {"state_patch": {"progress": "configuring"}, "tool_calls": [], "outcome": "continue"}
-        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+        return {
+            "content": json.dumps(ans),
+            "_llm_call": {
+                "model": "fake",
+                "request_messages": [{"role": "user", "content": json.dumps(packet)}],
+                "response_content": json.dumps(ans),
+            },
+        }
 
-    out = run_step(session_path=str(session_path), session_text=transcript, generate_override=fake_state_gen)
+    out = run_step(
+        session_path=str(session_path), session_text=transcript, generate_override=fake_state_gen
+    )
     assert len(state_packets) == 1
     assert "configuring" in (out.rendered_text or "")
 
@@ -229,7 +282,9 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
             {"id": "n3", "parent": "n2", "role": "control", "content": "/shell add uname"},
         ],
     )
-    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    session_path.with_name("config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     write_policy_override_record(
         str(events_path),
         key="shell.allowed_commands",
@@ -253,10 +308,20 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
     # run_step materializes STATE [[alpha]] it becomes n4. Wait: if sibling n5 is created
     # AFTER n4 (the STATE turn), then n5 is the latest head in events.jsonl!
     from toas.graph import write_message_events
-    write_message_events(str(events_path), [
-        {"id": "n4", "parent": "n1", "role": "state", "content": "state:\n  goal: Test branch isolation\npending_tools:\n- tool_name: shell\n  args:\n    argv: [uname, -a]", "metadata": {"marker": "## TOAS:STATE [[alpha]]"}},
-        {"id": "n5", "parent": "n3", "role": "user", "content": "later sibling"},
-    ])
+
+    write_message_events(
+        str(events_path),
+        [
+            {
+                "id": "n4",
+                "parent": "n1",
+                "role": "state",
+                "content": "state:\n  goal: Test branch isolation\npending_tools:\n- tool_name: shell\n  args:\n    argv: [uname, -a]",
+                "metadata": {"marker": "## TOAS:STATE [[alpha]]"},
+            },
+            {"id": "n5", "parent": "n3", "role": "user", "content": "later sibling"},
+        ],
+    )
     out = run_step(session_path=str(session_path), session_text=transcript)
     assert "disallows command: uname" in (out.rendered_text or "")
 
@@ -301,7 +366,9 @@ def test_approve_captures_redirected_streams_from_tool_payload(tmp_path, monkeyp
 
 def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_path, monkeypatch):
     events_path, session_path = _setup_session(tmp_path, monkeypatch)
-    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    session_path.with_name("config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
     transcript = (
         "## TOAS:STATE [[alpha]]\n\n"
@@ -321,7 +388,9 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
     session_path.write_text(transcript, encoding="utf-8")
     projected = []
     out = run_step(
-        session_path=str(session_path), session_text=transcript, on_projection_nodes=projected.extend,
+        session_path=str(session_path),
+        session_text=transcript,
+        on_projection_nodes=projected.extend,
     )
     assert "[OK] exec: exit=0" in (out.rendered_text or "")
     assert any(
@@ -357,8 +426,10 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
     assert "## TOAS:STATE/2" in (result.rendered_text or "")
     appended = events_path.read_bytes()
     assert appended.startswith(before)
-    new_records = [json.loads(line) for line in appended[len(before):].splitlines()]
-    assert all(record.get("kind") not in {"state_tool_result", "policy_override"} for record in new_records)
+    new_records = [json.loads(line) for line in appended[len(before) :].splitlines()]
+    assert all(
+        record.get("kind") not in {"state_tool_result", "policy_override"} for record in new_records
+    )
 
 
 def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
@@ -390,7 +461,9 @@ def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
     assert grant["payload"]["value"] == [expected_grant]
 
 
-def test_approve_directive_grants_relative_slash_path_as_exact_and_non_exact_as_glob(tmp_path, monkeypatch):
+def test_approve_directive_grants_relative_slash_path_as_exact_and_non_exact_as_glob(
+    tmp_path, monkeypatch
+):
     import os
     import sys
 
@@ -414,17 +487,19 @@ def test_approve_directive_grants_relative_slash_path_as_exact_and_non_exact_as_
         "pending_tools:\n"
         "- tool_name: shell\n"
         "  args:\n"
-        "    argv: [\"./scripts/check.sh\"]\n"
+        '    argv: ["./scripts/check.sh"]\n'
         "- tool_name: shell\n"
         "  args:\n"
-        "    argv: [\"./my scripts/check.sh\"]\n\n"
+        '    argv: ["./my scripts/check.sh"]\n\n'
         "## TOAS:CONTROL\n\n/approve\n"
     )
     session_path.write_text(transcript, encoding="utf-8")
     out = run_step(session_path=str(session_path), session_text=transcript)
     assert "exact-path-ok" in (out.rendered_text or "")
     assert "spaced-path-ok" in (out.rendered_text or "")
-    assert 'Added session shell grants: ["./scripts/check.sh", "glob:./my scripts/check.sh"]' in (out.rendered_text or "")
+    assert 'Added session shell grants: ["./scripts/check.sh", "glob:./my scripts/check.sh"]' in (
+        out.rendered_text or ""
+    )
 
     records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
     grant = next(record for record in records if record.get("kind") == "policy_override")
@@ -438,9 +513,16 @@ def test_pending_shell_commands_wraps_non_exact_tokens_as_glob():
         [
             {"tool_name": "shell", "args": {"argv": ["./scripts/check.sh"]}},
             {"tool_name": "shell", "args": {"argv": ["./my scripts/check.sh"]}},
-            {"tool_name": "shell", "args": {"argv": [r"C:\Program Files (x86)\CMake\bin\cmake.exe"]}},
+            {
+                "tool_name": "shell",
+                "args": {"argv": [r"C:\Program Files (x86)\CMake\bin\cmake.exe"]},
+            },
         ]
-    ) == ("./scripts/check.sh", "glob:./my scripts/check.sh", r"C:\Program Files (x86)\CMake\bin\cmake.exe")
+    ) == (
+        "./scripts/check.sh",
+        "glob:./my scripts/check.sh",
+        r"C:\Program Files (x86)\CMake\bin\cmake.exe",
+    )
 
 
 def test_approve_pending_shell_commands_recognizes_normalized_windows_grant(tmp_path, monkeypatch):
@@ -454,9 +536,16 @@ def test_approve_pending_shell_commands_recognizes_normalized_windows_grant(tmp_
             events_path=events_path,
             events=[],
             approve_turn={"role": "control", "content": "/approve"},
-            pending_tools=[{"tool_name": "shell", "args": {"argv": ["C:/Program Files/CMake/bin/cmake.exe", "--version"]}}],
+            pending_tools=[
+                {
+                    "tool_name": "shell",
+                    "args": {"argv": ["C:/Program Files/CMake/bin/cmake.exe", "--version"]},
+                }
+            ],
             state_lineage=[],
-            operator_config=OperatorConfig(shell=ShellPolicy(allowed_commands=(r"C:\Program Files\CMake\bin\cmake.exe",))),
+            operator_config=OperatorConfig(
+                shell=ShellPolicy(allowed_commands=(r"C:\Program Files\CMake\bin\cmake.exe",))
+            ),
             current_state_message_id=None,
             resolve_allowed_fn=lambda _l, cfg, _e: tuple(cfg.shell.allowed_commands),
             pending_cmds_fn=lambda _p: ("C:/Program Files/CMake/bin/cmake.exe",),
@@ -485,7 +574,9 @@ def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
 
 def test_approve_grant_is_detached_when_approve_turn_is_deleted(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
-    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    session_path.with_name("config.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8"
+    )
     base_state = (
         "## TOAS:STATE [[alpha]]\n\n"
         "state:\n  goal: Test transcript supremacy\n"
@@ -545,8 +636,7 @@ def test_state_step_reports_exact_parse_diagnostics_on_extra_brace(tmp_path, mon
     session_path.write_text(transcript, encoding="utf-8")
 
     bad_response = (
-        "Apologies, fixing that.\n\n"
-        '{"state_patch": {"progress": "ok"}}}, "tool_calls": []}'
+        'Apologies, fixing that.\n\n{"state_patch": {"progress": "ok"}}}, "tool_calls": []}'
     )
     with pytest.raises(ValueError) as exc_info:
         run_step(
@@ -591,7 +681,8 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     assert session_path.read_text() == transcript
     before = events_path.read_bytes()
     rejected = next(
-        row for line in before.splitlines()
+        row
+        for line in before.splitlines()
         if (row := json.loads(line)).get("failure_phase") == "response_validation"
     )
     assert rejected["response_content"] == response
@@ -605,7 +696,9 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     adopted = transcript + visible
     session_path.write_text(adopted)
     outcome = run_step(
-        session_path=str(session_path), session_text=adopted, generate_override=correct,
+        session_path=str(session_path),
+        session_text=adopted,
+        generate_override=correct,
         on_projection_nodes=projected_turns.extend,
     )
     assert projected_turns[-1]["role"] == "state"
@@ -614,20 +707,30 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     assert recovered[0]["state"] == {"goal": "Repair the proposal"}
     observed = recovered[0]["observation"]["tool_outcomes"]
     assert response in observed[0]["result"][0]["content"]
-    assert "invalid state-step JSON response" in recovered[0]["observation"]["format_rejection"]["error"]
+    assert (
+        "invalid state-step JSON response"
+        in recovered[0]["observation"]["format_rejection"]["error"]
+    )
     assert "repaired: true" in (outcome.rendered_text or "")
     assert not (tmp_path / "rejected-command-ran").exists()
     assert events_path.read_bytes().startswith(before)
 
 
-@pytest.mark.parametrize("opening, closing", [
-    ("```text toas-output kind=rejected_response source=model.state potency=inert", "```"),
-    ("~~~text", "~~~"),
-    ("[[inert]]", "[[/inert]]"),
-])
+@pytest.mark.parametrize(
+    "opening, closing",
+    [
+        ("```text toas-output kind=rejected_response source=model.state potency=inert", "```"),
+        ("~~~text", "~~~"),
+        ("[[inert]]", "[[/inert]]"),
+    ],
+)
 @pytest.mark.parametrize("directive", ["/done", "/approve", "/sync", "/infer-from missing"])
 def test_fenced_state_directives_remain_observation_text(
-    tmp_path, monkeypatch, directive, opening, closing,
+    tmp_path,
+    monkeypatch,
+    directive,
+    opening,
+    closing,
 ):
     events_path, session_path = _setup_session(tmp_path, monkeypatch)
     transcript = (
@@ -649,7 +752,10 @@ def test_fenced_state_directives_remain_observation_text(
     assert "## TOAS:STATE/2" in (outcome.rendered_text or "")
     assert directive in json.dumps(packets[0]["observation"])
     rows = [json.loads(line) for line in events_path.read_bytes().splitlines()]
-    assert not any(row.get("kind") in {"state_tool_result", "policy_override", "state_key_designation"} for row in rows)
+    assert not any(
+        row.get("kind") in {"state_tool_result", "policy_override", "state_key_designation"}
+        for row in rows
+    )
 
 
 def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_path, monkeypatch):
@@ -666,7 +772,9 @@ def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_
         session_text=t1,
         generate_override=lambda _p, **kw: {"content": prose_plus_json},
     )
-    assert "## TOAS:ASSISTANT\n\nGood catches -- my apologies on both points." in (out1.rendered_text or "")
+    assert "## TOAS:ASSISTANT\n\nGood catches -- my apologies on both points." in (
+        out1.rendered_text or ""
+    )
     assert "## TOAS:STATE/2" in (out1.rendered_text or "")
 
     t2 = out1.transcript + "\n## TOAS:USER\n\nProceed.\n"
@@ -675,7 +783,12 @@ def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_
 
     def fake_gen2(packet, **kwargs):
         packets.append(packet)
-        ans = {"state_patch": {"progress": "done"}, "tool_calls": [], "outcome": "complete", "report": "All done."}
+        ans = {
+            "state_patch": {"progress": "done"},
+            "tool_calls": [],
+            "outcome": "complete",
+            "report": "All done.",
+        }
         return {"content": json.dumps(ans)}
 
     out2 = run_step(session_path=str(session_path), session_text=t2, generate_override=fake_gen2)
@@ -691,7 +804,9 @@ def test_build_state_step_packet_skips_multiline_ref_without_oserror(tmp_path):
     long_segment_ref = "x" * 300
     packet = build_state_step_packet(
         state={"goal": "Inspect"},
-        observation={"artifacts": {"listing": {"ref": multiline_ref}, "long": {"ref": long_segment_ref}}},
+        observation={
+            "artifacts": {"listing": {"ref": multiline_ref}, "long": {"ref": long_segment_ref}}
+        },
         events_path=tmp_path / ".toas" / "events.jsonl",
     )
     obs_dump = json.dumps(packet["observation"])
@@ -699,7 +814,9 @@ def test_build_state_step_packet_skips_multiline_ref_without_oserror(tmp_path):
 
 
 @pytest.mark.parametrize("exit_role", ["USER", "CONTROL"])
-def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, monkeypatch, exit_role):
+def test_durable_episode_exit_retries_and_recovers_original_lineage(
+    tmp_path, monkeypatch, exit_role
+):
     from toas.graph import read_log
     from toas.operator_api import transcript_text
 
@@ -722,7 +839,10 @@ def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, mo
 
     original_handoff = read_log(str(events_path))[-1]
     edited = authored.replace("Last note before handoff.", "Edited final note.")
-    assert run_step(session_path=str(session_path), session_text=edited).rendered_text == first.rendered_text
+    assert (
+        run_step(session_path=str(session_path), session_text=edited).rendered_text
+        == first.rendered_text
+    )
     rows = read_log(str(events_path))
     assert events_path.read_bytes().startswith(original)
     original_final_note = next(row for row in rows if row.get("id") == original_handoff["parent"])
@@ -741,12 +861,14 @@ def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, mo
 
     continued = recovered + "\n## TOAS:USER\n\nNext question.\n"
     run_step(session_path=str(session_path), session_text=continued, generate_override=generate)
-    assert requests == [[
-        {"role": "user", "content": "Before episode."},
-        {"role": "assistant", "content": "Ready."},
-        {"role": "user", "content": "Next question."},
-    ]]
-    new_rows = read_log(str(events_path))[len(rows):]
+    assert requests == [
+        [
+            {"role": "user", "content": "Before episode."},
+            {"role": "assistant", "content": "Ready."},
+            {"role": "user", "content": "Next question."},
+        ]
+    ]
+    new_rows = read_log(str(events_path))[len(rows) :]
     assert [(row["content"], row["parent"]) for row in new_rows if row.get("role") == "user"] == [
         ("Next question.", original_handoff["id"]),
     ]
@@ -756,12 +878,18 @@ def test_ambiguous_done_does_not_choose_between_identical_state_parents(tmp_path
     from toas.graph import JournalIntegrityError
 
     state = {"role": "state", "content": "state: {goal: Verify}"}
-    events_path, session_path = _setup_session(tmp_path, monkeypatch, [
-        {**state, "id": "n1", "parent": None},
-        {**state, "id": "n2", "parent": None},
-    ])
+    events_path, session_path = _setup_session(
+        tmp_path,
+        monkeypatch,
+        [
+            {**state, "id": "n1", "parent": None},
+            {**state, "id": "n2", "parent": None},
+        ],
+    )
     before = events_path.read_bytes()
-    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n2'.*rotate.*repair"):
+    with pytest.raises(
+        JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n2'.*rotate.*repair"
+    ):
         run_step(
             session_path=str(session_path),
             session_text="## TOAS:STATE/1\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\n/done\n",
@@ -782,9 +910,14 @@ def test_state_close_ignores_fenced_done_before_assistant(tmp_path, monkeypatch)
         assert packet["state"] == {"goal": "Verify"}
         return {"content": '{"state_patch": {}, "tool_calls": []}'}
 
-    assert "## TOAS:STATE/2" in run_step(
-        session_path=str(session_path), session_text=authored, generate_override=generate,
-    ).rendered_text
+    assert (
+        "## TOAS:STATE/2"
+        in run_step(
+            session_path=str(session_path),
+            session_text=authored,
+            generate_override=generate,
+        ).rendered_text
+    )
 
 
 def test_preview_and_exit_resolve_state_diff_without_running_a_model(tmp_path, monkeypatch, capsys):
@@ -799,7 +932,8 @@ def test_preview_and_exit_resolve_state_diff_without_running_a_model(tmp_path, m
 
     def step(text, **options):
         return run_step(
-            session_path=str(session_path), session_text=text,
+            session_path=str(session_path),
+            session_text=text,
             generate_override=lambda *args, **kwargs: pytest.fail("exit must not call the model"),
             **options,
         )
@@ -837,18 +971,20 @@ def test_rewound_state_does_not_leak_future_artifacts_or_observations(tmp_path, 
 
     def generate_with_tool(packet):
         return {
-            "content": json.dumps({
-                "state_patch": {"step": 1},
-                "tool_calls": [
-                    {
-                        "tool_name": "read_file",
-                        "label": "future_spike",
-                        "target": "artifacts",
-                        "arguments": {"path": "note.txt"},
-                    }
-                ],
-                "outcome": "continue",
-            })
+            "content": json.dumps(
+                {
+                    "state_patch": {"step": 1},
+                    "tool_calls": [
+                        {
+                            "tool_name": "read_file",
+                            "label": "future_spike",
+                            "target": "artifacts",
+                            "arguments": {"path": "note.txt"},
+                        }
+                    ],
+                    "outcome": "continue",
+                }
+            )
         }
 
     step1 = run_step(
@@ -862,7 +998,9 @@ def test_rewound_state_does_not_leak_future_artifacts_or_observations(tmp_path, 
     step2 = run_step(
         session_path=str(session_path),
         session_text=initial + step1.rendered_text,
-        generate_override=lambda packet: {"content": '{"state_patch": {"step": 2}, "tool_calls": []}'},
+        generate_override=lambda packet: {
+            "content": '{"state_patch": {"step": 2}, "tool_calls": []}'
+        },
     )
     assert "future spike" in step2.rendered_text
 
@@ -893,7 +1031,9 @@ def test_rewound_state_does_not_leak_future_artifacts_or_observations(tmp_path, 
     assert fallback["state"]["goal"] == "Verify"
 
 
-def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(tmp_path, monkeypatch):
+def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(
+    tmp_path, monkeypatch
+):
     from toas.graph import format_short_message_id, read_log
     from toas.runtime.state_step import parse_state_turn, resolve_state_turn_protocol
 
@@ -919,24 +1059,29 @@ def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(t
         session_path=str(session_path),
         session_text=step1_text + step1.rendered_text + "\n## TOAS:USER\n\nCapture future.\n",
         generate_override=lambda p: {
-            "content": json.dumps({
-                "state_patch": {"step": 2},
-                "tool_calls": [
-                    {
-                        "tool_name": "read_file",
-                        "label": "future_spike",
-                        "target": "artifacts",
-                        "arguments": {"path": "note.txt"},
-                    }
-                ],
-                "outcome": "continue",
-            })
+            "content": json.dumps(
+                {
+                    "state_patch": {"step": 2},
+                    "tool_calls": [
+                        {
+                            "tool_name": "read_file",
+                            "label": "future_spike",
+                            "target": "artifacts",
+                            "arguments": {"path": "note.txt"},
+                        }
+                    ],
+                    "outcome": "continue",
+                }
+            )
         },
     )
     # Execute the future tool so captured_artifact is written AFTER anchor_id.
     run_step(
         session_path=str(session_path),
-        session_text=step1_text + step1.rendered_text + "\n## TOAS:USER\n\nCapture future.\n" + future_step.rendered_text,
+        session_text=step1_text
+        + step1.rendered_text
+        + "\n## TOAS:USER\n\nCapture future.\n"
+        + future_step.rendered_text,
         generate_override=lambda p: {"content": '{"state_patch": {"step": 3}, "tool_calls": []}'},
     )
 
@@ -956,7 +1101,9 @@ def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(t
     run_step(
         session_path=str(session_path),
         session_text=elided,
-        generate_override=lambda p: packets.append(p) or {"content": '{"state_patch": {"ok": true}, "tool_calls": []}'},
+        generate_override=lambda p: (
+            packets.append(p) or {"content": '{"state_patch": {"ok": true}, "tool_calls": []}'}
+        ),
     )
     assert len(packets) == 1
     assert packets[0]["state"] == {"goal": "Verify", "step": 1, "elided_branch": True}
@@ -972,7 +1119,9 @@ def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(t
     run_step(
         session_path=str(session_path),
         session_text=elided_exact,
-        generate_override=lambda p: packets.append(p) or {"content": '{"state_patch": {"exact": true}, "tool_calls": []}'},
+        generate_override=lambda p: (
+            packets.append(p) or {"content": '{"state_patch": {"exact": true}, "tool_calls": []}'}
+        ),
     )
     assert len(packets) == 1
     assert "artifacts" not in packets[0]["state"]
@@ -1032,11 +1181,21 @@ def test_state_seed_loads_reserved_indicator_values(tmp_path, monkeypatch):
         ("goal: Verify seed\ndone_when: %status", "line 2, col 12", "done_when: %status"),
         ("goal: Verify seed\n@status: ready", "line 2, col 1", "@status: ready"),
         ("goal: Verify seed\ndone_when:\n  @status", "line 3, col 3", "@status"),
-        ("goal: Verify seed\ncontext: [\n  status: @ready, done\n]", "line 3, col 11", "status: @ready, done"),
-        ("goal: Verify seed\ndone_when: `status`\ncontext: [", "line 2, col 12", "done_when: `status`"),
+        (
+            "goal: Verify seed\ncontext: [\n  status: @ready, done\n]",
+            "line 3, col 11",
+            "status: @ready, done",
+        ),
+        (
+            "goal: Verify seed\ndone_when: `status`\ncontext: [",
+            "line 2, col 12",
+            "done_when: `status`",
+        ),
     ],
 )
-def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(tmp_path, monkeypatch, seed, location, original):
+def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(
+    tmp_path, monkeypatch, seed, location, original
+):
     _, session_path = _setup_session(tmp_path, monkeypatch)
     outcome = run_step(
         session_path=str(session_path),

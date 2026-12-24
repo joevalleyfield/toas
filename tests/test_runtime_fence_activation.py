@@ -144,7 +144,9 @@ def test_classify_fence_activation_rejects_repeated_verbs():
 
 def test_classify_fence_activation_accepts_io_channels():
     result = classify_fence_activation(
-        _fence("python exec stdin=ib_data123 out=artifacts/build.log err=artifacts/build.err append_out=true append_err=false")
+        _fence(
+            "python exec stdin=ib_data123 out=artifacts/build.log err=artifacts/build.err append_out=true append_err=false"
+        )
     )
     assert result.status == "active"
     assert result.stdin == "ib_data123"
@@ -156,7 +158,9 @@ def test_classify_fence_activation_accepts_io_channels():
 
 def test_classify_fence_activation_accepts_io_channels_on_explicit_runtime():
     result = classify_fence_activation(
-        _fence("bc exec runtime=bc stdin=input.txt out=output.txt err=error.txt append_out=false append_err=true")
+        _fence(
+            "bc exec runtime=bc stdin=input.txt out=output.txt err=error.txt append_out=false append_err=true"
+        )
     )
     assert result.status == "active"
     assert result.predicate == "explicit-runtime"
@@ -219,7 +223,9 @@ def test_classify_fence_activation_rejects_non_toolset_attributes_on_structured_
         result = classify_fence_activation(_fence(header))
         assert result.status == "unsupported", header
         assert result.language == expected_lang
-        assert result.reason.startswith(f"structured {expected_lang} fence does not accept header attribute(s):")
+        assert result.reason.startswith(
+            f"structured {expected_lang} fence does not accept header attribute(s):"
+        )
 
     pure_write = classify_fence_activation(_fence("json write path=data.json"))
     assert pure_write.status == "active"
@@ -227,14 +233,21 @@ def test_classify_fence_activation_rejects_non_toolset_attributes_on_structured_
     assert pure_write.has_exec is False
 
 
-
 def test_replace_fence_activation_and_inert_search_blocks():
     search_only = classify_fence_activation(scan_markdown_fences("```python search\nx = 1\n```")[0])
-    labeled = classify_fence_activation(scan_markdown_fences("```python block_id=s1\nx = 1\n```")[0])
-    active = classify_fence_activation(scan_markdown_fences("```python replace path=app.py search=s1\nx = 2\n```")[0])
+    labeled = classify_fence_activation(
+        scan_markdown_fences("```python block_id=s1\nx = 1\n```")[0]
+    )
+    active = classify_fence_activation(
+        scan_markdown_fences("```python replace path=app.py search=s1\nx = 2\n```")[0]
+    )
     no_path = classify_fence_activation(scan_markdown_fences("```python replace\nx = 2\n```")[0])
-    empty_search = classify_fence_activation(scan_markdown_fences("```python replace path=app.py search=\nx = 2\n```")[0])
-    combo = classify_fence_activation(scan_markdown_fences("```python replace exec path=app.py\nx = 2\n```")[0])
+    empty_search = classify_fence_activation(
+        scan_markdown_fences("```python replace path=app.py search=\nx = 2\n```")[0]
+    )
+    combo = classify_fence_activation(
+        scan_markdown_fences("```python replace exec path=app.py\nx = 2\n```")[0]
+    )
 
     assert search_only.status == "inert"
     assert labeled.status == "inert"
@@ -254,7 +267,12 @@ def test_body_marker_activation_across_prefixes_shebangs_and_crlf():
     cases = [
         ("bash", "# toas: exec\necho hi\n", "bash", {"exec"}),
         ("sh", "#!/usr/bin/env sh\n# toas: exec cwd=sub\necho hi\n", "bash", {"exec"}),
-        ("python", "#!/usr/bin/env python3\r\n# toas: exec timeout_s=5\r\nprint(1)\r\n", "python", {"exec"}),
+        (
+            "python",
+            "#!/usr/bin/env python3\r\n# toas: exec timeout_s=5\r\nprint(1)\r\n",
+            "python",
+            {"exec"},
+        ),
         ("rust", "// toas: write path=src/main.rs\nfn main() {}\n", "rust", {"write"}),
         ("sql", "-- toas: exec runtime=sqlite3\nselect 1;\n", "sql", {"exec"}),
         ("json", '// toas: exec\n{"tool_name":"echo","args":{"text":"hi"}}\n', "json", {"exec"}),
@@ -269,8 +287,18 @@ def test_body_marker_activation_across_prefixes_shebangs_and_crlf():
 
     # Empty body or shebang without body marker remains inert
     assert classify_fence_activation(scan_markdown_fences("```bash\n```")[0]).status == "inert"
-    assert classify_fence_activation(scan_markdown_fences("```bash\n#!/usr/bin/env bash\n```")[0]).status == "inert"
-    assert classify_fence_activation(scan_markdown_fences("```bash\n#!/usr/bin/env bash\necho hi\n```")[0]).status == "inert"
+    assert (
+        classify_fence_activation(
+            scan_markdown_fences("```bash\n#!/usr/bin/env bash\n```")[0]
+        ).status
+        == "inert"
+    )
+    assert (
+        classify_fence_activation(
+            scan_markdown_fences("```bash\n#!/usr/bin/env bash\necho hi\n```")[0]
+        ).status
+        == "inert"
+    )
 
 
 def test_body_marker_inert_overrides_conflicts_and_fail_closed_validation():
@@ -316,5 +344,9 @@ def test_body_marker_inert_overrides_conflicts_and_fail_closed_validation():
     assert resolve_fence_activation_tokens(plain_inert) == ()
     assert resolve_fence_body_text(plain_inert) == "print(1)\n"
     assert body_marker_timeout_target(plain_inert) is None
-    assert body_marker_timeout_target(scan_markdown_fences("```python exec\nprint(1)\n```")[0]) is None
-    assert resolve_fence_activation_tokens(scan_markdown_fences("```python block_id=ib_1\n# toas: exec\n```")[0]) == ("block_id=ib_1",)
+    assert (
+        body_marker_timeout_target(scan_markdown_fences("```python exec\nprint(1)\n```")[0]) is None
+    )
+    assert resolve_fence_activation_tokens(
+        scan_markdown_fences("```python block_id=ib_1\n# toas: exec\n```")[0]
+    ) == ("block_id=ib_1",)

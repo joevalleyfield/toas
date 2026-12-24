@@ -100,6 +100,8 @@ _PROMPT_REF_ALIASES = {
     "state-swe": "state/swe_v1",
     "state-triage": "state/triage_v1",
 }
+
+
 def parse_prompt_ref(ref: str) -> str:
     normalized = ref.strip().strip("/")
     if not normalized:
@@ -122,7 +124,7 @@ def _split_frontmatter(text: str) -> tuple[dict, str]:
     if not isinstance(metadata, dict):
         raise RuntimeError("invalid prompt metadata")
 
-    content = text[match.end():].strip()
+    content = text[match.end() :].strip()
     return metadata, content
 
 
@@ -173,7 +175,12 @@ def _resolve_compose_target(ref: str) -> ComposeTarget | None:
         candidates = [f"direct/{category}/{name}", f"{legacy_prefix}/{name}", normalized]
         if category == "protocol":
             candidates.insert(1, f"protocol/{name}")
-        return ComposeTarget(category=category, name=name, base_candidates=tuple(dict.fromkeys(candidates)), allow_schema=True)
+        return ComposeTarget(
+            category=category,
+            name=name,
+            base_candidates=tuple(dict.fromkeys(candidates)),
+            allow_schema=True,
+        )
 
     if len(parts) >= 3 and parts[0] in {"direct", "mimic"} and parts[1] in _COMPOSABLE_CATEGORIES:
         category = parts[1]
@@ -184,12 +191,17 @@ def _resolve_compose_target(ref: str) -> ComposeTarget | None:
             candidates.insert(1, f"protocol/{name}")
         if parts[0] == "direct":
             candidates.insert(0, normalized)
-        return ComposeTarget(category=category, name=name, base_candidates=tuple(dict.fromkeys(candidates)), allow_schema=True)
+        return ComposeTarget(
+            category=category,
+            name=name,
+            base_candidates=tuple(dict.fromkeys(candidates)),
+            allow_schema=True,
+        )
 
     for legacy_prefix, category in _CATEGORY_BY_LEGACY_PREFIX.items():
         needle = f"{legacy_prefix}/"
         if normalized.startswith(needle):
-            name = normalized[len(needle):]
+            name = normalized[len(needle) :]
             candidates = [f"direct/{category}/{name}", normalized]
             if category == "protocol":
                 candidates.insert(1, f"protocol/{name}")
@@ -234,7 +246,9 @@ class PromptComposer:
         self.mode = _validate_mode(mode)
         self.options = options or PromptRenderOptions()
 
-    def compose_ref(self, ref: str, *, mode: str | None = None, constraints: list[str] | None = None) -> str:
+    def compose_ref(
+        self, ref: str, *, mode: str | None = None, constraints: list[str] | None = None
+    ) -> str:
         normalized = parse_prompt_ref(ref)
         active_mode = self.mode if mode is None else _validate_mode(mode)
         target = _resolve_compose_target(normalized)
@@ -279,7 +293,9 @@ class PromptComposer:
             constraint_asset = load_prompt_asset(constraint_ref, options=self.options)
             layers.append(constraint_asset.content)
 
-        return "\n\n".join(part for part in layers if part).strip() + ("\n\n---" if normalized.startswith("session-start/templates/") else "")
+        return "\n\n".join(part for part in layers if part).strip() + (
+            "\n\n---" if normalized.startswith("session-start/templates/") else ""
+        )
 
     def compose_template(
         self,
@@ -352,7 +368,9 @@ def _render_template_asset(
     constraints_raw = template.get("constraints", [])
     if constraints_raw is None:
         constraints = []
-    elif isinstance(constraints_raw, list) and all(isinstance(item, str) for item in constraints_raw):
+    elif isinstance(constraints_raw, list) and all(
+        isinstance(item, str) for item in constraints_raw
+    ):
         constraints = constraints_raw
     else:
         raise RuntimeError("invalid template spec: constraints must be a list of strings")
@@ -408,12 +426,27 @@ def _render_v2_dynamic_block(
         block_options = {}
     if not isinstance(block_options, dict):
         raise RuntimeError("invalid template v2 renderer options: expected a mapping")
-    allowed = {"canonical_arguments_key", "format", "profile", "hidden_tools", "exclude_tools", "inert_schema"}
+    allowed = {
+        "canonical_arguments_key",
+        "format",
+        "profile",
+        "hidden_tools",
+        "exclude_tools",
+        "inert_schema",
+    }
     unknown = set(block_options) - allowed
     if unknown:
         raise RuntimeError(f"invalid template v2 renderer options: {', '.join(sorted(unknown))}")
-    profile = options.capability_profile if block_options.get("profile", "effective") == "effective" else block_options.get("profile")
-    hidden = options.capability_hidden_tools if block_options.get("hidden_tools", "effective") == "effective" else block_options.get("hidden_tools")
+    profile = (
+        options.capability_profile
+        if block_options.get("profile", "effective") == "effective"
+        else block_options.get("profile")
+    )
+    hidden = (
+        options.capability_hidden_tools
+        if block_options.get("hidden_tools", "effective") == "effective"
+        else block_options.get("hidden_tools")
+    )
     if not isinstance(profile, str):
         raise RuntimeError("invalid template v2 renderer profile")
     if not isinstance(hidden, (list, tuple)) or not all(isinstance(name, str) for name in hidden):
@@ -432,7 +465,11 @@ def _render_v2_dynamic_block(
     }
     if block_options.get("format", "yaml") == "python_toolset":
         return render_python_toolset_definitions(**common)  # type: ignore[arg-type]
-    return render_tool_definitions(**common, inert_schema=inert_schema, canonical_arguments_key=str(block_options.get("canonical_arguments_key", "arguments")))  # type: ignore[arg-type]
+    return render_tool_definitions(
+        **common,  # type: ignore[arg-type]
+        inert_schema=inert_schema,
+        canonical_arguments_key=str(block_options.get("canonical_arguments_key", "arguments")),
+    )
 
 
 def _render_template_v2(template: dict, *, options: PromptRenderOptions) -> str:
@@ -442,7 +479,11 @@ def _render_template_v2(template: dict, *, options: PromptRenderOptions) -> str:
     defaults = template.get("defaults", {})
     if not isinstance(defaults, dict):
         raise RuntimeError("invalid template v2 defaults: expected a mapping")
-    ingress = options.prompt_ingress if options.prompt_ingress is not None else defaults.get("ingress", "text-callable")
+    ingress = (
+        options.prompt_ingress
+        if options.prompt_ingress is not None
+        else defaults.get("ingress", "text-callable")
+    )
     advertisement_lane = options.skill_advertisement.lane
     if advertisement_lane is not None:
         ingress = advertisement_lane
@@ -457,7 +498,9 @@ def _render_template_v2(template: dict, *, options: PromptRenderOptions) -> str:
     blocks = template.get("blocks")
     if not isinstance(blocks, list) or not blocks:
         raise RuntimeError("invalid template v2 blocks: expected a non-empty list")
-    visible = visible_tool_names(profile=options.capability_profile, hidden_tools=options.capability_hidden_tools)
+    visible = visible_tool_names(
+        profile=options.capability_profile, hidden_tools=options.capability_hidden_tools
+    )
     rendered: list[str] = []
     seen_ids: set[str] = set()
     for block in blocks:
@@ -514,9 +557,15 @@ def load_prompt_asset(
         dynamic: DynamicPromptSpec = _DYNAMIC_PROMPTS[normalized]
         renderer = dynamic["renderer"]
         if normalized == "dynamic/capabilities/overview_v1":
-            content = renderer(policy=opts.policy, profile=opts.capability_profile, hidden_tools=opts.capability_hidden_tools)
+            content = renderer(
+                policy=opts.policy,
+                profile=opts.capability_profile,
+                hidden_tools=opts.capability_hidden_tools,
+            )
         elif normalized == "dynamic/capabilities/repo-work_v1":
-            content = renderer(profile=opts.capability_profile, hidden_tools=opts.capability_hidden_tools)
+            content = renderer(
+                profile=opts.capability_profile, hidden_tools=opts.capability_hidden_tools
+            )
         else:
             content = renderer()
         return PromptAsset(
@@ -566,7 +615,11 @@ def load_prompt_asset(
 
     metadata, content = _split_frontmatter(raw)
     rendered_template = _render_template_asset(metadata, options=opts)
-    content = rendered_template if rendered_template is not None else _render_static_placeholders(content, options=opts)
+    content = (
+        rendered_template
+        if rendered_template is not None
+        else _render_static_placeholders(content, options=opts)
+    )
     return PromptAsset(ref=normalized, content=content, metadata=metadata)
 
 
@@ -597,7 +650,9 @@ def load_prompt_ref(
     return composer.compose_ref(ref, constraints=constraints)
 
 
-def prompt_messages(kind: str, messages: list[dict], version: str, *, mode: str = "direct") -> list[dict]:
+def prompt_messages(
+    kind: str, messages: list[dict], version: str, *, mode: str = "direct"
+) -> list[dict]:
     return [
         {"role": "system", "content": load_prompt(kind, version=version, mode=mode)},
         *messages,
@@ -614,7 +669,9 @@ def list_prompt_assets(prefix: str | None = None) -> list[PromptAsset]:
         candidate_dynamic = sorted(_DYNAMIC_PROMPTS)
     else:
         candidate_dynamic = sorted(
-            ref for ref in _DYNAMIC_PROMPTS if ref == normalized_prefix or ref.startswith(f"{normalized_prefix}/")
+            ref
+            for ref in _DYNAMIC_PROMPTS
+            if ref == normalized_prefix or ref.startswith(f"{normalized_prefix}/")
         )
 
     for ref in candidate_dynamic:

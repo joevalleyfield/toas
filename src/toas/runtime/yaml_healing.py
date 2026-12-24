@@ -44,12 +44,11 @@ def _parse_block_scalar_header(rest: str) -> tuple[str, str] | None:
         return None
     return match.group("style"), match.group("chomp") or match.group("chomp_after") or ""
 
+
 # Matches an unquoted intent/intention scalar value containing a mid-value ": "
 # (colon + space) — the lightweight-model phrase-colon misfire that breaks parsing.
 # A trailing colon (value ending in ":") is intentionally NOT matched.
-_INTENT_MID_COLON_RE = re.compile(
-    r"^(?P<indent>[ \t]*)(?P<key>intent|intention): (?P<value>.+)$"
-)
+_INTENT_MID_COLON_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<key>intent|intention): (?P<value>.+)$")
 
 
 def _requote_mid_colon_intent(block: str) -> str | None:
@@ -66,7 +65,7 @@ def _requote_mid_colon_intent(block: str) -> str | None:
         if ": " not in value:
             continue
         quoted = value.replace('"', '\\"')
-        lines[i] = f"{m.group('indent')}{m.group('key')}: \"{quoted}\""
+        lines[i] = f'{m.group("indent")}{m.group("key")}: "{quoted}"'
         return "\n".join(lines)
     return None
 
@@ -237,7 +236,11 @@ def heal_assistant_completion(content: str) -> str:
 
     def _replace_match(match: re.Match[str]) -> str:
         healed = _heal_callable_block(match.group("body"))
-        return match.group(0) if healed is None else f"{match.group('open')}{healed}{match.group('close')}"
+        return (
+            match.group(0)
+            if healed is None
+            else f"{match.group('open')}{healed}{match.group('close')}"
+        )
 
     healed_content, count = _YAML_FENCE_RE.subn(_replace_match, content)
     if count > 0:
@@ -294,7 +297,7 @@ def _quote_state_seed_value(block: str, error: ScannerError) -> str | None:
     # the quoted value, as with a normal YAML plain scalar.
     value = re.split(r"[ \t]+#", line, maxsplit=1)[0].rstrip(" \t")
     quoted = "'" + value.replace("'", "''") + "'"
-    return block[:mark.index] + quoted + block[mark.index + len(value) :]
+    return block[: mark.index] + quoted + block[mark.index + len(value) :]
 
 
 def format_yaml_error(
@@ -332,17 +335,19 @@ def format_yaml_error(
     return f"invalid {label}: {detail} ({location})"
 
 
-_CALLABLE_SHAPE_ERRORS = frozenset({
-    "conflicting callable keys: tool_name and operation",
-    "conflicting callable keys: tool_name, operation, name, tool",
-    "conflicting argument keys: args, arguments, params",
-    "conflicting argument keys: args, arguments, params, parameters",
-    "arguments must be a mapping",
-    "conflicting intent keys: intent and intention",
-    "intent must be a string",
-    "conflicting shell payload keys: argv with command/cmd",
-    "invalid shell command: command/cmd must be a non-empty string",
-})
+_CALLABLE_SHAPE_ERRORS = frozenset(
+    {
+        "conflicting callable keys: tool_name and operation",
+        "conflicting callable keys: tool_name, operation, name, tool",
+        "conflicting argument keys: args, arguments, params",
+        "conflicting argument keys: args, arguments, params, parameters",
+        "arguments must be a mapping",
+        "conflicting intent keys: intent and intention",
+        "intent must be a string",
+        "conflicting shell payload keys: argv with command/cmd",
+        "invalid shell command: command/cmd must be a non-empty string",
+    }
+)
 
 
 def _format_yaml_parse_skip(index: int, block: str, parse_exc: yaml.YAMLError) -> str:
@@ -355,7 +360,9 @@ def _format_yaml_parse_skip(index: int, block: str, parse_exc: yaml.YAMLError) -
         snippet = lines[0][:57] + "..." if len(lines[0]) > 60 else lines[0]
         problem += f" near `{snippet}`"
     if "argv:" in block:
-        problem += ' (hint: under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`)'
+        problem += (
+            ' (hint: under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`)'
+        )
     return f"{index}. {problem}"
 
 
@@ -378,17 +385,30 @@ def _try_heal_yaml_block(block: str, *, normalize_fn, validate_fn) -> object | N
     if healed is None:
         return None
     healed_parsed = yaml.safe_load(healed)
-    return healed_parsed if _yaml_block_is_valid_plan(healed_parsed, normalize_fn=normalize_fn, validate_fn=validate_fn) else None
+    return (
+        healed_parsed
+        if _yaml_block_is_valid_plan(
+            healed_parsed, normalize_fn=normalize_fn, validate_fn=validate_fn
+        )
+        else None
+    )
 
 
-def _parse_and_heal_yaml(block: str, *, looks_callable: bool, normalize_fn, validate_fn) -> tuple[object | None, yaml.YAMLError | None]:
+def _parse_and_heal_yaml(
+    block: str, *, looks_callable: bool, normalize_fn, validate_fn
+) -> tuple[object | None, yaml.YAMLError | None]:
     parsed, parse_exc = None, None
     try:
         parsed = yaml.safe_load(block)
     except yaml.YAMLError as exc:
         parse_exc = exc
-    if (parsed is None or not _yaml_block_is_valid_plan(parsed, normalize_fn=normalize_fn, validate_fn=validate_fn)) and looks_callable:
-        healed_parsed = _try_heal_yaml_block(block, normalize_fn=normalize_fn, validate_fn=validate_fn)
+    if (
+        parsed is None
+        or not _yaml_block_is_valid_plan(parsed, normalize_fn=normalize_fn, validate_fn=validate_fn)
+    ) and looks_callable:
+        healed_parsed = _try_heal_yaml_block(
+            block, normalize_fn=normalize_fn, validate_fn=validate_fn
+        )
         if healed_parsed is not None:
             parsed, parse_exc = healed_parsed, None
     return parsed, parse_exc
@@ -404,23 +424,35 @@ def extract_yaml_candidate_block(
     loose_candidate_fn,
 ) -> tuple[dict | None, str | None]:
     """Parse, heal, and validate one callable YAML fence body for ``/extract``."""
-    looks_callable = any(token in block for token in ("tool_name:", "operation:", "name:", "tool:", "command:", "cmd:"))
+    looks_callable = any(
+        token in block
+        for token in ("tool_name:", "operation:", "name:", "tool:", "command:", "cmd:")
+    )
     parsed, parse_exc = _parse_and_heal_yaml(
         block, looks_callable=looks_callable, normalize_fn=normalize_fn, validate_fn=validate_fn
     )
     if parsed is None and parse_exc is not None:
         return None, (_format_yaml_parse_skip(index, block, parse_exc) if looks_callable else None)
     if isinstance(parsed, dict):
-        raw_cmd = parsed.get("command") if isinstance(parsed.get("command"), str) else parsed.get("cmd")
-        if isinstance(raw_cmd, str) and (cleaned := raw_cmd.strip("\n") if "\n" in raw_cmd else raw_cmd.strip()):
+        raw_cmd = (
+            parsed.get("command") if isinstance(parsed.get("command"), str) else parsed.get("cmd")
+        )
+        if isinstance(raw_cmd, str) and (
+            cleaned := raw_cmd.strip("\n") if "\n" in raw_cmd else raw_cmd.strip()
+        ):
             return loose_candidate_fn(cleaned), None
     tool_plan, tool_plan_error = normalize_fn(parsed)
     if tool_plan is not None:
         candidate, invalid = build_candidate_fn(tool_plan)
-        return (None, f"{index}. invalid tool plan item: {invalid}") if (invalid is not None or candidate is None) else (candidate, None)
+        return (
+            (None, f"{index}. invalid tool plan item: {invalid}")
+            if (invalid is not None or candidate is None)
+            else (candidate, None)
+        )
     if looks_callable and tool_plan_error in _CALLABLE_SHAPE_ERRORS:
         return None, f"{index}. invalid callable block: {tool_plan_error}"
-    return None, (f"{index}. callable-looking YAML block did not match supported shapes" if looks_callable else None)
-
-
-
+    return None, (
+        f"{index}. callable-looking YAML block did not match supported shapes"
+        if looks_callable
+        else None
+    )

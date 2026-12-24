@@ -55,16 +55,24 @@ def run_step_async(
             raise SystemExit("step --async local backend not implemented yet")
         response = _start_async_step(payload)
     else:
-        require_rpc_enabled(enabled=deps.rpc_enabled_for_call(), message="step --async requires daemon rpc mode")
-        response = rpc_request_or_exit("step_async", payload, error_prefix="step --async failed", request=deps.rpc_request)
+        require_rpc_enabled(
+            enabled=deps.rpc_enabled_for_call(), message="step --async requires daemon rpc mode"
+        )
+        response = rpc_request_or_exit(
+            "step_async", payload, error_prefix="step --async failed", request=deps.rpc_request
+        )
     run_id = response.get("run_id")
     status = _lifecycle_status_from_response(response)
     if not isinstance(run_id, str) or not run_id:
         raise SystemExit("step --async failed: missing run_id")
-    deps.print_fn(f"run_id={run_id} status={status} backend={backend_mode}{_host_diag_suffix(host_record)}")
+    deps.print_fn(
+        f"run_id={run_id} status={status} backend={backend_mode}{_host_diag_suffix(host_record)}"
+    )
 
 
-def run_watch(run_id: str, *, offset: int = 0, follow: bool = False, deps: AsyncCommandDeps) -> None:
+def run_watch(
+    run_id: str, *, offset: int = 0, follow: bool = False, deps: AsyncCommandDeps
+) -> None:
     operator_config = deps.load_operator_config_for_cwd()
     if operator_config.runtime.streaming_mode == "disabled":
         raise SystemExit("watch disabled by runtime.streaming_mode policy")
@@ -74,7 +82,9 @@ def run_watch(run_id: str, *, offset: int = 0, follow: bool = False, deps: Async
             raise SystemExit("watch local backend not implemented yet")
         watch_request = _watch_async_step
     else:
-        require_rpc_enabled(enabled=deps.rpc_enabled_for_call(), message="watch requires daemon rpc mode")
+        require_rpc_enabled(
+            enabled=deps.rpc_enabled_for_call(), message="watch requires daemon rpc mode"
+        )
         watch_request = lambda payload: rpc_request_or_exit(
             "watch", payload, error_prefix="watch failed", request=deps.rpc_request
         )
@@ -172,13 +182,21 @@ def run_cancel(run_id: str, deps: AsyncCommandDeps) -> None:
             raise SystemExit("cancel local backend not implemented yet")
         response = _cancel_async_step(payload)
     else:
-        require_rpc_enabled(enabled=deps.rpc_enabled_for_call(), message="cancel requires daemon rpc mode")
-        response = rpc_request_or_exit("cancel", payload, error_prefix="cancel failed", request=deps.rpc_request)
+        require_rpc_enabled(
+            enabled=deps.rpc_enabled_for_call(), message="cancel requires daemon rpc mode"
+        )
+        response = rpc_request_or_exit(
+            "cancel", payload, error_prefix="cancel failed", request=deps.rpc_request
+        )
     status = _lifecycle_status_from_response(response)
-    deps.print_fn(f"run_id={run_id} status={status} backend={backend_mode}{_host_diag_suffix(host_record)}")
+    deps.print_fn(
+        f"run_id={run_id} status={status} backend={backend_mode}{_host_diag_suffix(host_record)}"
+    )
 
 
-def _resolve_active_session_host_record(deps: AsyncCommandDeps, cwd: Path) -> SessionHostRecord | None:
+def _resolve_active_session_host_record(
+    deps: AsyncCommandDeps, cwd: Path
+) -> SessionHostRecord | None:
     record = deps.resolve_session_host_record(cwd)
     if record is None:
         return None
@@ -260,6 +278,7 @@ def _cancel_async_step(payload: dict) -> dict:
 
 def backend_payload_from_config(operator_config: Any, cwd: Path) -> dict:
     from .runtime.policy import PolicyResolver
+
     resolved = PolicyResolver().resolve_backend_startup(operator_config, cwd)
     payload: dict = {
         "workdir": str(cwd),
@@ -287,7 +306,9 @@ def run_backend(action: str, deps: AsyncCommandDeps) -> None:
             "restart": "backend_restart",
             "status": "backend_status",
         }[action]
-        response = rpc_request_or_exit(op, payload, error_prefix=f"backend {action} failed", request=deps.rpc_request)
+        response = rpc_request_or_exit(
+            op, payload, error_prefix=f"backend {action} failed", request=deps.rpc_request
+        )
     else:
         response = _run_backend(action, payload)
     mode = response.get("mode", operator_config.backend.mode)

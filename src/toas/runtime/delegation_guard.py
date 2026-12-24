@@ -1,4 +1,5 @@
 """Active delegation authority shared by tool paths and subprocess launches."""
+
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -14,5 +15,3 @@ def check_delegated_write_path(path: Path) -> Path:
 
 def delegated_worker_active() -> bool:
     return _ACTIVE_WORKER.get() is not None
-
-

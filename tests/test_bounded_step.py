@@ -16,13 +16,13 @@ def _setup_workspace(tmp_path: Path, session_content: str = "## TOAS:USER\n\nHel
     session_file.write_text(session_content, encoding="utf-8")
     config_file = toas_dir / "toas.toml"
     config_file.write_text(
-        '[endpoint.default]\n'
+        "[endpoint.default]\n"
         'provider = "openai-compatible"\n'
         'base_url = "http://localhost:8000/v1"\n'
         'api_key = "test-key"\n'
-        '[model]\n'
+        "[model]\n"
         'default = "test-model"\n'
-        '[shell]\n'
+        "[shell]\n"
         'allowed_commands = ["echo", "ls"]\n',
         encoding="utf-8",
     )
@@ -86,10 +86,14 @@ def test_bounded_step_quiescent_early_stop(monkeypatch, tmp_path):
     assert outcome.stop_reason == "quiescent"
 
 
-@pytest.mark.parametrize("tool_content", [
-    "```yaml\n- tool_name: echo\n  args:\n    text: hello_bounded\n```",
-    "```bash exec\necho hello_bounded\n```",
-], ids=["yaml", "fence"])
+@pytest.mark.parametrize(
+    "tool_content",
+    [
+        "```yaml\n- tool_name: echo\n  args:\n    text: hello_bounded\n```",
+        "```bash exec\necho hello_bounded\n```",
+    ],
+    ids=["yaml", "fence"],
+)
 def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path, tool_content):
     monkeypatch.chdir(tmp_path)
     _setup_workspace(tmp_path)
@@ -111,7 +115,10 @@ def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path, tool_content):
         return {
             "role": "assistant",
             "content": "The command returned hello_bounded successfully.",
-            "response": {"content": "The command returned hello_bounded successfully.", "model": "test-model"},
+            "response": {
+                "content": "The command returned hello_bounded successfully.",
+                "model": "test-model",
+            },
         }
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
@@ -305,7 +312,9 @@ def test_bounded_step_operator_command_dispatch(tmp_path):
     assert "usage: /step [N]" in nodes_err[0]["content"]
 
 
-def test_bounded_step_user_consequence_continues_to_assistant(monkeypatch, tmp_path, python_command):
+def test_bounded_step_user_consequence_continues_to_assistant(
+    monkeypatch, tmp_path, python_command
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     command = python_command("print('hello_user')")
@@ -349,12 +358,20 @@ def test_bounded_step_ignores_error_text_in_prose_and_successful_tool_output(mon
                 "```yaml\n"
                 "- tool_name: echo\n"
                 "  args:\n"
-                "    text: \"[ERROR] simulated log line\\nerror: benign output\"\n"
+                '    text: "[ERROR] simulated log line\\nerror: benign output"\n'
                 "```"
             )
-            return {"role": "assistant", "content": content, "response": {"content": content, "model": "test-model"}}
+            return {
+                "role": "assistant",
+                "content": content,
+                "response": {"content": content, "model": "test-model"},
+            }
         final = "error: none found; [ERROR] was only log data."
-        return {"role": "assistant", "content": final, "response": {"content": final, "model": "test-model"}}
+        return {
+            "role": "assistant",
+            "content": final,
+            "response": {"content": final, "model": "test-model"},
+        }
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
 
@@ -427,7 +444,10 @@ def test_bounded_step_classifies_structured_tool_auth_and_slash_errors(monkeypat
 
     # Assistant near-miss malformed YAML and unsupported executable fence recover in offline mode
     for bad_turn, expected_err in [
-        ("```yaml\noperation:\n  invalid: [\n```", "[ERROR] callable-looking assistant block is not valid YAML"),
+        (
+            "```yaml\noperation:\n  invalid: [\n```",
+            "[ERROR] callable-looking assistant block is not valid YAML",
+        ),
         ("```ruby exec\nputs 'hi'\n```", "[ERROR] executable fence `ruby exec`:"),
     ]:
         seen: list[list[dict]] = []
@@ -502,7 +522,9 @@ def test_bounded_step_classifies_structured_tool_auth_and_slash_errors(monkeypat
 
 
 @pytest.mark.parametrize("error_class", ["permanent", "transient"])
-def test_bounded_step_offline_surfaces_structured_generation_failure(monkeypatch, tmp_path, error_class):
+def test_bounded_step_offline_surfaces_structured_generation_failure(
+    monkeypatch, tmp_path, error_class
+):
     from toas.llm import PermanentGenerationError, TransientGenerationError
     from toas.operator_api import StepError, step_bounded
     from toas.runtime.model_invocation_contracts import TerminalGenerationFailure

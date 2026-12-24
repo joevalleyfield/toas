@@ -246,13 +246,19 @@ class LspServer:
         cursor_line_0 = int((params.get("range") or {}).get("start", {}).get("line", 0))
         events_path = resolve_workdir_for_session(uri_to_path(uri)) / ".toas" / "events.jsonl"
         actions = build_code_actions(
-            uri=uri, text=doc.text, version=doc.version, cursor_line_0=cursor_line_0, events_path=events_path
+            uri=uri,
+            text=doc.text,
+            version=doc.version,
+            cursor_line_0=cursor_line_0,
+            events_path=events_path,
         )
         await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": actions})
 
     async def _on_execute_command(self, params: dict[str, Any], req_id: Any) -> None:
         command = str(params.get("command") or "")
-        await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "command": command}})
+        await self._rpc.send(
+            {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "command": command}}
+        )
         args = params.get("arguments")
         if command == "toas.step":
             target_uri = self._resolve_target_uri(args)
@@ -260,7 +266,11 @@ class LspServer:
                 asyncio.create_task(self.start_step(target_uri))
         elif command == "toas.stepHere":
             target_uri = self._resolve_target_uri(args)
-            after_line = args[1] if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int)) else None
+            after_line = (
+                args[1]
+                if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int))
+                else None
+            )
             if target_uri is not None:
                 asyncio.create_task(self.start_step(target_uri, after_line=after_line))
         elif command == "toas.cancel":
@@ -300,7 +310,11 @@ class LspServer:
                 },
             }
             resp = await self._rpc.request("workspace/applyEdit", payload)
-            if resp and isinstance(resp.get("result"), dict) and resp["result"].get("applied") is True:
+            if (
+                resp
+                and isinstance(resp.get("result"), dict)
+                and resp["result"].get("applied") is True
+            ):
                 return "applied"
             await asyncio.sleep(self._timing.retry_delay_s)
         return "failed"
@@ -321,7 +335,9 @@ class LspServer:
             return
         active = _ActiveRun(uri=uri, run_id=run_id)
         self._active_run = active
-        await self._apply_versioned_edit(uri, lambda text: make_append_run_edit(text, run_id, after_line=after_line))
+        await self._apply_versioned_edit(
+            uri, lambda text: make_append_run_edit(text, run_id, after_line=after_line)
+        )
         active.task = asyncio.create_task(self._stream_run(active))
 
     async def cancel_active(self) -> None:
@@ -335,7 +351,9 @@ class LspServer:
     async def _stream_run(self, active: _ActiveRun) -> None:
         buf = _StreamBuffer(run_id=active.run_id, uri=active.uri)
         await self._rpc.request("window/workDoneProgress/create", {"token": buf.token})
-        await self._send_progress(buf.token, kind="begin", title="TOAS", message=f"running {buf.run_id[:8]}...")
+        await self._send_progress(
+            buf.token, kind="begin", title="TOAS", message=f"running {buf.run_id[:8]}..."
+        )
         try:
             await self._consume_stream(buf)
             await self._finalize_run(buf)
@@ -354,7 +372,9 @@ class LspServer:
                 await self._flush_run_body(buf)
                 ttft = progress.tick_ttft(self._clock())
                 if ttft is not None:
-                    await self._send_progress(buf.token, kind="report", message=ttft[0], percentage=ttft[1])
+                    await self._send_progress(
+                        buf.token, kind="report", message=ttft[0], percentage=ttft[1]
+                    )
                 continue
             payload = frame.get("payload") or {}
             kind = payload.get("kind")
@@ -392,7 +412,9 @@ class LspServer:
                 buf.dirty = True
                 update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
                 if update is not None:
-                    await self._send_progress(buf.token, kind="report", message=update[0], percentage=update[1])
+                    await self._send_progress(
+                        buf.token, kind="report", message=update[0], percentage=update[1]
+                    )
                 await self._flush_run_body(buf)
             return
         if ev_type == "projection_delta":
@@ -402,11 +424,16 @@ class LspServer:
             return
         update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
         if update is not None:
-            await self._send_progress(buf.token, kind="report", message=update[0], percentage=update[1])
+            await self._send_progress(
+                buf.token, kind="report", message=update[0], percentage=update[1]
+            )
 
     async def _handle_push_complete(self, buf: _StreamBuffer, payload: dict[str, Any]) -> bool:
         if payload.get("complete") is True:
-            buf.terminal = (str(payload.get("status") or "unknown"), str(payload.get("error") or ""))
+            buf.terminal = (
+                str(payload.get("status") or "unknown"),
+                str(payload.get("error") or ""),
+            )
             return True
         reason = str(payload.get("reason") or "unknown")
         if reason in {"idle_timeout", "request_deadline"}:
@@ -439,7 +466,9 @@ class LspServer:
             buf.last_flush_ts = self._clock()
         elif status == "missing_anchor":
             buf.damaged_markers = True
-            await self._send_progress(buf.token, kind="report", message="RUN markers damaged; pausing edits")
+            await self._send_progress(
+                buf.token, kind="report", message="RUN markers damaged; pausing edits"
+            )
 
     async def _finalize_run(self, buf: _StreamBuffer) -> None:
         if buf.damaged_markers:

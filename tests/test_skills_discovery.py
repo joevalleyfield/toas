@@ -172,27 +172,37 @@ def test_discover_skills_hierarchical_precedence(tmp_path: Path):
     # 1. ws/.agents/skills/alpha (highest workspace)
     agents_alpha = ws / ".agents" / "skills" / "alpha"
     agents_alpha.mkdir(parents=True)
-    (agents_alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: Agents Alpha\n---\nBody", encoding="utf-8")
+    (agents_alpha / "SKILL.md").write_text(
+        "---\nname: alpha\ndescription: Agents Alpha\n---\nBody", encoding="utf-8"
+    )
 
     # 2. ws/.toas/skills/alpha (shadowed by .agents)
     toas_alpha = ws / ".toas" / "skills" / "alpha"
     toas_alpha.mkdir(parents=True)
-    (toas_alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: Toas Alpha\n---\nBody", encoding="utf-8")
+    (toas_alpha / "SKILL.md").write_text(
+        "---\nname: alpha\ndescription: Toas Alpha\n---\nBody", encoding="utf-8"
+    )
 
     # 3. ws/skills/beta (workspace beta)
     ws_beta = ws / "skills" / "beta"
     ws_beta.mkdir(parents=True)
-    (ws_beta / "SKILL.md").write_text("---\nname: beta\ndescription: Workspace Beta\n---\nBody", encoding="utf-8")
+    (ws_beta / "SKILL.md").write_text(
+        "---\nname: beta\ndescription: Workspace Beta\n---\nBody", encoding="utf-8"
+    )
 
     # 4. home/.config/toas/skills/beta (shadowed by workspace beta)
     home_beta = home / ".config" / "toas" / "skills" / "beta"
     home_beta.mkdir(parents=True)
-    (home_beta / "SKILL.md").write_text("---\nname: beta\ndescription: Home Beta\n---\nBody", encoding="utf-8")
+    (home_beta / "SKILL.md").write_text(
+        "---\nname: beta\ndescription: Home Beta\n---\nBody", encoding="utf-8"
+    )
 
     # 5. home/.gemini/antigravity/skills/gamma (global gamma)
     home_gamma = home / ".gemini" / "antigravity" / "skills" / "gamma"
     home_gamma.mkdir(parents=True)
-    (home_gamma / "SKILL.md").write_text("---\nname: gamma\ndescription: Home Gamma\n---\nBody", encoding="utf-8")
+    (home_gamma / "SKILL.md").write_text(
+        "---\nname: gamma\ndescription: Home Gamma\n---\nBody", encoding="utf-8"
+    )
 
     catalog = discover_skills(workspace_root=ws, home_dir=home)
 
@@ -219,7 +229,9 @@ def test_discover_skills_hierarchical_precedence(tmp_path: Path):
     assert len(alpha_active_rec.shadows) == 1
     assert str(toas_alpha / "SKILL.md") in alpha_active_rec.shadows[0]
 
-    alpha_shadowed_rec = next(r for r in catalog.records if r.skill.name == "alpha" and not r.is_active)
+    alpha_shadowed_rec = next(
+        r for r in catalog.records if r.skill.name == "alpha" and not r.is_active
+    )
     assert alpha_shadowed_rec.shadowed_by == str((agents_alpha / "SKILL.md").resolve())
 
     beta_active_rec = next(r for r in catalog.records if r.skill.name == "beta" and r.is_active)
@@ -327,7 +339,9 @@ def test_discover_skills_extra_dirs(tmp_path: Path):
     extra.mkdir()
     s = extra / "custom-skill"
     s.mkdir()
-    (s / "SKILL.md").write_text("---\nname: custom-skill\ndescription: Custom\n---\nCustom body", encoding="utf-8")
+    (s / "SKILL.md").write_text(
+        "---\nname: custom-skill\ndescription: Custom\n---\nCustom body", encoding="utf-8"
+    )
 
     catalog = discover_skills(
         workspace_root=tmp_path / "ws",
@@ -354,7 +368,9 @@ def test_parse_skill_file_aliases_as_string(tmp_path: Path):
 def test_bundled_skills_dir_exception(monkeypatch):
     import importlib.resources as res
 
-    monkeypatch.setattr(res, "files", lambda mod: (_ for _ in ()).throw(FileNotFoundError("not found")))
+    monkeypatch.setattr(
+        res, "files", lambda mod: (_ for _ in ()).throw(FileNotFoundError("not found"))
+    )
     assert _bundled_skills_dir() is None
 
 

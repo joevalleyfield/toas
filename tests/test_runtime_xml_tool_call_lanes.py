@@ -116,7 +116,9 @@ def test_xml_tool_call_integrates_with_intent_arbitration_and_frontier_extractio
     assert len(candidates) == 1
     assert candidates[0]["kind"] == "plan"
     assert candidates[0]["toolset"] == "toas"
-    assert candidates[0]["value"] == [{"tool_name": "read_file", "args": {"path": "~/Documents/Journal/inbox.md"}}]
+    assert candidates[0]["value"] == [
+        {"tool_name": "read_file", "args": {"path": "~/Documents/Journal/inbox.md"}}
+    ]
 
     extracted, skipped = extract_frontier_assistant_candidates(content)
     assert skipped == []
@@ -125,7 +127,9 @@ def test_xml_tool_call_integrates_with_intent_arbitration_and_frontier_extractio
     assert "read_file" in extracted[0]["adopt"]
     assert "~/Documents/Journal/inbox.md" in extracted[0]["adopt"]
 
-    invalid_content = "<tool_call>\n<function=nonexistent_tool>\n<x>1</x>\n</function>\n</tool_call>"
+    invalid_content = (
+        "<tool_call>\n<function=nonexistent_tool>\n<x>1</x>\n</function>\n</tool_call>"
+    )
     extracted_bad, skipped_bad = extract_frontier_assistant_candidates(invalid_content)
     assert extracted_bad == []
     assert len(skipped_bad) == 1
@@ -136,7 +140,7 @@ def test_xml_tool_call_normalizes_exec_shell_and_shell_script():
     content = (
         '<tool_call>\n<function=exec>\n<parameter=argv>["pwd"]</parameter>\n</function>\n</tool_call>\n\n'
         '<tool_call>\n<function=shell>\n<parameter=argv>["ls"]</parameter>\n</function>\n</tool_call>\n\n'
-        '<tool_call>\n<function=shell_script>\n<parameter=script>echo hi</parameter>\n</function>\n</tool_call>'
+        "<tool_call>\n<function=shell_script>\n<parameter=script>echo hi</parameter>\n</function>\n</tool_call>"
     )
     plans = extract_xml_tool_call_plans(content)
     assert [p[0][0] for p in plans] == [
@@ -158,11 +162,7 @@ def test_normalizes_observed_xml_bash_exec_misfires():
         "Done."
     )
     assert normalize_xml_fence_tool_calls(shape_1) == (
-        "Let me inspect the README.\n\n"
-        "```bash exec\n"
-        "head -50 README.md\n"
-        "```\n\n"
-        "Done."
+        "Let me inspect the README.\n\n```bash exec\nhead -50 README.md\n```\n\nDone."
     )
 
     shape_2 = (
@@ -261,8 +261,18 @@ def test_xml_fence_repair_boundaries_and_protected_regions():
     assert "```bash exec\necho before_next\n```" in normalized
     assert "```bash exec\necho before_inert\n```" in normalized
     assert "```bash exec\necho at_eof\n```" in normalized
-    assert extract_malformed_xml_fence_repairs("<tool_call>\n<function=read_file>\n<path>x</path>\n</function>\n</tool_call>") == []
-    assert extract_malformed_xml_fence_repairs("<tool_call>\n<function=bash>\necho x\n</function>\n</tool_call>") == []
+    assert (
+        extract_malformed_xml_fence_repairs(
+            "<tool_call>\n<function=read_file>\n<path>x</path>\n</function>\n</tool_call>"
+        )
+        == []
+    )
+    assert (
+        extract_malformed_xml_fence_repairs(
+            "<tool_call>\n<function=bash>\necho x\n</function>\n</tool_call>"
+        )
+        == []
+    )
 
 
 def test_xml_fence_repair_stray_backticks_before_xml_closing_and_ref_empty():
@@ -299,13 +309,7 @@ def test_xml_fence_repair_stray_backticks_before_xml_closing_and_ref_empty():
 
 
 def test_xml_fence_repair_frontier_candidates_shapes_and_diagnostics():
-    content = (
-        "<tool_call>\n"
-        "<function=bash exec sections=xtrace\n"
-        "head -50 README.md\n"
-        "```\n"
-        "```"
-    )
+    content = "<tool_call>\n<function=bash exec sections=xtrace\nhead -50 README.md\n```\n```"
     auto_cands, auto_skip = extract_frontier_assistant_candidates(content, projection_shape="auto")
     assert auto_skip == []
     assert auto_cands[0]["adopt"] == "```bash exec sections=xtrace\nhead -50 README.md\n```"
@@ -335,7 +339,9 @@ def test_xml_fence_repair_frontier_candidates_shapes_and_diagnostics():
     assert bad_diag is not None
     assert "unknown attributes" in bad_diag
 
-    bad_header = "<tool_call>\n<function=python exec sections=xtrace>\nprint(1)\n</function>\n</tool_call>"
+    bad_header = (
+        "<tool_call>\n<function=python exec sections=xtrace>\nprint(1)\n</function>\n</tool_call>"
+    )
     bad_hdr_cands, bad_hdr_skip = extract_frontier_assistant_candidates(bad_header)
     assert bad_hdr_cands == []
     assert len(bad_hdr_skip) == 1
@@ -347,7 +353,9 @@ def test_xml_fence_repair_frontier_candidates_shapes_and_diagnostics():
 def test_xml_fence_repair_handles_validate_call_rejection(monkeypatch):
     from toas.runtime import frontier_resolution as fr
 
-    monkeypatch.setattr(fr, "validate_call", lambda _item: (_ for _ in ()).throw(RuntimeError("blocked tool")))
+    monkeypatch.setattr(
+        fr, "validate_call", lambda _item: (_ for _ in ()).throw(RuntimeError("blocked tool"))
+    )
     content = "<tool_call>\n<function=bash exec>\necho hi\n</function>\n</tool_call>"
     cands, skipped = fr.extract_frontier_assistant_candidates(content)
     assert cands == []

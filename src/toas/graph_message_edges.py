@@ -31,7 +31,9 @@ def format_short_message_id(
         if other != target_id and other.startswith("m_") and len(other) > 2
     ]
     unique_len = 1
-    while unique_len < len(body) and any(other.startswith(body[:unique_len]) for other in other_bodies):
+    while unique_len < len(body) and any(
+        other.startswith(body[:unique_len]) for other in other_bodies
+    ):
         unique_len += 1
     display_len = max(width, unique_len)
     shown = body[:display_len]
@@ -112,7 +114,11 @@ def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
             content = str(msg.get("content", ""))
             if episode_start is None and _STATE_ENTRY_TAIL_RE.search(content):
                 entry_index = idx
-            saw_done = saw_done or next(transcript_directive_matches(content, STATE_DONE_DIRECTIVE_RE), None) is not None
+            saw_done = (
+                saw_done
+                or next(transcript_directive_matches(content, STATE_DONE_DIRECTIVE_RE), None)
+                is not None
+            )
         elif role == "assistant" and episode_start is not None and saw_done:
             episodes.append(range(episode_start, idx))
             episode_start = None

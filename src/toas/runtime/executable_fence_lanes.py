@@ -30,7 +30,9 @@ from .markdown_fence import (
 )
 from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
 
-_ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset", "toolsets"})
+_ACTIVATION_ATTRIBUTES = frozenset(
+    {"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset", "toolsets"}
+)
 _LINE_NUMBER_PREFIX_RE = re.compile(r"^\s*(\d+): ")
 
 
@@ -45,7 +47,11 @@ def _read_text_if_file(path: Path) -> tuple[bool, str | None]:
 
 
 def _scratch_file_path(name: str, workspace_root: Path | None = None) -> Path:
-    base = (workspace_root / ".toas" / "scratch") if workspace_root is not None else Path(".toas/scratch")
+    base = (
+        (workspace_root / ".toas" / "scratch")
+        if workspace_root is not None
+        else Path(".toas/scratch")
+    )
     return base / f"{name}.txt"
 
 
@@ -135,12 +141,25 @@ def _parse_int(name: str, value: str, *, positive: bool = True) -> int:
 
 def _parse_choice(name: str, choices: tuple[str, ...], value: str) -> str:
     if value not in choices:
-        raise ValueError(f"{name} must be {', '.join(choices[:-1])}, or {choices[-1]} (got {value!r})")
+        raise ValueError(
+            f"{name} must be {', '.join(choices[:-1])}, or {choices[-1]} (got {value!r})"
+        )
     return value
 
 
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
-    **{k: partial(_parse_bool, k) for k in ("show_silent", "overwrite", "force", "append", "continue_on_error", "ensure_trailing_newline", "trailing_newline")},
+    **{
+        k: partial(_parse_bool, k)
+        for k in (
+            "show_silent",
+            "overwrite",
+            "force",
+            "append",
+            "continue_on_error",
+            "ensure_trailing_newline",
+            "trailing_newline",
+        )
+    },
     "runtime": _parse_runtime,
     "streams": partial(_parse_choice, "streams", ("separate", "combined")),
     "sections": partial(_parse_choice, "sections", ("auto", "off", "xtrace")),
@@ -163,13 +182,17 @@ class ParsedFenceHeader:
     error: str | None = None
 
 
-def _parse_bound_token(key: str, value: str, bounds: dict[str, int | str], warnings: list[str]) -> None:
+def _parse_bound_token(
+    key: str, value: str, bounds: dict[str, int | str], warnings: list[str]
+) -> None:
     if key == "spill_mode":
         normalized_mode = value.strip().lower()
         if normalized_mode in SPILL_MODES:
             bounds[key] = normalized_mode
         else:
-            warnings.append(f"ignored invalid fence bound {key}={value!r} (expected one of {', '.join(SPILL_MODES)}); using default")
+            warnings.append(
+                f"ignored invalid fence bound {key}={value!r} (expected one of {', '.join(SPILL_MODES)}); using default"
+            )
         return
     if key in {"head_lines", "tail_lines"}:
         if value.isascii() and value.isdigit():
@@ -182,7 +205,9 @@ def _parse_bound_token(key: str, value: str, bounds: dict[str, int | str], warni
     if value.isascii() and value.isdigit() and int(value) > 0:
         bounds[key] = int(value)
     else:
-        warnings.append(f"ignored invalid fence bound {key}={value!r} (expected positive int); using default")
+        warnings.append(
+            f"ignored invalid fence bound {key}={value!r} (expected positive int); using default"
+        )
 
 
 def _lane_label(spec: FenceToolSpec, *, lane_key: str, has_write: bool, has_exec: bool) -> str:
@@ -220,11 +245,21 @@ def parse_fence_header_tokens(
             continue
         if key in BOUND_ATTRIBUTES:
             if not supports_bounds:
-                return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence does not support {key} attribute")
+                return ParsedFenceHeader(
+                    bounds,
+                    instructions,
+                    warnings,
+                    error=f"{label} fence does not support {key} attribute",
+                )
             _parse_bound_token(key, value, bounds, warnings)
             continue
         if key not in allowed_instructions:
-            return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence does not support {key} attribute")
+            return ParsedFenceHeader(
+                bounds,
+                instructions,
+                warnings,
+                error=f"{label} fence does not support {key} attribute",
+            )
         parser = _INSTRUCTION_PARSERS.get(key)
         try:
             instructions[key] = parser(value) if parser is not None else _parse_nonempty(key, value)
@@ -232,9 +267,13 @@ def parse_fence_header_tokens(
             return ParsedFenceHeader(bounds, instructions, warnings, error=str(exc))
 
     if spec.exec_mode == "interpreter" and "runtime" not in instructions:
-        return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence requires runtime attribute")
+        return ParsedFenceHeader(
+            bounds, instructions, warnings, error=f"{label} fence requires runtime attribute"
+        )
     if instructions.get("sections") == "xtrace" and lane_key != "bash":
-        return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence does not support sections=xtrace")
+        return ParsedFenceHeader(
+            bounds, instructions, warnings, error=f"{label} fence does not support sections=xtrace"
+        )
     return ParsedFenceHeader(bounds, instructions, warnings)
 
 
@@ -246,7 +285,9 @@ def _resolve_lane_key(activation: FenceActivation) -> str:
     return activation.non_exec_verb
 
 
-def _find_block_id_fence(block_id: str, *, fences: list[MarkdownFence], exclude_offset: int) -> MarkdownFence | None:
+def _find_block_id_fence(
+    block_id: str, *, fences: list[MarkdownFence], exclude_offset: int
+) -> MarkdownFence | None:
     for candidate in fences:
         if candidate.opening_offset == exclude_offset:
             continue
@@ -276,14 +317,22 @@ def _looks_like_numbered_read_file(text: str) -> bool:
 
 
 def _resolve_explicit_replace_search(
-    search_id: str, *, fence: MarkdownFence, fences: list[MarkdownFence], workspace_root: Path | None,
+    search_id: str,
+    *,
+    fence: MarkdownFence,
+    fences: list[MarkdownFence],
+    workspace_root: Path | None,
 ) -> tuple[str | None, str | None]:
     matched = _find_block_id_fence(search_id, fences=fences, exclude_offset=fence.opening_offset)
     if matched is not None and not matched.is_spill_preview:
         body, body_err = resolve_block_fence_body(matched, search_id)
         if body_err is not None or body is None:
             return None, body_err
-        return (body, None) if body.strip() else (None, f"replace search target {search_id!r} is empty")
+        return (
+            (body, None)
+            if body.strip()
+            else (None, f"replace search target {search_id!r} is empty")
+        )
     existed, text = _read_text_if_file(_scratch_file_path(search_id, workspace_root))
     if not existed:
         return None, f"replace search target {search_id!r} was not found"
@@ -299,17 +348,27 @@ def _resolve_explicit_replace_search(
 
 
 def _resolve_replace_search(
-    fence: MarkdownFence, activation: FenceActivation, *, content: str | None = None, workspace_root: Path | None = None,
+    fence: MarkdownFence,
+    activation: FenceActivation,
+    *,
+    content: str | None = None,
+    workspace_root: Path | None = None,
 ) -> tuple[str | None, str | None]:
     fences = scan_markdown_fences(content) if content is not None else []
     if activation.search:
-        return _resolve_explicit_replace_search(activation.search, fence=fence, fences=fences, workspace_root=workspace_root)
+        return _resolve_explicit_replace_search(
+            activation.search, fence=fence, fences=fences, workspace_root=workspace_root
+        )
 
     missing_msg = "replace fence without search= requires an immediately preceding search fence with no text between them"
     if content is None:
         return None, missing_msg
     prev = next(
-        (fences[idx - 1] for idx, item in enumerate(fences) if item.opening_offset == fence.opening_offset and idx > 0),
+        (
+            fences[idx - 1]
+            for idx, item in enumerate(fences)
+            if item.opening_offset == fence.opening_offset and idx > 0
+        ),
         None,
     )
     if prev is None:
@@ -333,9 +392,14 @@ _ExtraArgsResolver = Callable[
 
 
 def _resolve_replace_extra_args(
-    fence: MarkdownFence, activation: FenceActivation, content: str | None, workspace_root: Path | None,
+    fence: MarkdownFence,
+    activation: FenceActivation,
+    content: str | None,
+    workspace_root: Path | None,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    search_block, error = _resolve_replace_search(fence, activation, content=content, workspace_root=workspace_root)
+    search_block, error = _resolve_replace_search(
+        fence, activation, content=content, workspace_root=workspace_root
+    )
     if error is not None or search_block is None:
         return None, error
     return {"search_block": search_block}, None
@@ -421,7 +485,11 @@ def _resolve_fence_body(
         return effective_body if trailing_newline else strip_fence_separator(effective_body)
     script = effective_body.rstrip("\r\n")
     nonempty = [line for line in effective_body.splitlines() if line.strip()]
-    if spec.body_mode == "bash_script" and nonempty and all(line.lstrip().startswith("$ ") for line in nonempty):
+    if (
+        spec.body_mode == "bash_script"
+        and nonempty
+        and all(line.lstrip().startswith("$ ") for line in nonempty)
+    ):
         script = "\n".join(line.lstrip()[2:] for line in nonempty)
     if not script.strip():
         resolved = _resolve_file_or_scratch(activation.ref) if activation.ref else None
@@ -450,7 +518,11 @@ def _compile_single_spec_plan(
         if extra_error is not None or resolved_extra is None:
             return None
         extra_args = resolved_extra
-    base_args: dict[str, Any] = {"language": activation.language, "runtime": None} if spec.exec_mode == "interpreter" else {}
+    base_args: dict[str, Any] = (
+        {"language": activation.language, "runtime": None}
+        if spec.exec_mode == "interpreter"
+        else {}
+    )
     args: dict[str, Any] = {
         **base_args,
         **_mapped_instructions(parsed.instructions, spec.arg_map),
@@ -476,12 +548,20 @@ def _compile_write_plan(
     workspace_root: Path | None = None,
 ) -> list[dict[str, Any]] | None:
     write_plan = _compile_single_spec_plan(
-        fence, FENCE_TOOL_SPECS["write"], activation, parsed, content=content, workspace_root=workspace_root
+        fence,
+        FENCE_TOOL_SPECS["write"],
+        activation,
+        parsed,
+        content=content,
+        workspace_root=workspace_root,
     )
     if write_plan is None or not activation.has_exec:
         return write_plan
     exec_spec = FENCE_TOOL_SPECS[lane_key]
-    exec_args: dict[str, Any] = {"path": activation.path, **_mapped_instructions(parsed.instructions, exec_spec.arg_map)}
+    exec_args: dict[str, Any] = {
+        "path": activation.path,
+        **_mapped_instructions(parsed.instructions, exec_spec.arg_map),
+    }
     if exec_spec.exec_mode == "interpreter":
         exec_args["language"] = activation.language
     exec_call = _build_exec_call(exec_spec, exec_args, activation, parsed=parsed, content=content)
@@ -500,7 +580,9 @@ def parse_fence_plan(
     if resolved.status != "active":
         return None
     if is_toolset_fence(resolved):
-        plan, _ = parse_toolset_fence_plan(fence, resolved, content=content, workspace_root=workspace_root)
+        plan, _ = parse_toolset_fence_plan(
+            fence, resolved, content=content, workspace_root=workspace_root
+        )
         return plan
     lane_key = _resolve_lane_key(resolved)
     parsed = parse_fence_header_tokens(
@@ -513,9 +595,16 @@ def parse_fence_plan(
     if parsed.error is not None:
         return None
     if resolved.has_write:
-        return _compile_write_plan(fence, resolved, lane_key, parsed, content=content, workspace_root=workspace_root)
+        return _compile_write_plan(
+            fence, resolved, lane_key, parsed, content=content, workspace_root=workspace_root
+        )
     return _compile_single_spec_plan(
-        fence, FENCE_TOOL_SPECS[lane_key], resolved, parsed, content=content, workspace_root=workspace_root
+        fence,
+        FENCE_TOOL_SPECS[lane_key],
+        resolved,
+        parsed,
+        content=content,
+        workspace_root=workspace_root,
     )
 
 
@@ -527,7 +616,12 @@ def parse_script_exec_fence(
 ) -> list[dict[str, Any]] | None:
     """Parse a standalone bash/python/powershell/interpreter exec fence; ``lane`` restricts the match."""
     activation = classify_fence_activation(fence)
-    if activation.status != "active" or not activation.has_exec or activation.has_write or is_toolset_fence(activation):
+    if (
+        activation.status != "active"
+        or not activation.has_exec
+        or activation.has_write
+        or is_toolset_fence(activation)
+    ):
         return None
     lane_key = _resolve_lane_key(activation)
     if lane is not None and lane_key != lane:
@@ -537,7 +631,12 @@ def parse_script_exec_fence(
 
 def parse_json_exec_fence(fence: MarkdownFence) -> list[dict[str, Any]] | None:
     activation = classify_fence_activation(fence)
-    if activation.status != "active" or activation.language != "json" or not activation.has_exec or activation.has_write:
+    if (
+        activation.status != "active"
+        or activation.language != "json"
+        or not activation.has_exec
+        or activation.has_write
+    ):
         return None
     plan, _ = parse_toolset_fence_plan(fence, activation)
     return plan
@@ -569,7 +668,9 @@ def parse_replace_fence(
     activation = classify_fence_activation(fence)
     if activation.status != "active" or not activation.has_replace:
         return None
-    return parse_fence_plan(fence, content=content, workspace_root=workspace_root, activation=activation)
+    return parse_fence_plan(
+        fence, content=content, workspace_root=workspace_root, activation=activation
+    )
 
 
 def extract_all_fence_plans(content: str) -> list[tuple[list[dict[str, Any]], int, str | None]]:
@@ -592,11 +693,17 @@ def extract_fence_plans(content: str, lane: str) -> list[tuple[list[dict[str, An
         if activation.status != "active":
             continue
         if lane == "json":
-            matched = activation.language == "json" and activation.has_exec and not activation.has_write
+            matched = (
+                activation.language == "json" and activation.has_exec and not activation.has_write
+            )
         elif lane == "write":
             matched = activation.has_write
         else:
-            matched = _resolve_lane_key(activation) == lane and not activation.has_write and not is_toolset_fence(activation)
+            matched = (
+                _resolve_lane_key(activation) == lane
+                and not activation.has_write
+                and not is_toolset_fence(activation)
+            )
         if not matched:
             continue
         plan = parse_fence_plan(fence, content=content, activation=activation)

@@ -62,7 +62,9 @@ def _extract_tool_result_stderr(result: Any) -> str:
 
 def _write_scratch_artifact(workspace_root: Path | None, block_id: str, content: str) -> str:
     """Persist artifact content to .toas/scratch/<block_id>.txt and return the relative path."""
-    scratch_dir = (workspace_root / ".toas" / "scratch") if workspace_root else (Path(".toas") / "scratch")
+    scratch_dir = (
+        (workspace_root / ".toas" / "scratch") if workspace_root else (Path(".toas") / "scratch")
+    )
     try:
         scratch_dir.mkdir(parents=True, exist_ok=True)
         (scratch_dir / f"{block_id}.txt").write_bytes(content.encode("utf-8"))
@@ -122,7 +124,9 @@ def _ensure_artifact_in_state(
     if found_target:
         if isinstance(curr, list):
             for item in curr:
-                if isinstance(item, dict) and (item.get("id") == descriptor.get("id") or item.get("label") == label):
+                if isinstance(item, dict) and (
+                    item.get("id") == descriptor.get("id") or item.get("label") == label
+                ):
                     return state
         elif isinstance(curr, dict) and label in curr:
             return state
@@ -136,11 +140,15 @@ def _apply_captured_entry(state: dict[str, Any], entry: Any) -> dict[str, Any]:
     label = entry.get("label")
     descriptor = entry.get("descriptor")
     if label and isinstance(descriptor, dict):
-        return _ensure_artifact_in_state(state, label, entry.get("target") or "artifacts", descriptor)
+        return _ensure_artifact_in_state(
+            state, label, entry.get("target") or "artifacts", descriptor
+        )
     return state
 
 
-def _apply_captured_artifacts_from_records(records: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:
+def _apply_captured_artifacts_from_records(
+    records: list[dict[str, Any]], state: dict[str, Any]
+) -> dict[str, Any]:
     """Ensure any artifacts captured in state_tool_result events are reflected in state."""
     new_state = copy.deepcopy(state)
     for record in records:
@@ -171,7 +179,8 @@ def _redirect_state_tool_outputs(
         # node. Carry the original stream data and redirect flags together.
         output = (
             payload
-            if isinstance(payload, dict) and (payload.get("out_redirected") or payload.get("err_redirected"))
+            if isinstance(payload, dict)
+            and (payload.get("out_redirected") or payload.get("err_redirected"))
             else item
         )
         apply_io_redirection(output, call, workspace_root=workspace_root)
@@ -226,7 +235,9 @@ def _resolve_stream_artifact(
     if redirected is not None:
         block_id, target_path = redirected[f"{key}_block_id"], redirected[f"{key}_target"]
     else:
-        raw_text = result[stream] if isinstance(result, dict) and stream in result else extract(result)
+        raw_text = (
+            result[stream] if isinstance(result, dict) and stream in result else extract(result)
+        )
         content = raw_text if isinstance(raw_text, str) else str(raw_text or "")
         block_id = f"ib_{sha256(content.encode('utf-8')).hexdigest()[:16]}"
         target_path = f".toas/scratch/{block_id}.txt" if dest == "scratch" else dest

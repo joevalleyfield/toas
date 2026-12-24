@@ -1,4 +1,5 @@
 """PowerShell source execution through the shared subprocess runner."""
+
 from __future__ import annotations
 
 import shutil
@@ -9,11 +10,26 @@ from .script_artifact import StagedScriptRequest, execute_staged_script, validat
 from .shell_ops import ScriptLaunchAuthorizer
 
 _POWERSHELL_EXECUTABLES = frozenset({"pwsh", "pwsh.exe", "powershell", "powershell.exe"})
-_POWERSHELL_MODE_FLAGS = frozenset({
-    "-file", "-f", "/file", "/f",
-    "-command", "-c", "/command", "/c",
-    "-encodedcommand", "-e", "-ec", "-enc", "/encodedcommand", "/e", "/ec", "/enc",
-})
+_POWERSHELL_MODE_FLAGS = frozenset(
+    {
+        "-file",
+        "-f",
+        "/file",
+        "/f",
+        "-command",
+        "-c",
+        "/command",
+        "/c",
+        "-encodedcommand",
+        "-e",
+        "-ec",
+        "-enc",
+        "/encodedcommand",
+        "/e",
+        "/ec",
+        "/enc",
+    }
+)
 
 
 def default_powershell_runtime() -> list[str]:

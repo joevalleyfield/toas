@@ -156,9 +156,27 @@ def test_other_script_fences_carry_timeout_attribute():
 
 def test_script_fences_warn_and_use_default_on_nonpositive_timeout_attribute():
     cases = [
-        ("bash", "```bash exec timeout_s=0\necho hi\n```", "shell_script", {"script": "echo hi"}, "0"),
-        ("python", "```python exec timeout_s=nope\nprint(1)\n```", "python_script", {"script": "print(1)"}, "nope"),
-        ("powershell", "```powershell exec timeout_s=0\nWrite-Host hi\n```", "powershell_script", {"script": "Write-Host hi"}, "0"),
+        (
+            "bash",
+            "```bash exec timeout_s=0\necho hi\n```",
+            "shell_script",
+            {"script": "echo hi"},
+            "0",
+        ),
+        (
+            "python",
+            "```python exec timeout_s=nope\nprint(1)\n```",
+            "python_script",
+            {"script": "print(1)"},
+            "nope",
+        ),
+        (
+            "powershell",
+            "```powershell exec timeout_s=0\nWrite-Host hi\n```",
+            "powershell_script",
+            {"script": "Write-Host hi"},
+            "0",
+        ),
         (
             "interpreter",
             "```sql exec runtime=sqlite3 timeout_s=nope\nselect 1;\n```",
@@ -173,7 +191,9 @@ def test_script_fences_warn_and_use_default_on_nonpositive_timeout_attribute():
             {
                 "tool_name": tool_name,
                 "args": expected_args,
-                "warnings": [f"ignored invalid fence bound timeout_s={bad_val!r} (expected positive int); using default"],
+                "warnings": [
+                    f"ignored invalid fence bound timeout_s={bad_val!r} (expected positive int); using default"
+                ],
             }
         ]
 
@@ -228,7 +248,10 @@ def test_parse_powershell_exec_fence_accepts_runtime_and_rejects_empty_or_invali
     inert = scan_markdown_fences("```powershell\nWrite-Output hi\n```")[0]
     write_fence = scan_markdown_fences("```powershell write path=run.ps1\nWrite-Output hi\n```")[0]
 
-    assert parse_script_exec_fence(runtime, lane="powershell")[0]["args"]["runtime"] == ["pwsh", "-NoProfile"]
+    assert parse_script_exec_fence(runtime, lane="powershell")[0]["args"]["runtime"] == [
+        "pwsh",
+        "-NoProfile",
+    ]
     assert parse_script_exec_fence(empty, lane="powershell") is None
     assert parse_script_exec_fence(invalid, lane="powershell") is None
     assert parse_script_exec_fence(inert, lane="powershell") is None
@@ -528,11 +551,17 @@ def test_resolve_fence_stdin(tmp_path, monkeypatch):
     scratch_dir.mkdir(parents=True)
     (scratch_dir / "ib_abc123.txt").write_text("scratch payload", encoding="utf-8")
     assert _resolve_fence_stdin("ib_abc123", workspace_root=tmp_path) == "scratch payload"
-    assert _resolve_fence_stdin(".toas/scratch/ib_abc123.txt", workspace_root=tmp_path) == "scratch payload"
+    assert (
+        _resolve_fence_stdin(".toas/scratch/ib_abc123.txt", workspace_root=tmp_path)
+        == "scratch payload"
+    )
 
     # Scratch block ID from transcript content
     transcript = '```json block_id="ib_from_transcript"\n{"status": "ok"}\n```'
-    assert _resolve_fence_stdin("ib_from_transcript", content=transcript, workspace_root=tmp_path) == '{"status": "ok"}'
+    assert (
+        _resolve_fence_stdin("ib_from_transcript", content=transcript, workspace_root=tmp_path)
+        == '{"status": "ok"}'
+    )
 
     # Workspace file path
     data_file = tmp_path / "data.csv"
@@ -630,7 +659,9 @@ def test_parse_powershell_exec_fence_io_channels(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "input.txt").write_text("pwsh input", encoding="utf-8")
 
-    fence = scan_markdown_fences("```powershell exec stdin=input.txt out=out.txt\nGet-Content\n```")[0]
+    fence = scan_markdown_fences(
+        "```powershell exec stdin=input.txt out=out.txt\nGet-Content\n```"
+    )[0]
     plan = parse_script_exec_fence(fence, lane="powershell")
     assert plan is not None
     call = plan[0]
@@ -639,7 +670,13 @@ def test_parse_powershell_exec_fence_io_channels(tmp_path, monkeypatch):
     assert call["out"] == "out.txt"
 
     # Fail closed
-    assert parse_script_exec_fence(scan_markdown_fences("```powershell exec stdin=missing.txt\nGet-Content\n```")[0], lane="powershell") is None
+    assert (
+        parse_script_exec_fence(
+            scan_markdown_fences("```powershell exec stdin=missing.txt\nGet-Content\n```")[0],
+            lane="powershell",
+        )
+        is None
+    )
 
 
 def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
@@ -648,7 +685,9 @@ def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
 
     # ref or script is needed for interpreter script; provide ref
     (tmp_path / "calc.bc").write_text("read()", encoding="utf-8")
-    fence_with_body = scan_markdown_fences("```bc exec runtime=bc stdin=calc.in out=calc.out\nread()\n```")[0]
+    fence_with_body = scan_markdown_fences(
+        "```bc exec runtime=bc stdin=calc.in out=calc.out\nread()\n```"
+    )[0]
     plan = parse_script_exec_fence(fence_with_body, lane="interpreter")
     assert plan is not None
     call = plan[0]
@@ -657,7 +696,13 @@ def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
     assert call["out"] == "calc.out"
 
     # Fail closed
-    assert parse_script_exec_fence(scan_markdown_fences("```bc exec runtime=bc stdin=missing.in\nread()\n```")[0], lane="interpreter") is None
+    assert (
+        parse_script_exec_fence(
+            scan_markdown_fences("```bc exec runtime=bc stdin=missing.in\nread()\n```")[0],
+            lane="interpreter",
+        )
+        is None
+    )
 
 
 def test_parse_write_fence_io_channels(tmp_path, monkeypatch):
@@ -700,7 +745,7 @@ def test_extract_plans_with_transcript_inert_block_stdin():
         "```python exec stdin=ib_records123 out=scratch\n"
         "import sys, json\n"
         "data = json.load(sys.stdin)\n"
-        'print(f"Count is {data[\'count\']}")\n'
+        "print(f\"Count is {data['count']}\")\n"
         "```\n"
     )
     plans = extract_fence_plans(transcript, "python")
@@ -709,8 +754,6 @@ def test_extract_plans_with_transcript_inert_block_stdin():
     assert call["args"]["input"] == '{"count": 10}'
     assert call["stdin"] == "ib_records123"
     assert call["out"] == "scratch"
-
-
 
 
 @pytest.mark.parametrize(
@@ -749,12 +792,25 @@ def test_write_fence_append_and_mode_flags(info, write_args):
         (
             "python",
             "```python exec max_lines=150 max_bytes=8000\nprint(1)\n```",
-            [{"tool_name": "python_script", "args": {"script": "print(1)"}, "max_lines": 150, "max_bytes": 8000}],
+            [
+                {
+                    "tool_name": "python_script",
+                    "args": {"script": "print(1)"},
+                    "max_lines": 150,
+                    "max_bytes": 8000,
+                }
+            ],
         ),
         (
             "powershell",
             "```powershell exec max_line_length=120\nWrite-Host 1\n```",
-            [{"tool_name": "powershell_script", "args": {"script": "Write-Host 1"}, "max_line_length": 120}],
+            [
+                {
+                    "tool_name": "powershell_script",
+                    "args": {"script": "Write-Host 1"},
+                    "max_line_length": 120,
+                }
+            ],
         ),
         (
             "interpreter",
@@ -824,7 +880,9 @@ def test_extract_fence_plans_passes_bound_tokens_across_all_lanes(lane, snippet,
         ),
     ],
 )
-def test_extract_fence_plans_warns_and_uses_default_for_invalid_bounds(lane, snippet, expected_plan):
+def test_extract_fence_plans_warns_and_uses_default_for_invalid_bounds(
+    lane, snippet, expected_plan
+):
     plans = extract_fence_plans(snippet, lane)
     assert len(plans) == 1
     assert plans[0][0] == expected_plan
@@ -836,7 +894,9 @@ def test_parse_replace_fence_adjacent_pair_and_delete(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     target = tmp_path / "math_ops.py"
-    target.write_text("def compute(x):\n    return x + 1\n\ndef unused():\n    pass\n", encoding="utf-8")
+    target.write_text(
+        "def compute(x):\n    return x + 1\n\ndef unused():\n    pass\n", encoding="utf-8"
+    )
 
     content = (
         "```python search\n"
@@ -912,7 +972,9 @@ def test_parse_replace_fence_block_id_scratch_ref_and_4tick_nesting(tmp_path, mo
     assert plans[0][0][0]["args"]["replacement_block"] == "```python\nnew()\n```\n"
 
     # 2. Scratch ib_... target + ref= replacement body
-    scratch_fence = scan_markdown_fences("```python replace path=app.py search=ib_raw123 ref=new_body.py\n\n```")[0]
+    scratch_fence = scan_markdown_fences(
+        "```python replace path=app.py search=ib_raw123 ref=new_body.py\n\n```"
+    )[0]
     assert parse_replace_fence(scratch_fence, workspace_root=tmp_path) == [
         {
             "tool_name": "replace_block",
@@ -927,7 +989,9 @@ def test_parse_replace_fence_block_id_scratch_ref_and_4tick_nesting(tmp_path, mo
     assert parse_replace_fence(scratch_fence) is not None
 
     # 3. Missing ref= returns None
-    bad_ref = scan_markdown_fences("```python replace path=app.py search=ib_raw123 ref=missing.py\n\n```")[0]
+    bad_ref = scan_markdown_fences(
+        "```python replace path=app.py search=ib_raw123 ref=missing.py\n\n```"
+    )[0]
     assert parse_replace_fence(bad_ref) is None
 
 
@@ -938,57 +1002,125 @@ def test_parse_replace_fence_diagnostics_and_fail_closed(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     scratch_dir = tmp_path / ".toas" / "scratch"
     scratch_dir.mkdir(parents=True)
-    (scratch_dir / "ib_numbered.txt").write_text("   1: def f():\n   2:     return 1\n", encoding="utf-8")
-    (scratch_dir / "ib_nonseq.txt").write_text("   1: def f():\n   5:     return 1\n", encoding="utf-8")
+    (scratch_dir / "ib_numbered.txt").write_text(
+        "   1: def f():\n   2:     return 1\n", encoding="utf-8"
+    )
+    (scratch_dir / "ib_nonseq.txt").write_text(
+        "   1: def f():\n   5:     return 1\n", encoding="utf-8"
+    )
     (scratch_dir / "ib_empty.txt").write_text("   \n", encoding="utf-8")
     (scratch_dir / "ib_unreadable.txt").write_text("ok\n", encoding="utf-8")
 
     # Line-numbered read_file scratch block is rejected explicitly
-    num_fence = scan_markdown_fences("```python replace path=a.py search=ib_numbered\nx = 2\n```")[0]
+    num_fence = scan_markdown_fences("```python replace path=a.py search=ib_numbered\nx = 2\n```")[
+        0
+    ]
     assert parse_replace_fence(num_fence, workspace_root=tmp_path) is None
-    err = diagnose_executable_fence(num_fence, classify_fence_activation(num_fence), workspace_root=tmp_path)
+    err = diagnose_executable_fence(
+        num_fence, classify_fence_activation(num_fence), workspace_root=tmp_path
+    )
     assert err is not None and "read_file line numbers" in err
 
     # Non-sequential numbered lines are NOT falsely rejected
-    nonseq_fence = scan_markdown_fences("```python replace path=a.py search=ib_nonseq\nx = 2\n```")[0]
+    nonseq_fence = scan_markdown_fences("```python replace path=a.py search=ib_nonseq\nx = 2\n```")[
+        0
+    ]
     assert parse_replace_fence(nonseq_fence, workspace_root=tmp_path) is not None
 
     # Empty scratch target
-    empty_scratch = scan_markdown_fences("```python replace path=a.py search=ib_empty\nx = 2\n```")[0]
-    assert "is empty" in (diagnose_executable_fence(empty_scratch, classify_fence_activation(empty_scratch), workspace_root=tmp_path) or "")
+    empty_scratch = scan_markdown_fences("```python replace path=a.py search=ib_empty\nx = 2\n```")[
+        0
+    ]
+    assert "is empty" in (
+        diagnose_executable_fence(
+            empty_scratch, classify_fence_activation(empty_scratch), workspace_root=tmp_path
+        )
+        or ""
+    )
 
     # Empty same-turn block_id target
-    empty_block_content = "```python block_id=e1\n\n```\n```python replace path=a.py search=e1\nx = 2\n```\n"
+    empty_block_content = (
+        "```python block_id=e1\n\n```\n```python replace path=a.py search=e1\nx = 2\n```\n"
+    )
     empty_block_fence = scan_markdown_fences(empty_block_content)[1]
-    assert "is empty" in (diagnose_executable_fence(empty_block_fence, classify_fence_activation(empty_block_fence), content=empty_block_content) or "")
+    assert "is empty" in (
+        diagnose_executable_fence(
+            empty_block_fence,
+            classify_fence_activation(empty_block_fence),
+            content=empty_block_content,
+        )
+        or ""
+    )
 
     # Missing search target
     missing_fence = scan_markdown_fences("```python replace path=a.py search=nope\nx = 2\n```")[0]
-    assert "was not found" in (diagnose_executable_fence(missing_fence, classify_fence_activation(missing_fence)) or "")
+    assert "was not found" in (
+        diagnose_executable_fence(missing_fence, classify_fence_activation(missing_fence)) or ""
+    )
 
     # Orphaned anonymous replace (no content, no prev, prose between, empty prev)
     orphan = scan_markdown_fences("```python replace path=a.py\nx = 2\n```")[0]
-    assert "immediately preceding search fence" in (diagnose_executable_fence(orphan, classify_fence_activation(orphan)) or "")
-    assert "immediately preceding search fence" in (diagnose_executable_fence(orphan, classify_fence_activation(orphan), content="```python replace path=a.py\nx = 2\n```") or "")
+    assert "immediately preceding search fence" in (
+        diagnose_executable_fence(orphan, classify_fence_activation(orphan)) or ""
+    )
+    assert "immediately preceding search fence" in (
+        diagnose_executable_fence(
+            orphan,
+            classify_fence_activation(orphan),
+            content="```python replace path=a.py\nx = 2\n```",
+        )
+        or ""
+    )
     prose_between = "```python search\nx = 1\n```\nprose\n```python replace path=a.py\nx = 2\n```\n"
     prose_fence = scan_markdown_fences(prose_between)[1]
-    assert "immediately preceding search fence" in (diagnose_executable_fence(prose_fence, classify_fence_activation(prose_fence), content=prose_between) or "")
+    assert "immediately preceding search fence" in (
+        diagnose_executable_fence(
+            prose_fence, classify_fence_activation(prose_fence), content=prose_between
+        )
+        or ""
+    )
     empty_prev = "```python search\n\n```\n```python replace path=a.py\nx = 2\n```\n"
     empty_prev_fence = scan_markdown_fences(empty_prev)[1]
-    assert "preceding search fence is empty" in (diagnose_executable_fence(empty_prev_fence, classify_fence_activation(empty_prev_fence), content=empty_prev) or "")
+    assert "preceding search fence is empty" in (
+        diagnose_executable_fence(
+            empty_prev_fence, classify_fence_activation(empty_prev_fence), content=empty_prev
+        )
+        or ""
+    )
 
     # Invalid replace header attributes
     for bad, expected in [
-        ("```python replace path=a.py match_mode=fuzzy\nx=2\n```", "match_mode must be strict, default, or lax"),
-        ("```python replace path=a.py expected_count=0\nx=2\n```", "expected_count must be a positive int"),
-        ("```python replace path=a.py search_indent=-1\nx=2\n```", "search_indent must be a non-negative int"),
-        ("```python replace path=a.py replacement_indent=abc\nx=2\n```", "replacement_indent must be a non-negative int"),
+        (
+            "```python replace path=a.py match_mode=fuzzy\nx=2\n```",
+            "match_mode must be strict, default, or lax",
+        ),
+        (
+            "```python replace path=a.py expected_count=0\nx=2\n```",
+            "expected_count must be a positive int",
+        ),
+        (
+            "```python replace path=a.py search_indent=-1\nx=2\n```",
+            "search_indent must be a non-negative int",
+        ),
+        (
+            "```python replace path=a.py replacement_indent=abc\nx=2\n```",
+            "replacement_indent must be a non-negative int",
+        ),
     ]:
         f = scan_markdown_fences(bad)[0]
         assert parse_replace_fence(f) is None
         assert expected in (diagnose_executable_fence(f, classify_fence_activation(f)) or "")
 
     # Unreadable scratch file (OSError)
-    unreadable = scan_markdown_fences("```python replace path=a.py search=ib_unreadable\nx = 2\n```")[0]
-    monkeypatch.setattr(Path, "read_text", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("boom")))
-    assert "could not be read" in (diagnose_executable_fence(unreadable, classify_fence_activation(unreadable), workspace_root=tmp_path) or "")
+    unreadable = scan_markdown_fences(
+        "```python replace path=a.py search=ib_unreadable\nx = 2\n```"
+    )[0]
+    monkeypatch.setattr(
+        Path, "read_text", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("boom"))
+    )
+    assert "could not be read" in (
+        diagnose_executable_fence(
+            unreadable, classify_fence_activation(unreadable), workspace_root=tmp_path
+        )
+        or ""
+    )

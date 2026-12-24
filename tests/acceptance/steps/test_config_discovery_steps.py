@@ -200,7 +200,15 @@ def then_config_discovery_contract(acceptance_state: dict) -> None:
         assert section in overview
     assert "/config show --flat" in overview
     assert "/config show models|generation|extraction|runtime|execution" in overview
-    for command in ("generation", "extraction", "runtime", "execution", "backend", "shell", "tool_writes"):
+    for command in (
+        "generation",
+        "extraction",
+        "runtime",
+        "execution",
+        "backend",
+        "shell",
+        "tool_writes",
+    ):
         assert "no matching keys" not in _output(outputs, f"/config show {command}")
 
     show_execution = _output(outputs, "/config show execution")
@@ -210,7 +218,11 @@ def then_config_discovery_contract(acceptance_state: dict) -> None:
     assert "backend.mode" not in show_execution
 
     flat_execution = _output(outputs, "/config show execution --flat")
-    for key in ("shell.assistant_timeout_s =", "tool_writes.newline_style =", "shell.allowed_commands ="):
+    for key in (
+        "shell.assistant_timeout_s =",
+        "tool_writes.newline_style =",
+        "shell.allowed_commands =",
+    ):
         assert key in flat_execution
     assert "backend.mode" not in flat_execution
     assert "runtime.async_runs" not in flat_execution
@@ -246,7 +258,11 @@ def then_generation_discovery_contract(acceptance_state: dict) -> None:
     assert "thinking posture" in plain
     assert "/help config generation" in plain
     assert "config help: generation" in config_help
-    for key in ("generation.thinking_mode =", "generation.max_tokens =", "generation.max_retries ="):
+    for key in (
+        "generation.thinking_mode =",
+        "generation.max_tokens =",
+        "generation.max_retries =",
+    ):
         assert key in live
     assert "precedence stack" not in live
     assert "config_update" not in live
@@ -311,13 +327,18 @@ def then_endpoint_target_authoring_contract(acceptance_state: dict) -> None:
 @then("endpoint bootstrap should report its completed phases")
 def then_endpoint_bootstrap_contract(acceptance_state: dict) -> None:
     outputs = acceptance_state["endpoint_bootstrap_outputs"]
-    local = _output(outputs, "/config endpoint bootstrap local http://localhost:8080/v1 --refresh --targets")
+    local = _output(
+        outputs, "/config endpoint bootstrap local http://localhost:8080/v1 --refresh --targets"
+    )
     assert "endpoint bootstrap complete" in local
     assert "model refresh: 2 known" in local
     assert "target promotion: 2 created" in local
     assert "active selection: unchanged" in local
 
-    remote = _output(outputs, "/config endpoint bootstrap remote http://remote/v1 --refresh --target qwen3.6 --select")
+    remote = _output(
+        outputs,
+        "/config endpoint bootstrap remote http://remote/v1 --refresh --target qwen3.6 --select",
+    )
     assert "target promotion: created remote-qwen3.6" in remote
     assert "active selection: remote-qwen3.6" in remote
 

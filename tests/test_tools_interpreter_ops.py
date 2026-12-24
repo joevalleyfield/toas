@@ -84,11 +84,26 @@ def test_interpreter_script_preserves_nonzero_stderr(tmp_path: Path):
     [
         ({"script": "x", "runtime": [sys.executable]}, "language must be a non-empty string"),
         ({"language": "bc", "runtime": [sys.executable]}, "script or path is required"),
-        ({"language": "bc", "script": "x", "path": "a.bc", "runtime": [sys.executable]}, "specify either script or path, not both"),
-        ({"language": "bc", "script": "x", "cwd": 1, "runtime": [sys.executable]}, "cwd must be a string"),
-        ({"language": "bc", "script": "x", "timeout_s": 0, "runtime": [sys.executable]}, "timeout_s must be a positive int"),
-        ({"language": "bc", "path": "", "runtime": [sys.executable]}, "path must be a non-empty string"),
-        ({"language": "bc", "script": "x", "runtime": [sys.executable], "input": 123}, "input must be a string"),
+        (
+            {"language": "bc", "script": "x", "path": "a.bc", "runtime": [sys.executable]},
+            "specify either script or path, not both",
+        ),
+        (
+            {"language": "bc", "script": "x", "cwd": 1, "runtime": [sys.executable]},
+            "cwd must be a string",
+        ),
+        (
+            {"language": "bc", "script": "x", "timeout_s": 0, "runtime": [sys.executable]},
+            "timeout_s must be a positive int",
+        ),
+        (
+            {"language": "bc", "path": "", "runtime": [sys.executable]},
+            "path must be a non-empty string",
+        ),
+        (
+            {"language": "bc", "script": "x", "runtime": [sys.executable], "input": 123},
+            "input must be a string",
+        ),
     ],
 )
 def test_interpreter_script_rejects_invalid_arguments(tmp_path: Path, args, message):

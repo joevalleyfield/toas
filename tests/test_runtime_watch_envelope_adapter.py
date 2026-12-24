@@ -49,7 +49,11 @@ def test_envelopes_from_watch_events_assigns_fallback_event_id() -> None:
 
 
 def test_watch_response_with_envelopes_preserves_event_response_fields() -> None:
-    response = {"run_id": "r3", "status": "running", "events": [{"type": "stdout", "seq": 1, "payload": {"text": "x"}}]}
+    response = {
+        "run_id": "r3",
+        "status": "running",
+        "events": [{"type": "stdout", "seq": 1, "payload": {"text": "x"}}],
+    }
     out = watch_response_with_envelopes(response, run_id="r3")
     assert out["run_id"] == "r3"
     assert out["status"] == "running"
@@ -57,7 +61,9 @@ def test_watch_response_with_envelopes_preserves_event_response_fields() -> None
     assert out["envelopes"][0]["kind"] == "stdout"
 
 
-def test_watch_response_with_envelopes_preserves_existing_payload_lane_phase_without_overwrite() -> None:
+def test_watch_response_with_envelopes_preserves_existing_payload_lane_phase_without_overwrite() -> (
+    None
+):
     response = {
         "run_id": "r3",
         "status": "running",

@@ -40,7 +40,9 @@ scenarios("../features/complete_change_request.feature")
 
 
 @pytest.fixture
-def acceptance_state(tmp_path: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> dict:
+def acceptance_state(
+    tmp_path: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> dict:
     repo = tmp_path / "repo"
     materialize_workspace(target_dir=repo, cfg=load_workspace_config())
     monkeypatch.chdir(repo)
@@ -184,7 +186,7 @@ def when_implement(acceptance_state: dict) -> None:
     session_path.write_text(
         (
             "## TOAS:USER\n\nappend one changelog line\n"
-            f"$ echo \"{backend_payload['change_line']}\" >> CHANGELOG.md\n"
+            f'$ echo "{backend_payload["change_line"]}" >> CHANGELOG.md\n'
         ),
         encoding="utf-8",
     )
@@ -250,7 +252,9 @@ def when_recover(acceptance_state: dict) -> None:
 
 @when("the operator completes validation")
 def when_validate(acceptance_state: dict) -> None:
-    run_subject_command(subject_root=acceptance_state["repo"], argv=["python", "-m", "pytest", "--version"])
+    run_subject_command(
+        subject_root=acceptance_state["repo"], argv=["python", "-m", "pytest", "--version"]
+    )
     text = acceptance_state["change_file"].read_text(encoding="utf-8")
     acceptance_state["validated"] = "- acceptance run" in text
     acceptance_state["history_events"].append("validated")
@@ -275,7 +279,9 @@ def then_frontier_staged(acceptance_state: dict) -> None:
     user_events = [e for e in stage_events if e.get("role") == "user"]
     assert len(user_events) >= 1
     assert "acceptance S1 staged frontier" in user_events[-1]["content"]
-    projected_input = operator_llm_input_messages(events_path=acceptance_state["events_path"]).messages
+    projected_input = operator_llm_input_messages(
+        events_path=acceptance_state["events_path"]
+    ).messages
     projected_text = "\n\n".join(str(message.get("content", "")) for message in projected_input)
     assert "You are collaborating as a Pragmatic Senior Engineer" in projected_text
     assert "acceptance S1 staged frontier" in projected_text
@@ -338,7 +344,7 @@ def when_run_local_first_async_lifecycle_pass(acceptance_state: dict) -> None:
     session_path.write_text(
         (
             "## TOAS:USER\n\nacceptance local-first async lifecycle\n"
-            '$ python -c "import time; print(\'chunk-a\', flush=True); time.sleep(0.5); print(\'chunk-b\', flush=True)"\n'
+            "$ python -c \"import time; print('chunk-a', flush=True); time.sleep(0.5); print('chunk-b', flush=True)\"\n"
         ),
         encoding="utf-8",
     )
@@ -428,6 +434,7 @@ def when_run_local_first_async_cancel_pass(acceptance_state: dict) -> None:
         run_id = "acceptance-local-cancel"
         project_root = repo
         from toas.runtime import async_activity_store_impl as drs
+
         run = drs.AsyncRun(run_id=run_id, workdir=str(project_root), process=None)  # type: ignore[attr-defined]
         run.status = "running"
         drs.register_run(run)
@@ -469,5 +476,7 @@ def then_local_first_async_cancel_contract_holds(acceptance_state: dict) -> None
     assert f"run_id={run_id} status=cancelling" in cancel_out
     assert "[run cancelled]" in watch_after_cancel
     assert "cancel timed out" in watch_after_cancel
+
+
 def _session_path(repo: Path) -> Path:
     return repo / ".toas" / "session.md"

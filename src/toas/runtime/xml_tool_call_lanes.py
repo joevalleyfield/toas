@@ -25,7 +25,9 @@ _FENCE_CLOSE_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})[ \t]*$")
 _XML_SINGLE_LINE_OPEN_RE = re.compile(r"^[ \t]*<tool_call>[ \t]*<function=(?P<rest>[^\r\n]*)$")
 _XML_FUNC_LINE_RE = re.compile(r"^[ \t]*<function=(?P<rest>[^\r\n]*)$")
 _SAME_LINE_CLOSE_RE = re.compile(r"(?:</function>[ \t]*)?(?:</tool_call>[ \t]*)?$")
-_PARAM_WRAPPER_RE = re.compile(r"\A<parameter=[A-Za-z0-9_.-]+>(?P<body>.*)</parameter>\Z", re.DOTALL)
+_PARAM_WRAPPER_RE = re.compile(
+    r"\A<parameter=[A-Za-z0-9_.-]+>(?P<body>.*)</parameter>\Z", re.DOTALL
+)
 _PARAM_OPEN_LINE_RE = re.compile(r"^[ \t]*<parameter=[A-Za-z0-9_.-]+>[ \t]*$")
 _PARAM_CLOSE_LINE_RE = re.compile(r"^[ \t]*</parameter>[ \t]*$")
 _NEXT_BOUNDARY_RE = re.compile(r"^[ \t]*(?:<tool_call>[ \t]*(?:$|<function=)|## TOAS:)")
@@ -59,7 +61,11 @@ def _coerce_xml_value(raw: str) -> Any:
         value = re.sub(r"\r?\n$", "", value, count=1)
     else:
         value = raw.strip()
-    if value in {"true", "false", "null"} or value.startswith(("[", "{")) or _NUMERIC_RE.match(value):
+    if (
+        value in {"true", "false", "null"}
+        or value.startswith(("[", "{"))
+        or _NUMERIC_RE.match(value)
+    ):
         try:
             return json.loads(value)
         except json.JSONDecodeError:
@@ -195,7 +201,11 @@ def _scan_xml_fence_body(
         if stripped in {"</function>", "</tool_call>"}:
             end_off = line_end
             next_idx = idx + 1
-            if stripped == "</function>" and next_idx < n and spans[next_idx][0].strip() == "</tool_call>":
+            if (
+                stripped == "</function>"
+                and next_idx < n
+                and spans[next_idx][0].strip() == "</tool_call>"
+            ):
                 end_off = spans[next_idx][2]
                 next_idx += 1
             return "\n".join(body_lines), end_off, next_idx
@@ -244,7 +254,9 @@ def _render_markdown_fence(info_string: str, body: str) -> str:
     return f"{fence}{info_string}\n{body}\n{fence}" if body else f"{fence}{info_string}\n{fence}"
 
 
-def _match_xml_fence_open(spans: list[tuple[str, int, int]], idx: int) -> tuple[int, int, str, int] | None:
+def _match_xml_fence_open(
+    spans: list[tuple[str, int, int]], idx: int
+) -> tuple[int, int, str, int] | None:
     line, line_start, line_end = spans[idx]
     if single := _XML_SINGLE_LINE_OPEN_RE.match(line):
         return line_start, line_end, single.group("rest"), idx + 1
@@ -265,7 +277,9 @@ def _extract_body_for_header(
 ) -> tuple[str, int, int]:
     if closed_same_line:
         return same_line_body, header_end, body_start_idx
-    scanned_body, end_off, next_idx = _scan_xml_fence_body(spans, body_start_idx, inert_spans=inert_spans)
+    scanned_body, end_off, next_idx = _scan_xml_fence_body(
+        spans, body_start_idx, inert_spans=inert_spans
+    )
     raw_body = f"{same_line_body}\n{scanned_body}" if same_line_body.strip() else scanned_body
     return raw_body, end_off, next_idx
 
@@ -314,7 +328,9 @@ def extract_malformed_xml_fence_repairs(content: str) -> list[XmlFenceRepair]:
     repairs: list[XmlFenceRepair] = []
     idx = 0
     while idx < len(spans):
-        repair, idx = _extract_one_xml_fence_repair(spans, idx, fences=fences, inert_spans=inert_spans)
+        repair, idx = _extract_one_xml_fence_repair(
+            spans, idx, fences=fences, inert_spans=inert_spans
+        )
         if repair is not None:
             repairs.append(repair)
     return repairs
@@ -335,7 +351,9 @@ def normalize_xml_fence_tool_calls(content: str) -> str:
     return "".join(chunks)
 
 
-def resolve_xml_fence_repair_plan(repair: XmlFenceRepair) -> tuple[list[dict[str, Any]] | None, str | None]:
+def resolve_xml_fence_repair_plan(
+    repair: XmlFenceRepair,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
     """Validate a repaired fence header and compile its tool plan when resolvable."""
     fence = scan_markdown_fences(repair.fence_text)[0]
     activation = classify_fence_activation(fence)

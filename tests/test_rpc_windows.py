@@ -53,7 +53,9 @@ def test_windows_server_protocol_error_response(monkeypatch):
 
     monkeypatch.setattr(rpc_windows, "Listener", lambda address, family: listener)
 
-    server = WindowsRpcServer(r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"]))
+    server = WindowsRpcServer(
+        r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"])
+    )
     server.start()
     server.serve_one()
     server.close()
@@ -90,7 +92,9 @@ def test_windows_server_returns_on_empty_frame(monkeypatch):
     listener = _FakeListener(conn)
     monkeypatch.setattr(rpc_windows, "Listener", lambda address, family: listener)
 
-    server = WindowsRpcServer(r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"]))
+    server = WindowsRpcServer(
+        r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"])
+    )
     server.start()
     server.serve_one()
     server.close()
@@ -104,7 +108,9 @@ def test_windows_server_protocol_error_uses_unknown_request_id_for_bad_frame(mon
     listener = _FakeListener(conn)
     monkeypatch.setattr(rpc_windows, "Listener", lambda address, family: listener)
 
-    server = WindowsRpcServer(r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"]))
+    server = WindowsRpcServer(
+        r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"])
+    )
     server.start()
     server.serve_one()
     server.close()
@@ -117,7 +123,9 @@ def test_windows_server_protocol_error_uses_unknown_request_id_for_bad_frame(mon
 
 
 def test_windows_server_serve_one_requires_start():
-    server = WindowsRpcServer(r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"]))
+    server = WindowsRpcServer(
+        r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"])
+    )
     with pytest.raises(RuntimeError, match="server not started"):
         server.serve_one()
 
@@ -127,7 +135,9 @@ def test_windows_server_closes_on_eof(monkeypatch):
     listener = _FakeListener(conn)
     monkeypatch.setattr(rpc_windows, "Listener", lambda address, family: listener)
 
-    server = WindowsRpcServer(r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"]))
+    server = WindowsRpcServer(
+        r"\\.\pipe\toas-demo", lambda request: make_ok_response(request["request_id"])
+    )
     server.start()
     server.serve_one()
     server.close()
@@ -140,7 +150,9 @@ def test_send_windows_request_connect_error(monkeypatch):
         raise OSError("connect failed")
 
     monkeypatch.setattr(rpc_windows, "Client", _boom)
-    with pytest.raises(rpc_windows.RpcWindowsTransportError, match="failed to connect rpc endpoint"):
+    with pytest.raises(
+        rpc_windows.RpcWindowsTransportError, match="failed to connect rpc endpoint"
+    ):
         send_windows_request(r"\\.\pipe\toas-demo", make_request("r1", "step"))
 
 
@@ -148,7 +160,9 @@ def test_send_windows_request_timeout(monkeypatch):
     conn = _FakeConn()
     monkeypatch.setattr(rpc_windows, "Client", lambda address, family: conn)
     monkeypatch.setattr(rpc_windows, "wait", lambda conns, timeout: [])
-    with pytest.raises(rpc_windows.RpcWindowsTransportError, match="timed out waiting for response"):
+    with pytest.raises(
+        rpc_windows.RpcWindowsTransportError, match="timed out waiting for response"
+    ):
         send_windows_request(r"\\.\pipe\toas-demo", make_request("r1", "step"))
     assert conn.closed is True
 

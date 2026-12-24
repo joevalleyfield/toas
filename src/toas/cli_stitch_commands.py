@@ -7,7 +7,9 @@ from .cli_usage import STITCH_USAGE
 from .history_stitch import StitchFileOutcome, stitch_events_file
 
 
-def _parse_stitch_args(args: list[str], *, default_events_path: Path) -> tuple[Path, Path | None, bool, bool]:
+def _parse_stitch_args(
+    args: list[str], *, default_events_path: Path
+) -> tuple[Path, Path | None, bool, bool]:
     events_path: Path | None = None
     output_path: Path | None = None
     in_place = False
@@ -61,7 +63,9 @@ def _format_stitch_lines(outcome: StitchFileOutcome, *, before_count: int) -> li
     for dup in result.collapsed:
         parent = dup.parent_id or "n0"
         channel = f", channel={dup.channel}" if dup.channel else ""
-        lines.append(f"  {dup.duplicate_id} -> {dup.canonical_id} (parent={parent}, role={dup.role}{channel})")
+        lines.append(
+            f"  {dup.duplicate_id} -> {dup.canonical_id} (parent={parent}, role={dup.role}{channel})"
+        )
     if result.reparented:
         lines.append("reparented:")
         for rep in result.reparented:

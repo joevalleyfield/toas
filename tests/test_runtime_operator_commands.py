@@ -14,7 +14,9 @@ def _noop_execute(_working, _plan):
 def test_execute_operator_command_prompts_uses_legacy_renderer(monkeypatch):
     import toas.step as step_mod
 
-    monkeypatch.setattr(step_mod, "_render_prompt_browse_commands", lambda prefix: f"rendered:{prefix}")
+    monkeypatch.setattr(
+        step_mod, "_render_prompt_browse_commands", lambda prefix: f"rendered:{prefix}"
+    )
 
     out = execute_operator_command(
         "prompts",

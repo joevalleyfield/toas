@@ -1,4 +1,5 @@
 """File-backed edits to a single scoped config.toml layer."""
+
 from __future__ import annotations
 
 import os
@@ -126,7 +127,9 @@ def write_scoped_config_value(
         rendered = _serialize_toml_document(parsed)
         if tomllib.loads(rendered) != parsed:
             raise ValueError("cannot preserve existing config values")
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as output:
             temporary = Path(output.name)
             output.write(rendered)
         if path.exists():

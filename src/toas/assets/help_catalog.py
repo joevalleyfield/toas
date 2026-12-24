@@ -35,7 +35,9 @@ class ConfigHelpCatalog:
 def _string_tuple(value: Any, *, field: str, ref: str) -> tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
         raise RuntimeError(f"invalid {field} in help asset: {ref}")
     return tuple(item.strip() for item in value)
 
@@ -67,7 +69,11 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
     overview = parsed.get("overview", [])
     raw_topics = parsed.get("topics", [])
     raw_descriptions = parsed.get("key_descriptions", {})
-    if not isinstance(summary, str) or not isinstance(overview, list) or not all(isinstance(line, str) for line in overview):
+    if (
+        not isinstance(summary, str)
+        or not isinstance(overview, list)
+        or not all(isinstance(line, str) for line in overview)
+    ):
         raise RuntimeError(f"invalid config help overview in asset: {asset.ref}")
     if not isinstance(raw_topics, list) or not isinstance(raw_descriptions, dict):
         raise RuntimeError(f"invalid config help catalog in asset: {asset.ref}")
@@ -79,7 +85,11 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
         topic_id = raw_topic.get("id")
         topic_summary = raw_topic.get("summary", "")
         raw_facets = raw_topic.get("facets", {})
-        if not isinstance(topic_id, str) or not topic_id.strip() or not isinstance(topic_summary, str):
+        if (
+            not isinstance(topic_id, str)
+            or not topic_id.strip()
+            or not isinstance(topic_summary, str)
+        ):
             raise RuntimeError(f"invalid config help topic in asset: {asset.ref}")
         if not isinstance(raw_facets, dict):
             raise RuntimeError(f"invalid config help facets in asset: {asset.ref}")
@@ -94,7 +104,12 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
         )
     descriptions: dict[str, str] = {}
     for key, description in raw_descriptions.items():
-        if not isinstance(key, str) or not isinstance(description, str) or not key.strip() or not description.strip():
+        if (
+            not isinstance(key, str)
+            or not isinstance(description, str)
+            or not key.strip()
+            or not description.strip()
+        ):
             raise RuntimeError(f"invalid config key description in asset: {asset.ref}")
         descriptions[key.strip()] = description.strip()
     return ConfigHelpCatalog(
@@ -108,7 +123,9 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
 def resolve_config_help_topic(catalog: ConfigHelpCatalog, query: str) -> HelpTopic | None:
     normalized = query.strip().casefold()
     for topic in catalog.topics:
-        if normalized == topic.topic_id.casefold() or normalized in {alias.casefold() for alias in topic.aliases}:
+        if normalized == topic.topic_id.casefold() or normalized in {
+            alias.casefold() for alias in topic.aliases
+        }:
             return topic
     return None
 
@@ -157,7 +174,9 @@ def render_config_help(query: str | None = None, *, valid_keys: list[str]) -> st
             rank, reason = 0, "exact key"
         elif key_lower.startswith(normalized + "."):
             rank, reason = 1, "key prefix"
-        elif normalized in {token for token in key_lower.replace(".", "_").replace("-", "_").split("_") if token}:
+        elif normalized in {
+            token for token in key_lower.replace(".", "_").replace("-", "_").split("_") if token
+        }:
             rank, reason = 2, "key token"
         elif normalized in description.casefold():
             rank, reason = 3, "description"
@@ -179,13 +198,22 @@ def render_config_help(query: str | None = None, *, valid_keys: list[str]) -> st
     return "\n".join(lines)
 
 
-def render_config_navigation(query: str, topic: HelpTopic | None, *, show_flat: bool, show_sources: bool) -> str:
+def render_config_navigation(
+    query: str, topic: HelpTopic | None, *, show_flat: bool, show_sources: bool
+) -> str:
     """Navigate a keyless concept, or explain a failed config filter."""
     if topic is not None and topic.see_also:
         suffix = " --sources" if show_sources else " --flat" if show_flat else ""
-        return "\n".join([f"config show: {topic.topic_id}", topic.summary, "", "next:",
-                          *(f"  /config show {related}{suffix}" for related in topic.see_also),
-                          f"  /help config {topic.topic_id}"])
+        return "\n".join(
+            [
+                f"config show: {topic.topic_id}",
+                topic.summary,
+                "",
+                "next:",
+                *(f"  /config show {related}{suffix}" for related in topic.see_also),
+                f"  /help config {topic.topic_id}",
+            ]
+        )
     return (
         f"config show: no matching keys for {query!r}\n"
         "hint: use /help config to search configuration concepts, or "
@@ -194,7 +222,11 @@ def render_config_navigation(query: str, topic: HelpTopic | None, *, show_flat: 
 
 
 def _render_related_topics(topic: HelpTopic, command: str) -> list[str]:
-    return ["", "see also:", *(f"  {command} {related}" for related in topic.see_also)] if topic.see_also else []
+    return (
+        ["", "see also:", *(f"  {command} {related}" for related in topic.see_also)]
+        if topic.see_also
+        else []
+    )
 
 
 def render_plain_help(query: str) -> str | None:

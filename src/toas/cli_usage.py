@@ -51,9 +51,7 @@ STEP_USAGE = (
 )
 
 
-STEP_ASYNC_USAGE = (
-    "usage: toas step --async [N] [-n <N>|--count <N>|--max-turns <N>] [--session <transcript_path>] [--surface <surface_id>]"
-)
+STEP_ASYNC_USAGE = "usage: toas step --async [N] [-n <N>|--count <N>|--max-turns <N>] [--session <transcript_path>] [--surface <surface_id>]"
 
 
 STEP_HELP = (
@@ -71,7 +69,7 @@ STEP_HELP = (
     "  --session <path>          Path to transcript file (default: session.md).\n"
     "  --stdin                   Read appended transcript content from standard input.\n"
     "  --control <slash_command> Inject and execute a control command turn at the frontier\n"
-    "                            (e.g. --control /run or --control \"/session show\").\n\n"
+    '                            (e.g. --control /run or --control "/session show").\n\n'
     "Seeding a Conversation:\n"
     "  For a system prompt, start the transcript with '## TOAS:SYSTEM' and your prompt\n"
     "  text, then add a '## TOAS:USER' turn. Browse 'toas prompts protocol' and render\n"
@@ -270,4 +268,3 @@ _SUBCOMMAND_HELP: dict[str, str] = {
 
 def get_subcommand_help(command: str) -> str | None:
     return _SUBCOMMAND_HELP.get(command)
-

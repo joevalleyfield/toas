@@ -22,12 +22,14 @@ def test_vim_toas_flip_view_cycle_diff_original_and_undo(tmp_path: Path) -> None
                 "type": "function",
                 "function": {
                     "name": "replace_block",
-                    "arguments": json.dumps({
-                        "path": "app.py",
-                        "search_block": "def greet():\n    return 'old'\n",
-                        "replacement_block": "def greet():\n    return 'new'\n",
-                        "match_mode": "strict",
-                    }),
+                    "arguments": json.dumps(
+                        {
+                            "path": "app.py",
+                            "search_block": "def greet():\n    return 'old'\n",
+                            "replacement_block": "def greet():\n    return 'new'\n",
+                            "match_mode": "strict",
+                        }
+                    ),
                 },
             }
         ],
@@ -41,7 +43,10 @@ def test_vim_toas_flip_view_cycle_diff_original_and_undo(tmp_path: Path) -> None
             for ev in [
                 {"id": "m_u1", "parent": None, "role": "user", "content": "Update app.py"},
                 {"id": "m_a1", "parent": "m_u1", "role": "assistant", "content": original},
-                {"kind": "llm_call", "payload": {"message_id": "m_a1", "response": {"content": "Updating app.py."}}},
+                {
+                    "kind": "llm_call",
+                    "payload": {"message_id": "m_a1", "response": {"content": "Updating app.py."}},
+                },
             ]
         )
         + "\n",

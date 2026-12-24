@@ -13,7 +13,9 @@ def test_run_host_serve_calls_runtime(monkeypatch):
     monkeypatch.setattr(
         chc,
         "serve_session_host",
-        lambda owner_pid, request_handler: seen.update(owner_pid=owner_pid, request_handler=request_handler),
+        lambda owner_pid, request_handler: seen.update(
+            owner_pid=owner_pid, request_handler=request_handler
+        ),
     )
     monkeypatch.setattr(chc, "_parse_serve_opts", lambda _args: (42, False, None))
     chc.run_host(["serve", "--owner-pid", "42"])
@@ -91,9 +93,11 @@ def test_host_backend_lifecycle_wired_into_runtime(monkeypatch):
 
     def _build_runtime(*, cli_module, **kwargs):
         seen_kwargs.update(kwargs)
+
         class _R:
             def handle_request(self, req):
                 return {}
+
         return _R()
 
     monkeypatch.setattr(chc, "build_request_handler_runtime", _build_runtime)
@@ -107,7 +111,11 @@ def test_host_backend_lifecycle_wired_into_runtime(monkeypatch):
 
 def test_run_host_serve_stdio_json_sets_env(monkeypatch):
     seen = {}
-    monkeypatch.setattr(chc, "serve_session_host", lambda owner_pid, request_handler: seen.setdefault("owner_pid", owner_pid))
+    monkeypatch.setattr(
+        chc,
+        "serve_session_host",
+        lambda owner_pid, request_handler: seen.setdefault("owner_pid", owner_pid),
+    )
     monkeypatch.setattr(chc, "_parse_serve_opts", lambda _args: (42, True, None))
     monkeypatch.delenv("TOAS_HOST_STDIO_JSON", raising=False)
     chc.run_host(["serve", "--owner-pid", "42", "--stdio-json"])
@@ -116,7 +124,9 @@ def test_run_host_serve_stdio_json_sets_env(monkeypatch):
 
 
 def test_run_host_usage_and_unknown():
-    with pytest.raises(SystemExit, match="usage: toas host \\[serve\\|stop\\] \\[--owner-pid <pid>\\]"):
+    with pytest.raises(
+        SystemExit, match="usage: toas host \\[serve\\|stop\\] \\[--owner-pid <pid>\\]"
+    ):
         chc.run_host([])
     with pytest.raises(SystemExit, match="unknown host command: bad"):
         chc.run_host(["bad"])
@@ -157,8 +167,14 @@ def test_parse_serve_opts_parses_session_path():
 
 def test_run_host_serve_sets_session_env(monkeypatch):
     seen = {}
-    monkeypatch.setattr(chc, "serve_session_host", lambda owner_pid, request_handler: seen.setdefault("owner_pid", owner_pid))
-    monkeypatch.setattr(chc, "_parse_serve_opts", lambda _args: (42, False, ".toas/session-docs.md"))
+    monkeypatch.setattr(
+        chc,
+        "serve_session_host",
+        lambda owner_pid, request_handler: seen.setdefault("owner_pid", owner_pid),
+    )
+    monkeypatch.setattr(
+        chc, "_parse_serve_opts", lambda _args: (42, False, ".toas/session-docs.md")
+    )
     monkeypatch.setattr(chc.os, "environ", {})
     monkeypatch.setattr(chc, "_HOST_DEFAULT_SESSION_PATH", None)
     chc.run_host(["serve", "--owner-pid", "42", "--session", ".toas/session-docs.md"])
@@ -197,7 +213,9 @@ def test_host_request_handler_preserves_explicit_session_override(monkeypatch):
     monkeypatch.setattr(chc, "_HOST_REQUEST_RUNTIME", _Runtime())
     monkeypatch.setattr(chc, "_HOST_DEFAULT_SESSION_PATH", ".toas/session-docs.md")
 
-    out = chc._host_request_handler({"op": "step_async", "payload": {"session_path": ".toas/manual.md"}})
+    out = chc._host_request_handler(
+        {"op": "step_async", "payload": {"session_path": ".toas/manual.md"}}
+    )
 
     assert out == {"ok": True}
     assert seen["request"]["payload"] == {"session_path": ".toas/manual.md"}
@@ -233,7 +251,11 @@ def test_run_host_stop_uses_recorded_pid_and_clears(monkeypatch, tmp_path):
     )
     seen = {}
     monkeypatch.setattr(chc, "stop_session_host", lambda pid: seen.setdefault("pid", pid))
-    monkeypatch.setattr(chc, "_parse_stop_opts", lambda _args: chc.HostStopOpts(workdir=tmp_path, owner_kind="", owner_id=""))
+    monkeypatch.setattr(
+        chc,
+        "_parse_stop_opts",
+        lambda _args: chc.HostStopOpts(workdir=tmp_path, owner_kind="", owner_id=""),
+    )
     chc.run_host(["stop"])
     assert seen["pid"] == 1234
     assert chc.read_session_host_record(workdir=tmp_path) is None
@@ -253,7 +275,11 @@ def test_run_host_stop_ignores_stop_errors_and_clears(monkeypatch, tmp_path):
             endpoint="pipe://stdio",
         ),
     )
-    monkeypatch.setattr(chc, "_parse_stop_opts", lambda _args: chc.HostStopOpts(workdir=tmp_path, owner_kind="", owner_id=""))
+    monkeypatch.setattr(
+        chc,
+        "_parse_stop_opts",
+        lambda _args: chc.HostStopOpts(workdir=tmp_path, owner_kind="", owner_id=""),
+    )
 
     def _boom(pid):
         raise OSError("nope")
@@ -294,7 +320,9 @@ def test_parse_stop_opts_parses_owner_fields():
 
 
 def test_parse_stop_opts_owner_usage():
-    with pytest.raises(SystemExit, match="usage: toas host stop \\[--owner-kind <editor\\|shell>\\]"):
+    with pytest.raises(
+        SystemExit, match="usage: toas host stop \\[--owner-kind <editor\\|shell>\\]"
+    ):
         chc._parse_stop_opts(["--owner-kind"])
     with pytest.raises(SystemExit, match="usage: toas host stop \\[--owner-id <id>\\]"):
         chc._parse_stop_opts(["--owner-id"])

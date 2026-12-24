@@ -97,7 +97,10 @@ def test_validate_cancel_payload_rejects_bad_fields():
         validate_cancel_payload({"run_id": ""})
     with pytest.raises(RuntimeError, match="workdir must be non-empty string"):
         validate_cancel_payload({"run_id": "r1", "workdir": ""})
-    assert validate_cancel_payload({"run_id": "r1", "workdir": "/tmp"}) == {"run_id": "r1", "workdir": "/tmp"}
+    assert validate_cancel_payload({"run_id": "r1", "workdir": "/tmp"}) == {
+        "run_id": "r1",
+        "workdir": "/tmp",
+    }
 
 
 def test_validate_stream_read_payload_uses_watch_contract():

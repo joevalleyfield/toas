@@ -113,7 +113,9 @@ def test_python_script_runtime_resolution_prefers_explicit_then_config_then_defa
     ]
 
 
-def test_powershell_script_runtime_resolution_prefers_explicit_then_config_then_default(monkeypatch):
+def test_powershell_script_runtime_resolution_prefers_explicit_then_config_then_default(
+    monkeypatch,
+):
     seen = []
 
     def fake_runner(args, **kwargs):
@@ -152,7 +154,9 @@ def test_interpreter_script_registry_runner_delegates(monkeypatch):
 
     monkeypatch.setattr(tools_module, "run_interpreter_script_cluster", fake_runner)
 
-    assert tools_module._run_interpreter_script({"language": "bc", "runtime": ["bc"], "script": "1/3"}) == {"ok": True}
+    assert tools_module._run_interpreter_script(
+        {"language": "bc", "runtime": ["bc"], "script": "1/3"}
+    ) == {"ok": True}
     assert seen[0][0]["language"] == "bc"
 
 
@@ -164,14 +168,20 @@ def test_execute_plan_applies_runtime_grants_only_to_assistant_calls(tmp_path):
     }
 
     denied = execute_plan(
-        [call], default_shell_cwd=str(tmp_path), executable_grant_policy=deny_policy, authority="assistant",
+        [call],
+        default_shell_cwd=str(tmp_path),
+        executable_grant_policy=deny_policy,
+        authority="assistant",
     )
     assert denied[0]["ok"] is False
     assert f"disallows runtime: {sys.executable}" in denied[0]["error"]
     assert list(tmp_path.iterdir()) == []
 
     allowed = execute_plan(
-        [call], default_shell_cwd=str(tmp_path), executable_grant_policy=deny_policy, authority="user",
+        [call],
+        default_shell_cwd=str(tmp_path),
+        executable_grant_policy=deny_policy,
+        authority="user",
     )
     assert allowed[0]["ok"] is True
     assert allowed[0]["stdout"] == "fixture"
@@ -198,7 +208,10 @@ def test_execute_plan_applies_executable_grant_policy_to_shell_calls(fake_shell_
         shell_allowed_commands=["uv"],
     )
     assert denied[0]["ok"] is False
-    assert "tool exec disallows runtime: uv run pytest --network (grant policy matcher)" in denied[0]["error"]
+    assert (
+        "tool exec disallows runtime: uv run pytest --network (grant policy matcher)"
+        in denied[0]["error"]
+    )
 
     allowed = execute_plan(
         [{"tool_name": "shell", "args": {"argv": ["uv", "run", "pytest"]}}],
@@ -273,7 +286,9 @@ def test_execute_plan_with_standard_matchers_library(fake_shell_subprocess):
     assert "grant policy default" in denied_subcommand[0]["error"]
 
 
-def test_execute_plan_applies_executable_grant_policy_to_shell_script_commands(fake_shell_subprocess):
+def test_execute_plan_applies_executable_grant_policy_to_shell_script_commands(
+    fake_shell_subprocess,
+):
     deny_policy = ExecutableGrantPolicy(default=False)
     denied = execute_plan(
         [{"tool_name": "shell_script", "args": {"script": "echo hi | head -1"}}],
@@ -290,13 +305,21 @@ def test_execute_plan_applies_executable_grant_policy_to_shell_script_commands(f
         prefix_matchers={"/bin/sh": (lambda _argv: False,)},
     )
     denied_runtime = execute_plan(
-        [{"tool_name": "shell_script", "args": {"script": "echo hi", "runtime": ["/bin/sh", "-c"]}}],
+        [
+            {
+                "tool_name": "shell_script",
+                "args": {"script": "echo hi", "runtime": ["/bin/sh", "-c"]},
+            }
+        ],
         executable_grant_policy=runtime_deny_policy,
         authority="assistant",
         shell_allowed_commands=["echo"],
     )
     assert denied_runtime[0]["ok"] is False
-    assert "tool shell_script disallows runtime: /bin/sh -c (grant policy matcher)" in denied_runtime[0]["error"]
+    assert (
+        "tool shell_script disallows runtime: /bin/sh -c (grant policy matcher)"
+        in denied_runtime[0]["error"]
+    )
 
     # None runtime rejects
     denied_none = execute_plan(
@@ -350,7 +373,10 @@ def test_write_append_then_staged_path_exec_runs_full_appended_script(tmp_path):
     sh_target.write_text("echo first\n", encoding="utf-8")
     sh_results = execute_plan(
         [
-            {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo second\n", "append": True}},
+            {
+                "tool_name": "write_file",
+                "args": {"path": "run.sh", "content": "echo second\n", "append": True},
+            },
             {"tool_name": "shell_script", "args": {"path": "run.sh"}},
         ],
         default_shell_cwd=str(tmp_path),
@@ -366,7 +392,10 @@ def test_write_append_then_staged_path_exec_runs_full_appended_script(tmp_path):
     py_target.write_text("x = 1\n", encoding="utf-8")
     py_results = execute_plan(
         [
-            {"tool_name": "write_file", "args": {"path": "run.py", "content": "print(x + 1)\n", "append": True}},
+            {
+                "tool_name": "write_file",
+                "args": {"path": "run.py", "content": "print(x + 1)\n", "append": True},
+            },
             {"tool_name": "python_script", "args": {"path": "run.py"}},
         ],
         default_shell_cwd=str(tmp_path),
@@ -392,7 +421,10 @@ def test_step_execute_plan_forwards_executable_grant_policy(fake_shell_subproces
         executable_grant_policy=deny_policy,
     )
     assert results[0]["payload"]["ok"] is False
-    assert "tool exec disallows runtime: echo hi (grant policy default)" in results[0]["payload"]["error"]
+    assert (
+        "tool exec disallows runtime: echo hi (grant policy default)"
+        in results[0]["payload"]["error"]
+    )
 
 
 def test_phase0_contract_core_tool_required_args_are_stable():
@@ -443,7 +475,9 @@ def test_execute_plan_preserves_intention_in_results():
     assert result[0]["intention"] == "confirm write path"
 
 
-def test_execute_plan_applies_transcript_environment_to_all_available_fence_runners(tmp_path, monkeypatch):
+def test_execute_plan_applies_transcript_environment_to_all_available_fence_runners(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("TOAS_ENV_TEST", "host-value")
     plan = [
         {"tool_name": "shell_script", "args": {"script": 'echo "$TOAS_ENV_TEST"'}},
@@ -550,7 +584,9 @@ def test_capture_task_thread_tool_routes_args(tmp_path, monkeypatch):
 
 
 def test_shape_result_content_formats_canonical_result_text():
-    assert shape_result_content({"tool_name": "echo", "ok": True, "summary": "hi"}) == "[OK] echo: hi"
+    assert (
+        shape_result_content({"tool_name": "echo", "ok": True, "summary": "hi"}) == "[OK] echo: hi"
+    )
     assert (
         shape_result_content({"tool_name": "echo", "ok": False, "error": "bad args"})
         == "[ERROR] echo: bad args"
@@ -600,7 +636,9 @@ def test_every_registered_tool_has_success_error_and_projection_rendering():
 
 def test_shape_result_content_includes_intention_when_present():
     assert (
-        shape_result_content({"tool_name": "echo", "ok": True, "summary": "hi", "intention": "check connectivity"})
+        shape_result_content(
+            {"tool_name": "echo", "ok": True, "summary": "hi", "intention": "check connectivity"}
+        )
         == "[OK] echo (check connectivity): hi"
     )
 
@@ -805,7 +843,9 @@ def test_write_file_tool_refuses_uncaptured_overwrite_without_force(tmp_path, mo
     (tmp_path / "notes").mkdir()
     (tmp_path / "notes" / "a.txt").write_text("hello\n", encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match="refused to overwrite existing file not captured in repository history"):
+    with pytest.raises(
+        RuntimeError, match="refused to overwrite existing file not captured in repository history"
+    ):
         execute_call(
             {
                 "tool_name": "write_file",
@@ -878,7 +918,9 @@ def test_capability_help_shell_topic_includes_both_shell_lanes():
 
 
 def test_procedure_tool_dry_run_returns_summary():
-    result = execute_call({"tool_name": "procedure", "args": {"name": "repo_discovery_triage_v1", "dry_run": True}})
+    result = execute_call(
+        {"tool_name": "procedure", "args": {"name": "repo_discovery_triage_v1", "dry_run": True}}
+    )
     assert result["ok"] is True
     assert result["procedure"] == "repo_discovery_triage_v1"
     assert "dry-run" in result["summary"]
@@ -978,7 +1020,12 @@ def test_shell_allow_policy_override_and_restore():
 
 def test_procedure_tool_rejects_non_mapping_arguments():
     with pytest.raises(RuntimeError, match="arguments must be a dictionary"):
-        execute_call({"tool_name": "procedure", "args": {"name": "repo_discovery_triage_v1", "arguments": "bad"}})
+        execute_call(
+            {
+                "tool_name": "procedure",
+                "args": {"name": "repo_discovery_triage_v1", "arguments": "bad"},
+            }
+        )
 
 
 def test_capability_help_tool_normalizes_close_topic_typo():
@@ -1080,7 +1127,9 @@ def test_shell_script_allows_expanded_readonly_defaults():
     from toas.tools import SHELL_ALLOWED
 
     assert set(ShellPolicy().allowed_commands) == SHELL_ALLOWED
-    assert {"[", "[[", "set", "which", "printenv", "grep", "sort", "basename", "dirname"}.issubset(SHELL_ALLOWED)
+    assert {"[", "[[", "set", "which", "printenv", "grep", "sort", "basename", "dirname"}.issubset(
+        SHELL_ALLOWED
+    )
     result = execute_call(
         {
             "tool_name": "shell_script",
@@ -1113,7 +1162,9 @@ def test_readable_paths_allow_read_only_tools_but_disallow_writes(tmp_path, monk
 
         # Mutating tools still disallow paths outside workspace_roots.
         with pytest.raises(RuntimeError, match="tool disallows path outside workspace"):
-            execute_call({"tool_name": "write_file", "args": {"path": str(skill_file), "content": "nope"}})
+            execute_call(
+                {"tool_name": "write_file", "args": {"path": str(skill_file), "content": "nope"}}
+            )
 
         # Clearing readable_paths disallows reading that directory.
         with workspace_policy(readable_paths=()):
@@ -1134,13 +1185,17 @@ def test_shell_script_compound_command_scales_spill_threshold_with_500_line_cap(
 
 
 def test_shell_script_tool_rejects_disallowed_leading_command():
-    with pytest.raises(RuntimeError, match="tool shell_script disallows command: python .*override needed"):
+    with pytest.raises(
+        RuntimeError, match="tool shell_script disallows command: python .*override needed"
+    ):
         execute_call({"tool_name": "shell_script", "args": {"script": "python -V"}})
 
 
 def test_shell_script_tool_rejects_disallowed_segmented_command():
     with shell_allow_policy(allowed_commands=("echo",)):
-        with pytest.raises(RuntimeError, match="tool shell_script disallows command: head .*override needed"):
+        with pytest.raises(
+            RuntimeError, match="tool shell_script disallows command: head .*override needed"
+        ):
             execute_call({"tool_name": "shell_script", "args": {"script": "echo hi | head -1"}})
 
 
@@ -1264,7 +1319,9 @@ def test_execute_shell_call_user_command_with_shell_operator_without_argv(fake_s
 def test_execute_shell_call_user_forces_streaming_override(monkeypatch):
     seen = {}
 
-    def _fake_run_subprocess(argv, *, cwd, timeout_s, env=None, stream_stdout_override=None, input=None):
+    def _fake_run_subprocess(
+        argv, *, cwd, timeout_s, env=None, stream_stdout_override=None, input=None
+    ):
         seen["argv"] = argv
         seen["cwd"] = str(cwd)
         seen["input"] = input
@@ -1283,7 +1340,9 @@ def test_execute_shell_call_user_forces_streaming_override(monkeypatch):
         }
 
     monkeypatch.setattr("toas.tools_cluster.shell_ops.run_subprocess", _fake_run_subprocess)
-    result = execute_shell_call({"command": "printf ok", "input": "payload"}, context="user", base_cwd=".")
+    result = execute_shell_call(
+        {"command": "printf ok", "input": "payload"}, context="user", base_cwd="."
+    )
     assert result["ok"] is True
     assert seen["stream_stdout_override"] is True
     assert seen["input"] == "payload"
@@ -1335,7 +1394,9 @@ def test_read_file_tool_rejects_path_outside_workspace(tmp_path, monkeypatch):
         execute_call({"tool_name": "read_file", "args": {"path": "../note.txt"}})
 
 
-def test_read_file_tool_rejects_retired_number_lines_and_treats_max_lines_as_spill_control(tmp_path, monkeypatch):
+def test_read_file_tool_rejects_retired_number_lines_and_treats_max_lines_as_spill_control(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "note.txt").write_text("line 1\nline 2\nline 3\n", encoding="utf-8")
 
@@ -1343,7 +1404,10 @@ def test_read_file_tool_rejects_retired_number_lines_and_treats_max_lines_as_spi
         execute_call({"tool_name": "read_file", "args": {"path": "note.txt", "number_lines": True}})
 
     res = execute_call(
-        {"tool_name": "read_file", "args": {"path": "note.txt", "start_line": 1, "end_line": 3, "max_lines": 2}}
+        {
+            "tool_name": "read_file",
+            "args": {"path": "note.txt", "start_line": 1, "end_line": 3, "max_lines": 2},
+        }
     )
     assert res["content"] == "line 1\nline 2\nline 3\n"
     assert (res["threshold_lines"], res["preview_lines"], res["bounded"]) == (2, 2, True)
@@ -1440,8 +1504,8 @@ def test_search_tool_literal_default_handles_regex_metacharacters(tmp_path, monk
 
 def test_search_tool_regex_mode_can_use_regex_syntax(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "a.txt").write_text("label=\"exact_ok\",\n", encoding="utf-8")
-    (tmp_path / "b.txt").write_text("label=\"json_exact\",\n", encoding="utf-8")
+    (tmp_path / "a.txt").write_text('label="exact_ok",\n', encoding="utf-8")
+    (tmp_path / "b.txt").write_text('label="json_exact",\n', encoding="utf-8")
 
     content = execute_call(
         {
@@ -1460,7 +1524,9 @@ def test_search_tool_regex_mode_reports_hint_on_invalid_regex(tmp_path, monkeypa
     monkeypatch.chdir(tmp_path)
     (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match="query was treated as regex; set regex=false for literal matching"):
+    with pytest.raises(
+        RuntimeError, match="query was treated as regex; set regex=false for literal matching"
+    ):
         execute_call(
             {
                 "tool_name": "search",
@@ -1478,7 +1544,9 @@ def test_search_tool_rejects_bad_limit():
 
 def test_search_tool_allows_large_and_unbounded_limit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "a.txt").write_text("\n".join(f"hit {i}" for i in range(250)) + "\n", encoding="utf-8")
+    (tmp_path / "a.txt").write_text(
+        "\n".join(f"hit {i}" for i in range(250)) + "\n", encoding="utf-8"
+    )
 
     res_250 = execute_call({"tool_name": "search", "args": {"query": "hit", "limit": 250}})
     assert len(res_250["matches"]) == 250
@@ -1510,7 +1578,12 @@ def test_execute_plan_allows_shell_cwd_under_added_workspace_root(tmp_path, monk
     monkeypatch.chdir(root_a)
 
     result = execute_plan(
-        [{"tool_name": "shell", "args": {"argv": [sys.executable, "-c", "import os; print(os.getcwd())"]}}],
+        [
+            {
+                "tool_name": "shell",
+                "args": {"argv": [sys.executable, "-c", "import os; print(os.getcwd())"]},
+            }
+        ],
         shell_allowed_commands=["glob:" + sys.executable],
         default_shell_cwd=str(root_b),
         workspace_roots=[str(root_a), str(root_b)],
@@ -1530,7 +1603,15 @@ def test_execute_plan_resolves_relative_shell_cwd_from_command_context(tmp_path,
     monkeypatch.chdir(root)
 
     result = execute_plan(
-        [{"tool_name": "shell", "args": {"argv": [sys.executable, "-c", "import os; print(os.getcwd())"], "cwd": "."}}],
+        [
+            {
+                "tool_name": "shell",
+                "args": {
+                    "argv": [sys.executable, "-c", "import os; print(os.getcwd())"],
+                    "cwd": ".",
+                },
+            }
+        ],
         shell_allowed_commands=["glob:" + sys.executable],
         default_shell_cwd=str(child),
         workspace_roots=[str(root)],
@@ -1577,7 +1658,6 @@ def test_execute_plan_continue_on_error(tmp_path):
     assert results[0]["ok"] is False
     assert results[1]["ok"] is True
     assert (tmp_path / "output.txt").read_text(encoding="utf-8") == "done"
-
 
 
 def test_replace_block_tool_replaces_unique_match(tmp_path, monkeypatch):
@@ -1727,7 +1807,9 @@ def test_replace_block_missing_includes_best_window_diff_for_high_similarity(tmp
     assert "+++ file_window" in msg
 
 
-def test_replace_block_missing_preserves_first_line_indentation_in_best_window_diff(tmp_path, monkeypatch):
+def test_replace_block_missing_preserves_first_line_indentation_in_best_window_diff(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "note.txt").write_text("    alpha\n    beta\n", encoding="utf-8")
 
@@ -1995,7 +2077,9 @@ def test_apply_patch_tool_updates_file_with_context_hunk(tmp_path, monkeypatch):
     assert path.read_text(encoding="utf-8") == "alpha\nBETA\ngamma\n"
 
 
-def test_apply_patch_tool_updates_file_with_multiple_context_hunks_in_single_update(tmp_path, monkeypatch):
+def test_apply_patch_tool_updates_file_with_multiple_context_hunks_in_single_update(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "note.txt"
     path.write_text("alpha\nbeta\ngamma\ndelta\nepsilon\n", encoding="utf-8")
@@ -2076,11 +2160,7 @@ def test_apply_patch_tool_rejects_context_free_update_chunk(tmp_path, monkeypatc
     path.write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
 
     patch = (
-        "*** Begin Patch\n"
-        "*** Update File: note.txt\n"
-        "@@\n"
-        "+inserted without context\n"
-        "*** End Patch\n"
+        "*** Begin Patch\n*** Update File: note.txt\n@@\n+inserted without context\n*** End Patch\n"
     )
     with pytest.raises(RuntimeError, match="unsupported context-free insertion") as excinfo:
         execute_call({"tool_name": "apply_patch", "args": {"patch": patch}})
@@ -2123,13 +2203,17 @@ def test_apply_patch_rejects_patch_without_end_marker():
 
 def test_apply_patch_rejects_add_hunk_with_non_plus_line():
     patch = "*** Begin Patch\n*** Add File: note.txt\nline\n*** End Patch\n"
-    with pytest.raises(RuntimeError, match="invalid apply_patch add hunk: expected '\\+' lines only"):
+    with pytest.raises(
+        RuntimeError, match="invalid apply_patch add hunk: expected '\\+' lines only"
+    ):
         execute_call({"tool_name": "apply_patch", "args": {"patch": patch}})
 
 
 def test_apply_patch_rejects_update_hunk_with_invalid_line_prefix():
     patch = "*** Begin Patch\n*** Update File: note.txt\n@@\n!bad\n*** End Patch\n"
-    with pytest.raises(RuntimeError, match="invalid apply_patch update hunk: expected context/add/remove lines"):
+    with pytest.raises(
+        RuntimeError, match="invalid apply_patch update hunk: expected context/add/remove lines"
+    ):
         execute_call({"tool_name": "apply_patch", "args": {"patch": patch}})
 
 
@@ -2166,7 +2250,9 @@ def test_apply_patch_move_fails_when_target_exists(tmp_path, monkeypatch):
         "+new\n"
         "*** End Patch\n"
     )
-    with pytest.raises(RuntimeError, match="tool apply_patch move failed: target exists: target.txt"):
+    with pytest.raises(
+        RuntimeError, match="tool apply_patch move failed: target exists: target.txt"
+    ):
         execute_call({"tool_name": "apply_patch", "args": {"patch": patch}})
 
 
@@ -2251,12 +2337,7 @@ def test_code_survey_reports_ranked_file_function_and_class_sizes(tmp_path, monk
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "a.py").write_text(
-        "def short():\n"
-        "    return 1\n\n"
-        "def longer():\n"
-        "    x = 1\n"
-        "    y = 2\n"
-        "    return x + y\n",
+        "def short():\n    return 1\n\ndef longer():\n    x = 1\n    y = 2\n    return x + y\n",
         encoding="utf-8",
     )
     (pkg / "b.py").write_text(
@@ -2525,6 +2606,7 @@ def test_resolve_workspace_roots_empty(tmp_path, monkeypatch):
 
 def test_tool_definitions_exposed():
     from toas.tools import tool_definitions
+
     defs = tool_definitions()
     assert "read_file" in defs
     assert defs["read_file"]["required_args"] == ["path"]
@@ -2533,7 +2615,6 @@ def test_tool_definitions_exposed():
     assert defs["exec"]["arg_types"]["argv"] == "list[str]"
     assert defs["write_file"]["arg_types"]["content"] == "str"
     assert defs["replace_block"]["arg_types"]["ensure_trailing_newline"] == "bool"
-
 
 
 def test_capability_help_operator_commands_from_registry():

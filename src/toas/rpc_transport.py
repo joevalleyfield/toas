@@ -48,7 +48,9 @@ def make_server(endpoint: str | Path, handler: Callable[[dict[str, Any]], dict[s
     raise TypeError(f"unsupported endpoint type: {type(endpoint)}")
 
 
-def send_request(endpoint: str | Path, request: dict[str, Any], *, timeout_s: float = 5.0) -> dict[str, Any]:
+def send_request(
+    endpoint: str | Path, request: dict[str, Any], *, timeout_s: float = 5.0
+) -> dict[str, Any]:
     try:
         if isinstance(endpoint, Path):
             return send_unix_request(endpoint, request, timeout_s=timeout_s)

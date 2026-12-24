@@ -174,7 +174,9 @@ def test_edit_preserves_spaces_and_hyphen_on_posix(tmp_path, monkeypatch):
 
     calls: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(
-        sf, "os", SimpleNamespace(name="posix", execvp=lambda prog, args: calls.append((prog, list(args))))
+        sf,
+        "os",
+        SimpleNamespace(name="posix", execvp=lambda prog, args: calls.append((prog, list(args)))),
     )
 
     sf.run_edit(None, workdir=workdir, editor="vim")
@@ -209,7 +211,9 @@ def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypat
     monkeypatch.setattr(sf, "_bundled_vim_dir", lambda: fake_vim_dir)
     monkeypatch.setattr(sf, "_invoking_toas_cmd", lambda: ["toas"])
     monkeypatch.setattr(sf.os, "name", "nt")
-    monkeypatch.setattr(sf.shutil, "which", lambda prog: r"C:\Vim\vim.exe" if prog == "vim" else None)
+    monkeypatch.setattr(
+        sf.shutil, "which", lambda prog: r"C:\Vim\vim.exe" if prog == "vim" else None
+    )
     monkeypatch.setattr(sf.subprocess, "run", _fake_run)
 
     with pytest.raises(SystemExit) as exc:
@@ -310,7 +314,9 @@ def test_edit_vimr_injects_nvim_and_cur_env_before_vim_args(tmp_path, editor, ex
     assert rest[-1] == str(session)
 
 
-def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tmp_path, monkeypatch):
+def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(
+    tmp_path, monkeypatch
+):
     fake_toas = tmp_path / "toas"
     fake_toas.write_text("#!/bin/sh\n")
     monkeypatch.setattr(sf.shutil, "which", lambda prog: None)
@@ -322,7 +328,9 @@ def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tm
 
 
 @pytest.mark.parametrize("editor_name", ["vim", "nvim"])
-def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(tmp_path, editor_name):
+def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(
+    tmp_path, editor_name
+):
     editor_bin = shutil.which(f"{editor_name}.exe" if os.name == "nt" else editor_name)
     if editor_bin is None:
         pytest.skip(f"{editor_name} not available")
@@ -337,7 +345,10 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
         encoding="utf-8",
     )
     vimrc = tmp_path / "vimrc"
-    vimrc.write_text(f"execute 'set runtimepath^=' . fnameescape({sf._vim_quote(wrong_rtp.as_posix())})\n", encoding="utf-8")
+    vimrc.write_text(
+        f"execute 'set runtimepath^=' . fnameescape({sf._vim_quote(wrong_rtp.as_posix())})\n",
+        encoding="utf-8",
+    )
 
     session = tmp_path / ".toas" / "session.md"
     session.parent.mkdir(parents=True)
@@ -345,11 +356,19 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
     out_file = tmp_path / "probe.txt"
 
     calls, exec_fn = _captured_exec()
-    headless_flags = ["-u", str(vimrc), "-n", "--headless"] if editor_name == "nvim" else ["-Nu", str(vimrc), "-n", "-es"]
-    sf.run_edit(None, workdir=tmp_path, editor=shlex.join([editor_bin, *headless_flags]), exec_fn=exec_fn)
+    headless_flags = (
+        ["-u", str(vimrc), "-n", "--headless"]
+        if editor_name == "nvim"
+        else ["-Nu", str(vimrc), "-n", "-es"]
+    )
+    sf.run_edit(
+        None, workdir=tmp_path, editor=shlex.join([editor_bin, *headless_flags]), exec_fn=exec_fn
+    )
     _, argv = calls[0]
 
-    expected_plugin = (Path(__file__).resolve().parents[1] / "vim" / "plugin" / "toas.vim").resolve()
+    expected_plugin = (
+        Path(__file__).resolve().parents[1] / "vim" / "plugin" / "toas.vim"
+    ).resolve()
     probe_cmd = (
         f"call writefile(["
         f"resolve(get(g:, 'toas_plugin_path', '')), "

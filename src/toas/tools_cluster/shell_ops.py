@@ -81,7 +81,9 @@ def normalize_shell_argv(
 def _validate_env_mapping(env_raw: object, *, error_prefix: str) -> dict[str, str] | None:
     if env_raw is None:
         return None
-    if not isinstance(env_raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()):
+    if not isinstance(env_raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()
+    ):
         raise RuntimeError(f"{error_prefix}: env must be a mapping of string keys and values")
     return dict(env_raw)
 
@@ -112,7 +114,9 @@ def _validate_workspace_exec_args(
 ) -> tuple[Path, int, dict[str, str] | None]:
     timeout_s = args.get("timeout_s", SHELL_LANE_POLICIES["assistant"].default_timeout_s)
     if not isinstance(timeout_s, int) or timeout_s <= 0:
-        raise RuntimeError(f"invalid arguments for tool {tool_name}: timeout_s must be a positive int")
+        raise RuntimeError(
+            f"invalid arguments for tool {tool_name}: timeout_s must be a positive int"
+        )
 
     cwd_arg = args.get("cwd", ".")
     if not isinstance(cwd_arg, str):
@@ -127,7 +131,9 @@ def _validate_workspace_exec_args(
     if cwd == Path("/"):
         raise RuntimeError(f"tool {tool_name} disallows cwd outside workspace")
 
-    env_map = _validate_env_mapping(args.get("env"), error_prefix=f"invalid arguments for tool {tool_name}")
+    env_map = _validate_env_mapping(
+        args.get("env"), error_prefix=f"invalid arguments for tool {tool_name}"
+    )
     env: dict[str, str] | None = None
     if env_map is not None:
         env = dict(os.environ)
@@ -143,7 +149,10 @@ def validate_shell_args(
     effective_shell_allowed,
 ) -> tuple[list[str], Path, int, dict[str, str] | None]:
     argv = normalize_shell_argv(args.get("argv"), tool_name="exec")
-    if effective_shell_allowed is not None and not shell_command_decision(argv[0], effective_shell_allowed).allowed:
+    if (
+        effective_shell_allowed is not None
+        and not shell_command_decision(argv[0], effective_shell_allowed).allowed
+    ):
         raise RuntimeError(
             f"tool exec disallows command: {argv[0]} "
             "(override needed; stage in user context to run unbounded)"
@@ -158,28 +167,38 @@ def validate_shell_args(
 
 
 def resolve_shell_script_source(
-    args: dict, *, workspace_path_fn: Callable[[str], Path],
+    args: dict,
+    *,
+    workspace_path_fn: Callable[[str], Path],
 ) -> tuple[Path | None, str]:
     has_script = "script" in args
     has_path = "path" in args
     if has_script and has_path:
-        raise RuntimeError("invalid arguments for tool shell_script: specify either script or path, not both")
+        raise RuntimeError(
+            "invalid arguments for tool shell_script: specify either script or path, not both"
+        )
     target = None
     if has_path:
         path_arg = args["path"]
         if not isinstance(path_arg, str) or not path_arg.strip():
-            raise RuntimeError("invalid arguments for tool shell_script: path must be a non-empty string")
+            raise RuntimeError(
+                "invalid arguments for tool shell_script: path must be a non-empty string"
+            )
         try:
             target = workspace_path_fn(path_arg)
         except RuntimeError as exc:
             raise RuntimeError("tool shell_script disallows path outside workspace") from exc
         if not target.is_file():
-            raise RuntimeError(f"tool shell_script requires path to be an existing file: {path_arg}")
+            raise RuntimeError(
+                f"tool shell_script requires path to be an existing file: {path_arg}"
+            )
         script: object = target.read_text(encoding="utf-8")
     else:
         script = args.get("script")
     if not isinstance(script, str) or not script.strip():
-        raise RuntimeError("invalid arguments for tool shell_script: script must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool shell_script: script must be a non-empty string"
+        )
     return target, script
 
 
@@ -200,10 +219,16 @@ def validate_shell_script_args(
             )
         segment_commands = list(segmentation.commands)
         if not segment_commands:
-            raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
-        blocked = list(dict.fromkeys(
-            cmd for cmd in segment_commands if not shell_command_decision(cmd, effective_shell_allowed).allowed
-        ))
+            raise RuntimeError(
+                "invalid arguments for tool shell_script: could not parse command segments from script"
+            )
+        blocked = list(
+            dict.fromkeys(
+                cmd
+                for cmd in segment_commands
+                if not shell_command_decision(cmd, effective_shell_allowed).allowed
+            )
+        )
         if blocked:
             label = "command" if len(blocked) == 1 else "commands"
             raise RuntimeError(
@@ -234,7 +259,9 @@ class PreparedLaunch:
 ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
 
 
-def _apply_env_overrides(target: dict[str, str], overrides: Mapping[str, str | None] | None) -> None:
+def _apply_env_overrides(
+    target: dict[str, str], overrides: Mapping[str, str | None] | None
+) -> None:
     for key, value in (overrides or {}).items():
         if sys.platform.startswith("win"):
             if key.casefold() == "path":
@@ -321,7 +348,9 @@ def run_subprocess(
     return result
 
 
-def _shape_subprocess_result(*, argv: list[str], cwd: Path, completed: subprocess.CompletedProcess) -> dict:
+def _shape_subprocess_result(
+    *, argv: list[str], cwd: Path, completed: subprocess.CompletedProcess
+) -> dict:
     stdout = script_stream_text(completed.stdout)
     stderr = script_stream_text(completed.stderr)
     parts = [f"exit={completed.returncode}"]
@@ -351,7 +380,11 @@ def _run_subprocess_with_timeout_diagnostics(
     input: str | None = None,
 ) -> subprocess.CompletedProcess:
     def _decode(stream: bytes | str | None) -> str:
-        return stream.decode("utf-8", errors="replace").replace("\r\n", "\n") if isinstance(stream, bytes) else (stream or "")
+        return (
+            stream.decode("utf-8", errors="replace").replace("\r\n", "\n")
+            if isinstance(stream, bytes)
+            else (stream or "")
+        )
 
     spec = ShellSpawnSpec(
         argv=tuple(argv),
@@ -363,14 +396,23 @@ def _run_subprocess_with_timeout_diagnostics(
     try:
         completed = subprocess.run(list(spec.argv), **build_captured_run_kwargs(spec))
         return subprocess.CompletedProcess(
-            completed.args, completed.returncode, stdout=_decode(completed.stdout), stderr=_decode(completed.stderr)
+            completed.args,
+            completed.returncode,
+            stdout=_decode(completed.stdout),
+            stderr=_decode(completed.stderr),
         )
     except subprocess.TimeoutExpired:
-        _append_shell_diag({
-            "kind": "assistant_shell_timeout_probe",
-            "argv": argv, "cwd": str(cwd), "timeout_s": timeout_s, "pid": None,
-            "exe": shutil.which(argv[0]), "ps": "timeout from subprocess.run",
-        })
+        _append_shell_diag(
+            {
+                "kind": "assistant_shell_timeout_probe",
+                "argv": argv,
+                "cwd": str(cwd),
+                "timeout_s": timeout_s,
+                "pid": None,
+                "exe": shutil.which(argv[0]),
+                "ps": "timeout from subprocess.run",
+            }
+        )
         raise
 
 
@@ -389,15 +431,18 @@ def _probe_process_snapshot(pid: int) -> str:
 
 
 def needs_shell(command: str) -> bool:
-    return any(
-        token in command
-        for token in ("|", "||", "&&", ";", ">", "<", "*", "?", "[", "]")
-    )
+    return any(token in command for token in ("|", "||", "&&", ";", ">", "<", "*", "?", "[", "]"))
 
 
-def shell_launcher_argv(command: str, *, runtime: list[str] | None = None, workdir: Path | None = None) -> list[str]:
+def shell_launcher_argv(
+    command: str, *, runtime: list[str] | None = None, workdir: Path | None = None
+) -> list[str]:
     if runtime is not None:
-        if not isinstance(runtime, list) or not runtime or not all(isinstance(part, str) and part for part in runtime):
+        if (
+            not isinstance(runtime, list)
+            or not runtime
+            or not all(isinstance(part, str) and part for part in runtime)
+        ):
             raise RuntimeError("shell runtime must be a non-empty list[str]")
         return [*runtime, command]
     configured = configured_shell_runtime(workdir or Path.cwd())
@@ -423,17 +468,27 @@ def shell_file_launcher_argv(
     script_path: Path, *, runtime: list[str] | None = None, workdir: Path | None = None
 ) -> list[str]:
     if runtime is not None:
-        if not isinstance(runtime, list) or not runtime or not all(isinstance(part, str) and part for part in runtime):
+        if (
+            not isinstance(runtime, list)
+            or not runtime
+            or not all(isinstance(part, str) and part for part in runtime)
+        ):
             raise RuntimeError("shell runtime must be a non-empty list[str]")
         return [*runtime, str(script_path)]
     configured = configured_shell_runtime(workdir or Path.cwd())
     if configured:
-        base = list(configured[:-1]) if len(configured) > 1 and configured[-1] in {"-c", "-lc"} else list(configured)
+        base = (
+            list(configured[:-1])
+            if len(configured) > 1 and configured[-1] in {"-c", "-lc"}
+            else list(configured)
+        )
         return [*base, str(script_path)]
     return ["sh", str(script_path)]
 
 
-def _normalize_windows_shell_env(env: dict[str, str], *, argv: list[str] | None = None) -> dict[str, str]:
+def _normalize_windows_shell_env(
+    env: dict[str, str], *, argv: list[str] | None = None
+) -> dict[str, str]:
     if not sys.platform.startswith("win"):
         return env
     aliases = {
@@ -483,7 +538,9 @@ def run_user_shell(
     resolved_cwd = Path(cwd).expanduser().resolve()
     if not resolved_cwd.is_dir():
         raise RuntimeError("user shell command requires cwd to be a directory")
-    shell_argv, shell_hint = _resolve_user_shell_execution(argv=argv, command=command, workdir=resolved_cwd)
+    shell_argv, shell_hint = _resolve_user_shell_execution(
+        argv=argv, command=command, workdir=resolved_cwd
+    )
     if shell_hint is not None:
         return _needs_shell_result(argv=argv, cwd=resolved_cwd, hint=shell_hint)
     assert shell_argv is not None
@@ -497,13 +554,17 @@ def run_user_shell(
     )
 
 
-def _resolve_user_shell_execution(*, argv: list[str], command: str | None, workdir: Path | None = None) -> tuple[list[str] | None, str | None]:
+def _resolve_user_shell_execution(
+    *, argv: list[str], command: str | None, workdir: Path | None = None
+) -> tuple[list[str] | None, str | None]:
     if isinstance(command, str) and command.strip() and needs_shell(command):
         return shell_launcher_argv(command, workdir=workdir), None
     operator = next((part for part in argv if part in SHELL_OPERATOR_TOKENS), None)
     if operator is None:
         return argv, None
-    command_line = command.strip() if isinstance(command, str) and command.strip() else shlex.join(argv)
+    command_line = (
+        command.strip() if isinstance(command, str) and command.strip() else shlex.join(argv)
+    )
     shell_hint = shlex.join(shell_launcher_argv(command_line, workdir=workdir))
     return None, f"needs shell for operator {operator!r}; try: {shell_hint}"
 
@@ -551,30 +612,50 @@ def execute_shell_call(
             launch = argv
         try:
             result = run_subprocess(launch, cwd=cwd, timeout_s=timeout_s, env=env)
-            _append_shell_diag({
-                "kind": "assistant_shell_ok", "context": context, "argv": argv, "cwd": str(cwd),
-                "timeout_s": timeout_s, "elapsed_s": round(time.time() - started, 6),
-                "exit_code": result.get("exit_code"), "ok": result.get("ok"),
-                "stdout_len": len(result.get("stdout", "") or ""),
-                "stderr_len": len(result.get("stderr", "") or ""),
-            })
+            _append_shell_diag(
+                {
+                    "kind": "assistant_shell_ok",
+                    "context": context,
+                    "argv": argv,
+                    "cwd": str(cwd),
+                    "timeout_s": timeout_s,
+                    "elapsed_s": round(time.time() - started, 6),
+                    "exit_code": result.get("exit_code"),
+                    "ok": result.get("ok"),
+                    "stdout_len": len(result.get("stdout", "") or ""),
+                    "stderr_len": len(result.get("stderr", "") or ""),
+                }
+            )
         except Exception as exc:
-            _append_shell_diag({
-                "kind": "assistant_shell_error", "context": context, "argv": argv, "cwd": str(cwd),
-                "timeout_s": timeout_s, "elapsed_s": round(time.time() - started, 6),
-                "error": repr(exc), "traceback": traceback.format_exc(),
-            })
+            _append_shell_diag(
+                {
+                    "kind": "assistant_shell_error",
+                    "context": context,
+                    "argv": argv,
+                    "cwd": str(cwd),
+                    "timeout_s": timeout_s,
+                    "elapsed_s": round(time.time() - started, 6),
+                    "error": repr(exc),
+                    "traceback": traceback.format_exc(),
+                }
+            )
             raise
     elif context == "user":
         command = args.get("command")
         argv = _resolve_user_argv(args=args, command=command)
         user_timeout_s: int | None = args.get("timeout_s")
-        if user_timeout_s is not None and (not isinstance(user_timeout_s, int) or user_timeout_s <= 0):
-            raise RuntimeError("invalid arguments for user shell command: timeout_s must be a positive int")
+        if user_timeout_s is not None and (
+            not isinstance(user_timeout_s, int) or user_timeout_s <= 0
+        ):
+            raise RuntimeError(
+                "invalid arguments for user shell command: timeout_s must be a positive int"
+            )
 
         resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
 
-        user_env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for user shell command")
+        user_env_map = _validate_env_mapping(
+            args.get("env"), error_prefix="invalid arguments for user shell command"
+        )
         effective_env_overrides = env_overrides
         if user_env_map is not None:
             effective_env_overrides = {**(env_overrides or {}), **user_env_map}
@@ -655,7 +736,10 @@ def _head_invocation_is_bounded(args: list[str]) -> bool:
         if arg.startswith(("-n-", "-c-", "--lines=-", "--bytes=-")):
             return False
         if arg in {"-n", "-c", "--lines", "--bytes"} or (
-            arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 and arg[-1] in {"n", "c"}
+            arg.startswith("-")
+            and not arg.startswith("--")
+            and len(arg) > 1
+            and arg[-1] in {"n", "c"}
         ):
             if idx + 1 < len(args) and args[idx + 1].startswith("-"):
                 return False
@@ -765,13 +849,13 @@ def shell_script_has_bounded_intent(script: str) -> bool:
 
 
 def _unwrap_shell_argv(argv: object) -> str | None:
-    if not isinstance(argv, (list, tuple)) or not argv or not all(isinstance(part, str) for part in argv):
-        return None
     if (
-        len(argv) >= 3
-        and Path(argv[0]).name in _WRAPPER_SHELLS
-        and argv[1] in _WRAPPER_SHELL_FLAGS
+        not isinstance(argv, (list, tuple))
+        or not argv
+        or not all(isinstance(part, str) for part in argv)
     ):
+        return None
+    if len(argv) >= 3 and Path(argv[0]).name in _WRAPPER_SHELLS and argv[1] in _WRAPPER_SHELL_FLAGS:
         return argv[2]
     return shlex.join(argv)
 
@@ -815,8 +899,12 @@ def apply_shell_spill_options(
         span_count = compound_shell_command_count(script)
         if span_count > 1:
             policy = get_active_spill_policy()
-            result["threshold_lines"] = min(policy.threshold_lines * span_count, COMPOUND_SHELL_MAX_THRESHOLD_LINES)
-            result["threshold_bytes"] = min(policy.threshold_bytes * span_count, policy.safety_brake_bytes)
+            result["threshold_lines"] = min(
+                policy.threshold_lines * span_count, COMPOUND_SHELL_MAX_THRESHOLD_LINES
+            )
+            result["threshold_bytes"] = min(
+                policy.threshold_bytes * span_count, policy.safety_brake_bytes
+            )
     if mode is not None:
         result["spill_mode"] = mode
 
@@ -825,12 +913,16 @@ def _resolve_user_argv(*, args: dict, command: str | None) -> list[str]:
     argv = args.get("argv")
     if argv is not None:
         try:
-            return normalize_shell_argv(argv, error_prefix="invalid arguments for user shell command")
+            return normalize_shell_argv(
+                argv, error_prefix="invalid arguments for user shell command"
+            )
         except RuntimeError:
             if not (isinstance(command, str) and command.strip()):
                 raise
     if not (isinstance(command, str) and command.strip()):
-        raise RuntimeError("invalid arguments for user shell command: argv must be a non-empty list[str]")
+        raise RuntimeError(
+            "invalid arguments for user shell command: argv must be a non-empty list[str]"
+        )
     cleaned = command.strip("\n") if "\n" in command else command.strip()
     if "\n" in cleaned:
         return ["sh", "-lc", cleaned]

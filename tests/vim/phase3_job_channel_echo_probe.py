@@ -13,7 +13,11 @@ def main() -> int:
         "protocol_version": req.get("protocol_version", 1),
         "request_id": req.get("request_id", "echo-1"),
         "ok": True,
-        "payload": {"kind": "echo", "got_op": req.get("op", ""), "got_payload": req.get("payload", {})},
+        "payload": {
+            "kind": "echo",
+            "got_op": req.get("op", ""),
+            "got_payload": req.get("payload", {}),
+        },
     }
     sys.stdout.write(json.dumps(out) + "\n")
     sys.stdout.flush()

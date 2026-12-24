@@ -38,7 +38,9 @@ def _parse_shell_declaration(line: str) -> dict | None:
     if not line.startswith(SHELL_DECLARATION_PREFIX):
         return None
     try:
-        _, action, *tokens = split_operator_command(f"shell {line.removeprefix(SHELL_DECLARATION_PREFIX)}")
+        _, action, *tokens = split_operator_command(
+            f"shell {line.removeprefix(SHELL_DECLARATION_PREFIX)}"
+        )
         if action not in SHELL_GRANT_ACTIONS or (action == "reset") == bool(tokens):
             return None
         grants = tuple(parse_shell_grant(token).raw for token in tokens)
@@ -65,7 +67,8 @@ def session_shell_grant_edit(event: dict) -> bool:
 def transcript_shell_policy_events(working: list[dict], events: list[dict]) -> list[dict]:
     """Merge adopted declarations with policy events from other authority paths."""
     command_sources = {
-        event.get("related_to") for event in events
+        event.get("related_to")
+        for event in events
         if event.get("kind") == "command_request"
         and event["payload"].get("command") == "shell"
         and (args := event["payload"].get("args", []))

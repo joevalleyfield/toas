@@ -87,11 +87,15 @@ def test_declarative_one_row_big_arg_verb_works_end_to_end(tmp_path, monkeypatch
     assert missing.status == "unsupported"
     assert missing.reason == "note fence requires target attribute"
 
-    empty_req = classify_fence_activation(scan_markdown_fences("```markdown note target=\nhi\n```")[0])
+    empty_req = classify_fence_activation(
+        scan_markdown_fences("```markdown note target=\nhi\n```")[0]
+    )
     assert empty_req.status == "unsupported"
     assert empty_req.reason == "target value is empty"
 
-    combo = classify_fence_activation(scan_markdown_fences("```markdown note exec target=a.md\nhi\n```")[0])
+    combo = classify_fence_activation(
+        scan_markdown_fences("```markdown note exec target=a.md\nhi\n```")[0]
+    )
     assert combo.status == "unsupported"
     assert "cannot be combined" in combo.reason
 
@@ -108,13 +112,13 @@ def test_declarative_one_row_big_arg_verb_works_end_to_end(tmp_path, monkeypatch
 
 def test_quoted_small_args_and_raw_multiline_indented_body_preservation():
     tricky_body = (
-        'def render():\n'
+        "def render():\n"
         '    """triple quotes and \\n escapes"""\n'
         '    mapping = {"a": "b: c", "tpl": "{{x}}"}\n'
         '    return """\n'
-        '```python\n'
-        'nested_code()\n'
-        '```\n'
+        "```python\n"
+        "nested_code()\n"
+        "```\n"
         '"""\n'
     )
     transcript = (
@@ -127,7 +131,7 @@ def test_quoted_small_args_and_raw_multiline_indented_body_preservation():
         '````python replace path="dir with spaces/my module.py" search=s1 match_mode=strict\n'
         "    new_indented = 'b'\n"
         "````\n\n"
-        '```python exec cwd=\'sub dir\' runtime="uv run python"\n'
+        "```python exec cwd='sub dir' runtime=\"uv run python\"\n"
         'print("ok")\n'
         "```\n"
     )
@@ -241,14 +245,32 @@ def test_extract_all_fence_plans_matches_per_lane_parsers_and_preserves_order():
     assert offsets == sorted(offsets)
 
     # Parity with individual lane parsers
-    assert all_plans[0] == (parse_replace_fence(fences[1], content=transcript), fences[1].opening_offset, None)
-    assert all_plans[1] == (parse_script_exec_fence(fences[2], content=transcript, lane="bash"), fences[2].opening_offset, None)
-    assert all_plans[2] == (parse_write_fence(fences[3], content=transcript), fences[3].opening_offset, None)
+    assert all_plans[0] == (
+        parse_replace_fence(fences[1], content=transcript),
+        fences[1].opening_offset,
+        None,
+    )
+    assert all_plans[1] == (
+        parse_script_exec_fence(fences[2], content=transcript, lane="bash"),
+        fences[2].opening_offset,
+        None,
+    )
+    assert all_plans[2] == (
+        parse_write_fence(fences[3], content=transcript),
+        fences[3].opening_offset,
+        None,
+    )
     assert all_plans[3] == (parse_json_exec_fence(fences[4]), fences[4].opening_offset, "toas")
-    assert all_plans[4] == ([{"tool_name": "echo", "args": {"text": "yaml_lane"}}], fences[5].opening_offset, "toas")
+    assert all_plans[4] == (
+        [{"tool_name": "echo", "args": {"text": "yaml_lane"}}],
+        fences[5].opening_offset,
+        "toas",
+    )
 
     # YAML exec fence compiles through the unified toolset fence lane
-    assert parse_fence_plan(fences[5], content=transcript) == [{"tool_name": "echo", "args": {"text": "yaml_lane"}}]
+    assert parse_fence_plan(fences[5], content=transcript) == [
+        {"tool_name": "echo", "args": {"text": "yaml_lane"}}
+    ]
 
     # Parity with per-lane extract_fence_plans (also exercises skipping non-matching active lanes)
     assert extract_fence_plans(transcript, "replace") == [(all_plans[0][0], all_plans[0][1])]
@@ -301,11 +323,28 @@ def test_body_marker_specimens_and_proxy_stripped_info_parity(tmp_path, monkeypa
     all_plans = extract_all_fence_plans(transcript)
     assert len(all_plans) == 6
     assert all_plans[0][0] == [
-        {"tool_name": "replace_block", "args": {"path": "app.py", "match_mode": "strict", "search_block": "old = 1\n", "replacement_block": "old = 2\n"}}
+        {
+            "tool_name": "replace_block",
+            "args": {
+                "path": "app.py",
+                "match_mode": "strict",
+                "search_block": "old = 1\n",
+                "replacement_block": "old = 2\n",
+            },
+        }
     ]
-    assert all_plans[1][0] == [{"tool_name": "shell_script", "args": {"script": "echo one\necho two", "timeout_s": 15}}]
-    assert all_plans[2][0] == [{"tool_name": "shell_script", "args": {"script": "#!/usr/bin/env bash\necho shebang", "cwd": "sub"}}]
-    assert all_plans[3][0] == [{"tool_name": "write_file", "args": {"path": "src/main.rs", "content": "fn main() {}\r\n"}}]
+    assert all_plans[1][0] == [
+        {"tool_name": "shell_script", "args": {"script": "echo one\necho two", "timeout_s": 15}}
+    ]
+    assert all_plans[2][0] == [
+        {
+            "tool_name": "shell_script",
+            "args": {"script": "#!/usr/bin/env bash\necho shebang", "cwd": "sub"},
+        }
+    ]
+    assert all_plans[3][0] == [
+        {"tool_name": "write_file", "args": {"path": "src/main.rs", "content": "fn main() {}\r\n"}}
+    ]
     assert all_plans[4][0] == [
         {"tool_name": "write_file", "args": {"path": "scripts/gen.py", "content": "print(42)\n"}},
         {"tool_name": "python_script", "args": {"path": "scripts/gen.py", "cwd": "scripts"}},
@@ -317,4 +356,9 @@ def test_body_marker_specimens_and_proxy_stripped_info_parity(tmp_path, monkeypa
     assert parse_script_exec_fence(fences[2], content=transcript, lane="bash") == all_plans[1][0]
     assert parse_write_fence(fences[4], content=transcript) == all_plans[3][0]
     assert parse_fence_plan(fences[-1], content=transcript) is None
-    assert diagnose_executable_fence(fences[1], classify_fence_activation(fences[1]), content=transcript) is None
+    assert (
+        diagnose_executable_fence(
+            fences[1], classify_fence_activation(fences[1]), content=transcript
+        )
+        is None
+    )

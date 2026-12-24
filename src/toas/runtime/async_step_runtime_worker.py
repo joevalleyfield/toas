@@ -85,7 +85,9 @@ def emit_tool_events_from_line(
             payload["cache"] = int(cache_group)
         if time_group is not None:
             payload["time_ms"] = int(time_group)
-        emit_stream_event(run, "prompt_progress", payload, lane="llm_prompt_progress", phase="delta")
+        emit_stream_event(
+            run, "prompt_progress", payload, lane="llm_prompt_progress", phase="delta"
+        )
         run.meta.setdefault("prompt_progress_count", 0)
         run.meta["prompt_progress_count"] += 1
         if run.meta["prompt_progress_count"] == 1:
@@ -103,9 +105,13 @@ def emit_tool_events_from_line(
             }
         )
         return
-    if stripped in {"## RESULT", "### RESULT"} or stripped.startswith(("## RESULT ", "### RESULT ")):
+    if stripped in {"## RESULT", "### RESULT"} or stripped.startswith(
+        ("## RESULT ", "### RESULT ")
+    ):
         run.meta["in_result_block"] = True
-        emit_stream_event(run, "tool_progress", {"stage": "result_block"}, lane="tool", phase="delta")
+        emit_stream_event(
+            run, "tool_progress", {"stage": "result_block"}, lane="tool", phase="delta"
+        )
         return
     match = tool_status_line_re.match(stripped)
     if stripped != "" and not match:
@@ -262,7 +268,9 @@ def wait_for_process(run: AsyncRun, *, write_run_event_fn) -> None:
             run.error = f"step exited with code {code}"
         run.updated_at = time.time()
         if run.status == "failed" and run.error:
-            emit_stream_event(run, "error", {"message": run.error}, lane=_terminal_error_lane(run), phase="end")
+            emit_stream_event(
+                run, "error", {"message": run.error}, lane=_terminal_error_lane(run), phase="end"
+            )
         finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
 
 
@@ -316,23 +324,31 @@ def _emit_answer_text(run: AsyncRun, text: str) -> None:
 def _reconcile_typed_completion(run: AsyncRun, completion: GenerationCompletion) -> None:
     final_content = completion.content
     if not isinstance(final_content, str) or not final_content.strip():
-        raise RuntimeError("stream invariant violated: typed generation completion has no answer content")
+        raise RuntimeError(
+            "stream invariant violated: typed generation completion has no answer content"
+        )
     if completion.content_origin not in {"answer", "assistant_turn_overrun", "reasoning_fallback"}:
-        raise RuntimeError(f"stream invariant violated: unknown generation content origin {completion.content_origin!r}")
+        raise RuntimeError(
+            f"stream invariant violated: unknown generation content origin {completion.content_origin!r}"
+        )
     with run.lock:
         if run.terminal_event_emitted:
             return
         streamed_content = "".join(run.meta.get("answer_text_parts", []))
         if completion.content_origin == "reasoning_fallback":
             if completion.reasoning_content != final_content:
-                raise RuntimeError("stream invariant violated: reasoning fallback differs from typed reasoning content")
+                raise RuntimeError(
+                    "stream invariant violated: reasoning fallback differs from typed reasoning content"
+                )
             run.meta["pending_reasoning_completion"] = completion
             return
         if final_content == streamed_content:
             run.meta["answer_text_parts"] = []
             return
         if not final_content.startswith(streamed_content):
-            raise RuntimeError("stream invariant violated: typed final answer diverges from streamed answer content")
+            raise RuntimeError(
+                "stream invariant violated: typed final answer diverges from streamed answer content"
+            )
         _emit_answer_text(run, final_content[len(streamed_content) :])
         run.meta["answer_text_parts"] = []
 
@@ -359,17 +375,25 @@ def _reconcile_typed_projection_nodes(run: AsyncRun, nodes: list[dict]) -> None:
         projected_command = _typed_projected_command(nodes)
         if projected_command and reasoning_text.endswith(projected_command):
             reasoning_text = reasoning_text[: -len(projected_command)].rstrip()
-        visible_reasoning = bool(run.stream_thinking_enabled and run.meta.get("reasoning_text_parts"))
+        visible_reasoning = bool(
+            run.stream_thinking_enabled and run.meta.get("reasoning_text_parts")
+        )
         run.meta["reasoning_text_parts"] = []
-        run.meta["pending_completion_note"] = _recovery_note_text(visible_reasoning=visible_reasoning)
-        run.meta["suppress_next_assistant_projection"] = any(node.get("role") == "assistant" for node in nodes)
+        run.meta["pending_completion_note"] = _recovery_note_text(
+            visible_reasoning=visible_reasoning
+        )
+        run.meta["suppress_next_assistant_projection"] = any(
+            node.get("role") == "assistant" for node in nodes
+        )
         if visible_reasoning or not reasoning_text:
             run.meta["allow_reasoning_only_success"] = True
             return
         _emit_answer_text(run, reasoning_text)
 
 
-def _emit_projection_delta_event(run: AsyncRun, text: str, *, replaces_answer: bool = False) -> dict | None:
+def _emit_projection_delta_event(
+    run: AsyncRun, text: str, *, replaces_answer: bool = False
+) -> dict | None:
     if not isinstance(text, str) or not text:
         return None
     with run.lock:
@@ -413,7 +437,16 @@ class _RunStdoutProxy:
             if self._run.terminal_event_emitted:
                 return len(text)
             self._run.updated_at = time.time()
-            _debug_log({"kind": "output_append", "run_id": self._run.run_id, "source": "cold_write", "chunk_len": len(text), "output_len": len(self._run.output), "status": self._run.status})
+            _debug_log(
+                {
+                    "kind": "output_append",
+                    "run_id": self._run.run_id,
+                    "source": "cold_write",
+                    "chunk_len": len(text),
+                    "output_len": len(self._run.output),
+                    "status": self._run.status,
+                }
+            )
         return len(text)
 
     def flush(self) -> None:
@@ -478,7 +511,9 @@ def _run_in_process_worker(
                 {"kind": "run_in_process_exception", "run_id": run.run_id, "error": run.error},
                 workdir=run.workdir,
             )
-            emit_stream_event(run, "error", {"message": run.error}, lane=_terminal_error_lane(run), phase="end")
+            emit_stream_event(
+                run, "error", {"message": run.error}, lane=_terminal_error_lane(run), phase="end"
+            )
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
     finally:
         with process_state_lock:
@@ -534,18 +569,30 @@ class _AsyncRunStreamAdapter:
         with self._run.lock:
             if not self._run.terminal_event_emitted:
                 self._run.meta.setdefault("reasoning_text_parts", []).append(text)
-                emit_stream_event(self._run, "llm_reasoning", {"text": text}, lane="llm_reasoning", phase="delta")
+                emit_stream_event(
+                    self._run, "llm_reasoning", {"text": text}, lane="llm_reasoning", phase="delta"
+                )
 
     def on_llm_prompt_progress(self, progress: object) -> None:
         fields = ("processed", "total", "cache", "time_ms")
-        raw = progress if isinstance(progress, dict) else {k: getattr(progress, k, None) for k in fields}
+        raw = (
+            progress
+            if isinstance(progress, dict)
+            else {k: getattr(progress, k, None) for k in fields}
+        )
         ev_payload = {k: v for k in fields if isinstance((v := raw.get(k)), int)}
         if not ev_payload:
             return
         _raise_if_cancel_requested(self._run)
         with self._run.lock:
             if not self._run.terminal_event_emitted:
-                emit_stream_event(self._run, "prompt_progress", ev_payload, lane="llm_prompt_progress", phase="delta")
+                emit_stream_event(
+                    self._run,
+                    "prompt_progress",
+                    ev_payload,
+                    lane="llm_prompt_progress",
+                    phase="delta",
+                )
 
     def on_llm_completion(self, completion: GenerationCompletion) -> None:
         _raise_if_cancel_requested(self._run)
@@ -561,7 +608,13 @@ class _AsyncRunStreamAdapter:
     def on_marker_decorations(self, markers: list[dict]) -> None:
         _raise_if_cancel_requested(self._run)
         if markers:
-            emit_stream_event(self._run, "marker_decorations", {"markers": markers}, lane="projection", phase="delta")
+            emit_stream_event(
+                self._run,
+                "marker_decorations",
+                {"markers": markers},
+                lane="projection",
+                phase="delta",
+            )
 
     def on_projection_delta(self, text: str) -> None:
         if not isinstance(text, str) or not text:
@@ -597,10 +650,15 @@ class _AsyncRunStreamAdapter:
 
     def callbacks(self, options: AsyncStepStartOptions) -> StreamCallbacks:
         return StreamCallbacks(
-            self.on_projection_nodes, self.on_projection_delta, self.on_llm_answer_delta,
+            self.on_projection_nodes,
+            self.on_projection_delta,
+            self.on_llm_answer_delta,
             self.on_llm_reasoning_delta if options.thinking_enabled else None,
             self.on_llm_prompt_progress if options.prompt_progress_enabled else None,
-            self.on_llm_stream_open, self.on_llm_completion, self.on_marker_decorations, self.on_llm_request_sending,
+            self.on_llm_stream_open,
+            self.on_llm_completion,
+            self.on_marker_decorations,
+            self.on_llm_request_sending,
         )
 
 
@@ -622,15 +680,24 @@ def start_async_step(
         prompt_progress_stream_enabled_fn=prompt_progress_stream_enabled_fn,
     )
     run = create_and_register_run(
-        run_id=options.run_id, workdir=options.workdir, stream_thinking_enabled=options.thinking_enabled,
-        stream_prompt_progress_enabled=options.prompt_progress_enabled, run_mode=options.run_mode,
+        run_id=options.run_id,
+        workdir=options.workdir,
+        stream_thinking_enabled=options.thinking_enabled,
+        stream_prompt_progress_enabled=options.prompt_progress_enabled,
+        run_mode=options.run_mode,
     )
     step_options = StepRunOptions(
-        target=StepTargetOptions(session_path=options.requested_session_path, session_text=options.session_text),
+        target=StepTargetOptions(
+            session_path=options.requested_session_path, session_text=options.session_text
+        ),
         callbacks=_AsyncRunStreamAdapter(run).callbacks(options),
         stream=StreamOptions(
-            options.stream_enabled, options.thinking_enabled, options.prompt_progress_enabled,
-            "enabled", options.debug_prompt_progress_enabled, options.debug_prompt_progress_file,
+            options.stream_enabled,
+            options.thinking_enabled,
+            options.prompt_progress_enabled,
+            "enabled",
+            options.debug_prompt_progress_enabled,
+            options.debug_prompt_progress_file,
         ),
     )
 
@@ -638,12 +705,17 @@ def start_async_step(
         kwargs = {
             "run": run,
             "emit_tool_events_from_line_fn": lambda _run, line: emit_tool_events_from_line(
-                _run, line,
-                prompt_progress_line_re=re.compile(r"^prompt\s+(\d+)\s*/\s*(\d+)(?:\s*\([^)]+\))?(?:\s*\|\s*cache=(\d+))?(?:\s*\|\s*t=(\d+)ms)?$"),
+                _run,
+                line,
+                prompt_progress_line_re=re.compile(
+                    r"^prompt\s+(\d+)\s*/\s*(\d+)(?:\s*\([^)]+\))?(?:\s*\|\s*cache=(\d+))?(?:\s*\|\s*t=(\d+)ms)?$"
+                ),
                 tool_status_line_re=re.compile(r"^\[(OK|ERROR)\]\s+([a-zA-Z0-9_]+):"),
             ),
             "write_run_event_fn": write_run_event_fn,
-            "runtime_step_fn": lambda: _dispatch_runtime_step(options=options, run=run, step_options=step_options),
+            "runtime_step_fn": lambda: _dispatch_runtime_step(
+                options=options, run=run, step_options=step_options
+            ),
             "process_state_lock": threading.Lock(),
         }
         if options.run_mode == "cold_asyncio":
@@ -684,7 +756,8 @@ def _resolve_async_step_start_options(
         thinking_enabled=thinking_enabled,
         prompt_progress_enabled=prompt_progress_enabled,
         debug_prompt_progress_enabled=_env_flag_enabled("TOAS_DEBUG_PROMPT_PROGRESS"),
-        debug_prompt_progress_file=os.environ.get("TOAS_DEBUG_PROMPT_PROGRESS_FILE", "").strip() or None,
+        debug_prompt_progress_file=os.environ.get("TOAS_DEBUG_PROMPT_PROGRESS_FILE", "").strip()
+        or None,
         stream_enabled=stream_enabled,
         stream_source=stream_source,
         runtime_streaming_mode=runtime_streaming_mode,
@@ -696,7 +769,9 @@ def _resolve_async_step_start_options(
 
 
 def _requested_session_path(payload: dict) -> str | None:
-    requested = payload.get("session_path") or payload.get("session") or payload.get("host_session_path")
+    requested = (
+        payload.get("session_path") or payload.get("session") or payload.get("host_session_path")
+    )
     if isinstance(requested, str):
         return requested.strip() or None
     return None

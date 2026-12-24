@@ -38,14 +38,20 @@ class _ResubscribingStream:
         while True:
             frame = await self.queue.get()
             payload = frame.get("payload") or {}
-            if (payload.get("kind") != "push_complete" or payload.get("complete") is True
-                    or payload.get("reason") not in {"idle_timeout", "request_deadline"}):
+            if (
+                payload.get("kind") != "push_complete"
+                or payload.get("complete") is True
+                or payload.get("reason") not in {"idle_timeout", "request_deadline"}
+            ):
                 return frame
             observer = payload.get("observer") or {}
-            self.payload["since_seq"] = max(self.payload.get("since_seq", 0), observer.get("last_seq", 0))
+            self.payload["since_seq"] = max(
+                self.payload.get("since_seq", 0), observer.get("last_seq", 0)
+            )
             self.renewals += 1
             self.queue = await self.client.request_stream(
-                "stream_subscribe", self.payload,
+                "stream_subscribe",
+                self.payload,
                 request_id=f"{self.request_id}-renew-{self.renewals}",
             )
 
@@ -59,10 +65,20 @@ def test_subscription_renews_from_last_sequence_and_preserves_terminal_frames():
     async def scenario():
         calls = []
         batches = [
-            [{"payload": {"kind": "push_complete", "complete": False,
-                           "reason": "idle_timeout", "observer": {"last_seq": 42}}}],
-            [{"payload": {"kind": "push_event", "event": {"seq": 43}}},
-             {"payload": {"kind": "push_complete", "complete": True}}],
+            [
+                {
+                    "payload": {
+                        "kind": "push_complete",
+                        "complete": False,
+                        "reason": "idle_timeout",
+                        "observer": {"last_seq": 42},
+                    }
+                }
+            ],
+            [
+                {"payload": {"kind": "push_event", "event": {"seq": 43}}},
+                {"payload": {"kind": "push_complete", "complete": True}},
+            ],
         ]
 
         class Client:
@@ -80,7 +96,9 @@ def test_subscription_renews_from_last_sequence_and_preserves_terminal_frames():
             ("stream_subscribe", {"run_id": "r1"}, "observe"),
             ("stream_subscribe", {"run_id": "r1", "since_seq": 42}, "observe-renew-1"),
         ]
-        error = {"payload": {"kind": "push_complete", "complete": False, "reason": "upstream_error"}}
+        error = {
+            "payload": {"kind": "push_complete", "complete": False, "reason": "upstream_error"}
+        }
         stream.queue.put_nowait(error)
         assert await stream.get() == error
         assert stream.renewals == 1
@@ -192,7 +210,9 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
                     "object": "chat.completion.chunk",
                     "created": int(time.time()),
                     "model": "fake-model",
-                    "choices": [{"index": 0, "delta": action.get("delta") or {}, "finish_reason": None}],
+                    "choices": [
+                        {"index": 0, "delta": action.get("delta") or {}, "finish_reason": None}
+                    ],
                 }
                 if gemini:
                     delta = action.get("delta") or {}
@@ -250,14 +270,18 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
     _STREAM_GATE.clear()
     _FIRST_CHUNK_SENT.clear()
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".toas" / "session.md").write_text("## TOAS:USER\n\nstream a response\n", encoding="utf-8")
+    (tmp_path / ".toas" / "session.md").write_text(
+        "## TOAS:USER\n\nstream a response\n", encoding="utf-8"
+    )
     llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
     env = _host_env()
     env["TOAS_HOST_STDIO_JSON"] = "1"
     env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
     env["TOAS_RPC_MODE"] = "off"
     env["TOAS_LLM_PROVIDER"] = provider
-    env["TOAS_LLM_BASE_URL"] = llm_base_url.removesuffix("/v1") if provider == "gemini-rest" else llm_base_url
+    env["TOAS_LLM_BASE_URL"] = (
+        llm_base_url.removesuffix("/v1") if provider == "gemini-rest" else llm_base_url
+    )
     env["TOAS_LLM_MODEL"] = "fake-model"
     env["TOAS_LLM_API_KEY"] = "not-needed"
     proc = await asyncio.create_subprocess_exec(
@@ -282,7 +306,8 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
 
-        q = await _subscribe(client,
+        q = await _subscribe(
+            client,
             {"run_id": run_id, "timeout_s": 3.0},
             request_id="llm-subscribe",
         )
@@ -315,7 +340,9 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
         if provider == "gemini-rest":
             # The worker is still blocked in the provider, even though the host
             # has published the terminal cancellation.
-            early_watch = await client.request("watch", {"run_id": run_id}, request_id="early-watch")
+            early_watch = await client.request(
+                "watch", {"run_id": run_id}, request_id="early-watch"
+            )
             assert early_watch["payload"]["status"] == "cancelled"
         _STREAM_GATE.set()
 
@@ -339,7 +366,8 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
                     completion_payload = payload
                     saw_complete = True
                 else:
-                    q = await _subscribe(client,
+                    q = await _subscribe(
+                        client,
                         {"run_id": run_id, "timeout_s": 3.0},
                         request_id="llm-subscribe-catchup",
                     )
@@ -371,18 +399,27 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
             records, run_statuses = await asyncio.wait_for(wait_for_run_audit(), timeout=5)
             assert run_statuses == ["started", "cancelled"]
             assert any(
-                record.get("kind") == "llm_call" and "run cancelled by user" in record["payload"].get("error", "")
+                record.get("kind") == "llm_call"
+                and "run cancelled by user" in record["payload"].get("error", "")
                 for record in records
             )
             assert all(record.get("role") != "assistant" for record in records)
-            assert all(record.get("kind") not in {"tool_request", "tool_result"} for record in records)
-            settled_watch = await client.request("watch", {"run_id": run_id}, request_id="settled-watch")
+            assert all(
+                record.get("kind") not in {"tool_request", "tool_result"} for record in records
+            )
+            settled_watch = await client.request(
+                "watch", {"run_id": run_id}, request_id="settled-watch"
+            )
             assert settled_watch["payload"]["status"] == "cancelled"
             events = settled_watch["payload"]["events"]
-            assert [event["payload"]["status"] for event in events if event["type"] == "run_done"] == ["cancelled"]
+            assert [
+                event["payload"]["status"] for event in events if event["type"] == "run_done"
+            ] == ["cancelled"]
             assert all(event["type"] != "error" for event in events)
 
-            late = await _subscribe(client, {"run_id": run_id, "timeout_s": 3.0}, request_id="late-subscribe")
+            late = await _subscribe(
+                client, {"run_id": run_id, "timeout_s": 3.0}, request_id="late-subscribe"
+            )
             while True:
                 payload = (await asyncio.wait_for(late.get(), timeout=8.0))["payload"]
                 if payload["kind"] == "push_complete":
@@ -417,7 +454,9 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
     _STREAM_DELAY_S = 0.02
     _STREAM_SCRIPT = None
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".toas" / "session.md").write_text("## TOAS:USER\n\nstream a response\n", encoding="utf-8")
+    (tmp_path / ".toas" / "session.md").write_text(
+        "## TOAS:USER\n\nstream a response\n", encoding="utf-8"
+    )
     llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
     env = _host_env()
     env["TOAS_HOST_STDIO_JSON"] = "1"
@@ -449,12 +488,15 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
     )
     client = AsyncHostClient(proc, request_timeout_s=8.0)
     try:
-        step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="llm-step-time")
+        step = await client.request(
+            "step_async", {"workdir": str(tmp_path)}, request_id="llm-step-time"
+        )
         assert step.get("ok") is True
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
 
-        q = await _subscribe(client,
+        q = await _subscribe(
+            client,
             {"run_id": run_id, "timeout_s": 3.0},
             request_id="llm-subscribe-time",
         )
@@ -480,7 +522,9 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
         cancel_started = time.monotonic()
         cancel = await client.request("cancel", {"run_id": run_id}, request_id="llm-cancel-time")
         assert (cancel.get("payload") or {}).get("status") in {"cancelling", "cancelled"}
-        forced = await client.request("cancel", {"run_id": run_id}, request_id="llm-cancel-time-force")
+        forced = await client.request(
+            "cancel", {"run_id": run_id}, request_id="llm-cancel-time-force"
+        )
         assert (forced.get("payload") or {}).get("status") == "cancelled"
 
         terminal_statuses: list[str] = []
@@ -586,11 +630,14 @@ async def _run_terminal_shape_scenario(
     client = AsyncHostClient(proc, request_timeout_s=8.0)
     frames: list[dict] = []
     try:
-        step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="shape-step")
+        step = await client.request(
+            "step_async", {"workdir": str(tmp_path)}, request_id="shape-step"
+        )
         assert step.get("ok") is True
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
-        q = await _subscribe(client,
+        q = await _subscribe(
+            client,
             {"run_id": run_id, "timeout_s": 3.0},
             request_id="shape-subscribe",
         )
@@ -659,8 +706,8 @@ def test_host_stdio_streams_user_marker_before_model_answer(tmp_path: Path) -> N
     ]
 
     assert out["watch"]["status"] == "succeeded"
-    marker_event, = (event for event in events if event["type"] == "marker_decorations")
-    marker, = marker_event["payload"]["markers"]
+    (marker_event,) = (event for event in events if event["type"] == "marker_decorations")
+    (marker,) = marker_event["payload"]["markers"]
     assert marker["role"] == "user"
     assert marker["content"] == prompt
     assert marker["marker"].startswith("## TOAS:USER [alpha ")
@@ -702,7 +749,9 @@ def test_host_stdio_explicit_shell_projects_after_provisional_output(tmp_path: P
     assert out["watch"]["status"] == "succeeded"
 
 
-def test_host_stdio_timed_explicit_shell_keeps_provisional_and_final_projection(tmp_path: Path) -> None:
+def test_host_stdio_timed_explicit_shell_keeps_provisional_and_final_projection(
+    tmp_path: Path,
+) -> None:
     out = asyncio.run(
         _run_terminal_shape_scenario(
             tmp_path,
@@ -831,7 +880,10 @@ def test_host_stdio_llm_standin_reasoning_only_clean_eof_shape(tmp_path: Path) -
         for event in [(frame.get("payload") or {}).get("event") or {}]
         if event.get("lane") == "projection" and event.get("phase") == "delta"
     )
-    assert "[WARN] no answer arrived; using already-streamed reasoning as the substantive completion" in projection_text
+    assert (
+        "[WARN] no answer arrived; using already-streamed reasoning as the substantive completion"
+        in projection_text
+    )
     assert '"role": "assistant"' in out["events_text"]
     assert "thinking line 1" in out["events_text"]
     assert "thinking line 2" in out["events_text"]
@@ -896,10 +948,13 @@ async def _run_reasoning_cancel_scenario(tmp_path: Path) -> dict[str, object]:
     client = AsyncHostClient(proc, request_timeout_s=8.0)
     frames: list[dict] = []
     try:
-        step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="reasoning-cancel-step")
+        step = await client.request(
+            "step_async", {"workdir": str(tmp_path)}, request_id="reasoning-cancel-step"
+        )
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
-        q = await _subscribe(client,
+        q = await _subscribe(
+            client,
             {"run_id": run_id, "timeout_s": 3.0},
             request_id="reasoning-cancel-subscribe",
         )
@@ -968,7 +1023,7 @@ async def _run_user_lane_tool_pacing_scenario(tmp_path: Path) -> dict:
     delay_s = 0.01
     cmd = (
         "$ sh -lc 'i=1; "
-        f"while [ $i -le {n} ]; do printf \"tool-delta-%03d-padding-to-reach-400-bytes\\n\" \"$i\"; "
+        f'while [ $i -le {n} ]; do printf "tool-delta-%03d-padding-to-reach-400-bytes\\n" "$i"; '
         f"sleep {delay_s}; i=$((i+1)); done'"
     )
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
@@ -1002,11 +1057,14 @@ async def _run_user_lane_tool_pacing_scenario(tmp_path: Path) -> dict:
     tool_delta_ts: list[float] = []
     tool_bytes = 0
     try:
-        step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="tool-step")
+        step = await client.request(
+            "step_async", {"workdir": str(tmp_path)}, request_id="tool-step"
+        )
         assert step.get("ok") is True
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
-        q = await _subscribe(client,
+        q = await _subscribe(
+            client,
             {"run_id": run_id, "timeout_s": 5.0},
             request_id="tool-subscribe",
         )
@@ -1039,7 +1097,9 @@ async def _run_user_lane_tool_pacing_scenario(tmp_path: Path) -> dict:
     from toas.runtime.stream_pacing_summary import summarize_stream_pacing_file
 
     summary = summarize_stream_pacing_file(debug_path)
-    gaps_ms = [(tool_delta_ts[i] - tool_delta_ts[i - 1]) * 1000.0 for i in range(1, len(tool_delta_ts))]
+    gaps_ms = [
+        (tool_delta_ts[i] - tool_delta_ts[i - 1]) * 1000.0 for i in range(1, len(tool_delta_ts))
+    ]
     gaps_sorted = sorted(gaps_ms)
     p95 = gaps_sorted[int(0.95 * (len(gaps_sorted) - 1))] if gaps_sorted else None
     duration_s = max(1e-9, ended - started)

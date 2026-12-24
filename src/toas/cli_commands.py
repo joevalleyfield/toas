@@ -103,8 +103,12 @@ from .runtime.request_ops import (  # noqa: F401
 from .runtime.session_rotation import continue_session as continue_runtime_session
 
 
-def _settings_for_runtime(operator_config: OperatorConfig, *, session_overrides: dict | None = None) -> tuple[Settings, dict[str, str]]:
-    return _policy_settings_for_runtime(operator_config, session_overrides=session_overrides, runtime_secrets=_RUNTIME_SECRETS)
+def _settings_for_runtime(
+    operator_config: OperatorConfig, *, session_overrides: dict | None = None
+) -> tuple[Settings, dict[str, str]]:
+    return _policy_settings_for_runtime(
+        operator_config, session_overrides=session_overrides, runtime_secrets=_RUNTIME_SECRETS
+    )
 
 
 def _build_config_sources(
@@ -284,14 +288,18 @@ def run_session_path() -> None:
 
 def run_diff(head_a: str, head_b: str, *, full: bool = False) -> None:
     _ensure_file(resolve_events_path())
-    out = operator_diff_lines(events_path=resolve_events_path(), head_a=head_a, head_b=head_b, full=full)
+    out = operator_diff_lines(
+        events_path=resolve_events_path(), head_a=head_a, head_b=head_b, full=full
+    )
     for line in out.lines:
         print(line)
 
 
 def run_ancestry(message_id: str, *, depth: int | None = None, full: bool = False) -> None:
     _ensure_file(resolve_events_path())
-    out = operator_ancestry_lines(events_path=resolve_events_path(), message_id=message_id, depth=depth, full=full)
+    out = operator_ancestry_lines(
+        events_path=resolve_events_path(), message_id=message_id, depth=depth, full=full
+    )
     for line in out.lines:
         print(line)
 

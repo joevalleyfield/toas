@@ -13,8 +13,11 @@ def test_real_terminal_preserves_arguments_environment_and_exit(tmp_path):
     directory.mkdir()
     code = "import os,sys; print(sys.stdin.isatty(), os.getcwd(), os.environ['TOAS_PTY_TEST'], sys.argv[1], flush=True); sys.exit(7)"
     child = spawn(
-        sys.executable, ["-c", code, "spaces and café"],
-        cwd=str(directory), env={**os.environ, "TOAS_PTY_TEST": "environment-ok"}, timeout=5,
+        sys.executable,
+        ["-c", code, "spaces and café"],
+        cwd=str(directory),
+        env={**os.environ, "TOAS_PTY_TEST": "environment-ok"},
+        timeout=5,
     )
     try:
         child.expect(EOF)

@@ -50,7 +50,7 @@ INITIAL_STATE: dict[str, Any] = {
         "uncertainties": [],
     },
 }
-CUSTOMS = "Use conventional lowercase commit descriptions: `docs(scope): summary` for documentation, `feat(scope): summary` for a new capability, and `fix(scope): summary` for a repair. Each task change includes all relevant source/test files, its task file, and matching WORKBOARD entry in the same commit. The WORKBOARD is a Markdown bullet list with one `- task-slug` entry per line; preserve existing bullets. Do not add a WORKBOARD task entry before its task file is committed. jj quick reference: `jj status`, `jj diff --git`, `jj log -n 5`; the commit tool runs focused `jj split -m \"type(scope): summary\" path...`; a new empty `@` after commit is clean; inspect the previous commit with `jj diff --git -r @-` or `jj show --git @-`. Never run `jj abandon @` to clean up an empty working copy."
+CUSTOMS = 'Use conventional lowercase commit descriptions: `docs(scope): summary` for documentation, `feat(scope): summary` for a new capability, and `fix(scope): summary` for a repair. Each task change includes all relevant source/test files, its task file, and matching WORKBOARD entry in the same commit. The WORKBOARD is a Markdown bullet list with one `- task-slug` entry per line; preserve existing bullets. Do not add a WORKBOARD task entry before its task file is committed. jj quick reference: `jj status`, `jj diff --git`, `jj log -n 5`; the commit tool runs focused `jj split -m "type(scope): summary" path...`; a new empty `@` after commit is clean; inspect the previous commit with `jj diff --git -r @-` or `jj show --git @-`. Never run `jj abandon @` to clean up an empty working copy.'
 
 
 class Adapter(Protocol):
@@ -264,12 +264,17 @@ def _run(root: Path, args: list[str], *, timeout: float = 10) -> str:
 
 def create_fixture(root: Path) -> dict[str, Any]:
     root = _ensure_external_root(root)
-    if sys.platform == "win32" and len(str(root / ".jj/repo/op_store/operations" / ("0" * 128))) >= 260:
-        raise ValueError("jj fixture path exceeds the Windows path limit; choose a shorter --output directory")
+    if (
+        sys.platform == "win32"
+        and len(str(root / ".jj/repo/op_store/operations" / ("0" * 128))) >= 260
+    ):
+        raise ValueError(
+            "jj fixture path exceeds the Windows path limit; choose a shorter --output directory"
+        )
     root.mkdir(parents=True, exist_ok=True)
     (root / "AGENTS.md").write_text(
         "Use conventional commits. Keep each task's task file and matching WORKBOARD reference in its commit.\n\n"
-        "Quick jj reference: `jj status` checks the working copy; `jj diff --git` shows the patch; `jj log -n 5` shows recent history. The commit tool performs `jj split -m \"type(scope): summary\" path...`. After a commit, jj creates a new empty working copy at `@`; that is clean. Verify the previous commit with `jj diff --git -r @-` or `jj show --git @-`. Never run `jj abandon @` to clean up an empty working copy.\n",
+        'Quick jj reference: `jj status` checks the working copy; `jj diff --git` shows the patch; `jj log -n 5` shows recent history. The commit tool performs `jj split -m "type(scope): summary" path...`. After a commit, jj creates a new empty working copy at `@`; that is clean. Verify the previous commit with `jj diff --git -r @-` or `jj show --git @-`. Never run `jj abandon @` to clean up an empty working copy.\n',
         encoding="utf-8",
     )
     (root / "tasks/open").mkdir(parents=True, exist_ok=True)
@@ -352,7 +357,9 @@ def _bash_command(root: Path, content: str) -> list[str]:
         bash = shutil.which("bash")
         if bash:
             return [bash, "-c", content]
-    raise RuntimeError("Bash runtime unavailable; configure runtime.shell_runtime with a Bash argv prefix")
+    raise RuntimeError(
+        "Bash runtime unavailable; configure runtime.shell_runtime with a Bash argv prefix"
+    )
 
 
 def act(
@@ -421,7 +428,11 @@ def act(
         cwd = root.resolve() if cwd_value == "." else safe_path(root, cwd_value)
         if cwd.is_symlink() or not cwd.is_dir():
             raise ValueError("script cwd must be a fixture directory")
-        command = [sys.executable, "-c", content] if language == "python" else _bash_command(root, content)
+        command = (
+            [sys.executable, "-c", content]
+            if language == "python"
+            else _bash_command(root, content)
+        )
         completed = subprocess.run(
             command,
             cwd=cwd,
@@ -695,7 +706,9 @@ def run_episode(
                         review_records=script_reviews,
                     )
                     tool_error = None
-                    observations.append(f"Tool {call_index} ({tool_action['type']}) result:\n{result}")
+                    observations.append(
+                        f"Tool {call_index} ({tool_action['type']}) result:\n{result}"
+                    )
                 except Exception as exc:
                     result = ""
                     tool_error = f"{type(exc).__name__}: {exc}"
@@ -747,9 +760,7 @@ def run_episode(
                 if isinstance(c.get("response_model"), str) and c["response_model"]
             }
         ),
-        "adapter_config": getattr(
-            adapter, "manifest", {"configured_model": adapter.model}
-        ),
+        "adapter_config": getattr(adapter, "manifest", {"configured_model": adapter.model}),
         "budget_reason": budget_reason if outcome == "budget_exhausted" else None,
         "initial_input_hash": locals().get("initial_input_hash"),
     }

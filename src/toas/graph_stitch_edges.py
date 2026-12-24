@@ -32,12 +32,21 @@ class SelectedScopeLcpStitch:
     reason: str | None = None
 
 
-def selected_scope_lcp_stitch(selected_histories: list[tuple[str, list[dict]]]) -> SelectedScopeLcpStitch:
+def selected_scope_lcp_stitch(
+    selected_histories: list[tuple[str, list[dict]]],
+) -> SelectedScopeLcpStitch:
     if len(selected_histories) < 2:
         return SelectedScopeLcpStitch(required=False, nodes=(), reason="single_source_scope")
 
     message_sequences = [
-        (log_id, [event for event in events if _is_message_event(event) and message_channel(event) is None])
+        (
+            log_id,
+            [
+                event
+                for event in events
+                if _is_message_event(event) and message_channel(event) is None
+            ],
+        )
         for log_id, events in selected_histories
     ]
     if any(not messages for _, messages in message_sequences):
@@ -61,9 +70,12 @@ def selected_scope_lcp_stitch(selected_histories: list[tuple[str, list[dict]]]) 
             event
             for log_id, events in selected_histories
             for event in events
-            if not _is_message_event(event) and (log_id, _record_related_message_id(event) or "") in pseudonyms
+            if not _is_message_event(event)
+            and (log_id, _record_related_message_id(event) or "") in pseudonyms
         )
-        nodes.append(StitchedScopeNode(canonical=canonical, pseudonyms=pseudonyms, enrichment=enrichment))
+        nodes.append(
+            StitchedScopeNode(canonical=canonical, pseudonyms=pseudonyms, enrichment=enrichment)
+        )
         index += 1
 
 
@@ -82,7 +94,9 @@ def cold_enrichment_records_for_hot_message(
     ]
 
 
-def prove_root_prefix_stitch(cold_lineage: list[dict], hot_lineage: list[dict]) -> RootPrefixStitchProof:
+def prove_root_prefix_stitch(
+    cold_lineage: list[dict], hot_lineage: list[dict]
+) -> RootPrefixStitchProof:
     if not cold_lineage:
         return RootPrefixStitchProof(matched_count=0, pairs=(), reason="empty_cold_lineage")
     if len(cold_lineage) > len(hot_lineage):
@@ -93,11 +107,17 @@ def prove_root_prefix_stitch(cold_lineage: list[dict], hot_lineage: list[dict]) 
         cold_id = _message_id(cold)
         hot_id = _message_id(hot)
         if cold.get("role") != hot.get("role"):
-            return RootPrefixStitchProof(matched_count=index, pairs=tuple(pairs), reason="role_mismatch")
+            return RootPrefixStitchProof(
+                matched_count=index, pairs=tuple(pairs), reason="role_mismatch"
+            )
         if cold.get("content") != hot.get("content"):
-            return RootPrefixStitchProof(matched_count=index, pairs=tuple(pairs), reason="content_mismatch")
+            return RootPrefixStitchProof(
+                matched_count=index, pairs=tuple(pairs), reason="content_mismatch"
+            )
         if not _parents_match(cold, hot, pairs):
-            return RootPrefixStitchProof(matched_count=index, pairs=tuple(pairs), reason="topology_mismatch")
+            return RootPrefixStitchProof(
+                matched_count=index, pairs=tuple(pairs), reason="topology_mismatch"
+            )
         pairs.append((cold_id, hot_id))
 
     return RootPrefixStitchProof(matched_count=len(pairs), pairs=tuple(pairs))
@@ -146,7 +166,9 @@ def _selected_messages_equivalent(
         return all(_is_root_parent(message.get("parent")) for _, message in candidates)
 
     previous_pseudonyms = set(previous_nodes[-1].pseudonyms)
-    return all((log_id, _parent_id(message)) in previous_pseudonyms for log_id, message in candidates)
+    return all(
+        (log_id, _parent_id(message)) in previous_pseudonyms for log_id, message in candidates
+    )
 
 
 def _parent_id(message: dict) -> str:

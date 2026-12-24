@@ -100,9 +100,23 @@ def test_validate_response_rejects_invalid_response_shapes():
     with pytest.raises(RpcProtocolError, match="response error must be a json object"):
         validate_response({"protocol_version": 1, "request_id": "r1", "ok": False, "error": "x"})
     with pytest.raises(RpcProtocolError, match="response error.code must be a non-empty string"):
-        validate_response({"protocol_version": 1, "request_id": "r1", "ok": False, "error": {"code": "", "message": "m"}})
+        validate_response(
+            {
+                "protocol_version": 1,
+                "request_id": "r1",
+                "ok": False,
+                "error": {"code": "", "message": "m"},
+            }
+        )
     with pytest.raises(RpcProtocolError, match="response error.message must be a non-empty string"):
-        validate_response({"protocol_version": 1, "request_id": "r1", "ok": False, "error": {"code": "c", "message": ""}})
+        validate_response(
+            {
+                "protocol_version": 1,
+                "request_id": "r1",
+                "ok": False,
+                "error": {"code": "c", "message": ""},
+            }
+        )
 
 
 def test_protocol_version_is_stable_int():

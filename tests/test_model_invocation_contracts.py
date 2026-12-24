@@ -53,7 +53,12 @@ def test_model_invocation_port_is_an_explicit_provider_boundary():
         write_audit=lambda *_args, **_kwargs: None,
     )
 
-    assert port.generate([], settings=Settings("", "", "m", False, "chat_messages", True), extra_body={})["content"] == "answer"
+    assert (
+        port.generate(
+            [], settings=Settings("", "", "m", False, "chat_messages", True), extra_body={}
+        )["content"]
+        == "answer"
+    )
 
 
 def test_selected_endpoint_provider_overrides_global_provider(tmp_path):
@@ -82,7 +87,12 @@ def test_selected_endpoint_provider_overrides_global_provider(tmp_path):
         working=[{"role": "user", "content": "/endpoint gemini"}],
         operator_config=config,
         base_settings=base_settings,
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=type("Policy", (), {"extra_body": {}})(),
         events_path=events_path,
         project_messages=lambda _working: [{"role": "user", "content": "projected"}],
@@ -93,20 +103,34 @@ def test_selected_endpoint_provider_overrides_global_provider(tmp_path):
 
 def test_active_target_overrides_legacy_fragments_and_generation(tmp_path):
     events_path = tmp_path / "events.jsonl"
-    events_path.write_text('{"kind":"target_selection","payload":{"action":"set","target_id":"local"}}\n', encoding="utf-8")
+    events_path.write_text(
+        '{"kind":"target_selection","payload":{"action":"set","target_id":"local"}}\n',
+        encoding="utf-8",
+    )
     config = OperatorConfig(
-        llm=LLMPolicy(targets=(
-            __import__("toas.config", fromlist=["TargetCatalogEntry"]).TargetCatalogEntry(
-                id="local", model="target-model"
-            ),
-        )),
+        llm=LLMPolicy(
+            targets=(
+                __import__("toas.config", fromlist=["TargetCatalogEntry"]).TargetCatalogEntry(
+                    id="local", model="target-model"
+                ),
+            )
+        ),
     )
     invocation = resolve_model_invocation(
         working=[{"role": "user", "content": "/endpoint legacy\n/model old"}],
         operator_config=config,
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         events_path=events_path,
         project_messages=lambda _working: [{"role": "user", "content": "projected"}],
     )
@@ -131,8 +155,17 @@ def test_direct_target_selection_is_branch_visible_and_sibling_isolated(tmp_path
     kwargs = {
         "operator_config": config,
         "base_settings": Settings(llm_base_url="http://default", llm_model="base"),
-        "settings_sources": {"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        "policy": type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        "settings_sources": {
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        "policy": type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         "events_path": events_path,
         "project_messages": lambda _working: [{"role": "user", "content": "projected"}],
     }
@@ -142,7 +175,11 @@ def test_direct_target_selection_is_branch_visible_and_sibling_isolated(tmp_path
             {"id": "p0", "role": "user", "content": "P0"},
             {"id": "ignored", "role": "control", "content": None},
             {"id": "malformed", "role": "control", "content": "/model select 'unterminated"},
-            {"id": "on-branch-control", "role": "control", "content": "Model selection: target=target-a"},
+            {
+                "id": "on-branch-control",
+                "role": "control",
+                "content": "Model selection: target=target-a",
+            },
             {"id": "a2", "role": "assistant", "content": "restep"},
         ],
         llm_stream_mode="enabled",
@@ -164,15 +201,27 @@ def test_direct_target_selection_is_branch_visible_and_sibling_isolated(tmp_path
 
 def test_unavailable_active_target_fails_closed(tmp_path):
     events_path = tmp_path / "events.jsonl"
-    events_path.write_text('{"kind":"target_selection","payload":{"action":"set","target_id":"missing"}}\n', encoding="utf-8")
+    events_path.write_text(
+        '{"kind":"target_selection","payload":{"action":"set","target_id":"missing"}}\n',
+        encoding="utf-8",
+    )
 
     with pytest.raises(ValueError, match="active model target unavailable: missing"):
         resolve_model_invocation(
             working=[{"role": "user", "content": "/model old"}],
             operator_config=OperatorConfig(),
             base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-            settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-            policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+            settings_sources={
+                "model": "default",
+                "endpoint": "default",
+                "api_key": "default",
+                "transport": "default",
+            },
+            policy=type(
+                "Policy",
+                (),
+                {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+            )(),
             events_path=events_path,
             project_messages=lambda _working: [{"role": "user", "content": "projected"}],
         )
@@ -192,12 +241,8 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
     events_path.write_text("", encoding="utf-8")
     config = OperatorConfig(
         llm=LLMPolicy(
-            endpoints=(
-                EndpointCatalogEntry(id="ep1", base_url="http://ep1", models=("model-1",)),
-            ),
-            targets=(
-                TargetCatalogEntry(id="ep1-model-1", endpoint="ep1", model="model-1"),
-            ),
+            endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://ep1", models=("model-1",)),),
+            targets=(TargetCatalogEntry(id="ep1-model-1", endpoint="ep1", model="model-1"),),
         ),
     )
     # 1. request_messages provided directly
@@ -206,8 +251,17 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
         request_messages=[{"role": "user", "content": "direct-request"}],
         operator_config=config,
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         events_path=events_path,
         project_messages=lambda _w: [],
     )
@@ -217,14 +271,26 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
     inv2 = resolve_model_invocation(
         working=[
             {"role": "user", "content": "/model select ep1 model-1"},
-            {"role": "user", "content": "### RESULT\n\nselected model: model-1\nendpoint: ep1\nselection takes effect on the next step"},
+            {
+                "role": "user",
+                "content": "### RESULT\n\nselected model: model-1\nendpoint: ep1\nselection takes effect on the next step",
+            },
             {"role": "user", "content": "/model select ep1 unknown-model"},
             {"role": "user", "content": "/model select removed-endpoint model-1"},
         ],
         operator_config=config,
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         events_path=events_path,
         project_messages=lambda _w: [{"role": "user", "content": "projected"}],
     )
@@ -243,8 +309,17 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
             ),
         ),
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         events_path=events_path,
         project_messages=lambda _w: [{"role": "user", "content": "projected"}],
     )
@@ -286,7 +361,10 @@ def test_build_native_tool_advertisement_exposes_argument_enums(provider):
         }
 
     assert schemas["find"]["kind"] == {"type": "string", "enum": ["file", "dir", "any"]}
-    assert schemas["replace_block"]["match_mode"] == {"type": "string", "enum": ["strict", "default", "lax"]}
+    assert schemas["replace_block"]["match_mode"] == {
+        "type": "string",
+        "enum": ["strict", "default", "lax"],
+    }
     assert schemas["claim"]["action"] == {"type": "string", "enum": ["set", "retire"]}
     expected_spill_enum = ["head", "tail", "head_tail", "error_focus", "head_shuf_tail"]
     assert schemas["find"]["spill_mode"] == {"type": "string", "enum": expected_spill_enum}
@@ -295,34 +373,56 @@ def test_build_native_tool_advertisement_exposes_argument_enums(provider):
     assert "spill_mode" not in schemas["write_file"]
 
 
-
-@pytest.mark.parametrize("role,content", [
-    ("assistant", "Model selection: target=target-a"),
-    ("user", "```text\nModel selection: target=target-a\n```"),
-    ("user", "> Model selection: target=target-a"),
-    ("user", "Model selection: target=target-b target=target-a"),
-    ("user", "Model selection: target='unterminated"),
-    ("user", "Model selection: target=target-a model=x"),
-    ("user", "selected model target: target-a"),
-    ("user", "### RESULT\n\nselected model target: target-a"),
-    ("user", "### RESULT\n\nselected model: brand\nendpoint: ep\nselection takes effect on the next step"),
-])
+@pytest.mark.parametrize(
+    "role,content",
+    [
+        ("assistant", "Model selection: target=target-a"),
+        ("user", "```text\nModel selection: target=target-a\n```"),
+        ("user", "> Model selection: target=target-a"),
+        ("user", "Model selection: target=target-b target=target-a"),
+        ("user", "Model selection: target='unterminated"),
+        ("user", "Model selection: target=target-a model=x"),
+        ("user", "selected model target: target-a"),
+        ("user", "### RESULT\n\nselected model target: target-a"),
+        (
+            "user",
+            "### RESULT\n\nselected model: brand\nendpoint: ep\nselection takes effect on the next step",
+        ),
+    ],
+)
 def test_incidental_model_selection_text_is_inert(tmp_path, role, content):
     events_path = tmp_path / "events.jsonl"
     events_path.write_text("", encoding="utf-8")
     result = resolve_model_invocation(
-        working=[{"role": "user", "content": "/model select target-b"}, {"role": role, "content": content}, {"role": "user", "content": "hello"}],
-        operator_config=OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="target-a", model="model-a"),))),
+        working=[
+            {"role": "user", "content": "/model select target-b"},
+            {"role": role, "content": content},
+            {"role": "user", "content": "hello"},
+        ],
+        operator_config=OperatorConfig(
+            llm=LLMPolicy(targets=(TargetCatalogEntry(id="target-a", model="model-a"),))
+        ),
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         events_path=events_path,
         project_messages=lambda _working: [{"role": "user", "content": "projected"}],
     )
     assert result.selected_settings.llm_model == "base"
 
 
-@pytest.mark.parametrize("resolution", ["created", "existing", "ambiguous", "missing", "full-id", "captured-source"])
+@pytest.mark.parametrize(
+    "resolution", ["created", "existing", "ambiguous", "missing", "full-id", "captured-source"]
+)
 def test_legacy_discovered_selection_uses_original_route(tmp_path, resolution):
     import json
 
@@ -330,34 +430,104 @@ def test_legacy_discovered_selection_uses_original_route(tmp_path, resolution):
     args = ["ep", "org/old/brand" if resolution == "full-id" else "brand"]
     events = []
     if resolution in {"created", "existing", "ambiguous", "captured-source"}:
-        events.extend([
-            {"kind": "command_request", "related_to": "n1", "payload": {"id": "c1", "command": "model", "args": ["select", *args]}},
-            {"kind": "command_result", "related_to": "c1", "payload": {"ok": True, "content": receipt}},
-        ])
+        events.extend(
+            [
+                {
+                    "kind": "command_request",
+                    "related_to": "n1",
+                    "payload": {"id": "c1", "command": "model", "args": ["select", *args]},
+                },
+                {
+                    "kind": "command_result",
+                    "related_to": "c1",
+                    "payload": {"ok": True, "content": receipt},
+                },
+            ]
+        )
         if resolution == "existing":
-            events.append({"kind": "policy_override", "related_to": "n1", "payload": {"key": "llm.target", "scope": "session", "action": "set", "value": "old"}})
+            events.append(
+                {
+                    "kind": "policy_override",
+                    "related_to": "n1",
+                    "payload": {
+                        "key": "llm.target",
+                        "scope": "session",
+                        "action": "set",
+                        "value": "old",
+                    },
+                }
+            )
         else:
-            events.append({"kind": "config_override", "related_to": "n1", "payload": {"llm": {"target": "old", "targets": {"old": {"endpoint": "ep", "model": "org/old/brand"}}}}})
+            events.append(
+                {
+                    "kind": "config_override",
+                    "related_to": "n1",
+                    "payload": {
+                        "llm": {
+                            "target": "old",
+                            "targets": {"old": {"endpoint": "ep", "model": "org/old/brand"}},
+                        }
+                    },
+                }
+            )
     if resolution in {"ambiguous", "captured-source"}:
-        events.extend([
-            {"kind": "command_request", "related_to": "n2", "payload": {"id": "c2", "command": "model", "args": ["select", *args]}},
-            {"kind": "command_result", "related_to": "c2", "payload": {"ok": True, "content": receipt}},
-            {"kind": "config_override", "related_to": "n2", "payload": {"llm": {"target": "new", "targets": {"new": {"endpoint": "ep", "model": "org/new/brand"}}}}},
-        ])
+        events.extend(
+            [
+                {
+                    "kind": "command_request",
+                    "related_to": "n2",
+                    "payload": {"id": "c2", "command": "model", "args": ["select", *args]},
+                },
+                {
+                    "kind": "command_result",
+                    "related_to": "c2",
+                    "payload": {"ok": True, "content": receipt},
+                },
+                {
+                    "kind": "config_override",
+                    "related_to": "n2",
+                    "payload": {
+                        "llm": {
+                            "target": "new",
+                            "targets": {"new": {"endpoint": "ep", "model": "org/new/brand"}},
+                        }
+                    },
+                },
+            ]
+        )
     events_path = tmp_path / "events.jsonl"
     events_path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
     command = {"role": "user", "content": "/model select " + " ".join(args)}
     if resolution == "captured-source":
         command["id"] = "n1"
     kwargs = {
-        "working": [command, {"role": "user", "content": "### RESULT\n\n" + receipt}, {"role": "user", "content": "hello"}],
-        "operator_config": OperatorConfig(llm=LLMPolicy(
-            endpoints=(EndpointCatalogEntry(id="ep", base_url="http://ep", models=("org/new/brand",)),),
-            targets=(TargetCatalogEntry(id="old", endpoint="ep", model="org/old/brand"),) if resolution == "existing" else (),
-        )),
+        "working": [
+            command,
+            {"role": "user", "content": "### RESULT\n\n" + receipt},
+            {"role": "user", "content": "hello"},
+        ],
+        "operator_config": OperatorConfig(
+            llm=LLMPolicy(
+                endpoints=(
+                    EndpointCatalogEntry(id="ep", base_url="http://ep", models=("org/new/brand",)),
+                ),
+                targets=(TargetCatalogEntry(id="old", endpoint="ep", model="org/old/brand"),)
+                if resolution == "existing"
+                else (),
+            )
+        ),
         "base_settings": Settings(llm_base_url="http://default", llm_model="base"),
-        "settings_sources": {"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        "policy": type("Policy", (), {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0})(),
+        "settings_sources": {
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        "policy": type(
+            "Policy",
+            (),
+            {"extra_body": {}, "max_tokens": None, "max_retries": 0, "retry_delay_s": 1.0},
+        )(),
         "events_path": events_path,
         "project_messages": lambda _working: [{"role": "user", "content": "projected"}],
     }

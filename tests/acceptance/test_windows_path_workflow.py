@@ -51,7 +51,8 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
     home = tmp_path / "isolated-home"
     home.mkdir()
     repo_env = {
-        key: value for key, value in os.environ.items()
+        key: value
+        for key, value in os.environ.items()
         if not key.startswith("TOAS_") and key not in {"PYTHONPATH", "MSYSTEM"}
     }
     repo_env.update(HOME=str(home), USERPROFILE=str(home), TOAS_RPC_MODE="off", PYTHONUTF8="1")
@@ -60,7 +61,9 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
     argv = [str(entrypoint)]
     if git_bash:
         assert bash is not None
-        repo_env.update(MSYSTEM="MINGW64", CHERE_INVOKING="1", TOAS_ACCEPTANCE_CLI=entrypoint.as_posix())
+        repo_env.update(
+            MSYSTEM="MINGW64", CHERE_INVOKING="1", TOAS_ACCEPTANCE_CLI=entrypoint.as_posix()
+        )
         launch = (
             'case "$(uname -s)" in MINGW*|MSYS*) ;; *) exit 2 ;; esac; '
             'case "$MSYSTEM" in MINGW*|UCRT*|CLANG*|MSYS) ;; *) exit 2 ;; esac; '
@@ -74,8 +77,14 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
         authored = surface.read_bytes()
         prefix = journal.read_bytes() if journal.exists() else b""
         completed = subprocess.run(
-            [*argv, *args], cwd=workdir, env=repo_env, capture_output=True,
-            text=True, encoding="utf-8", timeout=20, check=False,
+            [*argv, *args],
+            cwd=workdir,
+            env=repo_env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+            check=False,
         )
         assert completed.returncode == 0, completed.stdout + completed.stderr
         assert "[ERROR]" not in completed.stdout, completed.stdout
@@ -106,8 +115,10 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
     quoted_arg = str(spaced_tool) if WINDOWS else f"glob:{spaced_tool}"
     predecessor = state / "session.md"
     commands = [
-        f"/shell add {plain_arg}", f'/shell add "{quoted_arg}"',
-        f"/workspace add {native}", f'/workspace add "{quoted}"',
+        f"/shell add {plain_arg}",
+        f'/shell add "{quoted_arg}"',
+        f"/workspace add {native}",
+        f'/workspace add "{quoted}"',
         f"/workspace add {slash.as_posix()}",
     ]
     msys = tmp_path / "msys root"
@@ -125,7 +136,9 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
             assert "Shell policy: add " in receipt, receipt
             authored += "\n" + receipt
 
-    predecessor.write_text(f"{authored}\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{HANDOFF}", encoding="utf-8")
+    predecessor.write_text(
+        f"{authored}\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{HANDOFF}", encoding="utf-8"
+    )
     step(predecessor)
     before = predecessor.read_bytes()
     continued = json.loads(cli("session", "continue", "--name", "path-replay", surface=predecessor))
@@ -152,7 +165,8 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
     events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
     assert not any(event.get("kind") == "llm_call" for event in events)
     additions = [
-        event["payload"]["value"] for event in events
+        event["payload"]["value"]
+        for event in events
         if event.get("kind") == "policy_override" and event["payload"]["action"] == "add"
     ]
     assert additions == [[plain_arg], [quoted_arg], sorted([plain_arg, quoted_arg])]

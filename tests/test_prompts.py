@@ -199,14 +199,17 @@ def test_pragmatic_fence_read_teaches_shell_without_staging_its_examples():
     assert "Schema format:" not in content
     assert "```yaml" not in content
     assert "operation: skill" not in content
-    assert select_user_intent_candidates(
-        content=content,
-        plan=None,
-        operator_command=None,
-        shell_command=None,
-        shell_argv=None,
-        yaml_position="tail",
-    ) == []
+    assert (
+        select_user_intent_candidates(
+            content=content,
+            plan=None,
+            operator_command=None,
+            shell_command=None,
+            shell_argv=None,
+            yaml_position="tail",
+        )
+        == []
+    )
 
 
 def test_pragmatic_default_template_includes_procedure_bootstrap_example():
@@ -253,7 +256,9 @@ def test_pragmatic_default_v2_allows_explicit_legacy_constraint_override():
         constraints=["no-chatty"],
     )
 
-    assert out.endswith("Avoid chatty preambles, apologies, or conversational wrappers. When structure is requested, return only the structure.\n\n---")
+    assert out.endswith(
+        "Avoid chatty preambles, apologies, or conversational wrappers. When structure is requested, return only the structure.\n\n---"
+    )
 
 
 def test_pragmatic_default_v2_honors_effective_hidden_tools():
@@ -318,7 +323,12 @@ def test_template_v2_validation_fails_loudly_and_covers_optional_defaults():
     }
 
     rendered = _render_template_asset(
-        {"template": {**base, "blocks": [{"id": "tools", "renderer": "capability/tool-definitions_v1"}]}}
+        {
+            "template": {
+                **base,
+                "blocks": [{"id": "tools", "renderer": "capability/tool-definitions_v1"}],
+            }
+        }
     )
     assert rendered is not None and "## TOAS TOOL DEFINITIONS" in rendered
 
@@ -330,24 +340,66 @@ def test_template_v2_validation_fails_loudly_and_covers_optional_defaults():
         ({**base, "blocks": ["bad"]}, "invalid template v2 block"),
         ({**base, "blocks": [{"id": ""}]}, "invalid template v2 block id"),
         (
-            {**base, "blocks": [{"id": "same", "asset": "section/role-and-working-stance_v1"}, {"id": "same", "asset": "section/role-and-working-stance_v1"}]},
+            {
+                **base,
+                "blocks": [
+                    {"id": "same", "asset": "section/role-and-working-stance_v1"},
+                    {"id": "same", "asset": "section/role-and-working-stance_v1"},
+                ],
+            },
             "invalid template v2 block id",
         ),
         ({**base, "blocks": [{"id": "none"}]}, "invalid template v2 block source"),
         (
-            {**base, "blocks": [{"id": "both", "asset": "section/role-and-working-stance_v1", "renderer": "capability/tool-definitions_v1"}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "both",
+                        "asset": "section/role-and-working-stance_v1",
+                        "renderer": "capability/tool-definitions_v1",
+                    }
+                ],
+            },
             "invalid template v2 block source",
         ),
         (
-            {**base, "blocks": [{"id": "bad-condition", "asset": "section/role-and-working-stance_v1", "when": {}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "bad-condition",
+                        "asset": "section/role-and-working-stance_v1",
+                        "when": {},
+                    }
+                ],
+            },
             "invalid template v2 condition",
         ),
         (
-            {**base, "blocks": [{"id": "bad-condition", "asset": "section/role-and-working-stance_v1", "when": {"ingress": 3}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "bad-condition",
+                        "asset": "section/role-and-working-stance_v1",
+                        "when": {"ingress": 3},
+                    }
+                ],
+            },
             "invalid template v2 condition",
         ),
         (
-            {**base, "blocks": [{"id": "bad-condition", "asset": "section/role-and-working-stance_v1", "when": {"mystery": "x"}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "bad-condition",
+                        "asset": "section/role-and-working-stance_v1",
+                        "when": {"mystery": "x"},
+                    }
+                ],
+            },
             "invalid template v2 condition: mystery",
         ),
         (
@@ -355,27 +407,77 @@ def test_template_v2_validation_fails_loudly_and_covers_optional_defaults():
             "invalid template v2 renderer",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": []}]},
+            {
+                **base,
+                "blocks": [
+                    {"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": []}
+                ],
+            },
             "invalid template v2 renderer options",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"extra": True}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "renderer",
+                        "renderer": "capability/tool-definitions_v1",
+                        "options": {"extra": True},
+                    }
+                ],
+            },
             "invalid template v2 renderer options",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"profile": 3}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "renderer",
+                        "renderer": "capability/tool-definitions_v1",
+                        "options": {"profile": 3},
+                    }
+                ],
+            },
             "invalid template v2 renderer profile",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"exclude_tools": [3]}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "renderer",
+                        "renderer": "capability/tool-definitions_v1",
+                        "options": {"exclude_tools": [3]},
+                    }
+                ],
+            },
             "invalid template v2 renderer exclude_tools",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"inert_schema": 3}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "renderer",
+                        "renderer": "capability/tool-definitions_v1",
+                        "options": {"inert_schema": 3},
+                    }
+                ],
+            },
             "invalid template v2 renderer inert_schema",
         ),
         (
-            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"hidden_tools": 3}}]},
+            {
+                **base,
+                "blocks": [
+                    {
+                        "id": "renderer",
+                        "renderer": "capability/tool-definitions_v1",
+                        "options": {"hidden_tools": 3},
+                    }
+                ],
+            },
             "invalid template v2 renderer hidden_tools",
         ),
     ]
@@ -420,7 +522,9 @@ def test_list_prompt_assets_without_prefix_includes_dynamic_prompts():
 
 
 def test_prompt_messages_support_protocol_assets():
-    messages = prompt_messages("protocol", [{"role": "user", "content": "hello"}], version="terse_v1")
+    messages = prompt_messages(
+        "protocol", [{"role": "user", "content": "hello"}], version="terse_v1"
+    )
 
     assert messages[0]["role"] == "system"
     assert "TOAS" in messages[0]["content"]
@@ -453,7 +557,9 @@ def test_validate_mode_and_constraint_ref_aliases():
     assert _validate_mode("DIRECT") == "direct"
     with pytest.raises(RuntimeError, match="invalid prompt mode"):
         _validate_mode("weird")
-    assert _resolve_constraint_ref("tools-guidance-core") == "shared/constraints/tools-guidance-core"
+    assert (
+        _resolve_constraint_ref("tools-guidance-core") == "shared/constraints/tools-guidance-core"
+    )
 
 
 def test_load_prompt_rejects_missing_asset():
@@ -520,7 +626,9 @@ def test_capability_prompt_loader_strips_yaml_frontmatter(monkeypatch):
     monkeypatch.setattr(
         mod,
         "load_packaged_asset",
-        lambda kind, ref, *, suffix: type("Asset", (), {"content": "---\nname: test\n---\nbody line\n"})(),
+        lambda kind, ref, *, suffix: type(
+            "Asset", (), {"content": "---\nname: test\n---\nbody line\n"}
+        )(),
     )
     assert mod._load_template("overview_v1") == "body line"
 
@@ -531,7 +639,9 @@ def test_capability_prompt_loader_keeps_body_when_frontmatter_is_unclosed(monkey
     monkeypatch.setattr(
         mod,
         "load_packaged_asset",
-        lambda kind, ref, *, suffix: type("Asset", (), {"content": "---\nname: test\nbody line\n"})(),
+        lambda kind, ref, *, suffix: type(
+            "Asset", (), {"content": "---\nname: test\nbody line\n"}
+        )(),
     )
     assert mod._load_template("overview_v1") == "---\nname: test\nbody line"
 
@@ -552,7 +662,10 @@ def test_capability_overview_full_profile_includes_echo_block_summary_and_shape_
 
 def test_capability_overview_full_profile_includes_code_survey_summary_and_shape_hint():
     out = render_capability_overview(profile="full")
-    assert "`code_survey`: report largest Python files/functions/classes for decomposition planning" in out
+    assert (
+        "`code_survey`: report largest Python files/functions/classes for decomposition planning"
+        in out
+    )
     assert "code_survey` example:" in out
     assert "top_n: 15" in out
 
@@ -571,7 +684,10 @@ def test_load_prompt_ref_dynamic_capability_honors_profile_and_hidden_tools():
 
 def test_capability_overview_includes_alias_and_multi_op_guidance():
     out = render_capability_overview()
-    assert "aliases accepted: `operation`/`tool_name`, `arguments`/`args`/`params`, `intent`/`intention`" in out
+    assert (
+        "aliases accepted: `operation`/`tool_name`, `arguments`/`args`/`params`, `intent`/`intention`"
+        in out
+    )
     assert "use an operation list only for tightly coupled work" in out
     assert "- operation: replace_block" in out
     assert "path: src/a.py" in out
@@ -632,7 +748,9 @@ def test_prompt_composer_can_inject_tools_guidance_repo_work_constraint():
 
 
 def test_prompt_composer_can_inject_tools_guidance_first_edit_pass_constraint():
-    out = load_prompt_ref("role/pragmatic-engineer_v1", constraints=["tools-guidance-first-edit-pass"])
+    out = load_prompt_ref(
+        "role/pragmatic-engineer_v1", constraints=["tools-guidance-first-edit-pass"]
+    )
     assert "First-edit-pass scaffold for repo work" in out
     assert "discover -> edit -> test" in out
     assert "topic: repo-work" in out
@@ -651,7 +769,10 @@ def test_tools_guidance_full_asset_contains_edit_mode_indent_contract():
     asset = load_prompt_asset("shared/constraints/tools-guidance-full")
     assert "Edit-mode replacement rules" in asset.content
     assert "literal indent indicator (for example `|2`, `|4`)" in asset.content
-    assert "`|N` means content indentation is interpreted relative to the block's baseline" in asset.content
+    assert (
+        "`|N` means content indentation is interpreted relative to the block's baseline"
+        in asset.content
+    )
     assert "set `search_indent` explicitly" in asset.content
 
 
@@ -693,7 +814,9 @@ def test_load_prompt_asset_renders_template_asset_content_from_manifest():
     assert "Use a local action protocol" in asset.content
     assert "Few-shot behavior examples for local repo work" in asset.content
     assert 'argv: ["find", "tasks/open", "-maxdepth", "1", "-type", "f"]' in asset.content
-    assert "Do not ask for external repository access when local tools are available." in asset.content
+    assert (
+        "Do not ask for external repository access when local tools are available." in asset.content
+    )
     assert "Avoid chatty preambles" in asset.content
 
 
@@ -742,10 +865,14 @@ def test_prompts_additional_coverage(monkeypatch):
         _split_frontmatter("---\nmetadata: [invalid\n---\nbody")
 
     # 3. _load_asset_or_none other RuntimeError
-    monkeypatch.setattr(prompts, "load_prompt_asset", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("other error")))
+    monkeypatch.setattr(
+        prompts,
+        "load_prompt_asset",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("other error")),
+    )
     with pytest.raises(RuntimeError, match="other error"):
         _load_asset_or_none("ref")
-    monkeypatch.undo() # wait, we can just use monkeypatch manually to restore if we want, or not since monkeypatch handles it
+    monkeypatch.undo()  # wait, we can just use monkeypatch manually to restore if we want, or not since monkeypatch handles it
 
     # 4. _load_static_prompt_content missing file
     with pytest.raises(RuntimeError, match="missing prompt:"):
@@ -755,7 +882,7 @@ def test_prompts_additional_coverage(monkeypatch):
     t1 = _resolve_compose_target("direct/role/pragmatic-engineer_v1")
     assert t1 is not None
     assert t1.category == "role"
-    
+
     t2 = _resolve_compose_target("session-start/protocol-entrainment/action-lane_v1")
     assert t2 is not None
     assert t2.category == "protocol"
@@ -788,10 +915,14 @@ def test_prompts_additional_coverage(monkeypatch):
     with pytest.raises(RuntimeError, match="mode must be a string"):
         _render_template_asset({"template": {"refs": ["role/pragmatic-engineer_v1"], "mode": 123}})
     with pytest.raises(RuntimeError, match="constraints must be a list of strings"):
-        _render_template_asset({"template": {"refs": ["role/pragmatic-engineer_v1"], "constraints": 123}})
-    
+        _render_template_asset(
+            {"template": {"refs": ["role/pragmatic-engineer_v1"], "constraints": 123}}
+        )
+
     # None constraints should pass and not raise
-    rendered = _render_template_asset({"template": {"refs": ["role/pragmatic-engineer_v1"], "constraints": None}})
+    rendered = _render_template_asset(
+        {"template": {"refs": ["role/pragmatic-engineer_v1"], "constraints": None}}
+    )
     assert rendered is not None
 
     # 10. list_prompt_assets non-existent path
@@ -805,7 +936,9 @@ def test_state_template_prompts_loading_and_listing():
     assert swe_asset.ref == "state/swe_v1"
     assert swe_asset.metadata["category"] == "state"
     assert swe_asset.metadata["name"] == "SWE State Template"
-    assert swe_asset.content.startswith("## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1")
+    assert swe_asset.content.startswith(
+        "## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1"
+    )
     assert "Advance the supplied TOAS state" in swe_asset.content
     assert "read_file" in swe_asset.content
 
@@ -851,11 +984,15 @@ def test_prompt_ref_aliases_resolve_to_canonical_assets(alias: str, canonical: s
 
 
 def test_prompt_renders_effective_shell_allowed_commands():
-    rendered = load_prompt_ref("code-fences", options=PromptRenderOptions(shell_allowed_commands=("git", "rg")))
+    rendered = load_prompt_ref(
+        "code-fences", options=PromptRenderOptions(shell_allowed_commands=("git", "rg"))
+    )
     assert "allowed commands (shell.allowed_commands): git, rg" in rendered
     assert "allowed commands (shell.allowed_commands): awk, cat" not in rendered
 
-    empty_rendered = load_prompt_ref("code-fences", options=PromptRenderOptions(shell_allowed_commands=()))
+    empty_rendered = load_prompt_ref(
+        "code-fences", options=PromptRenderOptions(shell_allowed_commands=())
+    )
     assert "allowed commands (shell.allowed_commands): (none)" in empty_rendered
 
     constrained = load_prompt_ref(
@@ -873,20 +1010,30 @@ def test_prompt_render_options_validates_shell_assistant_sections():
 
 @pytest.mark.parametrize("ref", ["code-fences", "protocol/action-lane-fence-read_v1"])
 def test_fence_read_prompt_reflects_shell_assistant_sections_default(ref: str):
-    auto_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="auto"))
+    auto_rendered = load_prompt_ref(
+        ref, options=PromptRenderOptions(shell_assistant_sections="auto")
+    )
     assert "`sections=auto` is the default" in auto_rendered
     assert "`bash exec` traces command boundaries automatically by default" not in auto_rendered
 
-    xtrace_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="xtrace"))
+    xtrace_rendered = load_prompt_ref(
+        ref, options=PromptRenderOptions(shell_assistant_sections="xtrace")
+    )
     xtrace_flat = xtrace_rendered.replace("\n  ", " ")
     assert "`bash exec` traces command boundaries automatically by default" in xtrace_flat
-    assert "If you need `out=`/`err=` redirection or separate streams, `sections=auto` restores separate streams" in xtrace_flat
+    assert (
+        "If you need `out=`/`err=` redirection or separate streams, `sections=auto` restores separate streams"
+        in xtrace_flat
+    )
     assert "sections=xtrace" not in xtrace_rendered
     assert "`sections=auto` is the default" not in xtrace_rendered
 
     off_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="off"))
     assert "Section parsing is off by default (`sections=off`)." in off_rendered
-    assert "If you want nested inert blocks, `sections=auto` splits on `::toas:section <label>` lines" in off_rendered.replace("\n  ", " ")
+    assert (
+        "If you want nested inert blocks, `sections=auto` splits on `::toas:section <label>` lines"
+        in off_rendered.replace("\n  ", " ")
+    )
     assert "`sections=xtrace` (on `bash exec`)" in off_rendered
     assert "`sections=auto` is the default" not in off_rendered
 
@@ -915,7 +1062,15 @@ SPILL_CONTRACT_SENTENCE = (
         ("protocol/action-lane_v1", {}),
         ("code-fences", {}),
         ("protocol/native-action-lane_v1", {}),
-        ("default", {"options": PromptRenderOptions(skill_advertisement=CapabilityAdvertisementPolicy(lane="native"), prompt_ingress="none")}),
+        (
+            "default",
+            {
+                "options": PromptRenderOptions(
+                    skill_advertisement=CapabilityAdvertisementPolicy(lane="native"),
+                    prompt_ingress="none",
+                )
+            },
+        ),
         ("state/instructions_v1", {}),
         ("state-swe", {}),
     ],
@@ -970,6 +1125,3 @@ def test_fence_lane_prompt_documents_outer_backtick_sizing_and_indent():
         rendered = load_prompt_ref(ref).replace("\n", " ")
         assert "use more outer backticks than the longest inner run" in rendered
         assert "opening and closing fence indentation aligned" in rendered
-
-
-

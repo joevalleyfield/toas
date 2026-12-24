@@ -9,12 +9,16 @@ def test_handle_status_returns_ok():
 
 
 def test_handle_step_async_delegates():
-    out = dh.handle_step_async({"workdir": "/tmp"}, start_async_step_fn=lambda payload: {"p": payload})
+    out = dh.handle_step_async(
+        {"workdir": "/tmp"}, start_async_step_fn=lambda payload: {"p": payload}
+    )
     assert out == {"p": {"workdir": "/tmp"}}
 
 
 def test_handle_step_async_cold_delegates():
-    out = dh.handle_step_async_cold({"workdir": "/tmp"}, start_async_step_fn=lambda payload: {"p": payload})
+    out = dh.handle_step_async_cold(
+        {"workdir": "/tmp"}, start_async_step_fn=lambda payload: {"p": payload}
+    )
     assert out == {"p": {"workdir": "/tmp"}}
 
 
@@ -28,9 +32,18 @@ def test_handle_step_async_accepts_session_fields():
 
 
 def test_handle_backend_start_stop_restart_delegate():
-    out_start = dh.handle_backend_start({"mode": "managed-local"}, managed_backend_start_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]})
-    out_stop = dh.handle_backend_stop({"mode": "managed-local"}, managed_backend_stop_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]})
-    out_restart = dh.handle_backend_restart({"mode": "managed-local"}, managed_backend_restart_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]})
+    out_start = dh.handle_backend_start(
+        {"mode": "managed-local"},
+        managed_backend_start_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]},
+    )
+    out_stop = dh.handle_backend_stop(
+        {"mode": "managed-local"},
+        managed_backend_stop_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]},
+    )
+    out_restart = dh.handle_backend_restart(
+        {"mode": "managed-local"},
+        managed_backend_restart_fn=lambda payload: {"run_id": "b1", "status": payload["mode"]},
+    )
     assert out_start["status"] == "managed-local"
     assert out_stop["status"] == "managed-local"
     assert out_restart["status"] == "managed-local"
@@ -40,16 +53,16 @@ def test_handle_backend_start_stop_restart_delegate():
 
 
 def test_handle_watch_and_cancel_delegate():
-    assert dh.handle_watch({"run_id": "r1"}, watch_async_step_fn=lambda payload: {"watch": payload["run_id"]}) == {
-        "watch": "r1"
-    }
+    assert dh.handle_watch(
+        {"run_id": "r1"}, watch_async_step_fn=lambda payload: {"watch": payload["run_id"]}
+    ) == {"watch": "r1"}
     assert dh.handle_stream_read(
         {"run_id": "r1"},
         stream_read_async_step_fn=lambda payload: {"stream_read": payload["run_id"]},
     ) == {"stream_read": "r1"}
-    assert dh.handle_cancel({"run_id": "r1"}, cancel_async_step_fn=lambda payload: {"cancel": payload["run_id"]}) == {
-        "cancel": "r1"
-    }
+    assert dh.handle_cancel(
+        {"run_id": "r1"}, cancel_async_step_fn=lambda payload: {"cancel": payload["run_id"]}
+    ) == {"cancel": "r1"}
 
 
 def test_handle_stream_subscribe_delegates_to_stream_read_surface():

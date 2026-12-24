@@ -25,9 +25,21 @@ def test_stitch_legacy_duplicate_siblings_reparents_descendants_and_remaps_all_r
     events = [
         {"id": "n1", "parent": "n0", "role": "system", "content": "sys", "metadata": {}},
         {"id": "n348", "parent": "n1", "role": "user", "content": "window A", "metadata": {}},
-        {"id": "n349", "parent": "n348", "role": "assistant", "content": "summary A1", "metadata": {}},
+        {
+            "id": "n349",
+            "parent": "n348",
+            "role": "assistant",
+            "content": "summary A1",
+            "metadata": {},
+        },
         {"id": "n504", "parent": "n1", "role": "user", "content": "window A", "metadata": {}},
-        {"id": "n505", "parent": "n504", "role": "assistant", "content": "summary A2", "metadata": {}},
+        {
+            "id": "n505",
+            "parent": "n504",
+            "role": "assistant",
+            "content": "summary A2",
+            "metadata": {},
+        },
         {"kind": "llm_call", "payload": {"message_id": "n504", "response": "summary A2"}},
         {"kind": "anchor", "payload": {"offset": 10, "node_id": "n504"}},
         {"kind": "tool_request", "related_to": "n504", "payload": [{"name": "shell"}]},
@@ -35,17 +47,37 @@ def test_stitch_legacy_duplicate_siblings_reparents_descendants_and_remaps_all_r
         {"kind": "legacy_ref", "message_id": "n504", "payload": {}},
         {
             "kind": "surface_rebind",
-            "payload": {"surface_id": "s1", "from_head_id": "n504", "to_head_id": "n505", "reason": "r"},
+            "payload": {
+                "surface_id": "s1",
+                "from_head_id": "n504",
+                "to_head_id": "n505",
+                "reason": "r",
+            },
         },
         {
             "kind": "surface_guardrail",
-            "payload": {"surface_id": "s1", "candidate_parent_id": "n504", "decision": "allow", "reason": "r", "override": False},
+            "payload": {
+                "surface_id": "s1",
+                "candidate_parent_id": "n504",
+                "decision": "allow",
+                "reason": "r",
+                "override": False,
+            },
         },
         {
             "kind": "session_successor",
-            "payload": {"predecessor_path": "a.md", "successor_path": "b.md", "continuation_parent_id": "n504", "seed_prompt_ref": "p"},
+            "payload": {
+                "predecessor_path": "a.md",
+                "successor_path": "b.md",
+                "continuation_parent_id": "n504",
+                "seed_prompt_ref": "p",
+            },
         },
-        {"kind": "command_request", "related_to": "n504", "payload": {"id": "c1", "command": "/x", "args": [], "target_head_id": "n504"}},
+        {
+            "kind": "command_request",
+            "related_to": "n504",
+            "payload": {"id": "c1", "command": "/x", "args": [], "target_head_id": "n504"},
+        },
         {
             "kind": "compaction_projection",
             "payload": {
@@ -100,7 +132,11 @@ def test_stitch_legacy_duplicate_siblings_reparents_descendants_and_remaps_all_r
     assert by_kind["command_request"]["payload"]["target_head_id"] == "n348"
     assert by_kind["compaction_projection"]["payload"]["projection_message_id"] == "n348"
     assert by_kind["compaction_projection"]["payload"]["source_head_id"] == "n348"
-    assert by_kind["compaction_projection"]["payload"]["source_message_ids"] == ["n1", "n348", "n505"]
+    assert by_kind["compaction_projection"]["payload"]["source_message_ids"] == [
+        "n1",
+        "n348",
+        "n505",
+    ]
     assert by_kind["concept_graph_projection"]["payload"]["source_message_ids"] == ["n1", "n348"]
     # Non-message records without message references are preserved verbatim.
     assert by_kind["run"] == {"kind": "run", "payload": {"run_id": "r1", "status": "ok"}}
@@ -116,9 +152,21 @@ def test_stitch_cascades_across_multi_level_duplicates_and_respects_channels_and
         {"id": "m_ddd", "parent": "m_ccc", "role": "assistant", "content": "hello", "metadata": {}},
         {"id": "m_eee", "parent": "m_ddd", "role": "user", "content": "next", "metadata": {}},
         # Same content on a distinct side channel must NOT collapse
-        {"id": "m_side", "parent": "n0", "role": "user", "content": "hi", "metadata": {"channel": "side"}},
+        {
+            "id": "m_side",
+            "parent": "n0",
+            "role": "user",
+            "content": "hi",
+            "metadata": {"channel": "side"},
+        },
         # Duplicate on the same side channel MUST collapse
-        {"id": "m_side_dup", "parent": "n0", "role": "user", "content": "hi", "metadata": {"channel": "side"}},
+        {
+            "id": "m_side_dup",
+            "parent": "n0",
+            "role": "user",
+            "content": "hi",
+            "metadata": {"channel": "side"},
+        },
     ]
 
     result = stitch_duplicate_siblings(events)
@@ -146,7 +194,13 @@ def test_stitch_clean_journal_and_malformed_passthrough_failure():
 
     # Unrepairable missing-parent error still raises JournalIntegrityError
     broken = [
-        {"id": "n2", "parent": "missing_parent", "role": "user", "content": "orphan", "metadata": {}},
+        {
+            "id": "n2",
+            "parent": "missing_parent",
+            "role": "user",
+            "content": "orphan",
+            "metadata": {},
+        },
         {"role": "user", "content": "missing id"},
     ]
     with pytest.raises(JournalIntegrityError, match="missing_parent"):
@@ -218,9 +272,27 @@ def test_cli_stitch_dispatch_dry_run_output_and_in_place(tmp_path: Path, monkeyp
     events_path = toas_dir / "events.jsonl"
     events = [
         {"id": "n1", "parent": "n0", "role": "user", "content": "root", "metadata": {}},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "same", "metadata": {"channel": "side"}},
-        {"id": "n3", "parent": "n1", "role": "user", "content": "same", "metadata": {"channel": "side"}},
-        {"id": "n4", "parent": "n3", "role": "assistant", "content": "ans", "metadata": {"channel": "side"}},
+        {
+            "id": "n2",
+            "parent": "n1",
+            "role": "user",
+            "content": "same",
+            "metadata": {"channel": "side"},
+        },
+        {
+            "id": "n3",
+            "parent": "n1",
+            "role": "user",
+            "content": "same",
+            "metadata": {"channel": "side"},
+        },
+        {
+            "id": "n4",
+            "parent": "n3",
+            "role": "assistant",
+            "content": "ans",
+            "metadata": {"channel": "side"},
+        },
     ]
     events_path.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
     rebuild_index(str(events_path))
@@ -237,7 +309,9 @@ def test_cli_stitch_dispatch_dry_run_output_and_in_place(tmp_path: Path, monkeyp
 
     # Explicit --output path
     out_file = tmp_path / "out.jsonl"
-    monkeypatch.setattr(sys, "argv", ["toas", "stitch", str(events_path), "--output", str(out_file)])
+    monkeypatch.setattr(
+        sys, "argv", ["toas", "stitch", str(events_path), "--output", str(out_file)]
+    )
     cli.main()
     out = capsys.readouterr().out
     assert "history stitch (applied):" in out
@@ -260,7 +334,9 @@ def test_cli_stitch_dispatch_dry_run_output_and_in_place(tmp_path: Path, monkeyp
     assert "index: rebuilt" in out
 
     # In-place with --no-backup on already-clean file
-    monkeypatch.setattr(sys, "argv", ["toas", "stitch", str(events_path), "--in-place", "--no-backup"])
+    monkeypatch.setattr(
+        sys, "argv", ["toas", "stitch", str(events_path), "--in-place", "--no-backup"]
+    )
     cli.main()
     assert "history stitch: clean" in capsys.readouterr().out
 

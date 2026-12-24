@@ -81,7 +81,9 @@ def build_folded_packet_outline(
             hidden_ref_count = max(0, len(artifact.source_pointers) - len(visible_refs))
             reason = "explicit_ref"
         elif expansion_mode in {"auto_frontier", "auto"}:
-            frontier_expanded = tuple(ref for ref in artifact.source_pointers if ref in packet.recent_message_ids)
+            frontier_expanded = tuple(
+                ref for ref in artifact.source_pointers if ref in packet.recent_message_ids
+            )
             if frontier_expanded:
                 visible_refs = frontier_expanded
                 hidden_ref_count = max(0, len(artifact.source_pointers) - len(visible_refs))
@@ -130,7 +132,9 @@ def render_folded_packet_outline(outline: FoldedPacketOutline) -> str:
     if outline.expanded_refs:
         lines.append(f"- expanded_refs: {','.join(outline.expanded_refs)}")
     if outline.expansion_reason_counts:
-        reason_counts = ", ".join(f"{reason}:{count}" for reason, count in outline.expansion_reason_counts)
+        reason_counts = ", ".join(
+            f"{reason}:{count}" for reason, count in outline.expansion_reason_counts
+        )
         lines.append(f"- expansion_reasons: {reason_counts}")
     lines.append(
         f"- text_budget_chars: folded={outline.folded_text_chars} expanded={outline.expanded_text_chars}"
@@ -165,7 +169,9 @@ def shape_messages_for_packet(packet: ContextPacket) -> list[dict]:
         f"- artifacts: visible={outline.visible_artifacts} hidden={outline.hidden_artifacts} total={outline.total_artifacts}"
     )
     if outline.expansion_reason_counts:
-        reason_counts = ", ".join(f"{reason}:{count}" for reason, count in outline.expansion_reason_counts)
+        reason_counts = ", ".join(
+            f"{reason}:{count}" for reason, count in outline.expansion_reason_counts
+        )
         lines.append(f"- expansion_reasons: {reason_counts}")
     for node in outline.nodes:
         refs = ",".join(node.refs) if node.refs else "-"
@@ -324,16 +330,25 @@ def build_context_packet(
     # Keep base model-input semantics stable, and layer deterministic lens artifacts
     # beside the packet so callers can add policy/gating incrementally.
     messages = project_messages_fn(working)
-    if config is not None and events and any(
-        message.get("role") == "user" and POLICY_OVERLAY_RE.search(message.get("content", ""))
-        for message in working
+    if (
+        config is not None
+        and events
+        and any(
+            message.get("role") == "user" and POLICY_OVERLAY_RE.search(message.get("content", ""))
+            for message in working
+        )
     ):
         lineage_ids = {message["id"] for message in working if isinstance(message.get("id"), str)}
         policy_events = transcript_shell_policy_events(working, events)
-        resolved = PolicyResolver().resolve_shell_grants(config, policy_events, lineage_ids=lineage_ids)
+        resolved = PolicyResolver().resolve_shell_grants(
+            config, policy_events, lineage_ids=lineage_ids
+        )
         if resolved.effective != resolved.configured:
             grants = ", ".join(resolved.effective) if resolved.effective else "(none)"
-            messages = [{"role": "system", "content": f"Effective assistant shell grants: {grants}"}, *messages]
+            messages = [
+                {"role": "system", "content": f"Effective assistant shell grants: {grants}"},
+                *messages,
+            ]
     working = [
         {**message, "content": POLICY_OVERLAY_RE.sub("", message["content"]).strip()}
         if message.get("role") == "user" and POLICY_OVERLAY_START in message.get("content", "")
@@ -347,7 +362,9 @@ def build_context_packet(
             by_title = {item.title: item for item in artifacts}
             for item in durable_artifacts:
                 by_title[item.title] = item
-            artifacts = tuple(sorted(by_title.values(), key=lambda item: (item.message_index, item.title)))
+            artifacts = tuple(
+                sorted(by_title.values(), key=lambda item: (item.message_index, item.title))
+            )
     evidence_snippets = _collect_evidence_snippets(working)
     return ContextPacket(
         messages=messages,
@@ -392,7 +409,9 @@ def _has_uncertainty_signal(artifact: LensArtifact) -> bool:
     return any(token in haystack for token in signal_tokens)
 
 
-def validate_context_packet(packet: ContextPacket, *, message_ids: set[str]) -> PacketQualityFailure | None:
+def validate_context_packet(
+    packet: ContextPacket, *, message_ids: set[str]
+) -> PacketQualityFailure | None:
     if not packet.artifacts:
         return None
 

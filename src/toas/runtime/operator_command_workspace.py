@@ -1,4 +1,5 @@
 """Operator commands for workspace navigation, working directories, and session transcripts."""
+
 from __future__ import annotations
 
 import re
@@ -20,10 +21,16 @@ if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
 
 
-def workspace_grant_commands(*, workdir: Path, events: list[dict], matched: list[dict]) -> list[str]:
+def workspace_grant_commands(
+    *, workdir: Path, events: list[dict], matched: list[dict]
+) -> list[str]:
     """Transfer the selected handoff's scope as editable absolute declarations."""
     lineage_ids = {node["id"] for node in matched}
-    linked = [event for event in events if event.get("kind") == "workspace_scope" and event.get("related_to") in lineage_ids]
+    linked = [
+        event
+        for event in events
+        if event.get("kind") == "workspace_scope" and event.get("related_to") in lineage_ids
+    ]
     if not linked:
         return []
     mode, roots = active_workspace_scope(linked, lineage_ids=lineage_ids)
@@ -31,9 +38,13 @@ def workspace_grant_commands(*, workdir: Path, events: list[dict], matched: list
     if mode == "strict" and roots == [base]:
         return []
     if any("\n" in root or "\r" in root for root in roots):
-        raise RuntimeError("workspace root contains a line break and cannot be carried in a transcript declaration")
+        raise RuntimeError(
+            "workspace root contains a line break and cannot be carried in a transcript declaration"
+        )
     commands = ["/workspace reset"]
-    commands.extend(shlex.join(["/workspace", "add", Path(root).as_posix()]) for root in roots if root != base)
+    commands.extend(
+        shlex.join(["/workspace", "add", Path(root).as_posix()]) for root in roots if root != base
+    )
     if base not in roots:
         commands.append(shlex.join(["/workspace", "remove", workdir.as_posix()]))
     if mode != "strict":
@@ -54,11 +65,23 @@ def reduce_workspace_scope(
     applied = False
     for node in working[:-1]:
         source_id = node.get("id")
-        records = [event for event in events or [] if source_id and event.get("kind") == "workspace_scope" and event.get("related_to") == source_id]
+        records = [
+            event
+            for event in events or []
+            if source_id
+            and event.get("kind") == "workspace_scope"
+            and event.get("related_to") == source_id
+        ]
         if records:
-            mode, roots, applied = records[-1]["payload"]["mode"], list(records[-1]["payload"]["roots"]), True
+            mode, roots, applied = (
+                records[-1]["payload"]["mode"],
+                list(records[-1]["payload"]["roots"]),
+                True,
+            )
             continue
-        if node.get("metadata", {}).get("execution_requires_evidence") is True or node.get("role") not in {"user", "control"}:
+        if node.get("metadata", {}).get("execution_requires_evidence") is True or node.get(
+            "role"
+        ) not in {"user", "control"}:
             continue
         content = node.get("content")
         if not isinstance(content, str):
@@ -68,10 +91,15 @@ def reduce_workspace_scope(
                 continue
             try:
                 args = split_operator_command(line[1:])
-                mode, roots = _workspace_update(args[1:], context=SimpleNamespace(
-                    command_cwd=str(Path.cwd().resolve()), previous_command_cwd=None,
-                    workspace_mode=mode, workspace_roots=roots,
-                ))
+                mode, roots = _workspace_update(
+                    args[1:],
+                    context=SimpleNamespace(
+                        command_cwd=str(Path.cwd().resolve()),
+                        previous_command_cwd=None,
+                        workspace_mode=mode,
+                        workspace_roots=roots,
+                    ),
+                )
             except ValueError:
                 continue
             applied = True
@@ -87,7 +115,9 @@ def render_workspace_commands(workspace_mode: str, workspace_roots: Sequence[str
 
 def _render_workspace_paths(*paths: str) -> str:
     return render_fenced_output(
-        content="\n".join(paths), kind="view", source="command.workspace",
+        content="\n".join(paths),
+        kind="view",
+        source="command.workspace",
     )
 
 
@@ -126,7 +156,9 @@ def _guard_workspace_target(target: Path, raw_target: str, *, context: _Workspac
     if not target.is_dir():
         raise ValueError(f"not a directory: {raw_target}")
     if context.workspace_mode == "strict":
-        allowed = any(target == Path(root) or Path(root) in target.parents for root in context.workspace_roots)
+        allowed = any(
+            target == Path(root) or Path(root) in target.parents for root in context.workspace_roots
+        )
         if not allowed:
             raise ValueError("cwd outside allowed workspace roots")
 
@@ -186,7 +218,9 @@ def _workspace_update(args: list[str], *, context: _WorkspaceContext) -> tuple[s
             raise ValueError(f"not a directory: {values[0]}")
         roots = list(dict.fromkeys([*context.workspace_roots, str(target)]))
     else:
-        roots = [root for root in context.workspace_roots if root != str(target)] or [str(Path.cwd().resolve())]
+        roots = [root for root in context.workspace_roots if root != str(target)] or [
+            str(Path.cwd().resolve())
+        ]
     return context.workspace_mode, sorted(roots)
 
 
@@ -210,7 +244,9 @@ def _handle_session_show(args: list[str], *, step_mod: Any, context: OperatorCom
     return f"session transcript path: {context.config.session.transcript_path}"
 
 
-def _handle_session_slot(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _handle_session_slot(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) != 1:
         raise ValueError("usage: /session [show|slot <n>|name <id>|path <relative_path>]")
     try:
@@ -220,26 +256,36 @@ def _handle_session_slot(args: list[str], *, step_mod: Any, context: OperatorCom
     if slot < 1:
         raise ValueError("slot must be integer >= 1")
     path = f".toas/session{slot}.md"
-    return f"session transcript path set: {path}", {"config_update": {"session": {"transcript_path": path}}}
+    return f"session transcript path set: {path}", {
+        "config_update": {"session": {"transcript_path": path}}
+    }
 
 
-def _handle_session_name(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _handle_session_name(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) != 1:
         raise ValueError("usage: /session [show|slot <n>|name <id>|path <relative_path>]")
     name = args[0].strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
         raise ValueError("name must match [A-Za-z0-9._-]+")
     path = f".toas/session-{name}.md"
-    return f"session transcript path set: {path}", {"config_update": {"session": {"transcript_path": path}}}
+    return f"session transcript path set: {path}", {
+        "config_update": {"session": {"transcript_path": path}}
+    }
 
 
-def _handle_session_path(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _handle_session_path(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) != 1:
         raise ValueError("usage: /session [show|slot <n>|name <id>|path <relative_path>]")
     path = args[0].strip()
     if not path:
         raise ValueError("path must be non-empty")
-    return f"session transcript path set: {path}", {"config_update": {"session": {"transcript_path": path}}}
+    return f"session transcript path set: {path}", {
+        "config_update": {"session": {"transcript_path": path}}
+    }
 
 
 _SESSION_HANDLERS = {
@@ -266,8 +312,28 @@ def handle_session_command(
 def get_workspace_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for workspace navigation and session commands."""
     return (
-        OperatorCommandDescriptor("pwd", "print current working directory", "usage: /pwd", "workspace", handle_pwd_command),
-        OperatorCommandDescriptor("cd", "change working directory (- returns to previous)", "usage: /cd <path>|-", "workspace", handle_cd_command),
-        OperatorCommandDescriptor("workspace", "inspect or modify workspace roots and mode", "usage: /workspace [add|remove|reset|mode]", "workspace", handle_workspace_command),
-        OperatorCommandDescriptor("session", "inspect or set transcript working-file location", "usage: /session [show|slot <n>|name <id>|path <relative_path>]", "workspace", handle_session_command),
+        OperatorCommandDescriptor(
+            "pwd", "print current working directory", "usage: /pwd", "workspace", handle_pwd_command
+        ),
+        OperatorCommandDescriptor(
+            "cd",
+            "change working directory (- returns to previous)",
+            "usage: /cd <path>|-",
+            "workspace",
+            handle_cd_command,
+        ),
+        OperatorCommandDescriptor(
+            "workspace",
+            "inspect or modify workspace roots and mode",
+            "usage: /workspace [add|remove|reset|mode]",
+            "workspace",
+            handle_workspace_command,
+        ),
+        OperatorCommandDescriptor(
+            "session",
+            "inspect or set transcript working-file location",
+            "usage: /session [show|slot <n>|name <id>|path <relative_path>]",
+            "workspace",
+            handle_session_command,
+        ),
     )

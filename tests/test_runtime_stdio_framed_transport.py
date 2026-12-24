@@ -58,7 +58,9 @@ def test_recv_returns_none_on_timeout_when_no_data(monkeypatch: pytest.MonkeyPat
     reader = _Reader(b"")
     transport = StdioFramedTransport(reader=reader, writer=io.BytesIO())
 
-    monkeypatch.setattr("toas.runtime.stdio_framed_transport.select.select", lambda *_a, **_k: ([], [], []))
+    monkeypatch.setattr(
+        "toas.runtime.stdio_framed_transport.select.select", lambda *_a, **_k: ([], [], [])
+    )
 
     assert transport.recv(timeout_s=0.01) is None
 

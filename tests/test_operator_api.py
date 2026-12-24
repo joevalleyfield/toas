@@ -1,4 +1,3 @@
-
 import json
 import re
 
@@ -95,7 +94,9 @@ def test_step_once_forwards_generate_and_preview_response():
         ("disabled", True, 2, True, False),
     ],
 )
-def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, count, multi_operation, recover):
+def test_bounded_command_failure_feedback(
+    tmp_path, monkeypatch, mode, offline, count, multi_operation, recover
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
@@ -118,7 +119,9 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
         requests.append(messages)
         return {"role": "assistant", "content": "I will take a different approach."}
 
-    outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
+    outcome = step_bounded(
+        max_turns=count, offline=offline, session_text=transcript, generate=generate
+    )
     assert outcome.stop_reason == ("quiescent" if recover else "error")
     assert outcome.turns_executed == (2 if recover else 1)
     if recover:
@@ -134,7 +137,9 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
         assert "[ERROR] exec: exit=" in requests[0][-1]["content"]
         assert "absent-feedback-fixture" in requests[0][-1]["content"]
         if multi_operation:
-            feedback = "\n".join(message["content"] for message in requests[0] if message["role"] == "user")
+            feedback = "\n".join(
+                message["content"] for message in requests[0] if message["role"] == "user"
+            )
             assert feedback.index("completed-prefix") < feedback.index("[ERROR] exec:")
             assert "later-operation" not in feedback
     records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
@@ -181,7 +186,9 @@ def test_bounded_bash_exec_command_failure_feedback(
         requests.append(messages)
         return {"role": "assistant", "content": "I will take a different approach."}
 
-    outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
+    outcome = step_bounded(
+        max_turns=count, offline=offline, session_text=transcript, generate=generate
+    )
     assert outcome.stop_reason == ("quiescent" if recover else "error")
     assert outcome.turns_executed == (2 if recover else 1)
     if recover:
@@ -197,7 +204,9 @@ def test_bounded_bash_exec_command_failure_feedback(
         assert "[ERROR] shell_script: exit=" in requests[0][-1]["content"]
         assert "absent-feedback-fixture" in requests[0][-1]["content"]
         if multi_fence:
-            feedback = "\n".join(message["content"] for message in requests[0] if message["role"] == "user")
+            feedback = "\n".join(
+                message["content"] for message in requests[0] if message["role"] == "user"
+            )
             assert feedback.index("completed-prefix") < feedback.index("[ERROR] shell_script:")
             assert "later-operation" not in feedback
     records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
@@ -206,7 +215,9 @@ def test_bounded_bash_exec_command_failure_feedback(
     assert "later-operation" not in outcome.rendered_text
 
 
-def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tmp_path, monkeypatch):
+def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
@@ -273,7 +284,9 @@ def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tm
         assert "Retry failed operation" not in (continued_outcome.rendered_text or "")
         assert "continued-suffix" in (continued_outcome.rendered_text or "")
         assert len(continued_requests) == 1
-        feedback = "\n".join(msg["content"] for msg in continued_requests[0] if msg["role"] == "user")
+        feedback = "\n".join(
+            msg["content"] for msg in continued_requests[0] if msg["role"] == "user"
+        )
         assert "[ERROR]" in feedback
         assert "[OK] echo: continued-suffix" in feedback
         assert feedback.index("[ERROR]") < feedback.index("[OK] echo: continued-suffix")
@@ -322,7 +335,9 @@ def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tm
         "mixed_valid_then_unsupported",
     ],
 )
-def test_bounded_offline_recovers_continued_multi_op_and_mixed_candidate_turns(tmp_path, monkeypatch, session_text):
+def test_bounded_offline_recovers_continued_multi_op_and_mixed_candidate_turns(
+    tmp_path, monkeypatch, session_text
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
@@ -334,7 +349,10 @@ def test_bounded_offline_recovers_continued_multi_op_and_mixed_candidate_turns(t
         max_turns=2,
         offline=True,
         session_text=session_text,
-        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Recovered all."})[1],
+        generate=lambda msgs: (
+            requests.append(msgs),
+            {"role": "assistant", "content": "Recovered all."},
+        )[1],
     )
     assert outcome.stop_reason == "quiescent"
     assert outcome.turns_executed == 2
@@ -345,14 +363,24 @@ def test_bounded_offline_recovers_continued_multi_op_and_mixed_candidate_turns(t
     feedback = "\n".join(msg["content"] for msg in requests[0] if msg["role"] == "user")
     assert "[ERROR]" in feedback
     if "before-unsupported" in session_text:
-        assert feedback.index("[OK] echo: before-unsupported") < feedback.index("[ERROR] executable fence `ruby exec`")
+        assert feedback.index("[OK] echo: before-unsupported") < feedback.index(
+            "[ERROR] executable fence `ruby exec`"
+        )
     if "after-unsupported" in session_text:
-        assert feedback.index("[ERROR] executable fence `ruby exec`") < feedback.index("[OK] echo: after-unsupported")
+        assert feedback.index("[ERROR] executable fence `ruby exec`") < feedback.index(
+            "[OK] echo: after-unsupported"
+        )
     if "prefix-ok" in session_text:
-        assert feedback.index("prefix-ok") < feedback.index("[ERROR] read_file:") < feedback.index("suffix-ok")
+        assert (
+            feedback.index("prefix-ok")
+            < feedback.index("[ERROR] read_file:")
+            < feedback.index("suffix-ok")
+        )
 
 
-def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(tmp_path, monkeypatch):
+def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
@@ -385,7 +413,10 @@ def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(
         max_turns=2,
         offline=True,
         session_text=side_effect_session,
-        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Done without replay."})[1],
+        generate=lambda msgs: (
+            requests.append(msgs),
+            {"role": "assistant", "content": "Done without replay."},
+        )[1],
     )
     assert outcome.stop_reason == "quiescent"
     assert "/heal" not in (outcome.rendered_text or "")
@@ -454,13 +485,17 @@ def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(
             max_turns=2,
             offline=True,
             session_text=auth_session,
-            generate=lambda _m: pytest.fail("Layer-3 authorization inside continued plan must not call model"),
+            generate=lambda _m: pytest.fail(
+                "Layer-3 authorization inside continued plan must not call model"
+            ),
         )
         assert auth_outcome.stop_reason == "error"
         assert isinstance(auth_outcome.error, StepError)
         assert auth_outcome.error.kind == "authorization"
         assert auth_outcome.error.recoverable is False
-        assert ("[OK] echo: should-not-run" not in (auth_outcome.rendered_text or "")) is expect_stopped
+        assert (
+            "[OK] echo: should-not-run" not in (auth_outcome.rendered_text or "")
+        ) is expect_stopped
 
     # 4. Layer-3 grant_denial wins over earlier recoverable failure when pause_on_grant_denial=True
     (workspace / "policy.py").write_text(
@@ -606,12 +641,16 @@ def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(
         "exec_launch_failure",
     ],
 )
-def test_bounded_offline_recovers_all_non_shell_and_launch_tool_errors(tmp_path, monkeypatch, tool_case, expected_error_prefix):
+def test_bounded_offline_recovers_all_non_shell_and_launch_tool_errors(
+    tmp_path, monkeypatch, tool_case, expected_error_prefix
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
     workspace.mkdir()
-    (workspace / "config.toml").write_text('[shell]\nallowed = ["definitely_missing_exe_xyz"]\n', encoding="utf-8")
+    (workspace / "config.toml").write_text(
+        '[shell]\nallowed = ["definitely_missing_exe_xyz"]\n', encoding="utf-8"
+    )
     (tmp_path / "target.txt").write_text("    hello\n    line_two\n", encoding="utf-8")
 
     operations = (
@@ -640,12 +679,17 @@ def test_bounded_offline_recovers_all_non_shell_and_launch_tool_errors(tmp_path,
     assert feedback.index("completed-prefix") < feedback.index(expected_error_prefix)
     assert "later-operation" not in feedback
 
-    records = [json.loads(line) for line in (workspace / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    records = [
+        json.loads(line)
+        for line in (workspace / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
     results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
     assert [result["ok"] for result in results] == [True, False]
 
 
-def test_bounded_multi_fence_non_shell_failure_stops_later_fences_and_feeds_back(tmp_path, monkeypatch):
+def test_bounded_multi_fence_non_shell_failure_stops_later_fences_and_feeds_back(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     (tmp_path / ".toas").mkdir()
@@ -661,7 +705,10 @@ def test_bounded_multi_fence_non_shell_failure_stops_later_fences_and_feeds_back
         max_turns=2,
         offline=True,
         session_text=transcript,
-        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Handled fence failure."})[1],
+        generate=lambda msgs: (
+            requests.append(msgs),
+            {"role": "assistant", "content": "Handled fence failure."},
+        )[1],
     )
     assert outcome.stop_reason == "quiescent"
     assert outcome.turns_executed == 2
@@ -693,22 +740,31 @@ def test_non_shell_recovery_config_and_interactive_single_step_matrix(
     workspace = tmp_path / ".toas"
     workspace.mkdir()
     if mode is not None:
-        (workspace / "config.toml").write_text(f'[runtime]\ncommand_error_recovery = "{mode}"\n', encoding="utf-8")
-    transcript = "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: absent.txt}\n```\n"
+        (workspace / "config.toml").write_text(
+            f'[runtime]\ncommand_error_recovery = "{mode}"\n', encoding="utf-8"
+        )
+    transcript = (
+        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: absent.txt}\n```\n"
+    )
     requests: list[list[dict]] = []
 
     outcome = step_bounded(
         max_turns=max_turns,
         offline=offline,
         session_text=transcript,
-        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Recovered."})[1],
+        generate=lambda msgs: (
+            requests.append(msgs),
+            {"role": "assistant", "content": "Recovered."},
+        )[1],
     )
     assert outcome.stop_reason == ("quiescent" if expect_recover else "error")
     assert len(requests) == int(expect_recover)
     assert ("Retry failed operation" in (outcome.rendered_text or "")) is expect_retry_staged
 
 
-def test_user_authored_non_shell_tool_failure_remains_non_recoverable_offline(tmp_path, monkeypatch):
+def test_user_authored_non_shell_tool_failure_remains_non_recoverable_offline(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     (tmp_path / ".toas").mkdir()
@@ -724,7 +780,9 @@ def test_user_authored_non_shell_tool_failure_remains_non_recoverable_offline(tm
     assert outcome.error.recoverable is False
 
 
-def test_bounded_offline_multiline_error_recovery_preserves_subsequent_assistant_turns(tmp_path, monkeypatch):
+def test_bounded_offline_multiline_error_recovery_preserves_subsequent_assistant_turns(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     (tmp_path / ".toas").mkdir()
@@ -734,8 +792,8 @@ def test_bounded_offline_multiline_error_recovery_preserves_subsequent_assistant
         "## TOAS:USER\n\nUpdate target.py.\n\n"
         "## TOAS:ASSISTANT\n\n```yaml\n"
         "- tool_name: replace_block\n"
-        "  args:\n    path: target.py\n    search_block: \"def f():\\n    return 1\"\n"
-        "    replacement_block: \"def f():\\n    return 2\"\n    match_mode: strict\n"
+        '  args:\n    path: target.py\n    search_block: "def f():\\n    return 1"\n'
+        '    replacement_block: "def f():\\n    return 2"\n    match_mode: strict\n'
         "```\n"
     )
     replies = [
@@ -743,8 +801,8 @@ def test_bounded_offline_multiline_error_recovery_preserves_subsequent_assistant
             "role": "assistant",
             "content": (
                 "```yaml\n- tool_name: replace_block\n  args:\n    path: target.py\n"
-                "    search_block: \"    def f():\\n        return 1\"\n"
-                "    replacement_block: \"    def f():\\n        return 2\"\n"
+                '    search_block: "    def f():\\n        return 1"\n'
+                '    replacement_block: "    def f():\\n        return 2"\n'
                 "    ensure_trailing_newline: false\n```"
             ),
         },
@@ -838,11 +896,17 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     unavailable_inbox_path.touch()
     with pytest.raises(OSError):
         publish_command_decision(
-            events_path=journal, decision_id=decision_id,
+            events_path=journal,
+            decision_id=decision_id,
             transport=LocalDecisionInbox(unavailable_inbox_path),
         )
-    message = publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
-    assert publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == message
+    message = publish_command_decision(
+        events_path=journal, decision_id=decision_id, transport=inbox
+    )
+    assert (
+        publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+        == message
+    )
     assert message == inbox.read(decision_id)
     assert message.choices == ("allow", "deny")
     assert message.source.endswith(f"#{denied['related_to']}/{decision_id}")
@@ -895,23 +959,35 @@ def test_command_decision_publishes_the_working_directory_at_denial(tmp_path, mo
     assert denial["payload"]["grant_denial_executable"]
     assert denial["metadata"]["command_decision"]["args"]["cwd"] == "alias"
     inbox = LocalDecisionInbox(workspace / "inbox")
-    message = publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+    message = publish_command_decision(
+        events_path=journal, decision_id=decision_id, transport=inbox
+    )
     assert json.dumps(str(original.resolve())) in message.what_happened
     assert json.dumps(denial["payload"]["grant_denial_executable"]) in message.what_happened
     assert json.dumps(str(replacement.resolve())) not in message.what_happened
-    assert publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == message
+    assert (
+        publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+        == message
+    )
 
     del denial["payload"]["grant_denial_cwd"]
     del denial["payload"]["grant_denial_executable"]
     legacy = workspace / "legacy.jsonl"
     _write_events(legacy, [json.dumps(event) for event in events])
     legacy_inbox = LocalDecisionInbox(workspace / "legacy-inbox")
-    legacy_message = publish_command_decision(events_path=legacy, decision_id=decision_id, transport=legacy_inbox)
+    legacy_message = publish_command_decision(
+        events_path=legacy, decision_id=decision_id, transport=legacy_inbox
+    )
     assert legacy_message.what_happened == (
         "Assistant shell operation blocked by executable grant policy:\n"
         + json.dumps(denial["metadata"]["command_decision"])
     )
-    assert publish_command_decision(events_path=legacy, decision_id=decision_id, transport=legacy_inbox) == legacy_message
+    assert (
+        publish_command_decision(
+            events_path=legacy, decision_id=decision_id, transport=legacy_inbox
+        )
+        == legacy_message
+    )
 
 
 def test_grant_denial_at_final_turn_wins_over_turn_limit(tmp_path, monkeypatch):
@@ -943,7 +1019,9 @@ def test_grant_denial_at_final_turn_wins_over_turn_limit(tmp_path, monkeypatch):
     assert len(requests) == 1
 
 
-def test_grant_denial_stops_later_executable_fences_without_launching_compound_script(tmp_path, monkeypatch):
+def test_grant_denial_stops_later_executable_fences_without_launching_compound_script(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     workspace = tmp_path / ".toas"
     workspace.mkdir()
@@ -975,7 +1053,10 @@ def test_grant_denial_stops_later_executable_fences_without_launching_compound_s
     request, prefix, denied = [
         record for record in records if record.get("kind") in ("tool_request", "tool_result")
     ]
-    assert request["payload"]["plans"][1]["requests"][0]["args"]["script"] == "echo harmless > marker.txt\npwd"
+    assert (
+        request["payload"]["plans"][1]["requests"][0]["args"]["script"]
+        == "echo harmless > marker.txt\npwd"
+    )
     assert request["metadata"]["execution_id"] == denied["metadata"]["execution_id"]
     assert prefix["payload"]["ok"]
     assert denied["payload"]["grant_denial"] == outcome.grant_denial
@@ -1111,7 +1192,9 @@ def test_step_bounded_stops_on_quiescence():
 
     def fake_run_step(**kwargs):
         calls.append(kwargs)
-        return StepOutcome(completed=True, quiescent=True, turns_executed=1, stop_reason="quiescent")
+        return StepOutcome(
+            completed=True, quiescent=True, turns_executed=1, stop_reason="quiescent"
+        )
 
     outcome = step_bounded(max_turns=5, run_step_fn=fake_run_step)
     assert len(calls) == 1
@@ -1178,7 +1261,13 @@ def test_step_bounded_halts_on_error():
     def fake_run_step(**kwargs):
         nonlocal turn
         turn += 1
-        return StepOutcome(completed=False, quiescent=False, error="tool boom", stop_reason="error", turns_executed=1)
+        return StepOutcome(
+            completed=False,
+            quiescent=False,
+            error="tool boom",
+            stop_reason="error",
+            turns_executed=1,
+        )
 
     outcome = step_bounded(max_turns=5, run_step_fn=fake_run_step)
     assert turn == 1
@@ -1602,7 +1691,9 @@ def test_history_lines_with_sources_accepts_qualified_anchor_after_divergence(tm
         encoding="utf-8",
     )
 
-    out = history_lines(events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"])
+    out = history_lines(
+        events_path=events_path, head_id="hot:n3", source_tokens=["segments", "hot"]
+    )
 
     assert out.lines == [
         "history: root-to-head lineage (hot:n3)",
@@ -1667,7 +1758,9 @@ def test_history_lines_with_sources_refuses_unselected_qualified_anchor_source(t
     other_path.write_text("", encoding="utf-8")
 
     with pytest.raises(SystemExit, match="projection anchor source not selected: missing"):
-        history_lines(events_path=events_path, head_id="missing:n1", source_tokens=[str(other_path), "hot"])
+        history_lines(
+            events_path=events_path, head_id="missing:n1", source_tokens=[str(other_path), "hot"]
+        )
 
 
 def test_history_lines_with_sources_refuses_missing_qualified_anchor(tmp_path):
@@ -1681,7 +1774,9 @@ def test_history_lines_with_sources_refuses_missing_qualified_anchor(tmp_path):
     other_path.write_text("", encoding="utf-8")
 
     with pytest.raises(SystemExit, match="projection anchor not found: hot:n9"):
-        history_lines(events_path=events_path, head_id="hot:n9", source_tokens=[str(other_path), "hot"])
+        history_lines(
+            events_path=events_path, head_id="hot:n9", source_tokens=[str(other_path), "hot"]
+        )
 
 
 def test_history_lines_with_sources_refuses_missing_bare_anchor(tmp_path):
@@ -1709,7 +1804,9 @@ def test_history_lines_with_sources_treats_invalid_qualified_shape_as_bare_ancho
     other_path.write_text("", encoding="utf-8")
 
     with pytest.raises(SystemExit, match="projection anchor not found: :n1"):
-        history_lines(events_path=events_path, head_id=":n1", source_tokens=[str(other_path), "hot"])
+        history_lines(
+            events_path=events_path, head_id=":n1", source_tokens=[str(other_path), "hot"]
+        )
 
 
 def test_history_lines_with_sources_resolves_stitched_common_prefix_anchor(tmp_path):
@@ -1732,7 +1829,9 @@ def test_history_lines_with_sources_resolves_stitched_common_prefix_anchor(tmp_p
         encoding="utf-8",
     )
 
-    out = history_lines(events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"])
+    out = history_lines(
+        events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"]
+    )
 
     assert out.lines == [
         "history: root-to-head lineage (000001:n2)",
@@ -1808,7 +1907,9 @@ def test_transcript_text_with_sources_projects_qualified_anchor(tmp_path):
         encoding="utf-8",
     )
 
-    out = transcript_text(events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"])
+    out = transcript_text(
+        events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"]
+    )
 
     assert "root" in out.text
     assert "hot" in out.text
@@ -1880,7 +1981,9 @@ def test_llm_input_messages_with_sources_projects_qualified_anchor(tmp_path):
         encoding="utf-8",
     )
 
-    out = llm_input_messages(events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"])
+    out = llm_input_messages(
+        events_path=events_path, head_id="hot:n2", source_tokens=["segments", "hot"]
+    )
 
     assert out.messages == [
         {"role": "user", "content": "root"},
@@ -1901,7 +2004,9 @@ def test_llm_input_envelope_with_sources_uses_selected_anchor(tmp_path):
         encoding="utf-8",
     )
 
-    out = llm_input_messages(events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], envelope=True)
+    out = llm_input_messages(
+        events_path=events_path, head_id="hot:n1", source_tokens=["segments", "hot"], envelope=True
+    )
 
     rendered = "\n".join(message["content"] for message in out.messages)
     assert "hot" in rendered
@@ -1960,10 +2065,13 @@ def test_llm_input_envelope_uses_target_workspace(tmp_path, monkeypatch, journal
     monkeypatch.chdir(caller)
     (caller / "toas.toml").write_text('[llm]\ntarget = "unavailable"\n', encoding="utf-8")
     (target / "toas.toml").write_text(
-        '[session]\nmodel_turn_ids = "short"\ntranscript_path = "draft.md"\n', encoding="utf-8",
+        '[session]\nmodel_turn_ids = "short"\ntranscript_path = "draft.md"\n',
+        encoding="utf-8",
     )
     (caller / ".toas").mkdir()
-    (caller / ".toas/session.md").write_text("## TOAS:CHANNEL sidebar\nforeign draft\n", encoding="utf-8")
+    (caller / ".toas/session.md").write_text(
+        "## TOAS:CHANNEL sidebar\nforeign draft\n", encoding="utf-8"
+    )
     events_path = target / journal_path
     events_path.parent.mkdir(exist_ok=True)
     journal = b'{"id":"m_abcdef123456","parent":null,"role":"user","content":"target history","metadata":{}}\n'
@@ -1974,7 +2082,10 @@ def test_llm_input_envelope_uses_target_workspace(tmp_path, monkeypatch, journal
     # With no target active channel, only the target workspace controls the journal view.
     projected = llm_input_messages(events_path=events_path, envelope=True)
     assert projected.messages == [{"role": "user", "content": "[m_a*bcdef1]\ntarget history"}]
-    assert llm_input_messages(events_path=events_path, envelope=True, inspect_active_channel=True) == projected
+    assert (
+        llm_input_messages(events_path=events_path, envelope=True, inspect_active_channel=True)
+        == projected
+    )
     core = llm_input_messages(events_path=events_path, inspect_active_channel=True)
     assert core.messages == [{"role": "user", "content": "target history"}]
 
@@ -2329,19 +2440,23 @@ def test_transcript_text_refuses_fatal_history_corruption(tmp_path, monkeypatch)
 def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch, declaration):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "toas.toml").write_text(
-        '[prompt]\nconstraints = ["tools-guidance-core"]\n'
-        '[shell]\nallowed_commands = ["pwd"]\n',
+        '[prompt]\nconstraints = ["tools-guidance-core"]\n[shell]\nallowed_commands = ["pwd"]\n',
         encoding="utf-8",
     )
     events_path = tmp_path / ".toas/events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
     messages = [{"id": "n0", "parent": None, "role": "user", "content": "hello", "metadata": {}}]
     if declaration:
-        messages.append({"id": "n1", "parent": "n0", "role": "control", "content": declaration, "metadata": {}})
+        messages.append(
+            {"id": "n1", "parent": "n0", "role": "control", "content": declaration, "metadata": {}}
+        )
     _write_events(events_path, [json.dumps(message) for message in messages])
     out = prompt_text(events_path=events_path, ref="default")
     expected = "pwd, uname" if declaration else "pwd"
-    assert re.findall(r"allowed commands \(shell\.allowed_commands\): ([^\n]+)", out.text) == [expected, expected]
+    assert re.findall(r"allowed commands \(shell\.allowed_commands\): ([^\n]+)", out.text) == [
+        expected,
+        expected,
+    ]
 
 
 def test_prompt_list_lines_lists_assets():
@@ -2351,10 +2466,14 @@ def test_prompt_list_lines_lists_assets():
 
 def test_session_path_text_uses_resolved_config_path(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "toas.toml").write_text('[session]\ntranscript_path = ".toas/session-purpose.md"\n', encoding="utf-8")
+    (tmp_path / "toas.toml").write_text(
+        '[session]\ntranscript_path = ".toas/session-purpose.md"\n', encoding="utf-8"
+    )
     events_path = tmp_path / ".toas/events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_events(events_path, ['{"id":"n0","parent":null,"role":"user","content":"hello","metadata":{}}'])
+    _write_events(
+        events_path, ['{"id":"n0","parent":null,"role":"user","content":"hello","metadata":{}}']
+    )
     out = session_path_text(events_path=events_path)
     assert out.path == ".toas/session-purpose.md"
 
@@ -2381,7 +2500,12 @@ def test_surface_lines_bind_and_select_roundtrip(tmp_path):
     out_empty = surface_lines(events_path=events_path)
     assert out_empty.lines == ["surfaces: (none)"]
 
-    bound = bind_surface(events_path=events_path, surface_id="docs", transcript_path=".toas/session-docs.md", reason="seed")
+    bound = bind_surface(
+        events_path=events_path,
+        surface_id="docs",
+        transcript_path=".toas/session-docs.md",
+        reason="seed",
+    )
     assert bound.message == "bound surface docs -> .toas/session-docs.md"
     selected = select_surface(events_path=events_path, surface_id="docs")
     assert selected.message == "selected surface docs"
@@ -2540,7 +2664,9 @@ def _write_graph_neighbor_fixture(tmp_path):
     )
 
     other_path = tmp_path / "other.jsonl"
-    other_path.write_text('{"id":"n1","parent":null,"role":"user","content":"other"}\n', encoding="utf-8")
+    other_path.write_text(
+        '{"id":"n1","parent":null,"role":"user","content":"other"}\n', encoding="utf-8"
+    )
     return events_path, other_path
 
 
@@ -2616,7 +2742,9 @@ def test_graph_neighborhood_anchor_refuses_ambiguous_stitched_alias(tmp_path, mo
             reason=None,
         ),
     )
-    with pytest.raises(SystemExit, match="graph neighborhood anchor is ambiguous across stitched aliases"):
+    with pytest.raises(
+        SystemExit, match="graph neighborhood anchor is ambiguous across stitched aliases"
+    ):
         graph_text(
             events_path=events_path,
             source_tokens=["hot", str(other_path)],
@@ -2717,5 +2845,7 @@ def test_source_local_message_integrity_refuses_duplicate_siblings():
         {"id": "n2", "parent": "n0", "role": "user", "content": "same"},
     ]
 
-    with pytest.raises(SystemExit, match=r"fatal durable-history corruption: duplicate_sibling.*'n1' and 'n2'"):
+    with pytest.raises(
+        SystemExit, match=r"fatal durable-history corruption: duplicate_sibling.*'n1' and 'n2'"
+    ):
         ensure_events_have_source_local_message_integrity(corrupt_events)

@@ -10,7 +10,16 @@ def _run_scenario(scenario: str) -> dict[str, object]:
     root = Path(__file__).resolve().parents[1]
     script = root / "tests" / "vim" / "vim_plugin_real_host_time_limit.py"
     proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", "vim", "--timeout-s", "25", "--scenario", scenario],
+        [
+            sys.executable,
+            str(script),
+            "--vim-bin",
+            "vim",
+            "--timeout-s",
+            "25",
+            "--scenario",
+            scenario,
+        ],
         cwd=str(root),
         capture_output=True,
         text=True,

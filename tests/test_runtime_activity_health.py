@@ -129,7 +129,13 @@ def test_health_snapshot_clamps_negative_idle_warning_threshold() -> None:
 
 
 def test_health_vocabulary_exposes_core_and_adapter_reason_sets() -> None:
-    assert {"progressing", "idle", "backlogged", "transport_lost", "terminal"} <= activity_health.HEALTH_STATES
+    assert {
+        "progressing",
+        "idle",
+        "backlogged",
+        "transport_lost",
+        "terminal",
+    } <= activity_health.HEALTH_STATES
     assert {"info", "warning", "critical"} == activity_health.HEALTH_SEVERITIES
     assert "unknown" in activity_health.HEALTH_REASONS
     assert "resubscribe_timeout" in activity_health.OBSERVER_TRANSITION_REASONS
@@ -163,7 +169,9 @@ def test_health_snapshot_validator_rejects_invalid_contract_values() -> None:
         ("idle_ms", -1, "counter"),
     ],
 )
-def test_health_snapshot_validator_rejects_each_invalid_contract_field(field_name, value, message) -> None:
+def test_health_snapshot_validator_rejects_each_invalid_contract_field(
+    field_name, value, message
+) -> None:
     snapshot = activity_health.build_activity_health(_run(), now=100.0)
     snapshot[field_name] = value
     with pytest.raises(ValueError, match=message):

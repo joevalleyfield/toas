@@ -18,7 +18,9 @@ def _eligible_reasoning(
     rec_url = payload.get("endpoint_base_url")
     rec_protocol = payload.get("api_protocol")
     rec_model = payload.get("requested_model")
-    if not (isinstance(rec_url, str) and isinstance(rec_protocol, str) and isinstance(rec_model, str)):
+    if not (
+        isinstance(rec_url, str) and isinstance(rec_protocol, str) and isinstance(rec_model, str)
+    ):
         return None
     recorded_route = (rec_url.strip().rstrip("/"), rec_protocol.strip().lower(), rec_model.strip())
     if not all(recorded_route) or (recorded_route != destination and not allow_cross_route):
@@ -41,7 +43,12 @@ def resolve_reasoning_by_message_id(
     norm_url = settings.llm_base_url.strip().rstrip("/")
     norm_model = model_name(settings).strip()
     # Only the chat-message transport of the OpenAI driver serializes reasoning_content.
-    if settings.llm_provider.strip().lower() != "openai" or settings.llm_transport_mode != "chat_messages" or not norm_url or not norm_model:
+    if (
+        settings.llm_provider.strip().lower() != "openai"
+        or settings.llm_transport_mode != "chat_messages"
+        or not norm_url
+        or not norm_model
+    ):
         return {}
     allow_cross_route = policy.reasoning_roundtrip == "cross_route" and any(
         (entry.base_url, entry.model) == (norm_url, norm_model)
@@ -61,13 +68,21 @@ def resolve_reasoning_by_message_id(
         if event.get("kind") != "llm_call":
             continue
         payload = event.get("payload")
-        if isinstance(payload, dict) and isinstance(mid := payload.get("message_id"), str) and mid in assistant_ids:
+        if (
+            isinstance(payload, dict)
+            and isinstance(mid := payload.get("message_id"), str)
+            and mid in assistant_ids
+        ):
             calls_by_id.setdefault(mid, []).append(payload)
     out: dict[str, str] = {}
     for mid, payloads in calls_by_id.items():
         if len(payloads) != 1:
             continue
-        reasoning = _eligible_reasoning(payloads[0], destination=(norm_url, "openai", norm_model), allow_cross_route=allow_cross_route)
+        reasoning = _eligible_reasoning(
+            payloads[0],
+            destination=(norm_url, "openai", norm_model),
+            allow_cross_route=allow_cross_route,
+        )
         if reasoning is not None:
             out[mid] = reasoning
     return out

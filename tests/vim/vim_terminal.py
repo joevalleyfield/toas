@@ -1,4 +1,5 @@
 """Real terminal execution for Vim drivers: POSIX PTY or Windows ConPTY."""
+
 from __future__ import annotations
 
 import os
@@ -61,11 +62,21 @@ class WindowsTerminal:
             self.exitstatus = self.process.exitstatus
         except TimeoutError as exc:
             self.close()
-            log = self.log_path.read_text(encoding="utf-8", errors="replace") if self.log_path and self.log_path.exists() else ""
+            log = (
+                self.log_path.read_text(encoding="utf-8", errors="replace")
+                if self.log_path and self.log_path.exists()
+                else ""
+            )
             if self.log_path:
                 for path in (self.log_path.parent / ".toas").glob("*.log"):
-                    log += path.name + ": " + path.read_text(encoding="utf-8", errors="replace")[-3000:]
-            raise TimeoutError(f"Vim terminal timed out; log: {log[-3000:]!r}; output tail: {self.before[-1000:]!r}") from exc
+                    log += (
+                        path.name
+                        + ": "
+                        + path.read_text(encoding="utf-8", errors="replace")[-3000:]
+                    )
+            raise TimeoutError(
+                f"Vim terminal timed out; log: {log[-3000:]!r}; output tail: {self.before[-1000:]!r}"
+            ) from exc
         except Exception:
             self.close()
             raise
@@ -74,7 +85,9 @@ class WindowsTerminal:
         if self.process.isalive():
             subprocess.run(
                 ["taskkill", "/pid", str(self.process.pid), "/t", "/f"],
-                capture_output=True, timeout=5, check=False,
+                capture_output=True,
+                timeout=5,
+                check=False,
             )
         self.exitstatus = self.process.exitstatus
         self.process.fileobj.close()

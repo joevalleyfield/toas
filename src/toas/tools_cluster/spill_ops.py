@@ -58,7 +58,6 @@ def truncate_line(line: str, max_width: int) -> str:
     return line[:prefix_len] + marker
 
 
-
 def elide_duplicate_lines(items: list[LineMeta], min_repeat: int = 3) -> list[LineMeta]:
     """Collapse consecutive duplicate or near-identical lines."""
     if not items:
@@ -76,7 +75,11 @@ def elide_duplicate_lines(items: list[LineMeta], min_repeat: int = 3) -> list[Li
             current_end = item.orig_end
         else:
             if count >= min_repeat:
-                rep_marker = f"{current_text} [repeated {count} times]" if current_text else f"[repeated {count} times]"
+                rep_marker = (
+                    f"{current_text} [repeated {count} times]"
+                    if current_text
+                    else f"[repeated {count} times]"
+                )
                 result.append(
                     LineMeta(
                         text=rep_marker,
@@ -94,7 +97,11 @@ def elide_duplicate_lines(items: list[LineMeta], min_repeat: int = 3) -> list[Li
             count = 1
 
     if count >= min_repeat:
-        rep_marker = f"{current_text} [repeated {count} times]" if current_text else f"[repeated {count} times]"
+        rep_marker = (
+            f"{current_text} [repeated {count} times]"
+            if current_text
+            else f"[repeated {count} times]"
+        )
         result.append(
             LineMeta(
                 text=rep_marker,
@@ -110,7 +117,9 @@ def elide_duplicate_lines(items: list[LineMeta], min_repeat: int = 3) -> list[Li
     return result
 
 
-def find_error_anchor_index(items: list[LineMeta], anchors: tuple[str, ...] = DEFAULT_ERROR_ANCHORS) -> int | None:
+def find_error_anchor_index(
+    items: list[LineMeta], anchors: tuple[str, ...] = DEFAULT_ERROR_ANCHORS
+) -> int | None:
     """Find the index of the first matching diagnostic anchor in priority order."""
     for anchor in anchors:
         for idx, item in enumerate(items):
@@ -119,17 +128,27 @@ def find_error_anchor_index(items: list[LineMeta], anchors: tuple[str, ...] = DE
     return None
 
 
-def _omission_divider(start_line: int, end_line: int, *, scratch_rel_path: str | None = None) -> str:
+def _omission_divider(
+    start_line: int, end_line: int, *, scratch_rel_path: str | None = None
+) -> str:
     count = end_line - start_line + 1
     unit = "line" if count == 1 else "lines"
     span = f"lines {start_line}..{end_line} omitted: {count} {unit}"
-    return f"--- [{span}; full output: {scratch_rel_path}] ---" if scratch_rel_path else f"--- [{span}] ---"
+    return (
+        f"--- [{span}; full output: {scratch_rel_path}] ---"
+        if scratch_rel_path
+        else f"--- [{span}] ---"
+    )
 
 
-def _extract_head(items: list[LineMeta], total_lines: int, preview_lines: int) -> PreviewExtractionResult:
+def _extract_head(
+    items: list[LineMeta], total_lines: int, preview_lines: int
+) -> PreviewExtractionResult:
     slice_items = items[:preview_lines]
     if not slice_items:
-        return PreviewExtractionResult(lines=[], range_summary="lines=0..0 of 0", omitted_lines=total_lines)
+        return PreviewExtractionResult(
+            lines=[], range_summary="lines=0..0 of 0", omitted_lines=total_lines
+        )
     last_end = slice_items[-1].orig_end
     omitted = max(0, total_lines - last_end)
     out_lines = [item.text for item in slice_items]
@@ -141,11 +160,17 @@ def _extract_head(items: list[LineMeta], total_lines: int, preview_lines: int) -
 
 
 def _extract_tail(
-    items: list[LineMeta], total_lines: int, preview_lines: int, *, scratch_rel_path: str | None = None
+    items: list[LineMeta],
+    total_lines: int,
+    preview_lines: int,
+    *,
+    scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     slice_items = items[-preview_lines:]
     if not slice_items:
-        return PreviewExtractionResult(lines=[], range_summary="lines=0..0 of 0", omitted_lines=total_lines)
+        return PreviewExtractionResult(
+            lines=[], range_summary="lines=0..0 of 0", omitted_lines=total_lines
+        )
     first_start = slice_items[0].orig_start
     omitted = max(0, first_start - 1)
     out_lines: list[str] = []
@@ -160,8 +185,13 @@ def _extract_tail(
 
 
 def _extract_head_tail(
-    items: list[LineMeta], total_lines: int, preview_lines: int, head_lines: int, tail_lines: int,
-    *, scratch_rel_path: str | None = None,
+    items: list[LineMeta],
+    total_lines: int,
+    preview_lines: int,
+    head_lines: int,
+    tail_lines: int,
+    *,
+    scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     effective_head = min(head_lines, preview_lines)
     effective_tail = min(tail_lines, max(0, preview_lines - effective_head))
@@ -179,7 +209,9 @@ def _extract_head_tail(
 
     out_lines = [item.text for item in head_items]
     if omitted > 0:
-        out_lines.append(_omission_divider(head_end + 1, tail_start - 1, scratch_rel_path=scratch_rel_path))
+        out_lines.append(
+            _omission_divider(head_end + 1, tail_start - 1, scratch_rel_path=scratch_rel_path)
+        )
     out_lines.extend(item.text for item in tail_items)
 
     range_summary = (
@@ -195,12 +227,24 @@ def _extract_head_tail(
 
 
 def _extract_error_focus(
-    items: list[LineMeta], total_lines: int, preview_lines: int, head_lines: int, tail_lines: int,
-    *, scratch_rel_path: str | None = None,
+    items: list[LineMeta],
+    total_lines: int,
+    preview_lines: int,
+    head_lines: int,
+    tail_lines: int,
+    *,
+    scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     anchor_idx = find_error_anchor_index(items)
     if anchor_idx is None:
-        return _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
+        return _extract_head_tail(
+            items,
+            total_lines,
+            preview_lines,
+            head_lines,
+            tail_lines,
+            scratch_rel_path=scratch_rel_path,
+        )
 
     lead_lines = 5
     start_idx = max(0, anchor_idx - lead_lines)
@@ -219,7 +263,9 @@ def _extract_error_focus(
     out_lines.extend(item.text for item in slice_items)
     omitted_after = max(0, total_lines - slice_end)
     if omitted_after > 0:
-        out_lines.append(_omission_divider(slice_end + 1, total_lines, scratch_rel_path=scratch_rel_path))
+        out_lines.append(
+            _omission_divider(slice_end + 1, total_lines, scratch_rel_path=scratch_rel_path)
+        )
 
     return PreviewExtractionResult(
         lines=out_lines,
@@ -229,7 +275,11 @@ def _extract_error_focus(
 
 
 def _extract_head_shuf_tail(
-    items: list[LineMeta], total_lines: int, preview_lines: int, *, scratch_rel_path: str | None = None
+    items: list[LineMeta],
+    total_lines: int,
+    preview_lines: int,
+    *,
+    scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     n_items = len(items)
     head_budget = min(5, preview_lines // 3)
@@ -285,12 +335,18 @@ def _extract_head_shuf_tail(
             next_start = segments[i + 1][0].orig_start
             gap = next_start - seg_end - 1
             if gap > 0:
-                out_lines.append(_omission_divider(seg_end + 1, next_start - 1, scratch_rel_path=scratch_rel_path))
+                out_lines.append(
+                    _omission_divider(
+                        seg_end + 1, next_start - 1, scratch_rel_path=scratch_rel_path
+                    )
+                )
                 total_omitted += gap
 
     last_end = segments[-1][-1].orig_end
     if last_end < total_lines:
-        out_lines.append(_omission_divider(last_end + 1, total_lines, scratch_rel_path=scratch_rel_path))
+        out_lines.append(
+            _omission_divider(last_end + 1, total_lines, scratch_rel_path=scratch_rel_path)
+        )
         total_omitted += total_lines - last_end
 
     range_summary = f"lines={','.join(range_parts)} of {total_lines}"
@@ -384,7 +440,9 @@ def extract_spill_preview(
             max_preview_bytes=max_preview_bytes,
         )
 
-    items = [LineMeta(text=line, orig_start=i + 1, orig_end=i + 1) for i, line in enumerate(raw_lines)]
+    items = [
+        LineMeta(text=line, orig_start=i + 1, orig_end=i + 1) for i, line in enumerate(raw_lines)
+    ]
 
     if elide_duplicates:
         items = elide_duplicate_lines(items)
@@ -402,20 +460,37 @@ def extract_spill_preview(
         if mode_normalized == "head":
             base_res = _extract_head(items, total_lines, preview_lines)
         elif mode_normalized == "tail":
-            base_res = _extract_tail(items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path)
+            base_res = _extract_tail(
+                items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path
+            )
         elif mode_normalized == "error_focus":
-            base_res = _extract_error_focus(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
+            base_res = _extract_error_focus(
+                items,
+                total_lines,
+                preview_lines,
+                head_lines,
+                tail_lines,
+                scratch_rel_path=scratch_rel_path,
+            )
         elif mode_normalized == "head_shuf_tail":
-            base_res = _extract_head_shuf_tail(items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path)
+            base_res = _extract_head_shuf_tail(
+                items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path
+            )
         else:
-            base_res = _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
+            base_res = _extract_head_tail(
+                items,
+                total_lines,
+                preview_lines,
+                head_lines,
+                tail_lines,
+                scratch_rel_path=scratch_rel_path,
+            )
 
     return _apply_preview_caps(
         base_res,
         max_line_width=max_line_width,
         max_preview_bytes=max_preview_bytes,
     )
-
 
 
 def parse_spill_spec(
@@ -430,23 +505,35 @@ def parse_spill_spec(
     parsed_mode: str | None = None
 
     if threshold_lines is not None:
-        if isinstance(threshold_lines, bool) or not isinstance(threshold_lines, int) or threshold_lines <= 0:
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: threshold_lines must be a positive int")
+        if (
+            isinstance(threshold_lines, bool)
+            or not isinstance(threshold_lines, int)
+            or threshold_lines <= 0
+        ):
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: threshold_lines must be a positive int"
+            )
         parsed_threshold = threshold_lines
 
     if spill_mode is not None:
         if not isinstance(spill_mode, str) or not spill_mode.strip():
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: spill_mode must be a non-empty string")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: spill_mode must be a non-empty string"
+            )
         parsed_mode = spill_mode.strip()
 
     if spill is not None:
         if not isinstance(spill, str) or not spill.strip():
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: spill must be a non-empty string")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: spill must be a non-empty string"
+            )
         raw = spill.strip()
         if raw.startswith(">"):
             num_part = raw[1:].strip()
             if not num_part.isdigit() or int(num_part) <= 0:
-                raise RuntimeError(f"invalid arguments for tool {tool_name}: spill threshold must be a positive int")
+                raise RuntimeError(
+                    f"invalid arguments for tool {tool_name}: spill threshold must be a positive int"
+                )
             if parsed_threshold is None:
                 parsed_threshold = int(num_part)
         elif "@" in raw:
@@ -454,9 +541,13 @@ def parse_spill_spec(
             mode_part = mode_part.strip()
             thresh_part = thresh_part.strip()
             if not mode_part:
-                raise RuntimeError(f"invalid arguments for tool {tool_name}: spill mode must be non-empty")
+                raise RuntimeError(
+                    f"invalid arguments for tool {tool_name}: spill mode must be non-empty"
+                )
             if not thresh_part.isdigit() or int(thresh_part) <= 0:
-                raise RuntimeError(f"invalid arguments for tool {tool_name}: spill threshold must be a positive int")
+                raise RuntimeError(
+                    f"invalid arguments for tool {tool_name}: spill threshold must be a positive int"
+                )
             if parsed_mode is None:
                 parsed_mode = mode_part
             if parsed_threshold is None:
@@ -464,7 +555,9 @@ def parse_spill_spec(
         elif raw.isdigit():
             val = int(raw)
             if val <= 0:
-                raise RuntimeError(f"invalid arguments for tool {tool_name}: spill threshold must be a positive int")
+                raise RuntimeError(
+                    f"invalid arguments for tool {tool_name}: spill threshold must be a positive int"
+                )
             if parsed_threshold is None:
                 parsed_threshold = val
         else:

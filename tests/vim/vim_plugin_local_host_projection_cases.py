@@ -126,8 +126,17 @@ def _scenario_config(scenario: str) -> tuple[str, str, str, str]:
         scope = scenario.removeprefix("result_scope_")
         header = "" if scope == "bare" else f"## TOAS:{scope.upper()}\n\n"
         text = header + "## RESULT\n\n[OK] shell allow grep\n"
-        event = "{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 1, 'payload': {'text': " + json.dumps(text) + "}}"
-        return ("rresultscope1", "## TOAS:USER\n\n# result scope probe\n", event, "[OK] shell allow grep")
+        event = (
+            "{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 1, 'payload': {'text': "
+            + json.dumps(text)
+            + "}}"
+        )
+        return (
+            "rresultscope1",
+            "## TOAS:USER\n\n# result scope probe\n",
+            event,
+            "[OK] shell allow grep",
+        )
     if scenario == "projection_lane":
         event = (
             "{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 1, "
@@ -254,7 +263,9 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 f"let g:frontier_lines = json_decode('{frontier_json}')",
                 "let g:tool_name = call(function(g:extract_fn), [g:frontier_lines])",
                 f"call call(function(g:kind_fn), ['{run_id}', 'tool'])",
-                "call call(function(g:tool_meta_fn), ['" + run_id + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
+                "call call(function(g:tool_meta_fn), ['"
+                + run_id
+                + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
                 f"let g:rendered_lines = call(function(g:render_fn), ['{run_id}', 'running', \"## RESULT\\n\\n[OK] shell: exit=0\\nstdout:\\nhello\\n\", ''])",
                 f"let g:run_id = '{run_id}'",
                 "let g:result = {",
@@ -288,7 +299,9 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 "let g:frontier_lines = ['## TOAS:USER', '', '$ sleep 3']",
                 "let g:tool_name = call(function(g:extract_fn), [g:frontier_lines])",
                 f"call call(function(g:kind_fn), ['{run_id}', 'tool'])",
-                "call call(function(g:tool_meta_fn), ['" + run_id + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
+                "call call(function(g:tool_meta_fn), ['"
+                + run_id
+                + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
                 f"let g:rendered_lines = call(function(g:render_fn), ['{run_id}', 'running', \"## RESULT\\n\\n[OK] shell: exit=0\\nstdout:\\nhello\\n\", ''])",
                 f"let g:run_id = '{run_id}'",
                 "let g:result = {",
@@ -614,7 +627,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 "let g:events_turn1 = [{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 1, 'payload': {'text': \"## TOAS:USER\\n\\n## RESULT [turn.1 OK read_file 10]\\n\\n[OK] read_file: path.txt\\n\"}}]",
                 *(
                     [
-                        'call insert(g:events_turn1, {\'type\': \'projection_delta\', \'lane\': \'projection\', \'phase\': \'delta\', \'seq\': 0, \'payload\': {\'text\': "## TOAS:ASSISTANT/1\\n\\nEarlier answer\\n\\n"}})',
+                        "call insert(g:events_turn1, {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 0, 'payload': {'text': \"## TOAS:ASSISTANT/1\\n\\nEarlier answer\\n\\n\"}})",
                     ]
                     if scenario.endswith("_with_prior_answer")
                     else []
@@ -663,7 +676,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 *(
                     [
                         "    if g:phase == 3 && l:seq < g:phase",
-                        '      call add(l:events, {\'lane\': \'projection\', \'phase\': \'delta\', \'seq\': 3, \'payload\': {\'text\': "## TOAS:USER\\n\\nPrior turn\\n\\n## TOAS:ASSISTANT\\n\\nfirst\\nsecond\\nthird\\nfourth\\nfifth\\n"}})',
+                        "      call add(l:events, {'lane': 'projection', 'phase': 'delta', 'seq': 3, 'payload': {'text': \"## TOAS:USER\\n\\nPrior turn\\n\\n## TOAS:ASSISTANT\\n\\nfirst\\nsecond\\nthird\\nfourth\\nfifth\\n\"}})",
                         "    endif",
                     ]
                     if scenario.endswith("_with_projection")
@@ -672,15 +685,18 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 *(
                     [
                         "    if g:phase == 3 && l:seq < 4",
-                        '      let l:events = [{\'type\': \'projection_delta\', \'lane\': \'projection\', \'phase\': \'delta\', \'seq\': 3, \'payload\': {\'text\': "## TOAS:ASSISTANT/2\\n\\nCanonical answer\\n"}}, {\'type\': \'llm_delta\', \'lane\': \'llm_answer\', \'phase\': \'delta\', \'seq\': 4, \'payload\': {\'text\': "same batch stale tail"}}]',
+                        "      let l:events = [{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 3, 'payload': {'text': \"## TOAS:ASSISTANT/2\\n\\nCanonical answer\\n\"}}, {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 4, 'payload': {'text': \"same batch stale tail\"}}]",
                         "    elseif g:phase == 4 && l:seq < 5",
-                        '      let l:events = [{\'type\': \'llm_delta\', \'lane\': \'llm_answer\', \'phase\': \'delta\', \'seq\': 5, \'payload\': {\'text\': "later poll stale tail"}}]',
+                        "      let l:events = [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 5, 'payload': {'text': \"later poll stale tail\"}}]",
                         "    endif",
                         "    let l:status = g:phase == 4 ? 'succeeded' : 'running'",
                         "    let l:next_seq = g:phase >= 3 ? g:phase + 1 : g:phase",
                     ]
                     if scenario == "terminal_projection_dedup"
-                    else ["    let l:status = g:phase == 3 ? 'succeeded' : 'running'", "    let l:next_seq = g:phase"]
+                    else [
+                        "    let l:status = g:phase == 3 ? 'succeeded' : 'running'",
+                        "    let l:next_seq = g:phase",
+                    ]
                 ),
                 "    return {'ok': v:true, 'payload': {'status': l:status, 'next_seq': l:next_seq, 'events': l:events}}",
                 "  endif",
@@ -823,7 +839,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
             "tool_quoted_yaml_wrapper",
         }:
             if scenario in {"tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
-                ok = result.get("text", '') == ''
+                ok = result.get("text", "") == ""
             else:
                 ok = (
                     result.get("run_id", "") == run_id
@@ -840,7 +856,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 and required_text in result.get("text", "")
             )
         if scenario == "tool_stale_result_block":
-            ok = result.get("text", '') == ''
+            ok = result.get("text", "") == ""
         if scenario == "projection_lane":
             ok = ok and "## TOAS:ASSISTANT" not in result.get("text", "")
         if scenario == "state_projection_lane":
@@ -886,10 +902,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 and "(1/1)" not in str(result.get("text", ""))
             )
         if scenario == "tool_silent_watch_events_wrapper":
-            ok = (
-                result.get("run_id", "") == run_id
-                and result.get("tool_changed") == 1
-            )
+            ok = result.get("run_id", "") == run_id and result.get("tool_changed") == 1
         if scenario == "state_invalid_response_preview_replacement_wrapper":
             ok = (
                 result.get("run_id", "") == run_id

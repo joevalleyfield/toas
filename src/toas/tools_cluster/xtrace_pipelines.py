@@ -115,7 +115,9 @@ def _skip_double_quote(script: str, i: int, line: int) -> tuple[int, int]:
     return i, line
 
 
-def _skip_heredocs(script: str, i: int, line: int, pending: list[tuple[str, bool]]) -> tuple[int, int]:
+def _skip_heredocs(
+    script: str, i: int, line: int, pending: list[tuple[str, bool]]
+) -> tuple[int, int]:
     for delim, strip_tabs in pending:
         while i < len(script):
             nl = script.find("\n", i)
@@ -176,7 +178,9 @@ def _tokenize_shell(script: str) -> list[_Tok]:
             i, line = i + 1, line + 1
             if pending_heredocs:
                 i, line = _skip_heredocs(script, i, line, pending_heredocs)
-        elif script[i : i + 2] == "<<" and (consumed := _collect_heredoc(script, i, pending_heredocs)):
+        elif script[i : i + 2] == "<<" and (
+            consumed := _collect_heredoc(script, i, pending_heredocs)
+        ):
             tokens.append(_Tok("word", script[i : i + consumed], line, line))
             i += consumed
         elif script[i : i + 2] in {"||", "&&", "|&", ";;"}:
@@ -194,7 +198,11 @@ def _tokenize_shell(script: str) -> list[_Tok]:
 
 def _extract_head_cmd(tokens: list[_Tok]) -> str | None:
     idx = 0
-    while idx < len(tokens) and tokens[idx].kind == "word" and _ASSIGNMENT_RE.fullmatch(tokens[idx].text):
+    while (
+        idx < len(tokens)
+        and tokens[idx].kind == "word"
+        and _ASSIGNMENT_RE.fullmatch(tokens[idx].text)
+    ):
         idx += 1
     if idx < len(tokens) and tokens[idx].text == "command":
         idx += 1
@@ -226,7 +234,9 @@ def _build_stage(raw_tokens: list[_Tok]) -> PipelineStage | None:
     )
 
 
-def _flush_pipeline(raw_stages: list[list[_Tok]], out: list[PipelineSpec], ordinary_pipe: bool) -> None:
+def _flush_pipeline(
+    raw_stages: list[list[_Tok]], out: list[PipelineSpec], ordinary_pipe: bool
+) -> None:
     if len(raw_stages) < 2:
         tokens = [tok for tok in raw_stages[0] if tok.text != "\n"]
         while tokens and tokens[0].text in _PREFIX_KEYWORDS:
@@ -239,7 +249,9 @@ def _flush_pipeline(raw_stages: list[list[_Tok]], out: list[PipelineSpec], ordin
         out.append(PipelineSpec(stages[0].start_line, stages[-1].end_line, stages, ordinary_pipe))
 
 
-def _update_nesting(tok: _Tok, prev_text: str | None, state: list[int], kw_stack: list[str]) -> None:
+def _update_nesting(
+    tok: _Tok, prev_text: str | None, state: list[int], kw_stack: list[str]
+) -> None:
     if tok.text == "(":
         state[0] += 1
     elif tok.text == ")" and state[0] > 0:
@@ -391,11 +403,20 @@ def advance_active_pipeline(
     command: str,
 ) -> tuple[ActivePipeline | None, bool]:
     """Return (next_active_pipeline, continued_same_pipeline) for an incoming trace line."""
-    matched = match_pipeline_stage(pipelines, lineno=lineno, command=command, active=active) if pipelines else None
+    matched = (
+        match_pipeline_stage(pipelines, lineno=lineno, command=command, active=active)
+        if pipelines
+        else None
+    )
     if matched is None:
         return None, False
     spec, stage_idx = matched
-    if not has_output and active is not None and spec is active.spec and active.can_accept(stage_idx):
+    if (
+        not has_output
+        and active is not None
+        and spec is active.spec
+        and active.can_accept(stage_idx)
+    ):
         active.add(stage_idx, command)
         return active, True
     next_active = ActivePipeline(spec)

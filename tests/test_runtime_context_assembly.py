@@ -27,8 +27,12 @@ def test_build_context_packet_is_deterministic_with_lens_artifacts():
         },
     ]
 
-    packet_a = build_context_packet(working=working, project_messages_fn=lambda m: [{"role": "user", "content": "x"}])
-    packet_b = build_context_packet(working=working, project_messages_fn=lambda m: [{"role": "user", "content": "x"}])
+    packet_a = build_context_packet(
+        working=working, project_messages_fn=lambda m: [{"role": "user", "content": "x"}]
+    )
+    packet_b = build_context_packet(
+        working=working, project_messages_fn=lambda m: [{"role": "user", "content": "x"}]
+    )
 
     assert packet_a == packet_b
     assert packet_a.goal_cue == "goal line"
@@ -119,7 +123,9 @@ def test_shape_messages_for_packet_prepends_system_packet_when_artifacts_exist()
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "ship it"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "ship it"}]
+    )
     shaped = shape_messages_for_packet(packet)
     assert shaped[0]["role"] == "system"
     assert "Context Assembly Packet" in shaped[0]["content"]
@@ -150,7 +156,9 @@ def test_shape_messages_for_packet_enforces_deterministic_size_limits():
                 },
             }
         )
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     shaped = shape_messages_for_packet(packet)
     content = shaped[0]["content"]
     assert "artifacts_shown: 6/10" in content
@@ -178,7 +186,9 @@ def test_build_folded_packet_outline_is_deterministic_and_reports_hidden_counts(
                 },
             }
         )
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     outline_a = build_folded_packet_outline(packet)
     outline_b = build_folded_packet_outline(packet)
     assert outline_a == outline_b
@@ -206,7 +216,9 @@ def test_build_folded_packet_outline_expands_when_reference_requested():
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     outline = build_folded_packet_outline(packet, expanded_refs={"n2", "n3"})
     rendered = render_folded_packet_outline(outline)
     assert outline.nodes[0].refs == ("n2", "n3")
@@ -235,7 +247,9 @@ def test_build_folded_packet_outline_auto_frontier_expands_recent_refs():
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     outline = build_folded_packet_outline(packet, expansion_mode="auto_frontier")
     rendered = render_folded_packet_outline(outline)
     assert outline.nodes[0].refs == ("n1", "n3")
@@ -261,7 +275,9 @@ def test_build_folded_packet_outline_auto_signals_expands_uncertainty_refs():
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     outline = build_folded_packet_outline(packet, expansion_mode="auto_signals")
     assert outline.nodes[0].refs == ("n1", "n2")
     assert outline.nodes[0].expansion_reason == "signal_ref"
@@ -285,11 +301,15 @@ def test_build_folded_packet_outline_auto_precedence_prefers_explicit_then_front
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     auto_outline = build_folded_packet_outline(packet, expansion_mode="auto")
     assert auto_outline.nodes[0].expansion_reason == "frontier_ref"
 
-    explicit_outline = build_folded_packet_outline(packet, expansion_mode="auto", expanded_refs={"n1"})
+    explicit_outline = build_folded_packet_outline(
+        packet, expansion_mode="auto", expanded_refs={"n1"}
+    )
     assert explicit_outline.nodes[0].refs == ("n1",)
     assert explicit_outline.nodes[0].expansion_reason == "explicit_ref"
 
@@ -325,7 +345,9 @@ def test_build_folded_packet_outline_respects_ref_cap_without_expansion():
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda _m: [{"role": "user", "content": "goal line"}]
+    )
     outline = build_folded_packet_outline(packet, max_refs_per_artifact=1)
     assert outline.nodes[0].refs == ("n1",)
     assert outline.nodes[0].hidden_ref_count == 2
@@ -371,7 +393,11 @@ def test_extract_goal_cue_non_string_content():
 
     # Non-string entry must be LAST so reversed() processes it FIRST,
     # hitting the `continue` path before finding a valid goal cue
-    working = [{"role": "user", "content": "real goal"}, {"role": "user", "content": ""}, {"role": "user", "content": 123}]
+    working = [
+        {"role": "user", "content": "real goal"},
+        {"role": "user", "content": ""},
+        {"role": "user", "content": 123},
+    ]
     assert _extract_goal_cue(working) == "real goal"
 
 
@@ -387,17 +413,59 @@ def test_collect_lens_artifacts_validation():
     from toas.runtime.context_assembly import collect_lens_artifacts
 
     # bad title (empty)
-    working = [{"id": "n1", "role": "assistant", "content": "x", "metadata": {"lens_artifact": {"title": "", "distillation": "x", "source_pointers": ["n1"], "use_when": "y"}}}]
+    working = [
+        {
+            "id": "n1",
+            "role": "assistant",
+            "content": "x",
+            "metadata": {
+                "lens_artifact": {
+                    "title": "",
+                    "distillation": "x",
+                    "source_pointers": ["n1"],
+                    "use_when": "y",
+                }
+            },
+        }
+    ]
     result = collect_lens_artifacts(working)
     assert result == ()
 
     # bad distillation (empty)
-    working = [{"id": "n1", "role": "assistant", "content": "x", "metadata": {"lens_artifact": {"title": "x", "distillation": "", "source_pointers": ["n1"], "use_when": "y"}}}]
+    working = [
+        {
+            "id": "n1",
+            "role": "assistant",
+            "content": "x",
+            "metadata": {
+                "lens_artifact": {
+                    "title": "x",
+                    "distillation": "",
+                    "source_pointers": ["n1"],
+                    "use_when": "y",
+                }
+            },
+        }
+    ]
     result = collect_lens_artifacts(working)
     assert result == ()
 
     # non-string use_when defaults to empty
-    working = [{"id": "n1", "role": "assistant", "content": "x", "metadata": {"lens_artifact": {"title": "x", "distillation": "y", "source_pointers": ["n1"], "use_when": 123}}}]
+    working = [
+        {
+            "id": "n1",
+            "role": "assistant",
+            "content": "x",
+            "metadata": {
+                "lens_artifact": {
+                    "title": "x",
+                    "distillation": "y",
+                    "source_pointers": ["n1"],
+                    "use_when": 123,
+                }
+            },
+        }
+    ]
     result = collect_lens_artifacts(working)
     assert len(result) == 1
     assert result[0].use_when == ""
@@ -408,7 +476,10 @@ def test_lens_event_actions():
 
     # reset action
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": "c"},
+        },
         {"kind": "lens_artifact", "payload": {"action": "reset"}},
     ]
     result = collect_lens_artifacts_from_events(events)
@@ -416,7 +487,10 @@ def test_lens_event_actions():
 
     # remove action
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": "c"},
+        },
         {"kind": "lens_artifact", "payload": {"action": "remove", "title": "a"}},
     ]
     result = collect_lens_artifacts_from_events(events)
@@ -424,7 +498,10 @@ def test_lens_event_actions():
 
     # non-set action
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "unknown", "title": "a", "distillation": "b", "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "unknown", "title": "a", "distillation": "b", "use_when": "c"},
+        },
     ]
     result = collect_lens_artifacts_from_events(events)
     assert result == ()
@@ -438,21 +515,30 @@ def test_lens_event_actions():
 
     # non-string title
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": 123, "distillation": "b", "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": 123, "distillation": "b", "use_when": "c"},
+        },
     ]
     result = collect_lens_artifacts_from_events(events)
     assert result == ()
 
     # non-string distillation
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": 123, "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": 123, "use_when": "c"},
+        },
     ]
     result = collect_lens_artifacts_from_events(events)
     assert result == ()
 
     # non-string use_when
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": 123}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": "b", "use_when": 123},
+        },
     ]
     result = collect_lens_artifacts_from_events(events)
     assert len(result) == 1
@@ -486,8 +572,14 @@ def test_validate_context_packet_conflict_failure():
     from toas.runtime.context_assembly import collect_lens_artifacts_from_events
 
     events = [
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": "b1", "use_when": "c"}},
-        {"kind": "lens_artifact", "payload": {"action": "set", "title": "a", "distillation": "b2", "use_when": "c"}},
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": "b1", "use_when": "c"},
+        },
+        {
+            "kind": "lens_artifact",
+            "payload": {"action": "set", "title": "a", "distillation": "b2", "use_when": "c"},
+        },
     ]
     result = collect_lens_artifacts_from_events(events)
     # Second distillation overwrites the first
@@ -552,7 +644,9 @@ def test_shape_messages_for_packet_no_source_pointers():
             },
         },
     ]
-    packet = build_context_packet(working=working, project_messages_fn=lambda m: [{"role": "user", "content": "goal"}])
+    packet = build_context_packet(
+        working=working, project_messages_fn=lambda m: [{"role": "user", "content": "goal"}]
+    )
     shaped = shape_messages_for_packet(packet)
     assert shaped[0]["role"] == "system"
     assert "[no-refs] -" in shaped[0]["content"]

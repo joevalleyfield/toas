@@ -48,7 +48,9 @@ def _host_request_handler(request: dict) -> dict:
         _HOST_REQUEST_RUNTIME = build_request_handler_runtime(
             cli_module=cli_commands,
             managed_backend_status_fn=lambda *, mode, workdir: result_to_dict(
-                _HOST_BACKEND_LIFECYCLE.status(request_from_payload({"mode": mode, "workdir": workdir}))
+                _HOST_BACKEND_LIFECYCLE.status(
+                    request_from_payload({"mode": mode, "workdir": workdir})
+                )
             ),
             managed_backend_start_fn=lambda payload: result_to_dict(
                 _HOST_BACKEND_LIFECYCLE.start(request_from_payload(payload))
@@ -83,7 +85,9 @@ def run_host(argv: list[str]) -> None:
         return
     if argv[0] == "stop":
         opts = _parse_stop_opts(argv[1:])
-        _stop_host_recorded_for_workdir(opts.workdir, owner_kind=opts.owner_kind, owner_id=opts.owner_id)
+        _stop_host_recorded_for_workdir(
+            opts.workdir, owner_kind=opts.owner_kind, owner_id=opts.owner_id
+        )
         return
     else:
         raise SystemExit(f"unknown host command: {argv[0]}")
@@ -154,7 +158,9 @@ def _parse_stop_opts(args: list[str]) -> HostStopOpts:
     return HostStopOpts(workdir=workdir, owner_kind=owner_kind, owner_id=owner_id)
 
 
-def _stop_host_recorded_for_workdir(workdir: Path, *, owner_kind: str = "", owner_id: str = "") -> None:
+def _stop_host_recorded_for_workdir(
+    workdir: Path, *, owner_kind: str = "", owner_id: str = ""
+) -> None:
     rec = read_session_host_record(workdir=workdir)
     if rec is None:
         return

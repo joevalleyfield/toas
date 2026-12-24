@@ -16,8 +16,8 @@ def test_load_replay_steps_accepts_string_and_mapping_steps(tmp_path):
     script.write_text(
         (
             "steps:\n"
-            "  - \"## TOAS:USER\\n\\nhello\"\n"
-            "  - append: \"## TOAS:USER\\n\\nnext\"\n"
+            '  - "## TOAS:USER\\n\\nhello"\n'
+            '  - append: "## TOAS:USER\\n\\nnext"\n'
             "    step: false\n"
             "    source: procedure\n"
         ),
@@ -61,12 +61,12 @@ def test_load_replay_steps_rejects_non_mapping_and_bad_steps_container(tmp_path)
 
 def test_load_replay_steps_rejects_invalid_step_fields(tmp_path):
     empty_string = tmp_path / "empty-string.yaml"
-    empty_string.write_text("steps:\n  - \"   \"\n", encoding="utf-8")
+    empty_string.write_text('steps:\n  - "   "\n', encoding="utf-8")
     with pytest.raises(RuntimeError, match="empty string step"):
         load_replay_steps(empty_string)
 
     bad_append = tmp_path / "bad-append.yaml"
-    bad_append.write_text("steps:\n  - append: \"   \"\n", encoding="utf-8")
+    bad_append.write_text('steps:\n  - append: "   "\n', encoding="utf-8")
     with pytest.raises(RuntimeError, match="append must be a non-empty string"):
         load_replay_steps(bad_append)
 
@@ -78,7 +78,7 @@ def test_load_replay_steps_rejects_invalid_step_fields(tmp_path):
 
 def test_load_replay_steps_normalizes_blank_source_to_append(tmp_path):
     script = tmp_path / "source-default.yaml"
-    script.write_text("steps:\n  - append: hello\n    source: \"   \"\n", encoding="utf-8")
+    script.write_text('steps:\n  - append: hello\n    source: "   "\n', encoding="utf-8")
     steps = load_replay_steps(script)
     assert steps[0].source == "append"
 
@@ -98,7 +98,9 @@ def test_append_text_block_creates_new_file_with_trailing_newline(tmp_path):
 
 
 def test_render_prompt_and_procedure_append_shapes():
-    prompt_text = render_prompt_append("protocol/terse_v1", load_prompt_ref=lambda _ref: "prompt body")
+    prompt_text = render_prompt_append(
+        "protocol/terse_v1", load_prompt_ref=lambda _ref: "prompt body"
+    )
     assert prompt_text.startswith("## TOAS:SYSTEM")
     assert "prompt body" in prompt_text
 

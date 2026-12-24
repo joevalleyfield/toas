@@ -21,7 +21,11 @@ SURFACE_SELECT_USAGE = "usage: toas surface select <surface_id>"
 SURFACE_REBIND_USAGE = "usage: toas surface rebind <surface_id> --from-head <head_id> --to-head <head_id> --reason <text>"
 
 
-def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | None, str | None, str | None, str | None, int | None, bool]:
+def parse_step_options(
+    argv: list[str],
+) -> tuple[
+    bool, bool, bool, bool, str | None, str | None, str | None, str | None, int | None, bool
+]:
     stdin_mode = False
     offline = False
     preview_request = False
@@ -100,7 +104,18 @@ def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | N
             i += 1
             continue
         raise SystemExit(f"unknown option: {arg}")
-    return stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns, offline
+    return (
+        stdin_mode,
+        preview_request,
+        preview_request_pretty,
+        preview_response,
+        control,
+        session_path,
+        surface_id,
+        infer_from,
+        max_turns,
+        offline,
+    )
 
 
 def parse_step_async_options(argv: list[str]) -> tuple[str | None, str | None, int | None]:
@@ -148,7 +163,9 @@ def parse_step_async_options(argv: list[str]) -> tuple[str | None, str | None, i
     return session_path, surface_id, max_turns
 
 
-def parse_session_continue_options(argv: list[str]) -> tuple[str | None, str | None, bool, bool, str | None]:
+def parse_session_continue_options(
+    argv: list[str],
+) -> tuple[str | None, str | None, bool, bool, str | None]:
     if len(argv) < 2 or argv[1] != "continue":
         raise SystemExit(SESSION_CONTINUE_USAGE)
     values: dict[str, str | None] = dict.fromkeys(("--predecessor", "--name", "--handoff"))
@@ -165,8 +182,13 @@ def parse_session_continue_options(argv: list[str]) -> tuple[str | None, str | N
             i += 1
             continue
         raise SystemExit(SESSION_CONTINUE_USAGE)
-    return (values["--predecessor"], values["--name"], flags["--ignore-preceding-graph"],
-            flags["--exclude-tail"], values["--handoff"])
+    return (
+        values["--predecessor"],
+        values["--name"],
+        flags["--ignore-preceding-graph"],
+        flags["--exclude-tail"],
+        values["--handoff"],
+    )
 
 
 def parse_surface_options(argv: list[str]) -> tuple[str, tuple[str, ...], str | None]:
@@ -277,13 +299,17 @@ def parse_prompt_options(argv: list[str]) -> tuple[str, list[str] | None]:
         token = argv[i]
         if token == "--mode":
             if i + 1 >= len(argv):
-                raise SystemExit("usage: toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]")
+                raise SystemExit(
+                    "usage: toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]"
+                )
             mode = argv[i + 1]
             i += 2
             continue
         if token == "--constraint":
             if i + 1 >= len(argv):
-                raise SystemExit("usage: toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]")
+                raise SystemExit(
+                    "usage: toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]"
+                )
             constraints.append(argv[i + 1])
             i += 2
             continue
@@ -481,7 +507,9 @@ def _parse_lineage_projection_options(
     return (positionals[0] if positionals else None), source_tokens, envelope
 
 
-def parse_graph_options(argv: list[str]) -> tuple[str, list[str] | None, bool, str | None, int | None, int | None]:
+def parse_graph_options(
+    argv: list[str],
+) -> tuple[str, list[str] | None, bool, str | None, int | None, int | None]:
     projection = "temporal"
     source_tokens: list[str] | None = None
     stitch_diagnostics = False

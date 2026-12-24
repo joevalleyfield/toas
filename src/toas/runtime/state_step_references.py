@@ -13,7 +13,7 @@ _FENCED_REF_PATTERN = re.compile(
     r'(?ms)^(`{3,})([^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*)\n\(ref:\s*([^\s)]+)\)\n\1$'
 )
 _STANDALONE_REF_PATTERN = re.compile(
-    r'^\s*(?:\(ref:\s*([^\s)]+)\)|ref:\s*([^\s)]+)|([a-zA-Z0-9_./@+-]+:\d+-\d+))\s*$'
+    r"^\s*(?:\(ref:\s*([^\s)]+)\)|ref:\s*([^\s)]+)|([a-zA-Z0-9_./@+-]+:\d+-\d+))\s*$"
 )
 
 
@@ -22,7 +22,12 @@ def condense_inert_blocks(content: str) -> str:
     pattern = re.compile(r'(?ms)^(`{3,})([^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*)\n(.*?)\n\1$')
 
     def repl(match: re.Match[str]) -> str:
-        fence, header, block_id, body = match.group(1), match.group(2), match.group(3), match.group(4)
+        fence, header, block_id, body = (
+            match.group(1),
+            match.group(2),
+            match.group(3),
+            match.group(4),
+        )
         stripped = body.strip()
         if stripped == f"(ref: {block_id})" or stripped.startswith(f"(ref: {block_id}:"):
             return match.group(0)
@@ -107,7 +112,9 @@ def _render_resolved_source(
     from ..tools_cluster.rendering import SpillRequest, get_active_spill_policy, render_import_block
 
     if not range_match:
-        spill = SpillRequest(threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines)
+        spill = SpillRequest(
+            threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines
+        )
         return render_import_block(
             content=source.text,
             path=source.path,
@@ -153,8 +160,12 @@ def _resolve_reference_target(
         if existing is not None:
             return existing
     source = _load_reference_source(
-        target, block_id, blocks_by_id, full_blocks,
-        workspace_root=workspace_root, ranged=bool(range_match),
+        target,
+        block_id,
+        blocks_by_id,
+        full_blocks,
+        workspace_root=workspace_root,
+        ranged=bool(range_match),
     )
     if source is None:
         return None
@@ -303,9 +314,13 @@ def _index_inert_blocks(text_or_records: Any) -> dict[str, tuple[str, str]]:
     return blocks
 
 
-def extract_inert_blocks_by_id(text_or_records: Any, *, full_blocks: bool = False) -> dict[str, str]:
+def extract_inert_blocks_by_id(
+    text_or_records: Any, *, full_blocks: bool = False
+) -> dict[str, str]:
     """Index non-reference inert block bodies (or full blocks) by block_id from text, records, or structures."""
-    return {key: pair[int(full_blocks)] for key, pair in _index_inert_blocks(text_or_records).items()}
+    return {
+        key: pair[int(full_blocks)] for key, pair in _index_inert_blocks(text_or_records).items()
+    }
 
 
 @dataclass(frozen=True)
@@ -322,7 +337,9 @@ class StateReferences:
     ) -> StateReferences:
         blocks = _index_inert_blocks([records, session_text])
         events_file = Path(events_path)
-        workspace_root = events_file.parent.parent if events_file.parent.name == ".toas" else events_file.parent
+        workspace_root = (
+            events_file.parent.parent if events_file.parent.name == ".toas" else events_file.parent
+        )
         return cls(
             {key: body for key, (body, _) in blocks.items()},
             {key: full for key, (_, full) in blocks.items()},
@@ -347,5 +364,7 @@ class StateReferences:
         if isinstance(value, list):
             return [self.expand(item) for item in value]
         if isinstance(value, str):
-            return expand_inert_blocks(value, self.bodies, self.full_blocks, workspace_root=self.workspace_root)
+            return expand_inert_blocks(
+                value, self.bodies, self.full_blocks, workspace_root=self.workspace_root
+            )
         return value

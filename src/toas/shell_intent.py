@@ -268,7 +268,9 @@ def _last_shell_prompt_index(lines: list[str]) -> int | None:
     return None
 
 
-def _collect_shell_command_span(lines: list[str], prompt_index: int) -> tuple[list[str] | None, bool]:
+def _collect_shell_command_span(
+    lines: list[str], prompt_index: int
+) -> tuple[list[str] | None, bool]:
     first = lines[prompt_index][2:]
     if not first.strip():
         return None, False

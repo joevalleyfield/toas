@@ -119,9 +119,7 @@ def test_neovim_flip_view(tmp_path: Path) -> None:
             **os.environ,
             "TOAS_TEST_REPO": _ROOT.as_posix(),
             "TOAS_TEST_PYTHON": sys.executable,
-            "PYTHONPATH": os.pathsep.join(
-                [str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]
-            ),
+            "PYTHONPATH": os.pathsep.join([str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
         },
         capture_output=True,
         text=True,
@@ -213,9 +211,7 @@ def test_neovim_host_lifecycle_pid_and_reset(tmp_path: Path) -> None:
         cwd=str(tmp_path),
         env={
             **os.environ,
-            "PYTHONPATH": os.pathsep.join(
-                [str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]
-            ),
+            "PYTHONPATH": os.pathsep.join([str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
         },
         capture_output=True,
         text=True,

@@ -17,7 +17,9 @@ def _host_env() -> dict[str, str]:
     env = dict(os.environ)
     project_root = Path(__file__).resolve().parents[1]
     existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    env["PYTHONPATH"] = (
+        f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    )
     return env
 
 
@@ -61,8 +63,12 @@ def _start_pump(stream) -> tuple[Queue[bytes], Thread]:
 
 
 def _request(
-    proc: subprocess.Popen[bytes], q: Queue[bytes], stderr_q: Queue[bytes], msg: dict,
-    *, timeout_s: float = 4.0,
+    proc: subprocess.Popen[bytes],
+    q: Queue[bytes],
+    stderr_q: Queue[bytes],
+    msg: dict,
+    *,
+    timeout_s: float = 4.0,
 ) -> dict:
     assert proc.stdin is not None
     proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
@@ -82,7 +88,9 @@ def _request(
     assert raw, _process_diag(proc, stderr_q, "expected framed response bytes")
     wire = raw.decode("utf-8", errors="replace").replace("\x00", "\n")
     line = wire.split("\n", 1)[0]
-    assert line.strip(), _process_diag(proc, stderr_q, f"framed bytes had empty first line: {wire!r}")
+    assert line.strip(), _process_diag(
+        proc, stderr_q, f"framed bytes had empty first line: {wire!r}"
+    )
     return json.loads(line)
 
 
@@ -113,7 +121,9 @@ def test_request_timeout_reports_live_child_without_waiting_for_stderr_eof(stder
     )
     with subprocess.Popen(
         [sys.executable, "-u", "-c", code],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ) as proc:
         q, out_thread = _start_pump(proc.stdout)
         stderr_q, err_thread = _start_pump(proc.stderr)

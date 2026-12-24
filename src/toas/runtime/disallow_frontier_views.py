@@ -56,10 +56,16 @@ def _turn_selection(content: str) -> tuple[str, tuple[str, bool] | None]:
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     if len(lines) == 1 and (parsed := _parse_run_line(lines[0])) is not None:
         return ("bounded" if parsed[1] else "run"), parsed
-    if len(lines) == 2 and lines[0].startswith("/shell add ") and (parsed := _parse_run_line(lines[1])) is not None:
+    if (
+        len(lines) == 2
+        and lines[0].startswith("/shell add ")
+        and (parsed := _parse_run_line(lines[1])) is not None
+    ):
         return ("grant-workspace" if "--scope workspace" in lines[0] else "grant-session"), parsed
     heading = content.partition("\n")[0]
-    return "edit", _parse_run_line(heading.removeprefix(_EDIT_PREFIX)) if heading.startswith(_EDIT_PREFIX) else None
+    return "edit", _parse_run_line(heading.removeprefix(_EDIT_PREFIX)) if heading.startswith(
+        _EDIT_PREFIX
+    ) else None
 
 
 def _is_result_turn(turn: dict[str, Any]) -> bool:
@@ -93,11 +99,22 @@ def _render_candidate_edit(context: DisallowFrontierContext) -> str:
 def build_compact_disallow_frontier(*, plan_index: int, has_following: bool) -> dict[str, Any]:
     """Build the compact ``/run`` user frontier staged on a shell-script disallow."""
     plan_num = plan_index + 1
-    staged_run = "/run" if plan_num == 1 and not has_following else f"/run p{plan_num}{'..' if has_following else ''}"
-    return {"role": "user", "content": staged_run, "provenance": {"source": "adopted"}, "recovery_transition": "frontier"}
+    staged_run = (
+        "/run"
+        if plan_num == 1 and not has_following
+        else f"/run p{plan_num}{'..' if has_following else ''}"
+    )
+    return {
+        "role": "user",
+        "content": staged_run,
+        "provenance": {"source": "adopted"},
+        "recovery_transition": "frontier",
+    }
 
 
-def _preceding_disallow_result(turns: list[dict[str, Any]], turn_idx: int) -> tuple[int, tuple[str, ...], str] | None:
+def _preceding_disallow_result(
+    turns: list[dict[str, Any]], turn_idx: int
+) -> tuple[int, tuple[str, ...], str] | None:
     result_turns: list[str] = []
     idx = turn_idx - 1
     while idx >= 0 and _is_result_turn(turns[idx]):
@@ -121,12 +138,20 @@ def _legacy_retry_matches(content: str, selections: list[SourceSelection]) -> bo
     if content == render_plan_recovery(first.plan[0], [], **retry_args):
         return True
     segments = [
-        RemainderSegment(selection.candidate["value"], selection.source_operation_start - 1 + (selection is first),
-                         selection.candidate.get("position"))
-        for selection in selections if selection is not first or len(first.plan) > 1
+        RemainderSegment(
+            selection.candidate["value"],
+            selection.source_operation_start - 1 + (selection is first),
+            selection.candidate.get("position"),
+        )
+        for selection in selections
+        if selection is not first or len(first.plan) > 1
     ]
-    staged = resolve_remainder_source(first.source_content, segments=segments, retry_text=fence or source)
-    return content == render_plan_recovery(first.plan[0], remainder, remainder_source=staged, **retry_args)
+    staged = resolve_remainder_source(
+        first.source_content, segments=segments, retry_text=fence or source
+    )
+    return content == render_plan_recovery(
+        first.plan[0], remainder, remainder_source=staged, **retry_args
+    )
 
 
 def _legacy_selector(content: str, assistant_content: str, candidates: list[dict[str, Any]]) -> str:
@@ -141,7 +166,9 @@ def _legacy_selector(content: str, assistant_content: str, candidates: list[dict
             if call != retry[0]["value"][0]:
                 continue
             selector = _source_selector(candidates, plan_num, operation)
-            selections = select_source_operations(assistant_content, candidates, [selector] if selector else [])
+            selections = select_source_operations(
+                assistant_content, candidates, [selector] if selector else []
+            )
             if _legacy_retry_matches(content, selections):
                 matches.append(selector)
     if len(matches) != 1:
@@ -164,9 +191,16 @@ def _default_selector(result_text: str, candidates: list[dict[str, Any]]) -> str
     return _source_selector(candidates, plan_num, operation)
 
 
-def resolve_disallow_context(turns: list[dict[str, Any]], turn_idx: int) -> DisallowFrontierContext | None:
+def resolve_disallow_context(
+    turns: list[dict[str, Any]], turn_idx: int
+) -> DisallowFrontierContext | None:
     """Return disallow-frontier metadata if *turns[turn_idx]* is a user disallow frontier."""
-    if turn_idx <= 0 or turn_idx >= len(turns) or turns[turn_idx].get("role") != "user" or _is_result_turn(turns[turn_idx]):
+    if (
+        turn_idx <= 0
+        or turn_idx >= len(turns)
+        or turns[turn_idx].get("role") != "user"
+        or _is_result_turn(turns[turn_idx])
+    ):
         return None
     found = _preceding_disallow_result(turns, turn_idx)
     if found is None:
@@ -185,15 +219,25 @@ def resolve_disallow_context(turns: list[dict[str, Any]], turn_idx: int) -> Disa
     else:
         selector, bounded = parsed or (default, False)
     context = DisallowFrontierContext(
-        commands, selector, bounded, default, select_source_operations(assistant_content, candidates, [selector] if selector else []),
+        commands,
+        selector,
+        bounded,
+        default,
+        select_source_operations(assistant_content, candidates, [selector] if selector else []),
     )
-    if view == "edit" and not content.startswith(_LEGACY_PREFIX) and content != _render_candidate_edit(context):
+    if (
+        view == "edit"
+        and not content.startswith(_LEGACY_PREFIX)
+        and content != _render_candidate_edit(context)
+    ):
         raise ValueError("cannot flip an edited disallow turn without discarding changes")
     return context
 
 
 def _render_disallow_view(view: str, context: DisallowFrontierContext) -> str:
-    run_cmd = render_run_commands([context.selector], bounded=view == "bounded" or (context.bounded and view != "run"))
+    run_cmd = render_run_commands(
+        [context.selector], bounded=view == "bounded" or (context.bounded and view != "run")
+    )
     if view in {"run", "bounded"}:
         return run_cmd
     if view == "edit":
@@ -214,12 +258,16 @@ def flip_disallow_turn_content(
     cleaned = target_view.strip().lower() if target_view is not None else ""
     requested = None if cleaned in {"", "next"} else cleaned
     if requested is not None and requested not in DISALLOW_VIEWS:
-        raise ValueError(f"unsupported view: {target_view!r} (expected one of {', '.join(DISALLOW_VIEWS)})")
+        raise ValueError(
+            f"unsupported view: {target_view!r} (expected one of {', '.join(DISALLOW_VIEWS)})"
+        )
 
     previous_view = _turn_selection(content)[0]
     if requested is None:
         if previous_view in DISALLOW_CYCLE:
-            chosen_view = DISALLOW_CYCLE[(DISALLOW_CYCLE.index(previous_view) + 1) % len(DISALLOW_CYCLE)]
+            chosen_view = DISALLOW_CYCLE[
+                (DISALLOW_CYCLE.index(previous_view) + 1) % len(DISALLOW_CYCLE)
+            ]
         else:
             chosen_view = DISALLOW_CYCLE[0]
     else:

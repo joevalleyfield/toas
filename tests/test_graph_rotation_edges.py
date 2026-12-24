@@ -19,12 +19,18 @@ def _concurrent_seal_worker(events_path: str, start, results) -> None:
     results.put(sealed.ordinal if sealed is not None else None)
 
 
-def _completed_call(*, prompt: int | None = None, completion: int | None = None, total: int | None = None) -> dict:
-    usage = {key: value for key, value in {
-        "prompt_tokens": prompt,
-        "completion_tokens": completion,
-        "total_tokens": total,
-    }.items() if value is not None}
+def _completed_call(
+    *, prompt: int | None = None, completion: int | None = None, total: int | None = None
+) -> dict:
+    usage = {
+        key: value
+        for key, value in {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": total,
+        }.items()
+        if value is not None
+    }
     return {"kind": "llm_call", "payload": {"response": {"content": "done"}, "usage": usage}}
 
 
@@ -141,8 +147,14 @@ def test_interruption_after_rename_leaves_recoverable_empty_hot_state(tmp_path, 
     assert not hot_path.with_suffix(".idx").exists()
     monkeypatch.undo()
     write_message_events(str(hot_path), [{"role": "user", "content": "after"}])
-    assert [event["content"] for event in read_logical_history(str(hot_path))] == ["before", "after"]
-    assert [record.source_path for record in read_logical_index(str(hot_path))] == [str(sealed_path), str(hot_path)]
+    assert [event["content"] for event in read_logical_history(str(hot_path))] == [
+        "before",
+        "after",
+    ]
+    assert [record.source_path for record in read_logical_index(str(hot_path))] == [
+        str(sealed_path),
+        str(hot_path),
+    ]
     assert old[0]["content"] == "before"
 
 
@@ -161,7 +173,9 @@ def test_interruption_after_fresh_hot_leaves_lazy_rebuildable_segment_index(tmp_
     assert sealed_path.exists()
     assert hot_path.read_bytes() == b""
     assert not (hot_path.parent / "segments" / "000001-events.idx").exists()
-    assert [record.source_path for record in read_logical_index(str(hot_path))] == [str(sealed_path)]
+    assert [record.source_path for record in read_logical_index(str(hot_path))] == [
+        str(sealed_path)
+    ]
     assert (hot_path.parent / "segments" / "000001-events.idx").exists()
 
 
@@ -171,7 +185,10 @@ def test_concurrent_rollovers_create_exactly_one_next_ordinal(tmp_path):
     context = multiprocessing.get_context("spawn")
     start = context.Event()
     results = context.Queue()
-    workers = [context.Process(target=_concurrent_seal_worker, args=(str(hot_path), start, results)) for _ in range(2)]
+    workers = [
+        context.Process(target=_concurrent_seal_worker, args=(str(hot_path), start, results))
+        for _ in range(2)
+    ]
     for worker in workers:
         worker.start()
     start.set()
@@ -179,8 +196,12 @@ def test_concurrent_rollovers_create_exactly_one_next_ordinal(tmp_path):
         worker.join(timeout=10)
         assert worker.exitcode == 0
 
-    assert sorted([results.get(timeout=2), results.get(timeout=2)], key=lambda item: item is not None) == [None, 1]
-    assert [path.name for path in (hot_path.parent / "segments").iterdir() if path.suffix == ".jsonl"] == ["000001-events.jsonl"]
+    assert sorted(
+        [results.get(timeout=2), results.get(timeout=2)], key=lambda item: item is not None
+    ) == [None, 1]
+    assert [
+        path.name for path in (hot_path.parent / "segments").iterdir() if path.suffix == ".jsonl"
+    ] == ["000001-events.jsonl"]
 
 
 def test_maybe_seal_honors_transient_round_trip_guard_then_seals_after_smaller_round_trip(tmp_path):
@@ -188,27 +209,42 @@ def test_maybe_seal_honors_transient_round_trip_guard_then_seals_after_smaller_r
     write_message_events(str(hot_path), [{"role": "user", "content": "x" * 1_200_000}])
     protected_events = [_completed_call(prompt=50_000, completion=50_000)]
 
-    assert maybe_seal_hot_journal(
-        str(hot_path), configured_limit_mb=1, events=protected_events
-    ) is None
+    assert (
+        maybe_seal_hot_journal(str(hot_path), configured_limit_mb=1, events=protected_events)
+        is None
+    )
     assert hot_path.stat().st_size > 1_000_000
-    assert maybe_seal_hot_journal(str(hot_path), configured_limit_mb=1, events=[_completed_call(total=1)]) is not None
+    assert (
+        maybe_seal_hot_journal(
+            str(hot_path), configured_limit_mb=1, events=[_completed_call(total=1)]
+        )
+        is not None
+    )
 
 
 def test_maybe_seal_respects_disabled_configured_limit(tmp_path):
     hot_path = tmp_path / ".toas" / "events.jsonl"
     write_message_events(str(hot_path), [{"role": "user", "content": "x" * 100}])
 
-    assert maybe_seal_hot_journal(str(hot_path), configured_limit_mb=0, events=[_completed_call(total=1)]) is None
+    assert (
+        maybe_seal_hot_journal(
+            str(hot_path), configured_limit_mb=0, events=[_completed_call(total=1)]
+        )
+        is None
+    )
     assert hot_path.exists()
 
 
-def test_interruption_after_rename_with_carryover_recovers_policy_and_preserves_sealed_bytes(tmp_path, monkeypatch):
+def test_interruption_after_rename_with_carryover_recovers_policy_and_preserves_sealed_bytes(
+    tmp_path, monkeypatch
+):
     from toas.graph import active_policy_state, write_policy_override_record
     from toas.graph_rotation_edges import branch_carryover_records, rollover_carryover_temp_path
 
     hot_path = tmp_path / ".toas" / "events.jsonl"
-    written = write_message_events(str(hot_path), [{"role": "user", "content": "/model select qwen4"}])
+    written = write_message_events(
+        str(hot_path), [{"role": "user", "content": "/model select qwen4"}]
+    )
     write_policy_override_record(
         str(hot_path),
         key="llm.target",

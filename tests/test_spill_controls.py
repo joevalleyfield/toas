@@ -49,7 +49,9 @@ def test_non_spill_tool_rejects_spill_controls_on_envelope_and_in_args():
         {"tool_name": "echo", "args": {"text": "hi"}, "max_lines": 5},
         {"tool_name": "echo", "args": {"text": "hi", "max_lines": 5}},
     ):
-        with pytest.raises(RuntimeError, match=r"invalid arguments for tool echo: spill controls not supported"):
+        with pytest.raises(
+            RuntimeError, match=r"invalid arguments for tool echo: spill controls not supported"
+        ):
             execute_call(call)
 
 
@@ -60,28 +62,45 @@ def test_execute_call_accepts_legacy_nested_args_and_rejects_conflicts(monkeypat
     assert seen[0] == {"path": "x"}
 
     with pytest.raises(RuntimeError, match="conflicting spill control key: max_lines"):
-        execute_call({"tool_name": "read_file", "args": {"path": "x", "max_lines": 7}, "max_lines": 9})
+        execute_call(
+            {"tool_name": "read_file", "args": {"path": "x", "max_lines": 7}, "max_lines": 9}
+        )
 
 
 def test_normalize_tool_plan_lifts_spill_controls_onto_call_envelope():
-    top_level, err = normalize_tool_plan({"operation": "read_file", "arguments": {"path": "a.py"}, "max_lines": 200})
+    top_level, err = normalize_tool_plan(
+        {"operation": "read_file", "arguments": {"path": "a.py"}, "max_lines": 200}
+    )
     assert err is None
     assert top_level == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200}]
 
     nested, err = normalize_tool_plan(
-        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 200, "max_bytes": 4096}}
+        {
+            "operation": "read_file",
+            "arguments": {"path": "a.py", "max_lines": 200, "max_bytes": 4096},
+        }
     )
     assert err is None
-    assert nested == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200, "max_bytes": 4096}]
+    assert nested == [
+        {"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200, "max_bytes": 4096}
+    ]
 
     matching, err = normalize_tool_plan(
-        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 200}, "max_lines": 200}
+        {
+            "operation": "read_file",
+            "arguments": {"path": "a.py", "max_lines": 200},
+            "max_lines": 200,
+        }
     )
     assert err is None
     assert matching == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200}]
 
     conflict, err = normalize_tool_plan(
-        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 100}, "max_lines": 200}
+        {
+            "operation": "read_file",
+            "arguments": {"path": "a.py", "max_lines": 100},
+            "max_lines": 200,
+        }
     )
     assert conflict is None
     assert err == "conflicting spill control key: max_lines"
@@ -107,7 +126,12 @@ def test_native_tool_schema_and_ingress_bridge_spill_controls():
     assert set(write_schema).isdisjoint(SPILL_CONTROLS)
 
     plan = normalize_native_tool_calls(
-        [{"type": "function", "function": {"name": "read_file", "arguments": '{"path": "a.py", "max_lines": 15}'}}]
+        [
+            {
+                "type": "function",
+                "function": {"name": "read_file", "arguments": '{"path": "a.py", "max_lines": 15}'},
+            }
+        ]
     )
     assert plan == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 15}]
 
@@ -163,15 +187,22 @@ def test_max_lines_sets_threshold_and_preview_and_bounds_the_call(monkeypatch, n
 def test_bad_control_values_are_rejected_with_the_standard_message(monkeypatch, name, value):
     seen = _stub(monkeypatch, name)
     for arg in ("max_lines", "max_bytes", "max_line_length"):
-        with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a positive int"):
+        with pytest.raises(
+            RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a positive int"
+        ):
             _call(name, **{arg: value})
     for arg in ("head_lines", "tail_lines"):
         if value == 0:
             assert _call(name, **{arg: 0})[arg] == 0
             continue
-        with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a non-negative int"):
+        with pytest.raises(
+            RuntimeError,
+            match=f"invalid arguments for tool {name}: {arg} must be a non-negative int",
+        ):
             _call(name, **{arg: value})
-    with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: spill_mode must be one of"):
+    with pytest.raises(
+        RuntimeError, match=f"invalid arguments for tool {name}: spill_mode must be one of"
+    ):
         _call(name, spill_mode="not_a_mode")
     if value == 0:
         assert len(seen) == 2
@@ -209,7 +240,9 @@ def _shell_output(tmp_path, monkeypatch, mode="head", **controls):
     return shape_result_content(_call("exec", **controls))
 
 
-def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(tmp_path, monkeypatch):
+def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(
+    tmp_path, monkeypatch
+):
     out = _shell_output(tmp_path, monkeypatch, max_lines=200)
     assert "Limits:" not in out
     assert "Output exceeded threshold" not in out
@@ -218,7 +251,10 @@ def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(tm
 
 def test_max_lines_below_default_lowers_the_limit_and_sets_preview_size(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_lines=12)
-    assert "Limits: 12 lines (declared), 50000 bytes (bounded profile), preview 12 lines (declared)" in out
+    assert (
+        "Limits: 12 lines (declared), 50000 bytes (bounded profile), preview 12 lines (declared)"
+        in out
+    )
     assert "Output exceeded threshold" in out
     assert len(re.findall(r"^\d+ x{36}$", out, re.M)) == 12
 
@@ -245,15 +281,64 @@ def _numbered_lines(count: int, width: int = 44) -> str:
 
 
 @pytest.mark.parametrize(
-    ("policy_kwargs", "extra_result", "total_lines", "max_lines", "expected_range", "expected_count"),
+    (
+        "policy_kwargs",
+        "extra_result",
+        "total_lines",
+        "max_lines",
+        "expected_range",
+        "expected_count",
+    ),
     [
-        ({}, {}, 250, 100, "lines=1..25,176..250 of 250", 100),  # default 10:30 ratio (>4 KB preview)
-        ({}, {"spill_mode": "wide"}, 250, 100, "lines=1..50,201..250 of 250", 100),  # 1:1 profile ratio
-        ({"head_lines": 30, "tail_lines": 0}, {}, 250, 100, "lines=1..100 of 250", 100),  # head-only ratio
-        ({"head_lines": 0, "tail_lines": 30}, {}, 250, 100, "lines=151..250 of 250", 100),  # tail-only ratio
-        ({"head_lines": 0, "tail_lines": 0}, {}, 250, 100, "lines=1..100 of 250", 100),  # zero ratio
+        (
+            {},
+            {},
+            250,
+            100,
+            "lines=1..25,176..250 of 250",
+            100,
+        ),  # default 10:30 ratio (>4 KB preview)
+        (
+            {},
+            {"spill_mode": "wide"},
+            250,
+            100,
+            "lines=1..50,201..250 of 250",
+            100,
+        ),  # 1:1 profile ratio
+        (
+            {"head_lines": 30, "tail_lines": 0},
+            {},
+            250,
+            100,
+            "lines=1..100 of 250",
+            100,
+        ),  # head-only ratio
+        (
+            {"head_lines": 0, "tail_lines": 30},
+            {},
+            250,
+            100,
+            "lines=151..250 of 250",
+            100,
+        ),  # tail-only ratio
+        (
+            {"head_lines": 0, "tail_lines": 0},
+            {},
+            250,
+            100,
+            "lines=1..100 of 250",
+            100,
+        ),  # zero ratio
         ({}, {}, 250, 20, "lines=1..10,241..250 of 250", 20),  # declared max_lines below default 40
-        ({}, {}, 1200, 5000, "lines=1..250,451..1200 of 1200", 1000),  # declared max_lines above brake
+        (
+            {},
+            {},
+            1200,
+            5000,
+            "lines=1..250,451..1200 of 1200",
+            1000,
+        ),  # declared max_lines above brake
     ],
 )
 def test_declared_max_lines_scales_head_tail_preview_and_lifts_byte_cap(
@@ -290,7 +375,9 @@ def test_explicit_head_lines_is_not_overridden_by_declared_preview_lines(tmp_pat
     assert "lines=1..5,221..250 of 250" in out
 
 
-def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_undeclared(tmp_path, monkeypatch):
+def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_undeclared(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     wide_stdout = _numbered_lines(60, width=380)  # ~23 KB total; 40-line preview ~15.6 KB
 
@@ -310,24 +397,35 @@ def test_read_file_max_lines_spills_full_file_and_previews_declared_lines(tmp_pa
     fifty = tmp_path / "fifty.txt"
     fifty.write_text("".join(f"row-{i:02d}\n" for i in range(1, 51)), encoding="utf-8")
 
-    result = execute_call({"tool_name": "read_file", "args": {"path": "fifty.txt", "max_lines": 10}})
+    result = execute_call(
+        {"tool_name": "read_file", "args": {"path": "fifty.txt", "max_lines": 10}}
+    )
     assert len(result["content"].splitlines()) == 50
     out = shape_result_content(result)
-    assert "Limits: 10 lines (declared), 50000 bytes (bounded profile), preview 10 lines (declared)" in out
+    assert (
+        "Limits: 10 lines (declared), 50000 bytes (bounded profile), preview 10 lines (declared)"
+        in out
+    )
     assert "Output exceeded threshold" in out
     assert "lines=1..10 of 50" in out
     assert len(re.findall(r"^row-\d{2}$", out, re.M)) == 10
     scratch_rel_path = out.splitlines()[-1]
     assert scratch_rel_path.startswith(".toas/scratch/")
-    assert (tmp_path / scratch_rel_path).read_text(encoding="utf-8") == fifty.read_text(encoding="utf-8")
+    assert (tmp_path / scratch_rel_path).read_text(encoding="utf-8") == fifty.read_text(
+        encoding="utf-8"
+    )
 
 
-def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(tmp_path, monkeypatch):
+def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     hundred = tmp_path / "hundred.txt"
     hundred.write_text("".join(f"row-{i:03d}\n" for i in range(1, 101)), encoding="utf-8")
 
-    ranged = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt", "start_line": 5, "end_line": 15}})
+    ranged = execute_call(
+        {"tool_name": "read_file", "args": {"path": "hundred.txt", "start_line": 5, "end_line": 15}}
+    )
     assert ranged["bounded"] is True
     assert ranged["summary"] == "hundred.txt:5-15"
     assert ranged["content"].splitlines() == [f"row-{i:03d}" for i in range(5, 16)]
@@ -345,12 +443,15 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
 
 
 @pytest.mark.parametrize("mode", ["normal", "fallback", "timeout"])
-def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path, monkeypatch, mode):
+def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(
+    tmp_path, monkeypatch, mode
+):
     monkeypatch.chdir(tmp_path)
     target = tmp_path / "hits.txt"
     target.write_text("".join(f"hit-{i:03d} {'x' * 50}\n" for i in range(1, 131)), encoding="utf-8")
 
     if mode == "fallback":
+
         def raise_not_found(*args, **kwargs):
             raise FileNotFoundError("rg")
 
@@ -372,10 +473,14 @@ def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_pa
     assert "hit-120" in bounded_out
 
     if mode == "normal":
-        clamped = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": 5, "max_lines": 5000}})
+        clamped = execute_call(
+            {"tool_name": "search", "args": {"query": "hit-", "limit": 5, "max_lines": 5000}}
+        )
         clamped_out = shape_result_content(clamped)
         assert "Output exceeded threshold" not in clamped_out
-        assert "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
+        assert (
+            "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
+        )
 
     unbounded = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": None}})
     assert "bounded" not in unbounded
@@ -386,7 +491,9 @@ def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_pa
 
 def test_search_omitted_limit_is_unbounded(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "hits.txt").write_text("".join(f"hit-{i:03d} {'x' * 250}\n" for i in range(1, 25)), encoding="utf-8")
+    (tmp_path / "hits.txt").write_text(
+        "".join(f"hit-{i:03d} {'x' * 250}\n" for i in range(1, 25)), encoding="utf-8"
+    )
 
     res = execute_call({"tool_name": "search", "args": {"query": "hit-"}})
     assert "bounded" not in res
@@ -396,7 +503,9 @@ def test_search_omitted_limit_is_unbounded(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["normal", "fallback", "dir_kind", "timeout"])
-def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path, monkeypatch, mode):
+def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(
+    tmp_path, monkeypatch, mode
+):
     monkeypatch.chdir(tmp_path)
     if mode == "dir_kind":
         for i in range(1, 131):
@@ -408,6 +517,7 @@ def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path
         extra_args = {}
 
     if mode == "fallback":
+
         def raise_not_found(*args, **kwargs):
             raise FileNotFoundError("rg")
 
@@ -444,10 +554,15 @@ def test_exec_reader_kind_file_honors_max_lines_and_bounded_defaults(tmp_path, m
     target.write_text(full_text, encoding="utf-8")
 
     # 1. exec cat with max_lines=120 spills kind=file block with Limits line and scratch file
-    cat_declared = execute_call({"tool_name": "exec", "args": {"argv": ["cat", str(target)]}, "max_lines": 120})
+    cat_declared = execute_call(
+        {"tool_name": "exec", "args": {"argv": ["cat", str(target)]}, "max_lines": 120}
+    )
     cat_declared_out = shape_result_content(cat_declared)
     assert "Output exceeded threshold" in cat_declared_out
-    assert "Limits: 120 lines (declared), 50000 bytes (bounded profile), preview 120 lines (declared)." in cat_declared_out
+    assert (
+        "Limits: 120 lines (declared), 50000 bytes (bounded profile), preview 120 lines (declared)."
+        in cat_declared_out
+    )
     assert "kind=file" in cat_declared_out
     assert "lines=1..120 of 200 mode=head" in cat_declared_out
     assert "80 lines remaining in:" in cat_declared_out
@@ -464,7 +579,9 @@ def test_exec_reader_kind_file_honors_max_lines_and_bounded_defaults(tmp_path, m
     assert "lines=1..40 of 200 mode=head" in cat_default_out
 
     # 3. Bounded reader (head -n 120) without max_lines stays inline under bounded profile (500 lines)
-    head_default = execute_call({"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}})
+    head_default = execute_call(
+        {"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}}
+    )
     head_default_out = shape_result_content(head_default)
     assert "Output exceeded threshold" not in head_default_out
     assert "Limits:" not in head_default_out
@@ -473,17 +590,24 @@ def test_exec_reader_kind_file_honors_max_lines_and_bounded_defaults(tmp_path, m
     assert "row-120" in head_default_out
 
     # 4. Bounded reader with declared max_lines=50 spills at 50 lines
-    head_declared = execute_call({"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}, "max_lines": 50})
+    head_declared = execute_call(
+        {"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}, "max_lines": 50}
+    )
     head_declared_out = shape_result_content(head_declared)
     assert "Output exceeded threshold" in head_declared_out
-    assert "Limits: 50 lines (declared), 50000 bytes (bounded profile), preview 50 lines (declared)." in head_declared_out
+    assert (
+        "Limits: 50 lines (declared), 50000 bytes (bounded profile), preview 50 lines (declared)."
+        in head_declared_out
+    )
     assert "kind=file" in head_declared_out
     assert "lines=1..50 of 120 mode=head" in head_declared_out
 
     # 5. Clamped unspilled exec cat emits the Limits note
     small = tmp_path / "small.txt"
     small.write_text("".join(f"s-{i:02d}\n" for i in range(1, 21)), encoding="utf-8")
-    clamped = execute_call({"tool_name": "exec", "args": {"argv": ["cat", str(small)]}, "max_lines": 5000})
+    clamped = execute_call(
+        {"tool_name": "exec", "args": {"argv": ["cat", str(small)]}, "max_lines": 5000}
+    )
     clamped_out = shape_result_content(clamped)
     assert "Output exceeded threshold" not in clamped_out
     assert "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
@@ -497,25 +621,32 @@ def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, m
     target.write_text(full_text, encoding="utf-8")
 
     # cat inside xtrace with max_lines=15 spills the inner kind=file block
-    xtrace_cat = execute_call({
-        "tool_name": "shell_script",
-        "args": {"script": f"echo before\ncat {target.name}\n", "sections": "xtrace"},
-        "max_lines": 15,
-    })
+    xtrace_cat = execute_call(
+        {
+            "tool_name": "shell_script",
+            "args": {"script": f"echo before\ncat {target.name}\n", "sections": "xtrace"},
+            "max_lines": 15,
+        }
+    )
     xtrace_cat_out = shape_result_content(xtrace_cat)
     assert "sections=xtrace" in xtrace_cat_out
     assert "$ echo before\nbefore" in xtrace_cat_out
     assert "Output exceeded threshold" in xtrace_cat_out
-    assert "Limits: 15 lines (declared), 8000 bytes (declared), preview 15 lines (declared)." in xtrace_cat_out
+    assert (
+        "Limits: 15 lines (declared), 8000 bytes (declared), preview 15 lines (declared)."
+        in xtrace_cat_out
+    )
     assert "kind=file" in xtrace_cat_out
     assert "lines=1..15 of 150 mode=head" in xtrace_cat_out
     assert "135 lines remaining in:" in xtrace_cat_out
 
     # Bounded head inside xtrace without max_lines stays inline under bounded profile (500 lines)
-    xtrace_head_inline = execute_call({
-        "tool_name": "shell_script",
-        "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
-    })
+    xtrace_head_inline = execute_call(
+        {
+            "tool_name": "shell_script",
+            "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
+        }
+    )
     xtrace_head_inline_out = shape_result_content(xtrace_head_inline)
     assert "sections=xtrace" in xtrace_head_inline_out
     assert "Output exceeded threshold" not in xtrace_head_inline_out
@@ -524,13 +655,18 @@ def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, m
     assert "item-100" in xtrace_head_inline_out
 
     # Bounded head inside xtrace with max_lines=20 spills at 20 lines
-    xtrace_head_spilled = execute_call({
-        "tool_name": "shell_script",
-        "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
-        "max_lines": 20,
-    })
+    xtrace_head_spilled = execute_call(
+        {
+            "tool_name": "shell_script",
+            "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
+            "max_lines": 20,
+        }
+    )
     xtrace_head_spilled_out = shape_result_content(xtrace_head_spilled)
     assert "Output exceeded threshold" in xtrace_head_spilled_out
-    assert "Limits: 20 lines (declared), 50000 bytes (bounded profile), preview 20 lines (declared)." in xtrace_head_spilled_out
+    assert (
+        "Limits: 20 lines (declared), 50000 bytes (bounded profile), preview 20 lines (declared)."
+        in xtrace_head_spilled_out
+    )
     assert "kind=file" in xtrace_head_spilled_out
     assert "lines=1..20 of 100 mode=head" in xtrace_head_spilled_out

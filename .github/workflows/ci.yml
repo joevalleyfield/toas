@@ -96,7 +96,9 @@ jobs:
             --msys-bash "$(cygpath -am /bin/bash.exe)" --timeout-s 30
 
       - name: Lint (Ruff)
-        run: uv run ruff check src tests
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
 
       - name: Type check (Mypy)
         run: uv run mypy

@@ -1,4 +1,5 @@
 """Tests for skill specialization and prompt-to-script distillation."""
+
 from __future__ import annotations
 
 import subprocess
@@ -85,9 +86,13 @@ def test_specialize_skill_without_script_template(tmp_path: Path):
     # Create a prose-only workspace skill
     skill_dir = tmp_path / ".agents" / "skills" / "prose-only"
     skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text("---\nname: prose-only\ndescription: Prose only\n---\nRunbook", encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: prose-only\ndescription: Prose only\n---\nRunbook", encoding="utf-8"
+    )
 
-    with pytest.raises(SpecializationError, match="does not provide a distillable companion script template"):
+    with pytest.raises(
+        SpecializationError, match="does not provide a distillable companion script template"
+    ):
         specialize_skill("prose-only", workspace_root=tmp_path)
 
 
@@ -101,7 +106,9 @@ def test_specialize_record_task_end_to_end(tmp_path: Path):
     sync_script = tmp_path / "tasks" / "scripts" / "sync_workboard.py"
     sync_script.parent.mkdir(parents=True)
     marker = tmp_path / "synced.txt"
-    sync_script.write_text(f"from pathlib import Path\nPath({str(marker)!r}).write_text('yes')\n", encoding="utf-8")
+    sync_script.write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('yes')\n", encoding="utf-8"
+    )
 
     # Run specialization
     res = specialize_skill("record-task", workspace_root=tmp_path)
@@ -122,9 +129,12 @@ def test_specialize_record_task_end_to_end(tmp_path: Path):
     cmd_dry = [
         sys.executable,
         str(res.script_path),
-        "--title", "Specialized Feature",
-        "--intent", "Deliver specialized capability",
-        "--kind", "feature",
+        "--title",
+        "Specialized Feature",
+        "--intent",
+        "Deliver specialized capability",
+        "--kind",
+        "feature",
         "--dry-run",
     ]
     proc_dry = subprocess.run(cmd_dry, cwd=str(tmp_path), capture_output=True, text=True)
@@ -136,11 +146,17 @@ def test_specialize_record_task_end_to_end(tmp_path: Path):
     cmd_real = [
         sys.executable,
         str(res.script_path),
-        "--title", "Specialized Feature",
-        "--intent", "Deliver specialized capability",
-        "--kind", "feature",
-        "--parent", "261106-parent",
-        "--keywords", "skills", "distillation",
+        "--title",
+        "Specialized Feature",
+        "--intent",
+        "Deliver specialized capability",
+        "--kind",
+        "feature",
+        "--parent",
+        "261106-parent",
+        "--keywords",
+        "skills",
+        "distillation",
     ]
     proc_real = subprocess.run(cmd_real, cwd=str(tmp_path), capture_output=True, text=True)
     assert proc_real.returncode == 0
@@ -236,7 +252,9 @@ def test_slash_command_skill_specialize(tmp_path: Path):
     context.frontier_role = "user"
 
     # 1. /skill specialize record-task
-    res = handle_skills_commands("skill", ["specialize", "record-task"], step_mod=step_mod, context=context)
+    res = handle_skills_commands(
+        "skill", ["specialize", "record-task"], step_mod=step_mod, context=context
+    )
     assert res is not None
     assert "Specialized skill 'record-task'" in res[0]["text"]
     assert "Verification: PASSED" in res[0]["text"]
@@ -247,12 +265,16 @@ def test_slash_command_skill_specialize(tmp_path: Path):
     assert "usage: /skill specialize <name>" in res_err[0]["text"]
 
     # 2b. /skill specialize (unknown skill error)
-    res_err_unknown = handle_skills_commands("skill", ["specialize", "unknown-xyz"], step_mod=step_mod, context=context)
+    res_err_unknown = handle_skills_commands(
+        "skill", ["specialize", "unknown-xyz"], step_mod=step_mod, context=context
+    )
     assert res_err_unknown is not None
     assert "[ERROR] /skill specialize:" in res_err_unknown[0]["text"]
 
     # 3. /specialize record-task
-    res_alias = handle_skills_commands("specialize", ["record-task"], step_mod=step_mod, context=context)
+    res_alias = handle_skills_commands(
+        "specialize", ["record-task"], step_mod=step_mod, context=context
+    )
     assert res_alias is not None
     assert "Specialized skill 'record-task'" in res_alias[0]["text"]
 
@@ -262,7 +284,9 @@ def test_slash_command_skill_specialize(tmp_path: Path):
     assert "usage: /specialize <name>" in res_alias_err[0]["text"]
 
     # 5. /specialize unknown-skill (error handling)
-    res_unknown = handle_skills_commands("specialize", ["unknown-xyz"], step_mod=step_mod, context=context)
+    res_unknown = handle_skills_commands(
+        "specialize", ["unknown-xyz"], step_mod=step_mod, context=context
+    )
     assert res_unknown is not None
     assert "[ERROR] /specialize:" in res_unknown[0]["text"]
 
@@ -282,9 +306,13 @@ def test_specialize_skill_generic_fallback_with_script(tmp_path: Path):
     skill_dir = tmp_path / ".agents" / "skills" / "custom-runner"
     scripts_dir = skill_dir / "scripts"
     scripts_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text("---\nname: custom-runner\ndescription: Custom\n---\nRunbook", encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: custom-runner\ndescription: Custom\n---\nRunbook", encoding="utf-8"
+    )
     script_file = scripts_dir / "runner.py"
-    script_file.write_text("import sys\nif '--dry-run' in sys.argv:\n    sys.exit(0)\n", encoding="utf-8")
+    script_file.write_text(
+        "import sys\nif '--dry-run' in sys.argv:\n    sys.exit(0)\n", encoding="utf-8"
+    )
 
     out_base = tmp_path / "out_skills"
     res = specialize_skill("custom-runner", workspace_root=tmp_path, output_base=out_base)
@@ -297,7 +325,9 @@ def test_specialize_skill_generic_fallback_script_os_error(tmp_path: Path, monke
     skill_dir = tmp_path / ".agents" / "skills" / "custom-runner"
     scripts_dir = skill_dir / "scripts"
     scripts_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text("---\nname: custom-runner\ndescription: Custom\n---\nRunbook", encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: custom-runner\ndescription: Custom\n---\nRunbook", encoding="utf-8"
+    )
     script_file = scripts_dir / "runner.py"
     script_file.write_text("test", encoding="utf-8")
 
@@ -311,4 +341,3 @@ def test_specialize_skill_generic_fallback_script_os_error(tmp_path: Path, monke
     monkeypatch.setattr(Path, "read_text", mock_read_text)
     with pytest.raises(SpecializationError, match="Cannot read companion script"):
         specialize_skill("custom-runner", workspace_root=tmp_path)
-

@@ -42,7 +42,9 @@ class _FakePromptProgressHandler(BaseHTTPRequestHandler):
             "object": "chat.completion.chunk",
             "created": int(time.time()),
             "model": "fake-model",
-            "choices": [{"index": 0, "delta": {"content": "final answer\n"}, "finish_reason": None}],
+            "choices": [
+                {"index": 0, "delta": {"content": "final answer\n"}, "finish_reason": None}
+            ],
         }
         self.wfile.write(f"data: {json.dumps(progress_payload)}\n\n".encode())
         self.wfile.flush()
@@ -139,7 +141,11 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             child.expect(EOF)
             child.close()
             if not out.exists():
-                return {"ok": False, "result": None, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
+                return {
+                    "ok": False,
+                    "result": None,
+                    "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+                }
             result = json.loads(out.read_text(encoding="utf-8").strip())
             ok = (
                 result.get("run_id", "") != ""

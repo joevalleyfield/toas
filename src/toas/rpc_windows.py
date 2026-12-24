@@ -58,7 +58,9 @@ class WindowsRpcServer:
                     conn.send_bytes(
                         encode_message(
                             make_error_response(
-                                request_id if isinstance(request_id, str) and request_id else "unknown",
+                                request_id
+                                if isinstance(request_id, str) and request_id
+                                else "unknown",
                                 code="protocol_error",
                                 message=str(exc),
                             )
@@ -68,7 +70,9 @@ class WindowsRpcServer:
             conn.close()
 
 
-def send_windows_request(endpoint: str, request: dict[str, Any], *, timeout_s: float = 5.0) -> dict[str, Any]:
+def send_windows_request(
+    endpoint: str, request: dict[str, Any], *, timeout_s: float = 5.0
+) -> dict[str, Any]:
     try:
         conn = Client(address=endpoint, family="AF_PIPE")
     except OSError as exc:

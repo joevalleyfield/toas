@@ -96,7 +96,12 @@ def test_shape_result_content_collects_one_bounded_spill_observation(tmp_path, m
 
 def test_procedure_result_collects_child_observations_without_mutating_payload():
     child = {"tool_name": "shell", "ok": True, "summary": "exit=0", "stdout": "child output"}
-    result = {"tool_name": "procedure", "ok": True, "content": "procedure output", "results": [child]}
+    result = {
+        "tool_name": "procedure",
+        "ok": True,
+        "content": "procedure output",
+        "results": [child],
+    }
 
     with collect_result_spill_telemetry():
         shape_result_content(child, collect_spill_telemetry=True)
@@ -184,7 +189,9 @@ def test_shape_result_content_does_not_confirm_failed_scratch_read(tmp_path, mon
     scratch = tmp_path / ".toas" / "scratch"
     scratch.mkdir(parents=True)
     result = {
-        "tool_name": "read_file", "ok": False, "path": str(scratch / "ib_0123456789abcdef.txt"),
+        "tool_name": "read_file",
+        "ok": False,
+        "path": str(scratch / "ib_0123456789abcdef.txt"),
         "error": "read failed",
     }
 
@@ -318,11 +325,19 @@ def test_shape_result_content_read_and_search_success():
         "```"
     )
 
-    python_range = shape_result_content({
-        "tool_name": "read_file", "ok": True, "summary": "a.py:2-3",
-        "path": "a.py", "content": "beta\ngamma\n",
-    })
-    assert '```python toas-output kind=file source=workspace potency=inert path=a.py line_start=2 line_end=3' in python_range
+    python_range = shape_result_content(
+        {
+            "tool_name": "read_file",
+            "ok": True,
+            "summary": "a.py:2-3",
+            "path": "a.py",
+            "content": "beta\ngamma\n",
+        }
+    )
+    assert (
+        "```python toas-output kind=file source=workspace potency=inert path=a.py line_start=2 line_end=3"
+        in python_range
+    )
 
     search_with_content = shape_result_content(
         {
@@ -333,7 +348,10 @@ def test_shape_result_content_read_and_search_success():
         }
     )
     assert "[OK] search: 2 matches" in search_with_content
-    assert "```python toas-output kind=result source=tool.search potency=inert block_id=" in search_with_content
+    assert (
+        "```python toas-output kind=result source=tool.search potency=inert block_id="
+        in search_with_content
+    )
     assert "a" in search_with_content
     assert "    1: x" in search_with_content
     assert "b" in search_with_content
@@ -382,7 +400,9 @@ def test_import_block_sizes_fence_to_contain_embedded_backticks():
         path="notes/example.md",
     )
 
-    assert rendered.startswith("````markdown toas-output kind=file source=workspace potency=inert path=notes/example.md block_id=")
+    assert rendered.startswith(
+        "````markdown toas-output kind=file source=workspace potency=inert path=notes/example.md block_id="
+    )
     assert rendered.endswith("\n````")
 
 
@@ -418,7 +438,7 @@ def test_shape_result_content_shell_cat_stdout_uses_import_block():
     assert rendered == (
         "[OK] shell: exit=0\n"
         "stdout:\n"
-        f"```python toas-output kind=file source=\"cat src/toas/step.py\" potency=inert path=src/toas/step.py block_id={block_id}\n"
+        f'```python toas-output kind=file source="cat src/toas/step.py" potency=inert path=src/toas/step.py block_id={block_id}\n'
         "def main():\n"
         "    pass\n"
         "```"
@@ -449,7 +469,7 @@ def test_shape_result_content_shell_sed_stdout_uses_import_block_from_shell_comm
     assert rendered == (
         "[OK] shell: exit=0\n"
         "stdout:\n"
-        f"```python toas-output kind=file source=\"sed -n 1,2p src/toas/step.py\" potency=inert path=src/toas/step.py line_start=1 line_end=2 block_id={block_id}\n"
+        f'```python toas-output kind=file source="sed -n 1,2p src/toas/step.py" potency=inert path=src/toas/step.py line_start=1 line_end=2 block_id={block_id}\n'
         "line1\n"
         "line2\n"
         "```"
@@ -499,27 +519,52 @@ def test_shape_result_content_shell_head_without_path_fenced():
 
 
 def test_shell_stdout_import_block_edge_cases(tmp_path, monkeypatch):
-    assert render_shell_stdout_import_block({"ok": False, "stdout": "x", "argv": ["cat", "x.py"]}) is None
-    assert render_shell_stdout_import_block({"ok": True, "stdout": "", "argv": ["cat", "x.py"]}) is None
-    assert render_shell_stdout_import_block({"ok": True, "stdout": "x", "argv": ["sh", "-lc", ""]}) is None
-    assert render_shell_stdout_import_block({"ok": True, "stdout": "x", "argv": ["sh", "-lc", "cat 'unterminated"]}) is None
+    assert (
+        render_shell_stdout_import_block({"ok": False, "stdout": "x", "argv": ["cat", "x.py"]})
+        is None
+    )
+    assert (
+        render_shell_stdout_import_block({"ok": True, "stdout": "", "argv": ["cat", "x.py"]})
+        is None
+    )
+    assert (
+        render_shell_stdout_import_block({"ok": True, "stdout": "x", "argv": ["sh", "-lc", ""]})
+        is None
+    )
+    assert (
+        render_shell_stdout_import_block(
+            {"ok": True, "stdout": "x", "argv": ["sh", "-lc", "cat 'unterminated"]}
+        )
+        is None
+    )
     assert _shell_source_text(123) == "shell"
 
     monkeypatch.chdir(tmp_path)
     sub = tmp_path / "src"
     sub.mkdir()
     head_block = render_shell_stdout_import_block(
-        {"ok": True, "stdout": "a = 1\nb = 2\n", "argv": ["head", "-n", "2", "app.py"], "cwd": str(sub)}
+        {
+            "ok": True,
+            "stdout": "a = 1\nb = 2\n",
+            "argv": ["head", "-n", "2", "app.py"],
+            "cwd": str(sub),
+        }
     )
     assert head_block is not None
-    assert '```python toas-output kind=file source="head -n 2 app.py" potency=inert path=src/app.py line_start=1 line_end=2 block_id=ib_' in head_block
+    assert (
+        '```python toas-output kind=file source="head -n 2 app.py" potency=inert path=src/app.py line_start=1 line_end=2 block_id=ib_'
+        in head_block
+    )
 
     abs_cat = render_shell_stdout_import_block(
         {"ok": True, "stdout": "x = 1\n", "argv": ["cat", str(sub / "app.py")]}
     )
     assert abs_cat is not None
     source = json.dumps(shlex.join(["cat", str(sub / "app.py")]))
-    assert f'```python toas-output kind=file source={source} potency=inert path=src/app.py block_id=ib_' in abs_cat
+    assert (
+        f"```python toas-output kind=file source={source} potency=inert path=src/app.py block_id=ib_"
+        in abs_cat
+    )
 
 
 def test_read_file_normalizes_abs_workspace_path_and_preserves_external_path(tmp_path, monkeypatch):
@@ -530,34 +575,63 @@ def test_read_file_normalizes_abs_workspace_path_and_preserves_external_path(tmp
 
     from toas.tools_cluster.basic_ops import run_read_file
 
-    ranged_abs = run_read_file({"path": str(inside), "start_line": 41, "end_line": 50}, workspace_path_fn=Path)
-    rendered_abs = render_read_file_success(ranged_abs, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch")
-    assert rendered_abs.startswith("[OK] read_file: pkg/search.py:41-50\n```python toas-output kind=file source=workspace potency=inert path=pkg/search.py line_start=41 line_end=50 block_id=ib_")
+    ranged_abs = run_read_file(
+        {"path": str(inside), "start_line": 41, "end_line": 50}, workspace_path_fn=Path
+    )
+    rendered_abs = render_read_file_success(
+        ranged_abs, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch"
+    )
+    assert rendered_abs.startswith(
+        "[OK] read_file: pkg/search.py:41-50\n```python toas-output kind=file source=workspace potency=inert path=pkg/search.py line_start=41 line_end=50 block_id=ib_"
+    )
 
     # Spilled ranged read_file preserves language and shows scratch preview lines=... of ... mode=...
-    spilled_res = run_read_file({"path": str(inside), "start_line": 1, "end_line": 120, "threshold_lines": 50}, workspace_path_fn=Path)
-    rendered_spilled = render_read_file_success(spilled_res, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch")
-    assert rendered_spilled.startswith("[OK] read_file: pkg/search.py:1-120\nOutput exceeded threshold (")
-    assert '```python toas-output kind=file block_id=ib_' in rendered_spilled
+    spilled_res = run_read_file(
+        {"path": str(inside), "start_line": 1, "end_line": 120, "threshold_lines": 50},
+        workspace_path_fn=Path,
+    )
+    rendered_spilled = render_read_file_success(
+        spilled_res, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch"
+    )
+    assert rendered_spilled.startswith(
+        "[OK] read_file: pkg/search.py:1-120\nOutput exceeded threshold ("
+    )
+    assert "```python toas-output kind=file block_id=ib_" in rendered_spilled
     assert 'path=".toas/scratch/ib_' in rendered_spilled
     assert "lines=1..40 of 120 mode=head" in rendered_spilled
 
     # Legacy summary-only dict with non-matching prefix and external path
     legacy_rendered = render_read_file_success(
-        {"tool_name": "read_file", "ok": True, "path": "/outside/note.py", "summary": "custom:2-3", "content": "x = 2\nx = 3\n"},
+        {
+            "tool_name": "read_file",
+            "ok": True,
+            "path": "/outside/note.py",
+            "summary": "custom:2-3",
+            "content": "x = 2\nx = 3\n",
+        },
         status="OK",
         tool_name="read_file",
         allow_spill=False,
     )
-    assert legacy_rendered.startswith("[OK] read_file: custom:2-3\n```python toas-output kind=file source=workspace potency=inert path=/outside/note.py line_start=2 line_end=3 block_id=ib_")
+    assert legacy_rendered.startswith(
+        "[OK] read_file: custom:2-3\n```python toas-output kind=file source=workspace potency=inert path=/outside/note.py line_start=2 line_end=3 block_id=ib_"
+    )
 
     no_range_summary = render_read_file_success(
-        {"tool_name": "read_file", "ok": True, "path": "~/.agents/skills/demo.md", "summary": "read skill", "content": "# hi\n"},
+        {
+            "tool_name": "read_file",
+            "ok": True,
+            "path": "~/.agents/skills/demo.md",
+            "summary": "read skill",
+            "content": "# hi\n",
+        },
         status="OK",
         tool_name="read_file",
         allow_spill=False,
     )
-    assert no_range_summary.startswith('[OK] read_file: read skill\n```markdown toas-output kind=file source=workspace potency=inert path="~/.agents/skills/demo.md" block_id=ib_')
+    assert no_range_summary.startswith(
+        '[OK] read_file: read skill\n```markdown toas-output kind=file source=workspace potency=inert path="~/.agents/skills/demo.md" block_id=ib_'
+    )
 
 
 def test_shape_result_content_get_structure_and_replace_range_success():
@@ -580,7 +654,9 @@ def test_shape_result_content_get_structure_and_replace_range_success():
         "```"
     )
 
-    replace_range = shape_result_content({"tool_name": "replace_range", "ok": True, "summary": "replaced"})
+    replace_range = shape_result_content(
+        {"tool_name": "replace_range", "ok": True, "summary": "replaced"}
+    )
     assert replace_range == "[OK] replace_range: replaced"
 
 
@@ -833,7 +909,7 @@ def test_shape_result_content_error_repair_hints_for_shell_cwd_and_capability_he
             "error": "invalid arguments for tool shell: cwd must be a string",
         }
     )
-    assert "cwd: \".\"" in shell_cwd
+    assert 'cwd: "."' in shell_cwd
 
     cap_help = shape_result_content(
         {
@@ -847,6 +923,7 @@ def test_shape_result_content_error_repair_hints_for_shell_cwd_and_capability_he
 
 
 # --- render_search_success fenced fallback (no parseable excerpt blocks) ---
+
 
 def test_render_search_success_falls_back_to_fenced_when_content_not_parseable():
     result = {
@@ -867,24 +944,31 @@ def test_render_search_success_empty_content_returns_summary_only():
 
 # --- _parse_search_match branches ---
 
+
 def test_parse_search_match_returns_none_for_non_string():
     assert _parse_search_match(42) is None
 
 
 def test_parse_search_match_preserves_windows_drive_and_content_colons():
     assert _parse_search_match(r"C:\work\src\a.py:12:value: detail") == (
-        r"C:\work\src\a.py", 12, "value: detail",
+        r"C:\work\src\a.py",
+        12,
+        "value: detail",
     )
 
 
 def test_search_native_absolute_paths_render_grouped_workspace_relative_refs(tmp_path):
     source = tmp_path / "src" / "a.py"
-    result = shape_result_content({
-        "tool_name": "search", "ok": True, "summary": "2 matches",
-        "path": str(tmp_path),
-        "matches": [f"{source}:12:value: detail", f"{source}:3:first"],
-        "content": f"{source}:12:value: detail\n{source}:3:first",
-    })
+    result = shape_result_content(
+        {
+            "tool_name": "search",
+            "ok": True,
+            "summary": "2 matches",
+            "path": str(tmp_path),
+            "matches": [f"{source}:12:value: detail", f"{source}:3:first"],
+            "content": f"{source}:12:value: detail\n{source}:3:first",
+        }
+    )
     assert result.count("src/a.py\n") == 1
     assert "    12: value: detail" in result
     assert result.index("    3: first") < result.index("    12: value: detail")
@@ -894,24 +978,32 @@ def test_search_native_absolute_paths_render_grouped_workspace_relative_refs(tmp
 def test_search_multi_path_renders_grouped_common_base_relative_refs(tmp_path):
     src_file = tmp_path / "src" / "a.py"
     test_file = tmp_path / "tests" / "b.py"
-    result = shape_result_content({
-        "tool_name": "search", "ok": True, "summary": "2 matches",
-        "path": "src tests",
-        "paths": [str(tmp_path / "src"), str(tmp_path / "tests")],
-        "matches": [f"{src_file}:10:hit one", f"{test_file}:4:hit two"],
-        "content": f"{src_file}:10:hit one\n{test_file}:4:hit two",
-    })
+    result = shape_result_content(
+        {
+            "tool_name": "search",
+            "ok": True,
+            "summary": "2 matches",
+            "path": "src tests",
+            "paths": [str(tmp_path / "src"), str(tmp_path / "tests")],
+            "matches": [f"{src_file}:10:hit one", f"{test_file}:4:hit two"],
+            "content": f"{src_file}:10:hit one\n{test_file}:4:hit two",
+        }
+    )
     assert "src/a.py\n    10: hit one" in result
     assert "tests/b.py\n    4: hit two" in result
     assert result.count("block_id=ib_") == 1
 
     # Incompatible path roots (commonpath ValueError) fall back gracefully.
-    mixed = shape_result_content({
-        "tool_name": "search", "ok": True, "summary": "1 matches",
-        "path": ["/abs/a", "rel/b"],
-        "matches": ["/abs/a/x.py:1:hit"],
-        "content": "/abs/a/x.py:1:hit",
-    })
+    mixed = shape_result_content(
+        {
+            "tool_name": "search",
+            "ok": True,
+            "summary": "1 matches",
+            "path": ["/abs/a", "rel/b"],
+            "matches": ["/abs/a/x.py:1:hit"],
+            "content": "/abs/a/x.py:1:hit",
+        }
+    )
     assert "/abs/a/x.py\n    1: hit" in mixed
 
 
@@ -928,6 +1020,7 @@ def test_parse_search_match_returns_none_for_empty_path():
 
 
 # --- render_search_excerpt_blocks with unparseable match bails early ---
+
 
 def test_render_search_excerpt_blocks_bails_on_unparseable_match():
     result = {"matches": ["not-a-valid-match-line"]}
@@ -959,8 +1052,12 @@ def test_render_fenced_output_includes_optional_metadata_and_expands_fence():
 
 
 def test_make_relative_covers_file_base_dir_and_error_fallback(monkeypatch):
-    monkeypatch.setattr("toas.tools_cluster.rendering.os.path.relpath", lambda path, base: f"rel:{path}:{base}")
-    monkeypatch.setattr("toas.tools_cluster.rendering.os.path.isfile", lambda base: base.endswith(".txt"))
+    monkeypatch.setattr(
+        "toas.tools_cluster.rendering.os.path.relpath", lambda path, base: f"rel:{path}:{base}"
+    )
+    monkeypatch.setattr(
+        "toas.tools_cluster.rendering.os.path.isfile", lambda base: base.endswith(".txt")
+    )
     assert _make_relative("x/y.txt", "/base/file.txt") == "rel:x/y.txt:/base"
     assert _make_relative("x/y.txt", "/base/dir") == "rel:x/y.txt:/base/dir"
     assert _make_relative("x/y.txt", None) == "x/y.txt"
@@ -1032,7 +1129,10 @@ def test_spill_inert_block_lines_threshold(tmp_path):
     assert "Output exceeded threshold (" in spilled
     assert "100 lines). Limits:" in spilled
     assert "spilled to" not in spilled
-    assert f'```text toas-output kind=result block_id={block_id} path="{rel_path}" lines=1..30 of 100 mode=head' in spilled
+    assert (
+        f'```text toas-output kind=result block_id={block_id} path="{rel_path}" lines=1..30 of 100 mode=head'
+        in spilled
+    )
     assert "symbol_1\n" in spilled
     assert "symbol_30\n" in spilled
     assert "symbol_31" not in spilled
@@ -1063,7 +1163,10 @@ def test_spill_inert_block_lines_threshold(tmp_path):
             scratch_dir=scratch_dir,
             spill=SpillRequest(preview_lines=30),
         )
-        assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in spilled_ctx
+        assert (
+            "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state"
+            in spilled_ctx
+        )
         assert spilled_ctx.splitlines()[-1] == rel_path
 
     # When explicit single_turn_ephemeral=False overrides active context, comment does not appear
@@ -1122,6 +1225,7 @@ def test_render_import_block_normalizes_crlf_for_stable_block_id():
     out_lf = render_import_block(content="alpha\nbeta\n", path="test.txt")
     out_crlf = render_import_block(content="alpha\r\nbeta\r\n", path="test.txt")
     import re
+
     id_lf = re.search(r"block_id=([^\s]+)", out_lf).group(1)
     id_crlf = re.search(r"block_id=([^\s]+)", out_crlf).group(1)
     assert id_lf == id_crlf
@@ -1141,7 +1245,10 @@ def test_spill_inert_block_bytes_threshold(tmp_path):
     assert block_id.startswith("ib_")
     assert (scratch_dir / f"{block_id}.txt").read_text(encoding="utf-8") == content
     assert "5 lines). Limits:" in spilled
-    assert f'```text toas-output kind=stdout block_id={block_id} path="{rel_path}" lines=1..5 of 5 mode=head_tail' in spilled
+    assert (
+        f'```text toas-output kind=stdout block_id={block_id} path="{rel_path}" lines=1..5 of 5 mode=head_tail'
+        in spilled
+    )
     assert spilled.endswith(f"Truncated by byte size (5 KB); full output in:\n{rel_path}")
     assert spilled.splitlines()[-1] == rel_path
 
@@ -1192,11 +1299,19 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
     ("line_count", "line_width", "spilled"),
     [(50, 59, False), (80, 50, False), (81, 20, True), (40, 101, True)],
 )
-def test_default_python_probe_spill_respects_line_and_byte_budgets(tmp_path, monkeypatch, line_count, line_width, spilled):
+def test_default_python_probe_spill_respects_line_and_byte_budgets(
+    tmp_path, monkeypatch, line_count, line_width, spilled
+):
     monkeypatch.chdir(tmp_path)
     expected_lines = [f"{i:03d} ".ljust(line_width - 1, "x") for i in range(line_count)]
     stdout = "\n".join(expected_lines) + "\n"
-    result = {"tool_name": "python_script", "ok": True, "summary": "exit=0", "stdout": stdout, "stderr": ""}
+    result = {
+        "tool_name": "python_script",
+        "ok": True,
+        "summary": "exit=0",
+        "stdout": stdout,
+        "stderr": "",
+    }
 
     with collect_result_spill_telemetry():
         rendered = shape_result_content(result, collect_spill_telemetry=True)
@@ -1205,7 +1320,10 @@ def test_default_python_probe_spill_respects_line_and_byte_budgets(tmp_path, mon
     assert ("Output exceeded threshold" in rendered) is spilled
     assert "kind=stdout" in rendered
     [observation] = telemetry["outputs"]
-    assert (observation["original_lines"], observation["original_bytes"]) == (line_count, len(stdout))
+    assert (observation["original_lines"], observation["original_bytes"]) == (
+        line_count,
+        len(stdout),
+    )
     assert observation["spilled"] is spilled
     files = list(Path(".toas/scratch").glob("*.txt"))
     if spilled:
@@ -1221,7 +1339,13 @@ def test_shape_result_content_get_structure_spills_oversized(tmp_path, monkeypat
     monkeypatch.setattr("toas.tools_cluster.rendering.default_scratch_dir", lambda: scratch_dir)
 
     symbols = [
-        {"kind": "def", "name": f"func_{i}", "start_line": i * 10, "end_line": i * 10 + 5, "path": "mod.py"}
+        {
+            "kind": "def",
+            "name": f"func_{i}",
+            "start_line": i * 10,
+            "end_line": i * 10 + 5,
+            "path": "mod.py",
+        }
         for i in range(1, 101)
     ]
     result = {
@@ -1239,7 +1363,10 @@ def test_shape_result_content_get_structure_spills_oversized(tmp_path, monkeypat
     assert "under single-turn ephemerality" not in rendered
 
     rendered_ephem = shape_result_content(result, single_turn_ephemeral=True)
-    assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in rendered_ephem
+    assert (
+        "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state"
+        in rendered_ephem
+    )
     assert "def.func_1 (10-15) mod.py" in rendered
     assert "def.func_40 (400-405) mod.py" in rendered
     assert "def.func_41" not in rendered
@@ -1269,7 +1396,10 @@ def test_shape_result_content_shell_stdout_spills_oversized(tmp_path, monkeypatc
 
     with active_single_turn_ephemeral(True):
         rendered_ephem = shape_result_content(result)
-        assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in rendered_ephem
+        assert (
+            "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state"
+            in rendered_ephem
+        )
 
     result_with_flag = dict(result, single_turn_ephemeral=True)
     rendered_flag = shape_result_content(result_with_flag)
@@ -1392,10 +1522,11 @@ def test_call_time_threshold_elevation_ac4(tmp_path):
         "content": lines_250,
         "threshold_lines": 300,
     }
-    rendered_read = render_read_file_success(read_res_elevated, status="OK", tool_name="read_file", scratch_dir=scratch_dir)
+    rendered_read = render_read_file_success(
+        read_res_elevated, status="OK", tool_name="read_file", scratch_dir=scratch_dir
+    )
     assert "Output exceeded threshold" not in rendered_read
     assert "line_250" in rendered_read
-
 
 
 def test_spill_inert_block_size_mb_and_default_dir_and_oserror(tmp_path):
@@ -1405,7 +1536,6 @@ def test_spill_inert_block_size_mb_and_default_dir_and_oserror(tmp_path):
 
     assert "MB" in _format_size(1024 * 1024 * 2)
     assert default_scratch_dir() == Path(".toas/scratch")
-
 
     unwritable = tmp_path / "file_exists"
     unwritable.write_text("blocker")
@@ -1555,42 +1685,85 @@ def test_single_turn_ephemerality_conditions(tmp_path, monkeypatch):
     # 2. Environment variable TOAS_SINGLE_TURN_EPHEMERAL activates it
     monkeypatch.setenv("TOAS_SINGLE_TURN_EPHEMERAL", "1")
     assert is_single_turn_ephemeral() is True
-    spilled_env, _, _ = spill_inert_block(content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
+    spilled_env, _, _ = spill_inert_block(
+        content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40)
+    )
     assert "under single-turn ephemerality" in spilled_env
     monkeypatch.delenv("TOAS_SINGLE_TURN_EPHEMERAL")
     assert is_single_turn_ephemeral() is False
 
     # 3. render_fenced_output with explicit single_turn_ephemeral or ephemeral
-    fenced_default = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
+    fenced_default = render_fenced_output(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+    )
     assert "under single-turn ephemerality" not in fenced_default
 
-    fenced_ephem = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), single_turn_ephemeral=True)
+    fenced_ephem = render_fenced_output(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+        single_turn_ephemeral=True,
+    )
     assert "under single-turn ephemerality" in fenced_ephem
 
-    fenced_alias = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), ephemeral=True)
+    fenced_alias = render_fenced_output(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+        ephemeral=True,
+    )
     assert "under single-turn ephemerality" in fenced_alias
 
     # 4. render_import_block with explicit single_turn_ephemeral
-    import_default = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
+    import_default = render_import_block(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+    )
     assert "under single-turn ephemerality" not in import_default
 
-    import_ephem = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), single_turn_ephemeral=True)
+    import_ephem = render_import_block(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+        single_turn_ephemeral=True,
+    )
     assert "under single-turn ephemerality" in import_ephem
 
-    import_alias = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), ephemeral=True)
+    import_alias = render_import_block(
+        content=content,
+        kind="result",
+        scratch_dir=scratch_dir,
+        spill=SpillRequest(threshold_lines=40),
+        ephemeral=True,
+    )
     assert "under single-turn ephemerality" in import_alias
 
     # 5. shape_result_content with ephemeral alias or result dict
-    res_ephem_alias = shape_result_content({"tool_name": "shell", "ok": True, "summary": "exit=0", "stdout": content, "stderr": ""}, ephemeral=True)
+    res_ephem_alias = shape_result_content(
+        {"tool_name": "shell", "ok": True, "summary": "exit=0", "stdout": content, "stderr": ""},
+        ephemeral=True,
+    )
     assert "under single-turn ephemerality" in res_ephem_alias
 
-    res_dict_ephem = shape_result_content({"tool_name": "shell", "ok": True, "summary": "exit=0", "stdout": content, "stderr": "", "ephemeral": True})
+    res_dict_ephem = shape_result_content(
+        {
+            "tool_name": "shell",
+            "ok": True,
+            "summary": "exit=0",
+            "stdout": content,
+            "stderr": "",
+            "ephemeral": True,
+        }
+    )
     assert "under single-turn ephemerality" in res_dict_ephem
-
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -1603,7 +1776,9 @@ def test_single_turn_ephemerality_conditions(tmp_path, monkeypatch):
         (".toas/scratch-other/output.txt", 81, True),
     ],
 )
-def test_read_file_scratch_ingestion_threshold(tmp_path, monkeypatch, relative_path, line_count, should_spill):
+def test_read_file_scratch_ingestion_threshold(
+    tmp_path, monkeypatch, relative_path, line_count, should_spill
+):
     from toas.tools_cluster.basic_ops import run_read_file
     from toas.tools_cluster.rendering import render_read_file_success
 
@@ -1630,7 +1805,9 @@ def test_read_file_custom_scratch_byte_limit(tmp_path, monkeypatch, byte_count, 
     path = scratch / "output.txt"
     path.write_text("x" * byte_count)
     result = run_read_file({"path": str(path)}, workspace_path_fn=Path)
-    rendered = render_read_file_success(result, status="OK", tool_name="read_file", scratch_dir=scratch)
+    rendered = render_read_file_success(
+        result, status="OK", tool_name="read_file", scratch_dir=scratch
+    )
     assert ("Output exceeded threshold" in rendered) is should_spill
 
 
@@ -1656,7 +1833,9 @@ def test_spill_inert_block_with_max_line_width_and_max_preview_bytes(tmp_path):
 
     # 2. Preview line width: preview lines must be clamped to 100 chars
     fenced_body = spilled.split("```")[1].splitlines()[1:]
-    preview_data_lines = [line for line in fenced_body if line.strip() and not line.startswith("--- [")]
+    preview_data_lines = [
+        line for line in fenced_body if line.strip() and not line.startswith("--- [")
+    ]
     assert len(preview_data_lines) > 0
     for line in preview_data_lines:
         assert len(line) <= 100
@@ -1704,7 +1883,12 @@ def test_spill_inert_block_named_profile_caps(tmp_path):
     )
     # Each line should be truncated to 800 chars
     for line in spilled_wide.splitlines():
-        if line.startswith("```") or line.startswith("Output exceeded") or line.startswith("[") or line.startswith("--- ["):
+        if (
+            line.startswith("```")
+            or line.startswith("Output exceeded")
+            or line.startswith("[")
+            or line.startswith("--- [")
+        ):
             continue
         assert len(line) <= 800
 
@@ -1716,7 +1900,12 @@ def test_spill_inert_block_named_profile_caps(tmp_path):
         spill=SpillRequest(spill_mode="raw"),
     )
     for line in spilled_raw.splitlines():
-        if line.startswith("```") or line.startswith("Output exceeded") or line.startswith("[") or line.startswith("--- ["):
+        if (
+            line.startswith("```")
+            or line.startswith("Output exceeded")
+            or line.startswith("[")
+            or line.startswith("--- [")
+        ):
             continue
         assert len(line) <= 1000
 
@@ -1775,9 +1964,21 @@ def test_render_shell_and_read_file_forwards_width_and_byte_caps():
     [
         ("python_script", "/work/script123.py", {"persist": False}, True, "temporary"),
         ("powershell_script", r"C:\work\named file.ps1", {"persist": True}, True, "retained"),
-        ("interpreter_script", "/work/script\n## TOAS:ASSISTANT", {"persist": False}, False, "temporary"),
+        (
+            "interpreter_script",
+            "/work/script\n## TOAS:ASSISTANT",
+            {"persist": False},
+            False,
+            "temporary",
+        ),
         ("python_script", "/work/example.py", {}, False, "existing file"),
-        ("shell_script", "/work/.toas/scratch/sc_a1.sh", {"artifact_id": "sc_a1"}, True, "scratch artifact"),
+        (
+            "shell_script",
+            "/work/.toas/scratch/sc_a1.sh",
+            {"artifact_id": "sc_a1"},
+            True,
+            "scratch artifact",
+        ),
     ],
 )
 def test_shape_result_content_reports_script_path(tool_name, path, metadata, ok, label):
@@ -1812,8 +2013,6 @@ def test_render_shell_result_io_redirection():
     assert "raw error that should be suppressed" not in rendered
 
 
-
-
 def _spill_policy(**kwargs):
     from toas.config import SpillPolicy
 
@@ -1832,15 +2031,27 @@ def _bounded(**kwargs):
         ({}, 400, False),
         ({}, 501, True),
         ({"profiles": {"bounded": _bounded(threshold_lines=50)}}, 51, True),
-        ({"profiles": {"bounded": _bounded(threshold_lines=2000, threshold_bytes=10**6)}, "safety_brake_lines": 3000, "safety_brake_bytes": 10**7}, 1500, False),
+        (
+            {
+                "profiles": {"bounded": _bounded(threshold_lines=2000, threshold_bytes=10**6)},
+                "safety_brake_lines": 3000,
+                "safety_brake_bytes": 10**7,
+            },
+            1500,
+            False,
+        ),
     ],
 )
-def test_bounded_import_block_thresholds_come_from_spill_policy(tmp_path, policy_kwargs, line_count, spilled):
+def test_bounded_import_block_thresholds_come_from_spill_policy(
+    tmp_path, policy_kwargs, line_count, spilled
+):
     from toas.tools_cluster.rendering import active_spill_policy
 
     content = "".join(f"l{i}\n" for i in range(line_count))
     with active_spill_policy(_spill_policy(**policy_kwargs)):
-        out = render_import_block(content=content, path="a.txt", line_start=1, kind="result", scratch_dir=tmp_path)
+        out = render_import_block(
+            content=content, path="a.txt", line_start=1, kind="result", scratch_dir=tmp_path
+        )
     assert ("spilled" in out or "scratch" in out) is spilled
 
 
@@ -1852,8 +2063,12 @@ def test_safety_brake_comes_from_spill_policy(tmp_path, brake_lines, line_count,
     from toas.tools_cluster.rendering import active_spill_policy
 
     content = "".join(f"l{i}\n" for i in range(line_count))
-    with active_spill_policy(_spill_policy(threshold_lines=5000, threshold_bytes=10**7, safety_brake_lines=brake_lines)):
-        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", scratch_dir=tmp_path)
+    with active_spill_policy(
+        _spill_policy(threshold_lines=5000, threshold_bytes=10**7, safety_brake_lines=brake_lines)
+    ):
+        out = render_fenced_output(
+            content=content, kind="result", source="tool.x", potency="inert", scratch_dir=tmp_path
+        )
     assert ("scratch" in out) is spilled
 
 
@@ -1866,7 +2081,14 @@ def test_unset_bounded_profile_fields_fall_through_to_base_policy(tmp_path):
     assert policy.resolve_profile("missing").threshold_lines == 7
     content = "".join(f"l{i}\n" for i in range(10))
     with active_spill_policy(policy):
-        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", spill=SpillRequest(spill_mode="bounded"), scratch_dir=tmp_path)
+        out = render_fenced_output(
+            content=content,
+            kind="result",
+            source="tool.x",
+            potency="inert",
+            spill=SpillRequest(spill_mode="bounded"),
+            scratch_dir=tmp_path,
+        )
     assert "scratch" in out
 
 
@@ -1894,7 +2116,11 @@ _PRECEDENCE_POLICY = {
         ({"threshold_lines": 45, "bounded": True}, 46, True),
         ({"spill_mode": "named", "bounded": True}, 20, False),
         ({"spill_mode": "named", "bounded": True}, 21, True),
-        ({"spill_mode": "named", "threshold_lines": 100}, 21, False),  # declared beats the named profile
+        (
+            {"spill_mode": "named", "threshold_lines": 100},
+            21,
+            False,
+        ),  # declared beats the named profile
         ({"spill_mode": "named", "threshold_lines": 100}, 101, True),
         ({"spill_mode": "named", "threshold_lines": 5, "bounded": True}, 6, True),
         ({"threshold_lines": 5000}, 1000, False),
@@ -1906,7 +2132,12 @@ def test_spill_threshold_precedence_through_render(tmp_path, request_kwargs, lin
 
     content = "".join(f"l{i}\n" for i in range(line_count))
     with active_spill_policy(_spill_policy(**_PRECEDENCE_POLICY)):
-        out = render_fenced_output(content=content, kind="result", scratch_dir=tmp_path, spill=SpillRequest(**request_kwargs))
+        out = render_fenced_output(
+            content=content,
+            kind="result",
+            scratch_dir=tmp_path,
+            spill=SpillRequest(**request_kwargs),
+        )
     assert ("Output exceeded threshold" in out) is spilled
 
 
@@ -1930,7 +2161,12 @@ def test_spill_preview_precedence_through_render(tmp_path, request_kwargs, previ
 
     content = "".join(f"l{i}\n" for i in range(100))
     with active_spill_policy(_spill_policy(**_PRECEDENCE_POLICY)):
-        out = render_fenced_output(content=content, kind="result", scratch_dir=tmp_path, spill=SpillRequest(threshold_lines=10, **request_kwargs))
+        out = render_fenced_output(
+            content=content,
+            kind="result",
+            scratch_dir=tmp_path,
+            spill=SpillRequest(threshold_lines=10, **request_kwargs),
+        )
     assert (f"lines=1..{preview_lines} of 100" in out) is (preview_lines > 0)
     assert ("\nl0\n" in out) is (preview_lines > 0)
 
@@ -1942,19 +2178,34 @@ def test_spill_preview_precedence_through_render(tmp_path, request_kwargs, previ
         ({"head_lines": 2}, "lines=1..2,96..100 of 100"),
         ({"tail_lines": 1}, "lines=1..5,100..100 of 100"),
         ({"spill_mode": "named"}, "lines=1..3,98..100 of 100"),  # named profile layout
-        ({"spill_mode": "named", "head_lines": 2}, "lines=1..2,98..100 of 100"),  # declared beats it, tail falls through
-        ({"spill_mode": "head_tail", "head_lines": 2}, "lines=1..2,96..100 of 100"),  # no hard-coded 10/20
+        (
+            {"spill_mode": "named", "head_lines": 2},
+            "lines=1..2,98..100 of 100",
+        ),  # declared beats it, tail falls through
+        (
+            {"spill_mode": "head_tail", "head_lines": 2},
+            "lines=1..2,96..100 of 100",
+        ),  # no hard-coded 10/20
     ],
 )
 def test_spill_head_tail_precedence_through_render(tmp_path, request_kwargs, shown):
     from toas.tools_cluster.rendering import active_spill_policy
 
     policy = _spill_policy(
-        threshold_lines=10, default_mode="head_tail", head_lines=5, tail_lines=5, profiles={"named": _bounded(mode="head_tail", head_lines=3, tail_lines=3)}
+        threshold_lines=10,
+        default_mode="head_tail",
+        head_lines=5,
+        tail_lines=5,
+        profiles={"named": _bounded(mode="head_tail", head_lines=3, tail_lines=3)},
     )
     content = "".join(f"l{i}\n" for i in range(100))
     with active_spill_policy(policy):
-        out = render_fenced_output(content=content, kind="stdout", scratch_dir=tmp_path, spill=SpillRequest(**request_kwargs))
+        out = render_fenced_output(
+            content=content,
+            kind="stdout",
+            scratch_dir=tmp_path,
+            spill=SpillRequest(**request_kwargs),
+        )
     assert shown in out
 
 
@@ -1986,12 +2237,20 @@ def _shell(tmp_path, monkeypatch, line_count=3, **extra):
         ({"threshold_lines": 100}, None),
         ({"threshold_bytes": 900}, None),
         ({"spill_mode": "named"}, None),
-        ({"threshold_lines": 5000}, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
-        ({"threshold_bytes": 9000}, "Limits: 60 lines (default), 5000 bytes (declared, clamped from 9000 by safety brake 5000)"),
+        (
+            {"threshold_lines": 5000},
+            "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)",
+        ),
+        (
+            {"threshold_bytes": 9000},
+            "Limits: 60 lines (default), 5000 bytes (declared, clamped from 9000 by safety brake 5000)",
+        ),
         ({}, None),  # base defaults only: no noise
     ],
 )
-def test_unspilled_shell_result_reports_limits_only_when_clamped_by_brake(tmp_path, monkeypatch, extra, limits):
+def test_unspilled_shell_result_reports_limits_only_when_clamped_by_brake(
+    tmp_path, monkeypatch, extra, limits
+):
     out = _shell(tmp_path, monkeypatch, **extra)
     lines = out.splitlines()
     assert lines[0] == "[OK] shell: ran"
@@ -2008,8 +2267,16 @@ def test_unspilled_shell_result_reports_limits_only_when_clamped_by_brake(tmp_pa
     [
         ({}, 61, "Limits: 60 lines (default), 4000 bytes (default)"),
         ({"threshold_lines": 10}, 11, "Limits: 10 lines (declared), 4000 bytes (default)"),
-        ({"spill_mode": "named"}, 21, "Limits: 20 lines (named profile named), 4000 bytes (default), preview 7 lines (named profile named)"),
-        ({"threshold_lines": 5000}, 1001, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
+        (
+            {"spill_mode": "named"},
+            21,
+            "Limits: 20 lines (named profile named), 4000 bytes (default), preview 7 lines (named profile named)",
+        ),
+        (
+            {"threshold_lines": 5000},
+            1001,
+            "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)",
+        ),
         (
             {"threshold_bytes": 9000, "threshold_lines": 5000},
             1001,
@@ -2018,11 +2285,15 @@ def test_unspilled_shell_result_reports_limits_only_when_clamped_by_brake(tmp_pa
         ),
     ],
 )
-def test_spill_banner_states_effective_limits_sources_and_brake_clamps(tmp_path, monkeypatch, extra, line_count, limits):
+def test_spill_banner_states_effective_limits_sources_and_brake_clamps(
+    tmp_path, monkeypatch, extra, line_count, limits
+):
     out = _shell(tmp_path, monkeypatch, line_count, **extra)
     banner = out.splitlines()[2]
     assert banner.startswith("Output exceeded threshold (") and banner.endswith(f". {limits}.")
-    assert out.count("Limits:") == 1  # the banner states them; no inline note, even though stderr did not spill
+    assert (
+        out.count("Limits:") == 1
+    )  # the banner states them; no inline note, even though stderr did not spill
 
 
 @pytest.mark.parametrize(
@@ -2030,7 +2301,10 @@ def test_spill_banner_states_effective_limits_sources_and_brake_clamps(tmp_path,
     [
         ({"bounded": True}, None),
         ({"bounded": True, "threshold_lines": 200}, None),
-        ({"bounded": True, "threshold_lines": 5000}, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
+        (
+            {"bounded": True, "threshold_lines": 5000},
+            "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)",
+        ),
         ({}, None),
     ],
 )
@@ -2039,7 +2313,9 @@ def test_read_file_result_reports_limits_only_when_clamped_by_brake(extra, limit
 
     result = {"path": "a.txt", "content": "x\n", **extra}
     with active_spill_policy(_spill_policy(**_LIMITS_POLICY)):
-        out = shape_result_content({"tool_name": "read_file", "ok": True, "summary": "a.txt", **result})
+        out = shape_result_content(
+            {"tool_name": "read_file", "ok": True, "summary": "a.txt", **result}
+        )
     lines = out.splitlines()
     assert lines[0] == "[OK] read_file: a.txt"
     assert (lines[1] if limits else None) == limits
@@ -2078,7 +2354,6 @@ def test_shape_result_content_renders_warnings_once_outside_fence():
     assert without_stdout == f"[OK] shell_script: exit=0\n[WARN] {warning}"
 
 
-
 def test_redirect_destination_cannot_add_projection_lines():
     rendered = shape_result_content(
         {
@@ -2112,7 +2387,9 @@ def test_redirect_destination_cannot_add_projection_lines():
         ("Read_File", "read_file"),
     ],
 )
-def test_shape_result_content_unknown_tool_aliases_and_fuzzy_suggestions(requested, expected_suggestions):
+def test_shape_result_content_unknown_tool_aliases_and_fuzzy_suggestions(
+    requested, expected_suggestions
+):
     from toas.tools import shape_result_content as public_shape_result_content
 
     rendered = public_shape_result_content(
@@ -2141,9 +2418,13 @@ def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
     with active_tool_visibility(
         capability=CapabilityAdvertisementPolicy(profile="full", hidden_tools=("exec",)),
     ):
-        edit_rendered = shape_result_content({"tool_name": "Edit", "ok": False, "error": "unknown tool: Edit"})
+        edit_rendered = shape_result_content(
+            {"tool_name": "Edit", "ok": False, "error": "unknown tool: Edit"}
+        )
         assert "did you mean: replace_block, apply_patch, replace_range" in edit_rendered
-        bash_rendered = shape_result_content({"tool_name": "Bash", "ok": False, "error": "unknown tool: Bash"})
+        bash_rendered = shape_result_content(
+            {"tool_name": "Bash", "ok": False, "error": "unknown tool: Bash"}
+        )
         assert "did you mean: shell_script" in bash_rendered
         assert "exec" not in bash_rendered
 
@@ -2162,7 +2443,9 @@ def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
     assert "- operation: custom_zero_arg\n  arguments: {}" in empty_args_rendered
 
     with active_tool_visibility(lane="native", visible_tools=("read_file", "capability_help")):
-        native_help = shape_result_content({"tool_name": "missing", "ok": False, "error": "unknown tool: missing"})
+        native_help = shape_result_content(
+            {"tool_name": "missing", "ok": False, "error": "unknown tool: missing"}
+        )
         assert 'hint: call capability_help ({"topic": "core"}) for tool schemas' in native_help
         assert 'call function capability_help with arguments {"topic": "core"}' in native_help
 
@@ -2171,7 +2454,11 @@ def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
     ("result", "expected_snippet"),
     [
         (
-            {"tool_name": "read_file", "ok": False, "error": "invalid arguments for tool read_file: missing path"},
+            {
+                "tool_name": "read_file",
+                "ok": False,
+                "error": "invalid arguments for tool read_file: missing path",
+            },
             'call function read_file with arguments {"path": "<value>"}',
         ),
         (
@@ -2183,27 +2470,55 @@ def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
             'call function replace_block with arguments {"path": "<value>", "search_block": "<value>", "replacement_block": "<value>"}',
         ),
         (
-            {"tool_name": "exec", "ok": False, "summary": "invalid", "error": "invalid arguments for tool exec: argv must be a non-empty list[str]"},
+            {
+                "tool_name": "exec",
+                "ok": False,
+                "summary": "invalid",
+                "error": "invalid arguments for tool exec: argv must be a non-empty list[str]",
+            },
             'call function exec with arguments {"argv": ["pwd"]}',
         ),
         (
-            {"tool_name": "shell", "ok": False, "summary": "invalid", "error": "invalid arguments for tool shell: argv must be a non-empty list[str]"},
+            {
+                "tool_name": "shell",
+                "ok": False,
+                "summary": "invalid",
+                "error": "invalid arguments for tool shell: argv must be a non-empty list[str]",
+            },
             'call function exec with arguments {"argv": ["pwd"]}',
         ),
         (
-            {"tool_name": "exec", "ok": False, "summary": "invalid", "error": "invalid arguments for tool exec: cwd must be a string"},
+            {
+                "tool_name": "exec",
+                "ok": False,
+                "summary": "invalid",
+                "error": "invalid arguments for tool exec: cwd must be a string",
+            },
             'call function exec with arguments {"argv": ["pwd"], "cwd": "."}',
         ),
         (
-            {"tool_name": "shell_script", "ok": False, "summary": "invalid", "error": "invalid arguments for tool shell_script: script must be a non-empty string"},
+            {
+                "tool_name": "shell_script",
+                "ok": False,
+                "summary": "invalid",
+                "error": "invalid arguments for tool shell_script: script must be a non-empty string",
+            },
             'call function shell_script with arguments {"script": "pwd\\nls -la"}',
         ),
         (
-            {"tool_name": "capability_help", "ok": False, "error": "invalid arguments for tool capability_help: topic must be a non-empty string"},
+            {
+                "tool_name": "capability_help",
+                "ok": False,
+                "error": "invalid arguments for tool capability_help: topic must be a non-empty string",
+            },
             'call function capability_help with arguments {"topic": "core"}',
         ),
         (
-            {"tool_name": "apply_patch", "ok": False, "error": "invalid arguments for tool apply_patch: patch must start with '*** Begin Patch'"},
+            {
+                "tool_name": "apply_patch",
+                "ok": False,
+                "error": "invalid arguments for tool apply_patch: patch must start with '*** Begin Patch'",
+            },
             'call function apply_patch with arguments {"patch": "*** Begin Patch\\n*** Update File: path/to/file.txt\\n@@\\n-old\\n+new\\n*** End Patch"}',
         ),
     ],
@@ -2212,7 +2527,14 @@ def test_shape_result_content_repair_hints_native_lane(result, expected_snippet)
     rendered = shape_result_content(
         result,
         lane="native",
-        visible_tools=("read_file", "replace_block", "exec", "shell_script", "capability_help", "apply_patch"),
+        visible_tools=(
+            "read_file",
+            "replace_block",
+            "exec",
+            "shell_script",
+            "capability_help",
+            "apply_patch",
+        ),
     )
     assert "next valid shape:" in rendered
     assert expected_snippet in rendered
@@ -2222,8 +2544,16 @@ def test_shape_result_content_repair_hints_native_lane(result, expected_snippet)
 def test_shape_result_content_repair_hints_suppress_none_and_hidden_tools():
     from toas.config import CapabilityAdvertisementPolicy
 
-    missing_read = {"tool_name": "read_file", "ok": False, "error": "invalid arguments for tool read_file: missing path"}
-    invalid_patch = {"tool_name": "apply_patch", "ok": False, "error": "invalid arguments for tool apply_patch: patch must be a non-empty string"}
+    missing_read = {
+        "tool_name": "read_file",
+        "ok": False,
+        "error": "invalid arguments for tool read_file: missing path",
+    }
+    invalid_patch = {
+        "tool_name": "apply_patch",
+        "ok": False,
+        "error": "invalid arguments for tool apply_patch: patch must be a non-empty string",
+    }
     invalid_shell = {
         "tool_name": "shell",
         "ok": False,
@@ -2235,19 +2565,28 @@ def test_shape_result_content_repair_hints_suppress_none_and_hidden_tools():
     with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="none")):
         assert "next valid shape:" not in shape_result_content(missing_read)
         assert "next valid shape:" not in shape_result_content(invalid_patch)
-    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="native", native_tools=())):
+    with active_tool_visibility(
+        capability=CapabilityAdvertisementPolicy(lane="native", native_tools=())
+    ):
         assert "next valid shape:" not in shape_result_content(missing_read)
         assert "next valid shape:" not in shape_result_content(invalid_shell)
 
     # native lane gates repair hints to visible_tools (never leaks unadvertised tools).
-    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="native", native_tools=("read_file",))):
-        assert 'call function read_file with arguments {"path": "<value>"}' in shape_result_content(missing_read)
+    with active_tool_visibility(
+        capability=CapabilityAdvertisementPolicy(lane="native", native_tools=("read_file",))
+    ):
+        assert 'call function read_file with arguments {"path": "<value>"}' in shape_result_content(
+            missing_read
+        )
         assert "next valid shape:" not in shape_result_content(invalid_patch)
         assert "next valid shape:" not in shape_result_content(invalid_shell)
 
     # text-callable suppresses repair hints for explicitly hidden_tools while preserving visible YAML hints.
-    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(profile="core", hidden_tools=("apply_patch", "exec"))):
+    with active_tool_visibility(
+        capability=CapabilityAdvertisementPolicy(
+            profile="core", hidden_tools=("apply_patch", "exec")
+        )
+    ):
         assert "next valid shape:" not in shape_result_content(invalid_patch)
         assert "next valid shape:" not in shape_result_content(invalid_shell)
         assert "- operation: read_file" in shape_result_content(missing_read)
-

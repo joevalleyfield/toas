@@ -197,12 +197,16 @@ def _validate_proposal_fields(
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str, str | None, bool]:
     continue_val = response.get("continue_on_error")
     if continue_val is not None and not isinstance(continue_val, bool):
-        raise _record_invalid_response(bundle, "state-step response continue_on_error must be a boolean if provided")
+        raise _record_invalid_response(
+            bundle, "state-step response continue_on_error must be a boolean if provided"
+        )
     raw_patch = response.get("state_patch")
     raw_calls = response.get("tool_calls")
     report = response.get("report")
     if report is not None and not isinstance(report, str):
-        raise _record_invalid_response(bundle, "state-step response report must be a string if provided")
+        raise _record_invalid_response(
+            bundle, "state-step response report must be a string if provided"
+        )
     if (
         not isinstance(raw_patch, dict)
         or not isinstance(raw_calls, list)
@@ -214,9 +218,13 @@ def _validate_proposal_fields(
         raise _record_invalid_response(bundle, error)
     outcome = response.get("outcome", "continue")
     if outcome not in {"continue", "complete"}:
-        raise _record_invalid_response(bundle, "state-step outcome must be 'continue' or 'complete'")
+        raise _record_invalid_response(
+            bundle, "state-step outcome must be 'continue' or 'complete'"
+        )
     if outcome == "complete" and raw_calls:
-        raise _record_invalid_response(bundle, "terminal state-step response cannot request tool calls")
+        raise _record_invalid_response(
+            bundle, "terminal state-step response cannot request tool calls"
+        )
     return raw_patch, raw_calls, outcome, report, bool(continue_val)
 
 
@@ -260,14 +268,16 @@ def _commit_inference_records(
     status = "pending" if proposal.calls else "completed"
     effective_message_id = ctx.batches.message_id
     if effective_message_id is None and ctx.runners.resolve_infer_message_id is not None:
-        effective_message_id = ctx.runners.resolve_infer_message_id({
-            "state": accepted,
-            "tool_calls": proposal.calls,
-            "outcome": proposal.outcome,
-            "report": proposal.report,
-            "continue_on_error": True if proposal.continue_on_error else None,
-            "prose": proposal.leading_prose,
-        })
+        effective_message_id = ctx.runners.resolve_infer_message_id(
+            {
+                "state": accepted,
+                "tool_calls": proposal.calls,
+                "outcome": proposal.outcome,
+                "report": proposal.report,
+                "continue_on_error": True if proposal.continue_on_error else None,
+                "prose": proposal.leading_prose,
+            }
+        )
     transition: dict[str, Any] = {
         "kind": "state_transition",
         "transition_id": transition_id,
@@ -289,19 +299,38 @@ def _commit_inference_records(
     if isinstance(answer, dict) and isinstance(answer.get("_llm_call"), dict):
         transition["model_call"] = answer["_llm_call"]
     append_state_step_records(ctx.path, [transition])
-    append_state_step_records(ctx.path, [{"kind": "state_diff", "transition_id": transition_id, "patch": proposal.patch}])
-    snapshot: dict[str, Any] = {"kind": "state_snapshot", "transition_id": transition_id, "state": accepted}
+    append_state_step_records(
+        ctx.path, [{"kind": "state_diff", "transition_id": transition_id, "patch": proposal.patch}]
+    )
+    snapshot: dict[str, Any] = {
+        "kind": "state_snapshot",
+        "transition_id": transition_id,
+        "state": accepted,
+    }
     if effective_message_id is not None:
         snapshot["message_id"] = effective_message_id
     append_state_step_records(ctx.path, [snapshot])
     append_state_step_records(
         ctx.path,
-        [{"kind": "state_observation", "transition_id": transition_id, "observation": compound_observation}],
+        [
+            {
+                "kind": "state_observation",
+                "transition_id": transition_id,
+                "observation": compound_observation,
+            }
+        ],
     )
     if proposal.calls:
         append_state_step_records(
             ctx.path,
-            [{"kind": "state_tool_request", "transition_id": transition_id, "source": "model", "tool_calls": proposal.calls}],
+            [
+                {
+                    "kind": "state_tool_request",
+                    "transition_id": transition_id,
+                    "source": "model",
+                    "tool_calls": proposal.calls,
+                }
+            ],
         )
     result: dict[str, Any] = {
         "phase": "infer",

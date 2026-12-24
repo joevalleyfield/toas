@@ -29,9 +29,7 @@ def _new_session_name(slug: str | None, *, now: datetime | None = None) -> str:
 def _validate_slug(slug: str) -> str:
     normalized = slug.strip()
     if not _NAME_RE.fullmatch(normalized):
-        raise SystemExit(
-            f"invalid slug: {slug!r} (must match [A-Za-z0-9._-]+)"
-        )
+        raise SystemExit(f"invalid slug: {slug!r} (must match [A-Za-z0-9._-]+)")
     return normalized
 
 
@@ -40,7 +38,9 @@ def _slug_to_title(slug: str) -> str:
     return " ".join(part.capitalize() for part in parts)
 
 
-def _create_session_file(*, slug: str | None, workdir: Path, now: datetime | None, lf: bool) -> Path:
+def _create_session_file(
+    *, slug: str | None, workdir: Path, now: datetime | None, lf: bool
+) -> Path:
     normalized_slug = _validate_slug(slug) if slug is not None else None
     name = _new_session_name(normalized_slug, now=now)
     target = _resolve_target_path(name, sessions_dir=_sessions_dir(workdir))
@@ -173,7 +173,10 @@ def run_new(
     if edit:
         _open_in_editor(target, editor=editor, exec_fn=exec_fn)
     else:
-        print("Pass the printed path to toas step --session or toas offline run --session.", file=sys.stderr)
+        print(
+            "Pass the printed path to toas step --session or toas offline run --session.",
+            file=sys.stderr,
+        )
     return target
 
 

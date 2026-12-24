@@ -76,11 +76,15 @@ def test_model_turn_ids_config_choices_and_projection_contract() -> None:
     }
 
 
-def test_model_turn_ids_wired_into_envelope_and_model_invocation(tmp_path: Path, monkeypatch) -> None:
+def test_model_turn_ids_wired_into_envelope_and_model_invocation(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".toas" / "config.toml").write_text('[session]\nmodel_turn_ids = "short"\n', encoding="utf-8")
+    (tmp_path / ".toas" / "config.toml").write_text(
+        '[session]\nmodel_turn_ids = "short"\n', encoding="utf-8"
+    )
 
     written = write_message_events(
         str(events_path),
@@ -98,8 +102,15 @@ def test_model_turn_ids_wired_into_envelope_and_model_invocation(tmp_path: Path,
     plan = resolve_model_invocation(
         working=written,
         operator_config=OperatorConfig(session=SessionPolicy(model_turn_ids="short")),
-        base_settings=Settings(llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="m"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        base_settings=Settings(
+            llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="m"
+        ),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=default_backend_policy(),
         events_path=events_path,
         project_messages=project_llm_input_from_messages,

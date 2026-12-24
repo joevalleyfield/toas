@@ -38,7 +38,7 @@ def then_capability_help_contract(capability_help_state: dict) -> None:
         "registry describes",
         "configured profile",
         "currently callable",
-        "capability_help(topic: \"capture_task_thread\")",
+        'capability_help(topic: "capture_task_thread")',
         "arguments.title",
         "arguments.kind",
         "side-thread",

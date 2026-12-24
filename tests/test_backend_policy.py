@@ -27,7 +27,9 @@ def test_default_backend_policy_matches_current_observed_runtime():
 
 
 def test_generation_policy_from_config_enabled_thinking_disables_no_thinking_body():
-    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="enabled", avoid_terms=("tool",)))
+    config = OperatorConfig(
+        generation=GenerationPolicy(thinking_mode="enabled", avoid_terms=("tool",))
+    )
     policy = generation_policy_from_config(config)
 
     assert policy.name == "openai-compatible-awkward-backend"
@@ -129,7 +131,9 @@ def test_generation_policy_from_config_preserves_valid_request_bodies(tmp_path):
 
     fake_client = MagicMock()
     fake_client.chat.completions.create.return_value = MagicMock(
-        choices=[MagicMock(message=MagicMock(content="ok", reasoning_content=None, tool_calls=None))],
+        choices=[
+            MagicMock(message=MagicMock(content="ok", reasoning_content=None, tool_calls=None))
+        ],
         model="m",
         usage=None,
     )
@@ -173,7 +177,9 @@ def test_generation_policy_from_config_threads_cache_hints_without_mutating_no_t
     assert NO_THINKING == {"chat_template_kwargs": {"enable_thinking": False}}
 
 
-def test_generation_policy_from_config_cache_hints_with_thinking_enabled_and_env_overrides(monkeypatch):
+def test_generation_policy_from_config_cache_hints_with_thinking_enabled_and_env_overrides(
+    monkeypatch,
+):
     config = OperatorConfig(
         generation=GenerationPolicy(
             thinking_mode="enabled",

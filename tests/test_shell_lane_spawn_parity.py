@@ -141,14 +141,22 @@ def test_stdin_eof_parity_across_assistant_and_user_lanes(tmp_path: Path) -> Non
     with open(os.devnull, "rb") as devnull:
         expected_isatty = devnull.isatty()
     expected = {"isatty": expected_isatty, "data": ""}
-    for result in (assistant_captured, assistant_streaming, assistant_time_limited, user_lane, user_redirected):
+    for result in (
+        assistant_captured,
+        assistant_streaming,
+        assistant_time_limited,
+        user_lane,
+        user_redirected,
+    ):
         assert result["ok"] is True
         assert result["exit_code"] == 0
         assert json.loads(result["stdout"]) == expected
 
 
 @pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep (rg) is not installed")
-def test_rg_without_explicit_path_parity_across_lanes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rg_without_explicit_path_parity_across_lanes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_path / "sample.txt").write_text("alpha needle beta\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
@@ -170,11 +178,19 @@ def test_rg_without_explicit_path_parity_across_lanes(tmp_path: Path, monkeypatc
 
 def test_explicit_stdin_payload_parity_across_lanes(tmp_path: Path) -> None:
     payload = "line1\nline2\n"
-    echo_stdin = [sys.executable, "-c", "import sys; sys.stdout.write(repr(sys.stdin.buffer.read()))"]
+    echo_stdin = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.write(repr(sys.stdin.buffer.read()))",
+    ]
 
     user_res = _run_user_exec(echo_stdin, cwd=tmp_path, input=payload)
-    captured_res = run_subprocess(echo_stdin, cwd=tmp_path, timeout_s=5, stream_stdout_override=False, input=payload)
-    streaming_res = run_subprocess(echo_stdin, cwd=tmp_path, timeout_s=5, stream_stdout_override=True, input=payload)
+    captured_res = run_subprocess(
+        echo_stdin, cwd=tmp_path, timeout_s=5, stream_stdout_override=False, input=payload
+    )
+    streaming_res = run_subprocess(
+        echo_stdin, cwd=tmp_path, timeout_s=5, stream_stdout_override=True, input=payload
+    )
 
     expected = repr(payload.encode("utf-8"))
     assert user_res["ok"] is True
@@ -183,7 +199,9 @@ def test_explicit_stdin_payload_parity_across_lanes(tmp_path: Path) -> None:
     assert streaming_res["stdout"] == expected
 
 
-def test_env_override_and_unset_parity_across_lanes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_env_override_and_unset_parity_across_lanes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("TOAS_PARITY_DROP", "from-host")
     monkeypatch.setenv("TOAS_PARITY_KEEP", "kept-host")
     probe = [
@@ -194,7 +212,10 @@ def test_env_override_and_unset_parity_across_lanes(tmp_path: Path, monkeypatch:
         "'keep': os.environ.get('TOAS_PARITY_KEEP'), "
         "'added': os.environ.get('TOAS_PARITY_ADDED')}))",
     ]
-    overrides: dict[str, str | None] = {"TOAS_PARITY_DROP": None, "TOAS_PARITY_ADDED": "from-override"}
+    overrides: dict[str, str | None] = {
+        "TOAS_PARITY_DROP": None,
+        "TOAS_PARITY_ADDED": "from-override",
+    }
 
     user_res = _run_user_exec(probe, cwd=tmp_path, env_overrides=overrides)
     user_direct = run_user_shell(probe, cwd=str(tmp_path), timeout_s=5, env_overrides=overrides)
@@ -207,7 +228,9 @@ def test_env_override_and_unset_parity_across_lanes(tmp_path: Path, monkeypatch:
     assert json.loads(assistant_res["stdout"]) == expected
 
 
-def test_prepare_launch_unset_is_case_insensitive_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prepare_launch_unset_is_case_insensitive_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("toas.tools_cluster.shell_ops.sys.platform", "win32")
     monkeypatch.setenv("TOAS_WIN_DROP", "host-val")
     launch = prepare_launch(

@@ -242,7 +242,7 @@ class MarkdownDocument:
                 line = self.lines[idx]
                 if re.match(r"^\s*([-*+]|\d+\.)(\s|$)", line):
                     list_items.append(idx)
-            
+
             if list_items:
                 last_list_idx = list_items[-1]
                 # Determine indentation of the list item if possible
@@ -256,7 +256,7 @@ class MarkdownDocument:
                 for idx in range(start_idx, end_idx):
                     if self.lines[idx].strip() != "":
                         last_non_blank = idx
-                
+
                 if last_non_blank is not None:
                     # Insert after the last non-blank line, with a blank line in between
                     self.lines.insert(last_non_blank + 1, "")
@@ -291,11 +291,19 @@ class MarkdownDocument:
 
         # Scan forward for existing metadata block starting at h1_idx + 1
         # It's consecutive lines starting with '- **' or similar that match metadata keys
-        meta_keys = {"status", "blocked by", "why blocked", "source capture id", "active message id", "resume condition", "suggested resume action"}
-        
+        meta_keys = {
+            "status",
+            "blocked by",
+            "why blocked",
+            "source capture id",
+            "active message id",
+            "resume condition",
+            "suggested resume action",
+        }
+
         insert_idx = h1_idx + 1
         remove_count = 0
-        
+
         # Check if there are existing metadata lines right below H1
         while insert_idx + remove_count < len(self.lines):
             line = self.lines[insert_idx + remove_count]
@@ -306,14 +314,14 @@ class MarkdownDocument:
                     remove_count += 1
                     continue
             break
-        
+
         # Replace or insert
         new_lines = [f"- {line}" for line in metadata_lines]
         if remove_count > 0:
             self.lines[insert_idx : insert_idx + remove_count] = new_lines
         else:
-            self.lines[insert_idx : insert_idx] = new_lines
-            
+            self.lines[insert_idx:insert_idx] = new_lines
+
         return True
 
     def serialize(self) -> str:
@@ -421,6 +429,7 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
     def _sync_workboard(self) -> None:
         import subprocess
         import sys
+
         script_path = self.workspace_root / "tasks" / "scripts" / "sync_workboard.py"
         if script_path.exists():
             try:
@@ -429,7 +438,7 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
                     cwd=str(self.workspace_root),
                     capture_output=True,
                     text=True,
-                    check=False
+                    check=False,
                 )
             except Exception:
                 pass
@@ -498,23 +507,23 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
     ) -> str:
         open_dir = self.workspace_root / "tasks" / "open"
         open_dir.mkdir(parents=True, exist_ok=True)
-        
+
         slug = slugify(title)
         filename = f"{task_id}-{slug}.md"
         file_path = open_dir / filename
-        
+
         kw_line = f"keywords: {kind}, captured"
         if active_message_id:
             kw_line += f", active_message_id={active_message_id}"
-            
+
         why_text = "Captured from active execution thread."
         if active_task_id:
             why_text = f"Captured during execution of active task {active_task_id}."
-            
+
         evidence_block = ""
         if evidence:
             evidence_block = f"\n## Evidence\n\n{evidence}\n"
-            
+
         content = f"""# {task_id} {title}
 {kw_line}
 
@@ -530,7 +539,7 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
 
 - [ ] Implement {title}
 {evidence_block}"""
-        
+
         file_path.write_text(content, encoding="utf-8")
         return f"tasks/open/{filename}"
 
@@ -547,13 +556,16 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
         p = self._resolve_task_file(parent_task_file)
         if not p or not p.exists():
             return False
-            
+
         content = p.read_text(encoding="utf-8")
         doc = MarkdownDocument(content)
-        
+
         cond = resume_condition or f"Blocker task at {blocker_task_file} is completed."
-        act = suggested_resume_action or "Verify the blocker is resolved and mark parent task status as active."
-        
+        act = (
+            suggested_resume_action
+            or "Verify the blocker is resolved and mark parent task status as active."
+        )
+
         metadata_lines = [
             "**Status:** blocked",
             f"**Blocked By:** {blocker_task_file}",
@@ -562,11 +574,13 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
         ]
         if active_message_id:
             metadata_lines.append(f"**Active Message ID:** {active_message_id}")
-        metadata_lines.extend([
-            f"**Resume Condition:** {cond}",
-            f"**Suggested Resume Action:** {act}",
-        ])
-        
+        metadata_lines.extend(
+            [
+                f"**Resume Condition:** {cond}",
+                f"**Suggested Resume Action:** {act}",
+            ]
+        )
+
         if doc.mark_blocked(metadata_lines):
             p.write_text(doc.serialize(), encoding="utf-8")
             return True
@@ -581,7 +595,7 @@ class LocalMarkdownAdapter(TaskTrackerAdapter):
     ) -> str:
         open_dir = self.workspace_root / "tasks" / "open"
         open_dir.mkdir(parents=True, exist_ok=True)
-        
+
         inbox_path = open_dir / "inbox.md"
         if not inbox_path.exists():
             initial_content = """# Task Review Inbox
@@ -592,9 +606,9 @@ This file tracks low-confidence task capture events for manual review.
 
 """
             inbox_path.write_text(initial_content, encoding="utf-8")
-            
+
         inbox_path.read_text(encoding="utf-8")
-        
+
         parent_suffix = f", active_task_id: {active_task_id}" if active_task_id else ""
         item_text = f"Review captured item: {title} (kind: {kind}{parent_suffix})"
         if evidence:
@@ -602,7 +616,7 @@ This file tracks low-confidence task capture events for manual review.
             if len(ev_summary) > 80:
                 ev_summary = ev_summary[:77] + "..."
             item_text += f" - Evidence: {ev_summary}"
-            
+
         self.edit_task_section("tasks/open/inbox.md", "Items", item_text)
         return "tasks/open/inbox.md"
 
@@ -611,10 +625,10 @@ def resolve_active_message_id(workspace_root: Path) -> str | None:
     preferred = workspace_root / ".toas" / "events.jsonl"
     legacy = workspace_root / "events.jsonl"
     events_path = preferred if preferred.exists() else (legacy if legacy.exists() else preferred)
-    
+
     if not events_path.exists():
         return None
-        
+
     try:
         events = read_log(str(events_path))
         return bind_parent_id(events, None)
@@ -696,7 +710,16 @@ def route_and_capture(
                 target = "inbox"
         elif scope_hint.lower() in ("micro", "node") or (
             kind.lower()
-            in ("risk", "risks", "unknown", "unknowns", "todo", "next_actions", "next_action", "cleanup")
+            in (
+                "risk",
+                "risks",
+                "unknown",
+                "unknowns",
+                "todo",
+                "next_actions",
+                "next_action",
+                "cleanup",
+            )
             and active_task_id
             and scope_hint.lower() not in ("macro", "standalone")
         ):
@@ -740,7 +763,9 @@ def route_and_capture(
         success = adapter.edit_task_section(active_task_id, section, item_text)
         if success:
             file_path = parent_path or ""
-            summary = f"Appended checklist item under section {section} in active task {active_task_id}"
+            summary = (
+                f"Appended checklist item under section {section} in active task {active_task_id}"
+            )
         else:
             target = "inbox"
             file_path = adapter.route_to_inbox(title, kind, evidence, active_task_id)
@@ -775,11 +800,15 @@ def route_and_capture(
         if success:
             file_path = blocker_path
             directive = "pause"
-            summary = f"Created blocker task {task_id} and marked parent task {active_task_id} blocked"
+            summary = (
+                f"Created blocker task {task_id} and marked parent task {active_task_id} blocked"
+            )
         else:
             target = "inbox"
             file_path = adapter.route_to_inbox(title, kind, evidence, active_task_id)
-            summary = f"Failed to mark parent task blocked, routed task to review inbox: {file_path}"
+            summary = (
+                f"Failed to mark parent task blocked, routed task to review inbox: {file_path}"
+            )
 
     # 4. Create and validate outcome and event
     outcome = TaskCaptureOutcome(

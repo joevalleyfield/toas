@@ -8,14 +8,21 @@ from toas.daemon import server_lifecycle as lifecycle
 
 
 def test_run_step_healthcheck_ok():
-    assert lifecycle.run_step_healthcheck(rpc_request=lambda _op: {"status": "ok"}, rpc_client_error=RuntimeError) is True
+    assert (
+        lifecycle.run_step_healthcheck(
+            rpc_request=lambda _op: {"status": "ok"}, rpc_client_error=RuntimeError
+        )
+        is True
+    )
 
 
 def test_run_step_healthcheck_handles_client_error():
     def _raise(_op):
         raise RuntimeError("boom")
 
-    assert lifecycle.run_step_healthcheck(rpc_request=_raise, rpc_client_error=RuntimeError) is False
+    assert (
+        lifecycle.run_step_healthcheck(rpc_request=_raise, rpc_client_error=RuntimeError) is False
+    )
 
 
 def test_serve_forever_posix_starts_and_cleans_up_pid_file(tmp_path):
@@ -106,7 +113,9 @@ def test_stale_socket_cleanup_delegates_endpoint_and_health():
     lifecycle.stale_socket_cleanup(
         run_step_healthcheck_fn=lambda: True,
         default_endpoint_fn=lambda: endpoint,
-        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append((passed_endpoint, healthy)),
+        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append(
+            (passed_endpoint, healthy)
+        ),
     )
 
     assert calls == [(endpoint, True)]
@@ -286,7 +295,9 @@ def test_stop_without_pid_cleans_up_vim_port_and_stale_endpoint(tmp_path):
         status_fn=lambda: {"running": False, "pid": None, "endpoint": "x"},
         vim_port_path_fn=lambda: vim_port_path,
         default_endpoint_fn=lambda: endpoint,
-        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append((passed_endpoint, healthy)),
+        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append(
+            (passed_endpoint, healthy)
+        ),
     )
 
     assert state == {"running": False, "pid": None, "endpoint": "x"}
@@ -422,7 +433,10 @@ def test_stop_waits_before_hard_kill(tmp_path):
         cleanup_stale_endpoint_fn=lambda *_a, **_k: None,
         kill_fn=lambda *_a, **_k: None,
         time_now_fn=lambda: now["t"],
-        time_sleep_fn=lambda _s: (sleeps.__setitem__("n", sleeps["n"] + 1), now.__setitem__("t", now["t"] + 0.1)),
+        time_sleep_fn=lambda _s: (
+            sleeps.__setitem__("n", sleeps["n"] + 1),
+            now.__setitem__("t", now["t"] + 0.1),
+        ),
     )
     assert sleeps["n"] >= 1
 
@@ -443,7 +457,9 @@ def test_stop_cleans_pid_vim_and_endpoint_after_stopped_process(tmp_path):
         status_fn=lambda: {"running": False, "pid": None, "endpoint": "x"},
         vim_port_path_fn=lambda: vim_port_path,
         default_endpoint_fn=lambda: endpoint,
-        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append((passed_endpoint, healthy)),
+        cleanup_stale_endpoint_fn=lambda passed_endpoint, *, healthy: calls.append(
+            (passed_endpoint, healthy)
+        ),
     )
 
     assert state == {"running": False, "pid": None, "endpoint": "x"}

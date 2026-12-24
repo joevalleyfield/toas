@@ -64,7 +64,9 @@ def test_run_daemon_status_wraps_multiprocessing_exit_keyboard_interrupt(monkeyp
     import multiprocessing.util as mp_util
 
     monkeypatch.setattr(mp_util, "_exit_function", _exit_function)
-    monkeypatch.setattr("toas.cli_runtime_commands.atexit.unregister", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "toas.cli_runtime_commands.atexit.unregister", lambda *_args, **_kwargs: None
+    )
     monkeypatch.setattr(
         "toas.cli_runtime_commands.atexit.register",
         lambda fn: captured.__setitem__("wrapped", fn),

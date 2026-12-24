@@ -22,7 +22,9 @@ from toas.tools_cluster.basic_ops import (
 
 def test_run_write_read_and_echo_block(tmp_path):
     with pytest.raises(RuntimeError, match="path must be a non-empty string"):
-        run_write_file({"path": "", "content": "x"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_write_file(
+            {"path": "", "content": "x"}, workspace_path_fn=lambda p: (tmp_path / p).resolve()
+        )
 
     result = run_write_file(
         {"path": "a/b.txt", "content": "hello\n"},
@@ -45,7 +47,9 @@ def test_run_write_read_and_echo_block(tmp_path):
     assert echo["leading_spaces"] == [0, 2]
 
     with pytest.raises(RuntimeError, match="content must be a string"):
-        run_write_file({"path": "x.txt", "content": 1}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_write_file(
+            {"path": "x.txt", "content": 1}, workspace_path_fn=lambda p: (tmp_path / p).resolve()
+        )
 
     with pytest.raises(RuntimeError, match="block must be a string"):
         run_echo_block({"block": 1})
@@ -91,7 +95,9 @@ def test_run_write_file_refuses_uncaptured_existing_file_without_force(tmp_path)
     path = tmp_path / "a.txt"
     path.write_text("hello\n", encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match="refused to overwrite existing file not captured in repository history"):
+    with pytest.raises(
+        RuntimeError, match="refused to overwrite existing file not captured in repository history"
+    ):
         run_write_file(
             {"path": "a.txt", "content": "bye\n"},
             workspace_path_fn=lambda p: (tmp_path / p).resolve(),
@@ -99,7 +105,9 @@ def test_run_write_file_refuses_uncaptured_existing_file_without_force(tmp_path)
 
 
 @pytest.mark.parametrize("captured", [b"hello\n", b"hello\r\n"], ids=["lf", "crlf"])
-def test_run_write_file_accepts_safe_overwrite_when_jj_captures_current_content(tmp_path, monkeypatch, captured):
+def test_run_write_file_accepts_safe_overwrite_when_jj_captures_current_content(
+    tmp_path, monkeypatch, captured
+):
     path = tmp_path / "a.txt"
     path.write_bytes(captured)
 
@@ -107,7 +115,9 @@ def test_run_write_file_accepts_safe_overwrite_when_jj_captures_current_content(
         returncode = 0
         stdout = captured
 
-    monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *args, **kwargs: _Completed())
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run", lambda *args, **kwargs: _Completed()
+    )
 
     result = run_write_file(
         {"path": "a.txt", "content": "bye\n"},
@@ -120,7 +130,9 @@ def test_run_write_file_accepts_safe_overwrite_when_jj_captures_current_content(
 
 
 @pytest.mark.parametrize("captured", [b"hello\n", b"hello\r\n"], ids=["lf", "crlf"])
-def test_run_write_file_accepts_safe_overwrite_when_git_head_captures_current_content(tmp_path, monkeypatch, captured):
+def test_run_write_file_accepts_safe_overwrite_when_git_head_captures_current_content(
+    tmp_path, monkeypatch, captured
+):
     path = tmp_path / "a.txt"
     path.write_bytes(captured)
 
@@ -148,7 +160,9 @@ def test_run_write_file_accepts_safe_overwrite_when_git_head_captures_current_co
     assert path.read_text(encoding="utf-8") == "bye\n"
 
 
-def test_overwrite_history_checks_fail_closed_for_out_of_root_or_missing_tools(tmp_path, monkeypatch):
+def test_overwrite_history_checks_fail_closed_for_out_of_root_or_missing_tools(
+    tmp_path, monkeypatch
+):
     path = tmp_path / "a.txt"
     path.write_text("hello\n", encoding="utf-8")
     outside_root = tmp_path / "workspace"
@@ -163,7 +177,10 @@ def test_overwrite_history_checks_fail_closed_for_out_of_root_or_missing_tools(t
     )
     assert _git_head_captures_current_file_text(path=path, workspace_root=tmp_path) is False
 
-    monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError()),
+    )
     assert _existing_file_overwrite_is_safe(path=path, workspace_root=tmp_path) is False
 
 
@@ -195,9 +212,15 @@ def test_run_write_file_rejects_directory_target(tmp_path):
 
 def test_run_write_file_rejects_invalid_force_append_args(tmp_path):
     with pytest.raises(RuntimeError, match="force must be a bool"):
-        run_write_file({"path": "a.txt", "content": "x", "force": "yes"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_write_file(
+            {"path": "a.txt", "content": "x", "force": "yes"},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="append must be a bool"):
-        run_write_file({"path": "a.txt", "content": "x", "append": "yes"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_write_file(
+            {"path": "a.txt", "content": "x", "append": "yes"},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="force and append cannot both be true"):
         run_write_file(
             {"path": "a.txt", "content": "x", "force": True, "append": True},
@@ -239,21 +262,42 @@ def test_run_read_file_errors(tmp_path):
     with pytest.raises(RuntimeError, match="path must be a non-empty string"):
         run_read_file({"path": ""}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
     with pytest.raises(RuntimeError, match="unknown argument.*number_lines"):
-        run_read_file({"path": "missing.txt", "number_lines": True}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "number_lines": True},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="show_line_numbers must be a bool"):
-        run_read_file({"path": "missing.txt", "show_line_numbers": "yes"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "show_line_numbers": "yes"},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="start_line must be a positive int"):
-        run_read_file({"path": "missing.txt", "start_line": "bad"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "start_line": "bad"},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="end_line must be a positive int"):
-        run_read_file({"path": "missing.txt", "end_line": "bad"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "end_line": "bad"},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="requires a file"):
         run_read_file({"path": "missing.txt"}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
     with pytest.raises(RuntimeError, match="start_line must be a positive int"):
-        run_read_file({"path": "missing.txt", "start_line": 0}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "start_line": 0},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="end_line must be a positive int"):
-        run_read_file({"path": "missing.txt", "end_line": 0}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "end_line": 0},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
     with pytest.raises(RuntimeError, match="end_line must be >= start_line"):
-        run_read_file({"path": "missing.txt", "start_line": 2, "end_line": 1}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
+        run_read_file(
+            {"path": "missing.txt", "start_line": 2, "end_line": 1},
+            workspace_path_fn=lambda p: (tmp_path / p).resolve(),
+        )
 
 
 def test_run_read_file_line_window(tmp_path):
@@ -404,9 +448,13 @@ def test_run_search_validates_and_runs(tmp_path):
     with pytest.raises(RuntimeError, match="query must be a non-empty string"):
         run_search({"query": "", "path": str(path)}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="limit must be a positive int"):
-        run_search({"query": "a", "path": str(path), "limit": 0}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "a", "path": str(path), "limit": 0}, workspace_path_fn=lambda p: Path(p)
+        )
     with pytest.raises(RuntimeError, match="limit must be a positive int"):
-        run_search({"query": "a", "path": str(path), "limit": False}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "a", "path": str(path), "limit": False}, workspace_path_fn=lambda p: Path(p)
+        )
     with pytest.raises(RuntimeError, match="path must be a string"):
         run_search({"query": "a", "path": 1}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="path must be a string"):
@@ -414,7 +462,9 @@ def test_run_search_validates_and_runs(tmp_path):
     with pytest.raises(RuntimeError, match="path must be a string"):
         run_search({"query": "a", "path": [""]}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="regex must be a bool"):
-        run_search({"query": "a", "path": str(path), "regex": "no"}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "a", "path": str(path), "regex": "no"}, workspace_path_fn=lambda p: Path(p)
+        )
 
 
 def test_run_search_accepts_space_separated_and_list_paths(tmp_path):
@@ -437,7 +487,9 @@ def test_run_search_accepts_space_separated_and_list_paths(tmp_path):
     assert any("a.txt:1:needle in src" in m for m in space_out["matches"])
     assert any("b.txt:1:needle in tests" in m for m in space_out["matches"])
 
-    quoted_out = run_search({"query": "needle", "path": '"my dir" tests'}, workspace_path_fn=resolve)
+    quoted_out = run_search(
+        {"query": "needle", "path": '"my dir" tests'}, workspace_path_fn=resolve
+    )
     assert quoted_out["ok"] is True
     assert quoted_out["paths"] == [str(dir_space.resolve()), str(dir_b.resolve())]
     assert any("c.txt:1:needle in spaced dir" in m for m in quoted_out["matches"])
@@ -468,10 +520,15 @@ def test_run_search_fallback_supports_multiple_paths_and_unclosed_quote(monkeypa
     out = run_search({"query": "needle", "path": "a.txt b.txt"}, workspace_path_fn=resolve)
     assert out["ok"] is True
     assert len(out["matches"]) == 2
-    assert out["paths"] == [str((tmp_path / "a.txt").resolve()), str((tmp_path / "b.txt").resolve())]
+    assert out["paths"] == [
+        str((tmp_path / "a.txt").resolve()),
+        str((tmp_path / "b.txt").resolve()),
+    ]
 
     # Unclosed quote falls back to single nonexistent path without crashing.
-    bad_quote = run_search({"query": "needle", "path": '"unclosed quote'}, workspace_path_fn=resolve)
+    bad_quote = run_search(
+        {"query": "needle", "path": '"unclosed quote'}, workspace_path_fn=resolve
+    )
     assert bad_quote["ok"] is True
     assert bad_quote["matches"] == []
     assert "paths" not in bad_quote
@@ -498,7 +555,9 @@ def test_run_search_non_regex_subprocess_error(monkeypatch, tmp_path):
 
     monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *a, **k: _Done())
     with pytest.raises(RuntimeError, match="tool search failed: ripgrep boom"):
-        run_search({"query": "a", "path": str(path), "regex": False}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "a", "path": str(path), "regex": False}, workspace_path_fn=lambda p: Path(p)
+        )
 
 
 def test_run_search_passes_explicit_timeout_to_rg(monkeypatch, tmp_path):
@@ -541,7 +600,10 @@ def test_run_search_returns_partial_matches_on_timeout(monkeypatch, tmp_path):
     path = tmp_path / "x.txt"
     path.write_text("alpha\n", encoding="utf-8")
     timeout = subprocess.TimeoutExpired(["rg"], 3, output=b"x.txt:1:alpha\n", stderr=b"slow\n")
-    monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *a, **k: (_ for _ in ()).throw(timeout))
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run",
+        lambda *a, **k: (_ for _ in ()).throw(timeout),
+    )
 
     out = run_search(
         {"query": "alpha", "path": str(path), "timeout_s": 3},
@@ -576,7 +638,9 @@ def test_run_search_treats_missing_subprocess_stdout_as_empty(monkeypatch, tmp_p
         stdout = None
 
     monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *a, **k: _Done())
-    out = run_search({"query": "alpha", "path": str(path), "regex": False}, workspace_path_fn=lambda p: Path(p))
+    out = run_search(
+        {"query": "alpha", "path": str(path), "regex": False}, workspace_path_fn=lambda p: Path(p)
+    )
 
     assert out["ok"] is True
     assert out["matches"] == []
@@ -594,7 +658,10 @@ def test_run_search_treats_missing_subprocess_stderr_as_generic_failure(monkeypa
 
     monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", lambda *a, **k: _Done())
     with pytest.raises(RuntimeError, match="tool search failed: rg failed"):
-        run_search({"query": "alpha", "path": str(path), "regex": False}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "alpha", "path": str(path), "regex": False},
+            workspace_path_fn=lambda p: Path(p),
+        )
 
 
 def test_run_search_fallback_when_rg_missing(monkeypatch, tmp_path):
@@ -604,12 +671,18 @@ def test_run_search_fallback_when_rg_missing(monkeypatch, tmp_path):
         "toas.tools_cluster.basic_ops.subprocess.run",
         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
     )
-    out = run_search({"query": "alpha", "path": str(path), "regex": False, "limit": 1}, workspace_path_fn=lambda p: Path(p))
+    out = run_search(
+        {"query": "alpha", "path": str(path), "regex": False, "limit": 1},
+        workspace_path_fn=lambda p: Path(p),
+    )
     assert out["ok"] is True
     assert out["summary"] == "1 matches"
     assert len(out["matches"]) == 1
 
-    unbounded = run_search({"query": "alpha", "path": str(path), "regex": False, "limit": None}, workspace_path_fn=lambda p: Path(p))
+    unbounded = run_search(
+        {"query": "alpha", "path": str(path), "regex": False, "limit": None},
+        workspace_path_fn=lambda p: Path(p),
+    )
     assert unbounded["ok"] is True
     assert len(unbounded["matches"]) == 2
 
@@ -619,7 +692,10 @@ def test_fallback_search_handles_nonexistent_path_and_read_errors(monkeypatch, t
         "toas.tools_cluster.basic_ops.subprocess.run",
         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
     )
-    missing = run_search({"query": "alpha", "path": str(tmp_path / "nope"), "regex": False}, workspace_path_fn=lambda p: Path(p))
+    missing = run_search(
+        {"query": "alpha", "path": str(tmp_path / "nope"), "regex": False},
+        workspace_path_fn=lambda p: Path(p),
+    )
     assert missing["matches"] == []
 
     bad = tmp_path / "bad.txt"
@@ -627,9 +703,16 @@ def test_fallback_search_handles_nonexistent_path_and_read_errors(monkeypatch, t
     original_read_text = Path.read_text
     monkeypatch.setattr(
         "pathlib.Path.read_text",
-        lambda self, **kwargs: (_ for _ in ()).throw(OSError("denied")) if self == bad else original_read_text(self, **kwargs),
+        lambda self, **kwargs: (
+            (_ for _ in ()).throw(OSError("denied"))
+            if self == bad
+            else original_read_text(self, **kwargs)
+        ),
     )
-    out = run_search({"query": "alpha", "path": str(tmp_path), "regex": False}, workspace_path_fn=lambda p: Path(p))
+    out = run_search(
+        {"query": "alpha", "path": str(tmp_path), "regex": False},
+        workspace_path_fn=lambda p: Path(p),
+    )
     assert out["matches"] == []
 
 
@@ -641,7 +724,9 @@ def test_run_search_fallback_regex_compile_error_hint_when_rg_missing(monkeypatc
         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
     )
     with pytest.raises(RuntimeError, match="query was treated as regex"):
-        run_search({"query": "[", "path": str(path), "regex": True}, workspace_path_fn=lambda p: Path(p))
+        run_search(
+            {"query": "[", "path": str(path), "regex": True}, workspace_path_fn=lambda p: Path(p)
+        )
 
 
 def test_collect_and_run_get_structure(tmp_path):
@@ -660,7 +745,7 @@ def test_collect_and_run_get_structure(tmp_path):
     with pytest.raises(RuntimeError, match="only supports .py files"):
         run_get_structure({"path": str(txt)}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="requires a file or directory"):
-        run_get_structure({"path": str(tmp_path / 'missing')}, workspace_path_fn=lambda p: Path(p))
+        run_get_structure({"path": str(tmp_path / "missing")}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="path must be a non-empty string"):
         run_get_structure({"path": ""}, workspace_path_fn=lambda p: Path(p))
 
@@ -697,18 +782,25 @@ def test_run_find_validates_and_filters(tmp_path):
     (sub / "notes.txt").write_text("x", encoding="utf-8")
     (deep / "leaf.py").write_text("x", encoding="utf-8")
 
-    out_files = run_find({"path": str(tmp_path), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p))
+    out_files = run_find(
+        {"path": str(tmp_path), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p)
+    )
     assert out_files["ok"] is True
     assert len(out_files["paths"]) == 3
 
-    out_depth = run_find({"path": str(tmp_path), "pattern": "*.py", "max_depth": 2}, workspace_path_fn=lambda p: Path(p))
+    out_depth = run_find(
+        {"path": str(tmp_path), "pattern": "*.py", "max_depth": 2},
+        workspace_path_fn=lambda p: Path(p),
+    )
     assert len(out_depth["paths"]) == 2
 
     out_dirs = run_find({"path": str(tmp_path), "kind": "dir"}, workspace_path_fn=lambda p: Path(p))
     assert len(out_dirs["paths"]) == 2
     assert out_dirs["kind"] == "dir"
 
-    out_directory = run_find({"path": str(tmp_path), "kind": "directory"}, workspace_path_fn=lambda p: Path(p))
+    out_directory = run_find(
+        {"path": str(tmp_path), "kind": "directory"}, workspace_path_fn=lambda p: Path(p)
+    )
     assert out_directory == out_dirs
 
     out_any_depth = run_find(
@@ -748,7 +840,9 @@ def test_run_find_timeout_and_error_and_fallback(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "toas.tools_cluster.basic_ops.subprocess.run",
-        lambda *a, **k: subprocess.CompletedProcess(args=a[0], returncode=2, stdout="", stderr="bad glob"),
+        lambda *a, **k: subprocess.CompletedProcess(
+            args=a[0], returncode=2, stdout="", stderr="bad glob"
+        ),
     )
     with pytest.raises(RuntimeError, match="tool find failed: bad glob"):
         run_find({"path": str(tmp_path)}, workspace_path_fn=lambda p: Path(p))
@@ -757,11 +851,15 @@ def test_run_find_timeout_and_error_and_fallback(monkeypatch, tmp_path):
         "toas.tools_cluster.basic_ops.subprocess.run",
         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
     )
-    fallback_dir = run_find({"path": str(tmp_path), "pattern": "sub/*.py"}, workspace_path_fn=lambda p: Path(p))
+    fallback_dir = run_find(
+        {"path": str(tmp_path), "pattern": "sub/*.py"}, workspace_path_fn=lambda p: Path(p)
+    )
     assert fallback_dir["paths"] == [str(single)]
-    fallback_file = run_find({"path": str(single), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p))
+    fallback_file = run_find(
+        {"path": str(single), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p)
+    )
     assert fallback_file["paths"] == [str(single)]
-    fallback_missing = run_find({"path": str(tmp_path / "missing")}, workspace_path_fn=lambda p: Path(p))
+    fallback_missing = run_find(
+        {"path": str(tmp_path / "missing")}, workspace_path_fn=lambda p: Path(p)
+    )
     assert fallback_missing["paths"] == []
-
-

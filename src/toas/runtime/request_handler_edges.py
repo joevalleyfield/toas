@@ -59,7 +59,9 @@ def build_request_handler_parts(  # noqa: PLR0913
     cancel_async_step_fn=cancel_async_step,
 ) -> dict[str, Callable]:
     def _run_op_capture_stdout(op: str, payload: dict) -> str:
-        return run_op_capture_stdout(op, payload, cli_module=cli_module, capture_stdout=capture_stdout_fn)
+        return run_op_capture_stdout(
+            op, payload, cli_module=cli_module, capture_stdout=capture_stdout_fn
+        )
 
     def _write_run_event(workdir: str, run_id: str, status: str, detail: str | None = None) -> None:
         write_run_event_fn(workdir, run_id, status, detail)
@@ -107,12 +109,22 @@ def build_request_handler_parts(  # noqa: PLR0913
 
     return {
         "handle_status_fn": handle_status,
-        "handle_step_async_fn": lambda payload: handle_step_async(payload, start_async_step_fn=_start_async_step),
-        "handle_step_async_cold_fn": lambda payload: handle_step_async_cold(payload, start_async_step_fn=_start_async_step),
-        "handle_watch_fn": lambda payload: handle_watch(payload, watch_async_step_fn=watch_async_step_fn),
-        "handle_stream_read_fn": lambda payload: handle_stream_read(payload, stream_read_async_step_fn=_stream_read_async_step),
+        "handle_step_async_fn": lambda payload: handle_step_async(
+            payload, start_async_step_fn=_start_async_step
+        ),
+        "handle_step_async_cold_fn": lambda payload: handle_step_async_cold(
+            payload, start_async_step_fn=_start_async_step
+        ),
+        "handle_watch_fn": lambda payload: handle_watch(
+            payload, watch_async_step_fn=watch_async_step_fn
+        ),
+        "handle_stream_read_fn": lambda payload: handle_stream_read(
+            payload, stream_read_async_step_fn=_stream_read_async_step
+        ),
         "handle_stream_subscribe_fn": _handle_stream_subscribe,
-        "handle_cancel_fn": lambda payload: handle_cancel(payload, cancel_async_step_fn=cancel_async_step_fn),
+        "handle_cancel_fn": lambda payload: handle_cancel(
+            payload, cancel_async_step_fn=cancel_async_step_fn
+        ),
         "handle_backend_status_fn": lambda payload: handle_backend_status(
             payload,
             managed_backend_status_fn=managed_backend_status_fn,

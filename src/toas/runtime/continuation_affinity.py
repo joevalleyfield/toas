@@ -1,4 +1,5 @@
 """Provider-agnostic continuation ID derivation and per-endpoint wire projection."""
+
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +16,16 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,63}$")
 _BODY_SEGMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _RESERVED_HEADERS = frozenset(
-    {"authorization", "content-length", "content-type", "cookie", "host", "proxy-authorization", "x-api-key", "x-goog-api-key"}
+    {
+        "authorization",
+        "content-length",
+        "content-type",
+        "cookie",
+        "host",
+        "proxy-authorization",
+        "x-api-key",
+        "x-goog-api-key",
+    }
 )
 
 
@@ -39,7 +49,9 @@ class ContinuationAffinity:
         return payload
 
 
-def validate_continuation_strategy(raw: object, *, scope: str = "llm.wire.continuation.strategy") -> str:
+def validate_continuation_strategy(
+    raw: object, *, scope: str = "llm.wire.continuation.strategy"
+) -> str:
     if not isinstance(raw, str):
         raise ValueError(f"{scope}: expected off|session|branch|literal:<id>, got {raw!r}")
     text = raw.strip()
@@ -47,7 +59,7 @@ def validate_continuation_strategy(raw: object, *, scope: str = "llm.wire.contin
     if lower in CONTINUATION_ID_STRATEGIES:
         return lower
     if lower.startswith(_LITERAL_PREFIX):
-        literal = text[len(_LITERAL_PREFIX):].strip()
+        literal = text[len(_LITERAL_PREFIX) :].strip()
         if not _SAFE_ID_RE.match(literal):
             raise ValueError(
                 f"{scope}: literal value must be 1-64 safe ASCII characters ([A-Za-z0-9._:/-]+), got {literal!r}"
@@ -76,7 +88,9 @@ def _parse_single_carrier(item: object, *, scope: str) -> str | None:
     return f"body:{target_norm}"
 
 
-def parse_continuation_carriers(raw: object, *, scope: str = "llm.wire.continuation.carriers") -> tuple[str, ...]:
+def parse_continuation_carriers(
+    raw: object, *, scope: str = "llm.wire.continuation.carriers"
+) -> tuple[str, ...]:
     if raw is None or raw == "":
         return ()
     if isinstance(raw, str):
@@ -106,7 +120,9 @@ def merge_continuation_carriers(
         key = str(endpoint_id).strip()
         if not key:
             continue
-        carriers = parse_continuation_carriers(raw_carriers, scope=f"llm.wire.continuation.carriers.{key}")
+        carriers = parse_continuation_carriers(
+            raw_carriers, scope=f"llm.wire.continuation.carriers.{key}"
+        )
         if carriers:
             merged[key] = carriers
         else:
@@ -119,7 +135,11 @@ def _derive_root_seed(*, working: list[dict], events: list[dict], events_path: P
         if isinstance(node.get("id"), str) and node["id"].strip():
             return node["id"].strip()
     for event in events:
-        if event.get("type") == "message" and isinstance(event.get("id"), str) and event["id"].strip():
+        if (
+            event.get("type") == "message"
+            and isinstance(event.get("id"), str)
+            and event["id"].strip()
+        ):
             return event["id"].strip()
     for node in working:
         if isinstance(node.get("role"), str) and isinstance(node.get("content"), str):
@@ -160,7 +180,7 @@ def derive_continuation_id(
     if strategy == "off":
         return None
     if strategy.startswith(_LITERAL_PREFIX):
-        return strategy[len(_LITERAL_PREFIX):]
+        return strategy[len(_LITERAL_PREFIX) :]
     root_seed = _derive_root_seed(working=working, events=events, events_path=events_path)
     if strategy == "branch":
         forks = _derive_branch_fork_ids(working=working, events=events)
@@ -182,7 +202,9 @@ def resolve_continuation_affinity(
 ) -> ContinuationAffinity | None:
     if strategy == "off" or not carriers:
         return None
-    value = derive_continuation_id(strategy=strategy, working=working, events=events, events_path=events_path)
+    value = derive_continuation_id(
+        strategy=strategy, working=working, events=events, events_path=events_path
+    )
     assert value is not None
     headers: dict[str, str] = {}
     body_fields: dict[str, object] = {}
@@ -217,7 +239,9 @@ def resolve_continuation_affinity(
     )
 
 
-def apply_continuation_affinity(policy, *, config, route, working: list[dict], events: list[dict], events_path: Path):
+def apply_continuation_affinity(
+    policy, *, config, route, working: list[dict], events: list[dict], events_path: Path
+):
     continuation = config.llm.continuation
     endpoint_id = route.resolved_endpoint_id or ""
     carriers = continuation.carriers.get(endpoint_id) or continuation.carriers.get("default", ())
@@ -231,7 +255,11 @@ def apply_continuation_affinity(policy, *, config, route, working: list[dict], e
     )
     if affinity is None:
         return policy
-    extra_body = deep_merge(dict(policy.extra_body or {}), affinity.body_fields) if affinity.body_fields else policy.extra_body
+    extra_body = (
+        deep_merge(dict(policy.extra_body or {}), affinity.body_fields)
+        if affinity.body_fields
+        else policy.extra_body
+    )
     return replace(policy, extra_body=extra_body, continuation=affinity)
 
 

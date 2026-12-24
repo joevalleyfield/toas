@@ -17,7 +17,8 @@ def split_operator_command(command: str) -> list[str]:
     words = command.split(None, 3)
     path_control = (
         words[:1] == ["cd"]
-        or words[:2] in (
+        or words[:2]
+        in (
             ["workspace", "add"],
             ["workspace", "remove"],
             ["config", "load"],
@@ -28,7 +29,8 @@ def split_operator_command(command: str) -> list[str]:
             ["shell", "allow"],
             ["shell", "deny"],
         )
-        or words[:3] in (
+        or words[:3]
+        in (
             ["shell", "config", "add"],
             ["shell", "config", "remove"],
         )

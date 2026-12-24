@@ -98,7 +98,9 @@ def load_executable_policy(
                 raise TypeError(
                     f"'{attr}' in {file_path} must be a Mapping[str, Sequence[Matcher]], got {type(matchers).__name__}"
                 )
-            return ExecutableGrantPolicy(default=default, prefix_matchers=matchers, payload_hook=payload_hook)
+            return ExecutableGrantPolicy(
+                default=default, prefix_matchers=matchers, payload_hook=payload_hook
+            )
 
     # 4. Standalone payload_hook / PAYLOAD_HOOK
     if payload_hook is not None:

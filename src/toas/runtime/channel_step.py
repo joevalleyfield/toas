@@ -114,8 +114,12 @@ def build_channel_projection(
         authored_turns.append({"role": "user", "content": channel.preamble})
     authored_turns.extend(channel.turns)
     return ChannelProjection(
-        channel_id=channel_id, kind=channel.kind, authored_turns=authored_turns,
-        request_turns=[*system_turns, *authored_turns], explicit_id=bool(explicit_id_value), native_tools=native_tools,
+        channel_id=channel_id,
+        kind=channel.kind,
+        authored_turns=authored_turns,
+        request_turns=[*system_turns, *authored_turns],
+        explicit_id=bool(explicit_id_value),
+        native_tools=native_tools,
     )
 
 
@@ -135,7 +139,9 @@ def resolve_channel_append_parent(
             and events_path is not None
             and list_heads(read_logical_history(str(events_path)), channel=channel_id)
         ):
-            raise ValueError(f"channel is sealed and cannot continue without rollover contract: {channel_id}")
+            raise ValueError(
+                f"channel is sealed and cannot continue without rollover contract: {channel_id}"
+            )
         return 0, _VIRTUAL_ROOT_SENTINEL_ID
     for head in heads:
         if head.get("metadata", {}).get("channel_kind") != kind:
@@ -164,8 +170,12 @@ def _persist_channel_turns_locked(
 ) -> tuple[list[dict], str]:
     events = read_log(str(events_path))
     prefix, parent_id = resolve_channel_append_parent(
-        events, channel_id=projection.channel_id, kind=projection.kind,
-        authored_turns=projection.authored_turns, events_path=events_path, explicit_id=projection.explicit_id,
+        events,
+        channel_id=projection.channel_id,
+        kind=projection.kind,
+        authored_turns=projection.authored_turns,
+        events_path=events_path,
+        explicit_id=projection.explicit_id,
     )
     base_meta = {"channel": projection.channel_id, "channel_kind": projection.kind}
     nodes_to_write: list[dict[str, Any]] = [
@@ -249,7 +259,8 @@ def _normalize_inner_node(node: dict[str, Any]) -> dict[str, Any]:
     if role == "result":
         lane = (
             "ASSISTANT"
-            if node.get("projection_lane") == "assistant" or node.get("transcript_render") == "assistant_message"
+            if node.get("projection_lane") == "assistant"
+            or node.get("transcript_render") == "assistant_message"
             else "USER"
         )
         return {**node, "marker": f"### TOAS:{lane}"}
@@ -272,36 +283,59 @@ def _preview_no_inference(request: ChannelStepRequest):
 
 
 def _persist_channel_frontier_consequences(
-    request: ChannelStepRequest, *, projection: ChannelProjection, consequences: list[dict], operator_config,
+    request: ChannelStepRequest,
+    *,
+    projection: ChannelProjection,
+    consequences: list[dict],
+    operator_config,
 ) -> None:
     result_nodes = [node for node in consequences if node.get("role") == "result"]
     with journal_write_lock(str(request.events_path)):
-        _, tip_id = _persist_channel_turns_locked(request.events_path, projection=projection, generated_node=None)
+        _, tip_id = _persist_channel_turns_locked(
+            request.events_path, projection=projection, generated_node=None
+        )
         side_lineage = _lineage(read_log(str(request.events_path)), head_id=tip_id)
         frontier_record = {**projection.authored_turns[-1], "id": tip_id}
         request.deps.stitch_frontier_records(
-            events_path=request.events_path, materialized=[frontier_record], operator_config=operator_config,
-            result_nodes=result_nodes, head_id=tip_id, lineage=side_lineage, frontier=frontier_record,
+            events_path=request.events_path,
+            materialized=[frontier_record],
+            operator_config=operator_config,
+            result_nodes=result_nodes,
+            head_id=tip_id,
+            lineage=side_lineage,
+            frontier=frontier_record,
         )
     request.deps.apply_result_side_effects(
-        events_path=request.events_path, result_nodes=result_nodes, operator_config=operator_config,
-        session_path=request.deps.resolve_session_path(request.events), session_newline="\n", source_message_id=tip_id,
+        events_path=request.events_path,
+        result_nodes=result_nodes,
+        operator_config=operator_config,
+        session_path=request.deps.resolve_session_path(request.events),
+        session_newline="\n",
+        source_message_id=tip_id,
     )
 
 
-def _has_channel_frontier_candidates(step_runtime, frontier: dict[str, Any], intents: Any, config) -> bool:
+def _has_channel_frontier_candidates(
+    step_runtime, frontier: dict[str, Any], intents: Any, config
+) -> bool:
     if frontier["role"] == "user":
         return bool(
-            intents.staged_plan or step_runtime._select_user_intent_candidates(
-                content=frontier["content"], plan=intents.plan,
-                shell_command=intents.shell_command, shell_argv=intents.shell_argv,
-                yaml_position=config.extraction.yaml_position, include_plan_candidates=not intents.turn_inert,
+            intents.staged_plan
+            or step_runtime._select_user_intent_candidates(
+                content=frontier["content"],
+                plan=intents.plan,
+                shell_command=intents.shell_command,
+                shell_argv=intents.shell_argv,
+                yaml_position=config.extraction.yaml_position,
+                include_plan_candidates=not intents.turn_inert,
                 operator_commands=intents.operator_commands,
             )
         )
     return bool(
         step_runtime._select_assistant_plan_candidates(
-            content=frontier["content"], plan=intents.plan, yaml_position=config.extraction.yaml_position,
+            content=frontier["content"],
+            plan=intents.plan,
+            yaml_position=config.extraction.yaml_position,
         )
     )
 
@@ -316,11 +350,18 @@ def _try_channel_frontier_intents(
     from . import step_runtime
 
     step_mod = importlib.import_module("toas.step")
-    config = resolve_branch_native_lane(context.generation_runner.operator_config, working=context.main_lineage, events=request.events)
+    config = resolve_branch_native_lane(
+        context.generation_runner.operator_config,
+        working=context.main_lineage,
+        events=request.events,
+    )
     frontier = dict(projection.authored_turns[-1])
     intents = step_runtime._collect_frontier_intents(
-        step_mod=step_mod, frontier=frontier, working=projection.authored_turns,
-        config=config, stream_stdout_enabled=request.stream.stream_stdout_enabled,
+        step_mod=step_mod,
+        frontier=frontier,
+        working=projection.authored_turns,
+        config=config,
+        stream_stdout_enabled=request.stream.stream_stdout_enabled,
     )
     if not _has_channel_frontier_candidates(step_runtime, frontier, intents, config):
         return None
@@ -329,39 +370,81 @@ def _try_channel_frontier_intents(
 
     head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
     cmd_ctx = active_command_context(request.events, head_id=head_id)
-    ws_ctx = workspace_scope_for_transcript(request.events, text=request.normalized_transcript, session_path=context.session_path, turns=request.document.main_turns)
+    ws_ctx = workspace_scope_for_transcript(
+        request.events,
+        text=request.normalized_transcript,
+        session_path=context.session_path,
+        turns=request.document.main_turns,
+    )
     _, execute_fn = step_runtime._resolve_execution_dependencies(
-        step_mod=step_mod, command_cwd=cmd_ctx[0], workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
-        config=config, generate=None, execute=None, events=request.events,
-        config_sources=context.config_sources, stream_stdout_enabled=intents.stream_stdout_enabled,
+        step_mod=step_mod,
+        command_cwd=cmd_ctx[0],
+        workspace_mode=ws_ctx[0],
+        workspace_roots=ws_ctx[1],
+        config=config,
+        generate=None,
+        execute=None,
+        events=request.events,
+        config_sources=context.config_sources,
+        stream_stdout_enabled=intents.stream_stdout_enabled,
     )
     config = (
-        replace(config, capability_advertisement=replace(config.capability_advertisement, native_tools=projection.native_tools, hidden_tools=()))
+        replace(
+            config,
+            capability_advertisement=replace(
+                config.capability_advertisement,
+                native_tools=projection.native_tools,
+                hidden_tools=(),
+            ),
+        )
         if config.capability_advertisement.lane == "native"
         else config
     )
     consequences: list[dict] = []
-    with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill), active_tool_visibility(capability=config.capability_advertisement):
+    with (
+        active_shell_runtime(config.runtime.shell_runtime),
+        active_spill_policy(config.spill),
+        active_tool_visibility(capability=config.capability_advertisement),
+    ):
         step_runtime._route_frontier_consequence_path(
             step_runtime.FrontierRunEnv(
-                step_mod=step_mod, events=request.events, working=projection.authored_turns,
-                transcript=request.normalized_transcript, execute=execute_fn, generate=None, config=config,
-                config_sources=context.config_sources, already_executed_indices=set(),
+                step_mod=step_mod,
+                events=request.events,
+                working=projection.authored_turns,
+                transcript=request.normalized_transcript,
+                execute=execute_fn,
+                generate=None,
+                config=config,
+                config_sources=context.config_sources,
+                already_executed_indices=set(),
                 workspace=step_runtime.CommandWorkspaceState(
-                    command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1],
-                    workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
+                    command_cwd=cmd_ctx[0],
+                    previous_command_cwd=cmd_ctx[1],
+                    workspace_mode=ws_ctx[0],
+                    workspace_roots=ws_ctx[1],
                 ),
             ),
-            frontier=frontier, consequences=consequences, intents=intents, preview=False,
+            frontier=frontier,
+            consequences=consequences,
+            intents=intents,
+            preview=False,
         )
     _persist_channel_frontier_consequences(
-        request, projection=projection, consequences=consequences, operator_config=config,
+        request,
+        projection=projection,
+        consequences=consequences,
+        operator_config=config,
     )
     rendered = _emit_channel_nodes(
-        request=request, nodes=[_normalize_inner_node(n) for n in consequences], stream_state=context.stream_state,
+        request=request,
+        nodes=[_normalize_inner_node(n) for n in consequences],
+        stream_state=context.stream_state,
     )
     return StepOutcome(
-        completed=True, quiescent=False, turns_executed=1, rendered_text=rendered,
+        completed=True,
+        quiescent=False,
+        turns_executed=1,
+        rendered_text=rendered,
         transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
     )
 
@@ -384,7 +467,11 @@ def _preview_channel_inference(
     }
     if request.preview.preview:
         assert request.preview_display_fn is not None
-        print(request.preview_display_fn(request_payload, pretty=request.preview.preview_request_pretty))
+        print(
+            request.preview_display_fn(
+                request_payload, pretty=request.preview.preview_request_pretty
+            )
+        )
     if request.preview.preview_response:
         response_node = (
             request.generate_override(projected_messages)
@@ -395,14 +482,24 @@ def _preview_channel_inference(
 
 
 def _channel_telemetry_history(
-    events: list[dict], *, projection: ChannelProjection, append_anchor: tuple[int, str],
+    events: list[dict],
+    *,
+    projection: ChannelProjection,
+    append_anchor: tuple[int, str],
 ) -> list[dict[str, Any]]:
     prefix, parent_id = append_anchor
     system_turns = [t for t in projection.request_turns if t.get("role") == "system"]
-    side_lineage = [] if parent_id == _VIRTUAL_ROOT_SENTINEL_ID else _lineage(events, head_id=parent_id)
+    side_lineage = (
+        [] if parent_id == _VIRTUAL_ROOT_SENTINEL_ID else _lineage(events, head_id=parent_id)
+    )
     running_parent, pending_turns = parent_id, []
     for turn in projection.authored_turns[prefix:]:
-        turn_id = message_id_for(parent=running_parent, role=turn["role"], content=turn["content"], channel=projection.channel_id)
+        turn_id = message_id_for(
+            parent=running_parent,
+            role=turn["role"],
+            content=turn["content"],
+            channel=projection.channel_id,
+        )
         pending_turns.append({**turn, "id": turn_id, "parent": running_parent})
         running_parent = turn_id
     return [*system_turns, *side_lineage, *pending_turns]
@@ -410,22 +507,34 @@ def _channel_telemetry_history(
 
 def run_channel_step(
     request: ChannelStepRequest,
-    *, context: _ChannelRunContext,
+    *,
+    context: _ChannelRunContext,
 ):
     from ..operator_api import StepOutcome
 
     channel = request.document.active_channel
     assert channel is not None
-    effective_config = resolve_branch_native_lane(context.generation_runner.operator_config, working=context.main_lineage, events=request.events)
-    projection = build_channel_projection(request.document, channel, tool_lane=effective_config.capability_advertisement.lane)
+    effective_config = resolve_branch_native_lane(
+        context.generation_runner.operator_config,
+        working=context.main_lineage,
+        events=request.events,
+    )
+    projection = build_channel_projection(
+        request.document, channel, tool_lane=effective_config.capability_advertisement.lane
+    )
     append_anchor = resolve_channel_append_parent(
-        request.events, channel_id=projection.channel_id, kind=projection.kind,
-        authored_turns=projection.authored_turns, events_path=request.events_path, explicit_id=projection.explicit_id,
+        request.events,
+        channel_id=projection.channel_id,
+        kind=projection.kind,
+        authored_turns=projection.authored_turns,
+        events_path=request.events_path,
+        explicit_id=projection.explicit_id,
     )
     projected_messages = project_llm_input_from_messages(projection.request_turns)
     if projection.authored_turns:
         intent_outcome = _try_channel_frontier_intents(
-            request, projection=projection,
+            request,
+            projection=projection,
             context=context,
         )
         if intent_outcome is not None:
@@ -435,17 +544,24 @@ def run_channel_step(
             return _preview_no_inference(request)
         persist_channel_turns(request.events_path, projection=projection, generated_node=None)
         rendered = _emit_channel_nodes(
-            request=request, nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}], stream_state=context.stream_state,
+            request=request,
+            nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}],
+            stream_state=context.stream_state,
         )
         return StepOutcome(
-            completed=False, quiescent=True, turns_executed=0, rendered_text=rendered,
+            completed=False,
+            quiescent=True,
+            turns_executed=0,
+            rendered_text=rendered,
             transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
         )
     packet: dict[str, Any] = {
         "request_messages": projected_messages,
         "history": context.main_lineage,
         "telemetry_scope": (
-            _channel_telemetry_history(request.events, projection=projection, append_anchor=append_anchor),
+            _channel_telemetry_history(
+                request.events, projection=projection, append_anchor=append_anchor
+            ),
             projection.channel_id,
         ),
     }
@@ -453,7 +569,10 @@ def run_channel_step(
         packet["channel_native_tools"] = projection.native_tools
     if request.preview.active:
         _preview_channel_inference(
-            request, projected_messages=projected_messages, packet=packet, generation_runner=context.generation_runner,
+            request,
+            projected_messages=projected_messages,
+            packet=packet,
+            generation_runner=context.generation_runner,
         )
         return StepOutcome(completed=False, quiescent=True, turns_executed=0)
     raw_node = (
@@ -463,28 +582,43 @@ def run_channel_step(
     )
     assistant_node = _normalize_inner_node(raw_node)
     persist_channel_turns(request.events_path, projection=projection, generated_node=assistant_node)
-    rendered = _emit_channel_nodes(request=request, nodes=[assistant_node], stream_state=context.stream_state)
+    rendered = _emit_channel_nodes(
+        request=request, nodes=[assistant_node], stream_state=context.stream_state
+    )
     return StepOutcome(
-        completed=True, quiescent=True, turns_executed=1, rendered_text=rendered,
+        completed=True,
+        quiescent=True,
+        turns_executed=1,
+        rendered_text=rendered,
         transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
     )
 
 
-def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | None = None, session_path: Path | None = None):
+def run_active_channel_step(
+    request: ChannelStepRequest, *, infer_from: str | None = None, session_path: Path | None = None
+):
     if infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     main_lineage = message_lineage(request.events) if request.events else []
     step_head_id = main_lineage[-1].get("id") if main_lineage else None
-    step_lineage_ids = {eid for event in main_lineage if isinstance(eid := event.get("id"), str) and eid}
+    step_lineage_ids = {
+        eid for event in main_lineage if isinstance(eid := event.get("id"), str) and eid
+    }
     try:
         _, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
-            deps=request.deps, events_path=request.events_path, events=request.events,
-            head_id=step_head_id, lineage_ids=step_lineage_ids,
+            deps=request.deps,
+            events_path=request.events_path,
+            events=request.events,
+            head_id=step_head_id,
+            lineage_ids=step_lineage_ids,
         )
     except RuntimeError as exc:
         raise SystemExit(f"failed to resolve llm api key: {exc}") from exc
     request.callbacks.apply_to_runner(generation_runner)
     request.stream.apply_to_runner(generation_runner)
     return run_channel_step(
-        request, context=_ChannelRunContext(main_lineage, generation_runner, stream_state, config_sources, session_path),
+        request,
+        context=_ChannelRunContext(
+            main_lineage, generation_runner, stream_state, config_sources, session_path
+        ),
     )

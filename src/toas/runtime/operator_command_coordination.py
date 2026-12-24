@@ -40,15 +40,31 @@ def handle_coordination_command(
         if not rows:
             return "coordination: (none)"
         lines = ["coordination:"]
-        for row in sorted(rows, key=lambda row: tuple(row["payload"][key] for key in ("procedure_id", "step_id", "status", "subject_surface_id"))):
+        for row in sorted(
+            rows,
+            key=lambda row: tuple(
+                row["payload"][key]
+                for key in ("procedure_id", "step_id", "status", "subject_surface_id")
+            ),
+        ):
             payload = row["payload"]
-            suffix = f" cohort={payload['cohort_key']}" if payload.get("cohort_key") else " exception" if payload["status"] in {"blocked", "off_track"} else ""
-            lines.append(f"- {payload['procedure_id']}/{payload['step_id']} {payload['subject_surface_id']} [{payload['status']}]{suffix}: {payload['summary']}")
+            suffix = (
+                f" cohort={payload['cohort_key']}"
+                if payload.get("cohort_key")
+                else " exception"
+                if payload["status"] in {"blocked", "off_track"}
+                else ""
+            )
+            lines.append(
+                f"- {payload['procedure_id']}/{payload['step_id']} {payload['subject_surface_id']} [{payload['status']}]{suffix}: {payload['summary']}"
+            )
             for field, label in _COORDINATION_DETAILS:
                 details = payload.get(field)
                 if isinstance(details, list):
                     lines.extend(
-                        f"  {label}: {detail}" for detail in details if isinstance(detail, str) and detail.strip()
+                        f"  {label}: {detail}"
+                        for detail in details
+                        if isinstance(detail, str) and detail.strip()
                     )
         return "\n".join(lines)
     if args[0] != "declare" or len(args) < 6:
@@ -75,7 +91,11 @@ def handle_coordination_command(
         i += 2
     for row in reversed(latest_coordination_states(context.events)):
         payload = row["payload"]
-        if (payload["procedure_id"], payload["step_id"], payload["subject_surface_id"]) == (procedure_id, step_id, surface_id):
+        if (payload["procedure_id"], payload["step_id"], payload["subject_surface_id"]) == (
+            procedure_id,
+            step_id,
+            surface_id,
+        ):
             update["supersedes"] = payload["id"]
             break
     if not coordination_state_records([{"kind": "coordination_state", "payload": update}]):
@@ -89,5 +109,11 @@ def handle_coordination_command(
 def get_coordination_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for multi-turn coordination."""
     return (
-        OperatorCommandDescriptor("coordination", "declare or inspect multi-turn coordination states", "usage: /coordination declare <procedure> <step> <surface> <status> <summary> [--evidence <ref>] [--cohort <key>] [--needs <text>] [--blocked-by <text>] [--exception <text>] | show [procedure]", "transcript", handle_coordination_command),
+        OperatorCommandDescriptor(
+            "coordination",
+            "declare or inspect multi-turn coordination states",
+            "usage: /coordination declare <procedure> <step> <surface> <status> <summary> [--evidence <ref>] [--cohort <key>] [--needs <text>] [--blocked-by <text>] [--exception <text>] | show [procedure]",
+            "transcript",
+            handle_coordination_command,
+        ),
     )

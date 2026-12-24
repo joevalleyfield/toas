@@ -1,4 +1,5 @@
 """Runtime activation, progressive disclosure projection, and command handling for Agent Skills."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -61,7 +62,9 @@ def activate_skill(
 SKILL_ADVERTISEMENT_LEGEND = "* = advertised to the model"
 
 
-def advertised_skill_names(catalog: SkillCatalog, policy: CapabilityAdvertisementPolicy) -> set[str]:
+def advertised_skill_names(
+    catalog: SkillCatalog, policy: CapabilityAdvertisementPolicy
+) -> set[str]:
     names = set(catalog.skills)
     if policy.skill_allowlist is not None:
         names.intersection_update(policy.skill_allowlist)
@@ -77,7 +80,10 @@ def render_skills_catalog(
     activation_hint: str | None = None,
 ) -> str:
     active_catalog = catalog or discover_skills(workspace_root=workspace_root)
-    skills = [active_catalog.skills[name] for name in sorted(advertised_skill_names(active_catalog, advertisement))]
+    skills = [
+        active_catalog.skills[name]
+        for name in sorted(advertised_skill_names(active_catalog, advertisement))
+    ]
     if not skills:
         return "```skills block_id=skills_catalog\nNo skills advertised.\n```"
 
@@ -131,11 +137,21 @@ def handle_skills_commands(
             lines = ["Available Skills:"]
             for skill in skills:
                 other_aliases = [a for a in skill.aliases if a != skill.name]
-                alias_suffix = f" (aliases: {', '.join('/' + a for a in other_aliases)})" if other_aliases else ""
+                alias_suffix = (
+                    f" (aliases: {', '.join('/' + a for a in other_aliases)})"
+                    if other_aliases
+                    else ""
+                )
                 desc = f": {skill.description}" if skill.description else ""
                 marker = " *" if skill.name in advertised else ""
                 lines.append(f"- /{skill.name}{marker}{alias_suffix}{desc}")
-            lines.extend([SKILL_ADVERTISEMENT_LEGEND, "", "Use `/skill <name> [args]` or `/<skill-name> [args]` to activate a skill."])
+            lines.extend(
+                [
+                    SKILL_ADVERTISEMENT_LEGEND,
+                    "",
+                    "Use `/skill <name> [args]` or `/<skill-name> [args]` to activate a skill.",
+                ]
+            )
             content = "\n".join(lines)
     elif command == "skill":
         if not args:

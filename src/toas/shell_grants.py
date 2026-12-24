@@ -81,7 +81,9 @@ class ShellGrantParser:
     @staticmethod
     def _parse_exact(text: str) -> ShellGrant:
         if text not in _EXACT_SPECIAL and not _GRANT_TOKEN_RE.fullmatch(text):
-            raise ValueError("invalid exact grant; expected command token, path, or shell test token ([ or [[)")
+            raise ValueError(
+                "invalid exact grant; expected command token, path, or shell test token ([ or [[)"
+            )
         return ShellGrant(raw=text, kind="exact", pattern=text)
 
 
@@ -125,7 +127,9 @@ class ShellScriptCommandSegmenter:
                     in_for_header = True
                     continue
                 if expect_command and (
-                    token in self._CONTROL_WORDS or token in self._GROUPING_TOKENS or is_assignment_word(token)
+                    token in self._CONTROL_WORDS
+                    or token in self._GROUPING_TOKENS
+                    or is_assignment_word(token)
                     or _HEREDOC_START.fullmatch(token) is not None
                 ):
                     continue
@@ -241,7 +245,9 @@ def _consume_shell_word(script: str, start: int) -> tuple[str, int]:
 _SHELL_OPERATOR = re.compile(r"<<<|&&|\|\||\|&|&>|[|&;()]")
 
 # Recognize delimiters whose quote removal is unambiguous.
-_HEREDOC_START = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\n]*)"|([A-Za-z0-9_.-]+))(?=$|[ \t\n;&|<>()])""")
+_HEREDOC_START = re.compile(
+    r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\n]*)"|([A-Za-z0-9_.-]+))(?=$|[ \t\n;&|<>()])"""
+)
 
 
 @dataclass(frozen=True)
@@ -261,7 +267,9 @@ def _consume_heredoc_bodies(script: str, start: int, pending: list[_Heredoc]) ->
             if (line.lstrip("\t") if heredoc.strip_tabs else line) == heredoc.delimiter:
                 break
             if not heredoc.quoted and ("$(" in line or "`" in line or line.endswith("\\")):
-                raise ValueError("shell_tokens: expanding heredoc body; quote the delimiter to use literal data")
+                raise ValueError(
+                    "shell_tokens: expanding heredoc body; quote the delimiter to use literal data"
+                )
         else:
             raise ValueError(f"shell_tokens: unterminated heredoc {heredoc.delimiter!r}")
     pending.clear()
@@ -292,7 +300,9 @@ def shell_token_spans(script: str) -> list[list[str]]:
         elif script.startswith("<<", i):
             match = _HEREDOC_START.match(script, i)
             if match is None:
-                raise ValueError("shell_tokens: unsupported heredoc delimiter; use a quoted literal delimiter")
+                raise ValueError(
+                    "shell_tokens: unsupported heredoc delimiter; use a quoted literal delimiter"
+                )
             strip_tabs, single, double, unquoted = match.groups()
             delimiter = next(value for value in (single, double, unquoted) if value is not None)
             pending.append(_Heredoc(delimiter, bool(strip_tabs), unquoted is None))

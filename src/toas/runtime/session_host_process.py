@@ -31,7 +31,12 @@ class HostIo:
 
 
 def _ignore_owner_check() -> bool:
-    return os.environ.get("TOAS_HOST_IGNORE_OWNER_CHECK", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("TOAS_HOST_IGNORE_OWNER_CHECK", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _host_wire_log_path() -> Path:
@@ -42,7 +47,12 @@ def _host_wire_log_path() -> Path:
 
 
 def _host_wire_log(direction: str, payload: bytes) -> None:
-    if os.environ.get("TOAS_HOST_STDIO_WIRE_LOG_ENABLED", "0").strip().lower() in {"0", "false", "no", "off"}:
+    if os.environ.get("TOAS_HOST_STDIO_WIRE_LOG_ENABLED", "0").strip().lower() in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }:
         return
     path = _host_wire_log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,7 +76,12 @@ def _host_diag_log_path() -> Path:
 
 
 def _host_diag_log(event: str, **fields: Any) -> None:
-    if os.environ.get("TOAS_HOST_STDIO_DIAG_LOG_ENABLED", "0").strip().lower() in {"0", "false", "no", "off"}:
+    if os.environ.get("TOAS_HOST_STDIO_DIAG_LOG_ENABLED", "0").strip().lower() in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }:
         _host_debug_log("host_stdio_diag", event=event, **fields)
         return
     path = _host_diag_log_path()
@@ -123,7 +138,9 @@ def _missing_request_handler(_request: dict[str, Any]) -> dict[str, Any]:
 
 def serve_session_host(*, owner_pid: int, sleep_s: float = 0.25, request_handler=None) -> None:
     if os.environ.get("TOAS_HOST_STDIO_JSON", "").strip() in {"1", "true", "yes", "on"}:
-        serve_session_host_stdio_json(owner_pid=owner_pid, sleep_s=sleep_s, request_handler=request_handler)
+        serve_session_host_stdio_json(
+            owner_pid=owner_pid, sleep_s=sleep_s, request_handler=request_handler
+        )
         return
     while True:
         if not _ignore_owner_check():
@@ -137,7 +154,9 @@ def serve_session_host(*, owner_pid: int, sleep_s: float = 0.25, request_handler
         time.sleep(sleep_s)
 
 
-def serve_session_host_stdio_json(*, owner_pid: int, sleep_s: float = 0.25, request_handler=None) -> None:
+def serve_session_host_stdio_json(
+    *, owner_pid: int, sleep_s: float = 0.25, request_handler=None
+) -> None:
     io = _build_sync_host_io(owner_pid=owner_pid, sleep_s=sleep_s, request_handler=request_handler)
     _serve_loop_sync(io, owner_pid)
 
@@ -171,7 +190,12 @@ def _write_encoded_stdout(encoded: bytes) -> None:
     Prefer direct fd writes to avoid proxy wrappers that may not expose a raw buffer.
     """
     # Opt-out escape hatch for troubleshooting.
-    use_fd_write = os.environ.get("TOAS_HOST_STDIO_OS_WRITE", "1").strip().lower() not in {"0", "false", "no", "off"}
+    use_fd_write = os.environ.get("TOAS_HOST_STDIO_OS_WRITE", "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
     if use_fd_write:
         os.write(1, encoded)
         return
@@ -256,9 +280,12 @@ def _handle_stdio_json_request_line(
             # such as cancellation. List-return compatibility is retained for
             # tests and non-streaming callers via `_handle_stream_subscribe_request`.
             if stream_emit_fn is not None:
+
                 def _run_stream_subscribe() -> None:
                     try:
-                        _bridge_stream_subscribe_request(validated, handle_runtime_request, stream_emit_fn)
+                        _bridge_stream_subscribe_request(
+                            validated, handle_runtime_request, stream_emit_fn
+                        )
                     except Exception as exc:  # pragma: no cover - defensive stream boundary
                         _host_diag_log(
                             "STREAM_SUBSCRIBE_EXCEPTION",
@@ -277,13 +304,17 @@ def _handle_stdio_json_request_line(
         return make_error_response("invalid", code="internal_error", message=str(exc))
 
 
-def _handle_stream_subscribe_request(request: dict[str, Any], handle_runtime_request) -> list[dict[str, Any]]:
+def _handle_stream_subscribe_request(
+    request: dict[str, Any], handle_runtime_request
+) -> list[dict[str, Any]]:
     frames: list[dict[str, Any]] = []
     _bridge_stream_subscribe_request(request, handle_runtime_request, frames.append)
     return frames
 
 
-def _bridge_stream_subscribe_request(request: dict[str, Any], handle_runtime_request, emit_frame) -> None:
+def _bridge_stream_subscribe_request(
+    request: dict[str, Any], handle_runtime_request, emit_frame
+) -> None:
     bridge_stream_subscribe_request(
         request,
         handle_runtime_request,

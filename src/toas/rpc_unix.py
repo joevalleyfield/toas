@@ -71,11 +71,15 @@ class UnixRpcServer:
                             parsed = decode_message(line)
                         except RpcProtocolError:
                             pass
-                        request_id = parsed.get("request_id") if isinstance(parsed, dict) else "unknown"
+                        request_id = (
+                            parsed.get("request_id") if isinstance(parsed, dict) else "unknown"
+                        )
                         writer.write(
                             encode_message(
                                 make_error_response(
-                                    request_id if isinstance(request_id, str) and request_id else "unknown",
+                                    request_id
+                                    if isinstance(request_id, str) and request_id
+                                    else "unknown",
                                     code="protocol_error",
                                     message=str(exc),
                                 )
@@ -95,7 +99,9 @@ class UnixRpcServer:
         self._threads.append(thread)
 
 
-def send_unix_request(endpoint: Path, request: dict[str, Any], *, timeout_s: float = 5.0) -> dict[str, Any]:
+def send_unix_request(
+    endpoint: Path, request: dict[str, Any], *, timeout_s: float = 5.0
+) -> dict[str, Any]:
     client = socket.socket(_UNIX_SOCKET_FAMILY, socket.SOCK_STREAM)
     client.settimeout(timeout_s)
 

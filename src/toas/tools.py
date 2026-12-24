@@ -109,6 +109,7 @@ def _run_echo_block(args: dict) -> dict:
 
 def _run_capture_task_thread(args: dict) -> dict:
     from .tasks import route_and_capture
+
     title = args.get("title", "")
     kind = args.get("kind", "")
     evidence = args.get("evidence", "")
@@ -202,7 +203,9 @@ def _run_procedure(args: dict) -> dict:
         f"ok: {ok}",
     ]
     for idx, item in enumerate(results, 1):
-        content_lines.append(f"\n--- Step {idx} ---\n{shape_tool_result_content(item, collect_spill_telemetry=True)}")
+        content_lines.append(
+            f"\n--- Step {idx} ---\n{shape_tool_result_content(item, collect_spill_telemetry=True)}"
+        )
     return {
         "tool_name": "procedure",
         "ok": ok,
@@ -215,10 +218,45 @@ def _run_procedure(args: dict) -> dict:
 
 
 SHELL_ALLOWED = {
-    "[", "[[", "awk", "basename", "cat", "command", "cut", "date", "diff", "dirname", "echo", "false",
-    "file", "find", "grep", "head", "id", "ls", "printenv", "printf", "pwd", "readlink",
-    "realpath", "rg", "sed", "set", "sort", "stat", "tail", "test", "tr", "tree", "true",
-    "type", "uname", "uniq", "wc", "which", "whoami",
+    "[",
+    "[[",
+    "awk",
+    "basename",
+    "cat",
+    "command",
+    "cut",
+    "date",
+    "diff",
+    "dirname",
+    "echo",
+    "false",
+    "file",
+    "find",
+    "grep",
+    "head",
+    "id",
+    "ls",
+    "printenv",
+    "printf",
+    "pwd",
+    "readlink",
+    "realpath",
+    "rg",
+    "sed",
+    "set",
+    "sort",
+    "stat",
+    "tail",
+    "test",
+    "tr",
+    "tree",
+    "true",
+    "type",
+    "uname",
+    "uniq",
+    "wc",
+    "which",
+    "whoami",
 }
 
 
@@ -244,7 +282,11 @@ def _resolve_workspace_roots(roots: list[str] | None, *, base: Path | None = Non
     resolved: list[Path] = []
     for root in roots:
         candidate_path = Path(root).expanduser()
-        candidate = candidate_path.resolve() if candidate_path.is_absolute() else (anchor / candidate_path).resolve()
+        candidate = (
+            candidate_path.resolve()
+            if candidate_path.is_absolute()
+            else (anchor / candidate_path).resolve()
+        )
         if candidate not in resolved:
             resolved.append(candidate)
     return resolved
@@ -270,7 +312,9 @@ def workspace_policy(
         if roots is not None:
             _WORKSPACE_ROOTS = _resolve_workspace_roots(roots, base=resolved_base)
         if readable_paths is not None:
-            _READABLE_PATHS_OVERRIDE = tuple(str(p).strip() for p in readable_paths if str(p).strip())
+            _READABLE_PATHS_OVERRIDE = tuple(
+                str(p).strip() for p in readable_paths if str(p).strip()
+            )
         if mode is not None:
             _WORKSPACE_MODE = mode
         yield
@@ -311,7 +355,10 @@ def assistant_execution_policy(*, timeout_s: int | None, timeout_source: str):
 
 @contextmanager
 def _executable_grant_policy(
-    *, policy: ExecutableGrantPolicy | None, authority: str, session_context: ExecutionSessionContext | None
+    *,
+    policy: ExecutableGrantPolicy | None,
+    authority: str,
+    session_context: ExecutionSessionContext | None,
 ):
     global _EXECUTABLE_GRANT_POLICY, _EXECUTION_AUTHORITY
     previous_policy = _EXECUTABLE_GRANT_POLICY
@@ -349,7 +396,9 @@ def _build_execution_request(
     }
     session = _EXECUTION_SESSION_CONTEXT.get()
     accessor = ExecutionContextAccessor(
-        read_file=lambda p: _resolve_workspace_path(p, base=base, roots=roots).read_text(encoding="utf-8"),
+        read_file=lambda p: _resolve_workspace_path(p, base=base, roots=roots).read_text(
+            encoding="utf-8"
+        ),
         recent_turns=session.recent_turns if session is not None else lambda _limit: (),
     )
     return ExecutionRequest(
@@ -365,7 +414,9 @@ def _build_execution_request(
         resolved_executable=launch.argv[0] if os.path.isabs(launch.argv[0]) else None,
         runtime_source=runtime_source,
         session_path=session.path if session is not None else None,
-        launch_argv=launch.argv, env=MappingProxyType(launch.env), workspace_mode=_WORKSPACE_MODE,
+        launch_argv=launch.argv,
+        env=MappingProxyType(launch.env),
+        workspace_mode=_WORKSPACE_MODE,
     )
 
 
@@ -376,7 +427,12 @@ def _script_launch_authorizer(tool_name: str, runtime_source: str) -> ScriptLaun
 
     def authorize(launch: PreparedLaunch, script: str, stdin: str | None) -> None:
         request = _build_execution_request(
-            launch, tool_name=tool_name, script=script, stdin=stdin, runtime_source=runtime_source, script_operand=True,
+            launch,
+            tool_name=tool_name,
+            script=script,
+            stdin=stdin,
+            runtime_source=runtime_source,
+            script_operand=True,
         )
         decision = policy.evaluate_request(request)
         if not decision.allowed:
@@ -418,8 +474,12 @@ def _resolve_workspace_path(
 ) -> Path:
     candidate = Path(path_arg).expanduser()
     path = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
-    allowed_roots = roots if (roots is None or readable_roots is None) else (*roots, *readable_roots)
-    if allowed_roots is not None and not any(path == root or root in path.parents for root in allowed_roots):
+    allowed_roots = (
+        roots if (roots is None or readable_roots is None) else (*roots, *readable_roots)
+    )
+    if allowed_roots is not None and not any(
+        path == root or root in path.parents for root in allowed_roots
+    ):
         raise RuntimeError("tool disallows path outside workspace")
     return path
 
@@ -436,7 +496,10 @@ def _read_only_workspace_path(path_arg: str) -> Path:
         return _resolve_workspace_path(path_arg, base=base, roots=None)
     roots = tuple(_WORKSPACE_ROOTS or [base])
     return _resolve_workspace_path(
-        path_arg, base=base, roots=roots, readable_roots=_resolve_readable_roots(base),
+        path_arg,
+        base=base,
+        roots=roots,
+        readable_roots=_resolve_readable_roots(base),
     )
 
 
@@ -458,7 +521,11 @@ def _run_shell_script(args: dict) -> dict:
     )
     from .runtime.shell_runtime import configured_shell_runtime
 
-    runtime = args.get("runtime") if "runtime" in args else list(configured_shell_runtime(_WORKSPACE_BASE or Path.cwd())) or None
+    runtime = (
+        args.get("runtime")
+        if "runtime" in args
+        else list(configured_shell_runtime(_WORKSPACE_BASE or Path.cwd())) or None
+    )
     if "runtime" in args and runtime is None:
         raise RuntimeError("shell runtime must be a non-empty list[str]")
     is_staged_path = "path" in args
@@ -471,8 +538,12 @@ def _run_shell_script(args: dict) -> dict:
             script, ext=".sh", scratch_dir=_workspace_path(".toas/scratch")
         )
         argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
-    runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
-    argv, env = maybe_apply_xtrace_launch(argv, env, is_file=is_staged_path, runtime=runtime, cwd=cwd)
+    runtime_source = (
+        "explicit" if "runtime" in args else "configured" if runtime else "system-default"
+    )
+    argv, env = maybe_apply_xtrace_launch(
+        argv, env, is_file=is_staged_path, runtime=runtime, cwd=cwd
+    )
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
     policy = _assistant_grant_policy()
     hook_decision: ExecutableGrantDecision | None = None
@@ -481,8 +552,12 @@ def _run_shell_script(args: dict) -> dict:
         if policy.payload_hook is not None:
             launch = prepare_launch(argv, cwd=cwd, env=env)
             request = _build_execution_request(
-                launch, tool_name="shell_script", script=script, stdin=stdin,
-                runtime_source=runtime_source, script_operand=True,
+                launch,
+                tool_name="shell_script",
+                script=script,
+                stdin=stdin,
+                runtime_source=runtime_source,
+                script_operand=True,
             )
             hook_decision = policy.evaluate_payload_hook(request)
             if hook_decision is not None and not hook_decision.allowed:
@@ -495,7 +570,9 @@ def _run_shell_script(args: dict) -> dict:
                     f"could not parse command segments from script ({segmentation.error})"
                 )
             if not segmentation.commands and runtime is None:
-                raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
+                raise RuntimeError(
+                    "invalid arguments for tool shell_script: could not parse command segments from script"
+                )
             invocations = [[cmd] for cmd in segmentation.commands]
             if runtime is not None:
                 invocations.append(argv[:-1])
@@ -595,7 +672,9 @@ def execute_shell_call(
         request = _build_execution_request(launch, tool_name="exec")
         decision = policy.evaluate_request(request)
         if not decision.allowed:
-            raise ExecutableGrantDenied("exec", request.argv, decision, resolved_executable=request.resolved_executable)
+            raise ExecutableGrantDenied(
+                "exec", request.argv, decision, resolved_executable=request.resolved_executable
+            )
 
     return execute_shell_call_cluster(
         args,
@@ -685,7 +764,12 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("cwd", "timeout_s", "env"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={"argv": "list[str]", "cwd": "str", "timeout_s": "float", "env": "dict[str, str]"},
+        arg_types={
+            "argv": "list[str]",
+            "cwd": "str",
+            "timeout_s": "float",
+            "env": "dict[str, str]",
+        },
     ),
     "shell_script": Tool(
         name="shell_script",
@@ -694,7 +778,15 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "env", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "env": "dict[str, str]", "runtime": "list[str]", "input": "str"},
+        arg_types={
+            "script": "str",
+            "path": "str",
+            "cwd": "str",
+            "timeout_s": "float",
+            "env": "dict[str, str]",
+            "runtime": "list[str]",
+            "input": "str",
+        },
     ),
     "python_script": Tool(
         name="python_script",
@@ -703,7 +795,14 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "runtime": "list[str]", "input": "str"},
+        arg_types={
+            "script": "str",
+            "path": "str",
+            "cwd": "str",
+            "timeout_s": "float",
+            "runtime": "list[str]",
+            "input": "str",
+        },
     ),
     "powershell_script": Tool(
         name="powershell_script",
@@ -712,7 +811,14 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "runtime": "list[str]", "input": "str"},
+        arg_types={
+            "script": "str",
+            "path": "str",
+            "cwd": "str",
+            "timeout_s": "float",
+            "runtime": "list[str]",
+            "input": "str",
+        },
     ),
     "interpreter_script": Tool(
         name="interpreter_script",
@@ -765,7 +871,13 @@ REGISTRY = {
         runner=_run_find,
         spill_controls=True,
         optional_args=("path", "pattern", "kind", "max_depth", "limit", "timeout_s"),
-        default_args=("path=.", "pattern=*", "kind=file", "limit=100", "timeout_s=shell.assistant_timeout_s"),
+        default_args=(
+            "path=.",
+            "pattern=*",
+            "kind=file",
+            "limit=100",
+            "timeout_s=shell.assistant_timeout_s",
+        ),
         arg_types={
             "path": "str",
             "pattern": "str",
@@ -789,8 +901,17 @@ REGISTRY = {
             "force": "bool",
         },
     ),
-    "echo_block": Tool("echo_block", ("block",), _run_echo_block, spill_controls=True, arg_types={"block": "str"}),
-    "capability_help": Tool("capability_help", (), _run_capability_help, optional_args=("topic",), arg_types={"topic": "str"}, spill_controls=True),
+    "echo_block": Tool(
+        "echo_block", ("block",), _run_echo_block, spill_controls=True, arg_types={"block": "str"}
+    ),
+    "capability_help": Tool(
+        "capability_help",
+        (),
+        _run_capability_help,
+        optional_args=("topic",),
+        arg_types={"topic": "str"},
+        spill_controls=True,
+    ),
     "procedure": Tool(
         name="procedure",
         required_args=("name",),
@@ -874,7 +995,13 @@ REGISTRY = {
         required_args=("title", "kind"),
         runner=_run_capture_task_thread,
         optional_args=("evidence", "blocks_progress", "active_task_id", "scope_hint", "capture_id"),
-        default_args=('evidence=""', "blocks_progress=false", "active_task_id=null", 'scope_hint=""', "capture_id=null"),
+        default_args=(
+            'evidence=""',
+            "blocks_progress=false",
+            "active_task_id=null",
+            'scope_hint=""',
+            "capture_id=null",
+        ),
         arg_types={
             "title": "str",
             "kind": "str",
@@ -885,7 +1012,14 @@ REGISTRY = {
             "capture_id": "str",
         },
     ),
-    "claim": Tool("claim", ("action", "claim_id"), run_claim_tool, optional_args=("text",), arg_types={"action": "str", "claim_id": "str", "text": "str"}, arg_enums={"action": CLAIM_TOOL_ACTIONS}),
+    "claim": Tool(
+        "claim",
+        ("action", "claim_id"),
+        run_claim_tool,
+        optional_args=("text",),
+        arg_types={"action": "str", "claim_id": "str", "text": "str"},
+        arg_enums={"action": CLAIM_TOOL_ACTIONS},
+    ),
     "skill": Tool(
         name="skill",
         required_args=("name",),
@@ -912,12 +1046,28 @@ REGISTRY = {
         name="delegate_skill",
         required_args=("name", "task"),
         runner=_run_delegate_skill,
-        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "max_tokens", "timeout_s", "write_enabled", "workspace"),
+        optional_args=(
+            "inputs",
+            "context_files",
+            "allowed_tools",
+            "max_turns",
+            "max_tokens",
+            "timeout_s",
+            "write_enabled",
+            "workspace",
+        ),
         default_args=("inputs={}", "context_files=[]", "max_turns=4", "timeout_s=60"),
         arg_types={
-            "name": "str", "task": "str", "inputs": "dict[str, Any]",
-            "context_files": "list[Any]", "allowed_tools": "list[str]",
-            "max_turns": "int", "max_tokens": "int", "timeout_s": "float", "write_enabled": "bool", "workspace": "str",
+            "name": "str",
+            "task": "str",
+            "inputs": "dict[str, Any]",
+            "context_files": "list[Any]",
+            "allowed_tools": "list[str]",
+            "max_turns": "int",
+            "max_tokens": "int",
+            "timeout_s": "float",
+            "write_enabled": "bool",
+            "workspace": "str",
         },
     ),
 }
@@ -939,7 +1089,9 @@ def execute_call(call: dict) -> dict:
     raw_intent = call.get("intent")
     if not isinstance(raw_intent, str) or not raw_intent.strip():
         raw_intent = call.get("intention")
-    _ACTIVE_CALL_INTENT = raw_intent.strip() if isinstance(raw_intent, str) and raw_intent.strip() else None
+    _ACTIVE_CALL_INTENT = (
+        raw_intent.strip() if isinstance(raw_intent, str) and raw_intent.strip() else None
+    )
     try:
         registry = cast(Mapping[str, ToolSpec], REGISTRY)
         return cast(dict[str, Any], execute_registered_call(registry, call))
@@ -972,11 +1124,17 @@ def execute_plan(
     with (
         workspace_policy(roots=workspace_roots, mode=workspace_mode, base=default_shell_cwd),
         shell_allow_policy(allowed_commands=shell_allowed_commands),
-        assistant_execution_policy(timeout_s=assistant_timeout_s, timeout_source=assistant_timeout_source),
-        _executable_grant_policy(policy=executable_grant_policy, authority=authority, session_context=session_context),
+        assistant_execution_policy(
+            timeout_s=assistant_timeout_s, timeout_source=assistant_timeout_source
+        ),
+        _executable_grant_policy(
+            policy=executable_grant_policy, authority=authority, session_context=session_context
+        ),
         active_environment_policy(_workspace_config().shell.environment),
         script_execution_context(
-            workspace_root=Path(default_shell_cwd).expanduser().resolve() if default_shell_cwd else None,
+            workspace_root=Path(default_shell_cwd).expanduser().resolve()
+            if default_shell_cwd
+            else None,
             authority=authority,
         ),
     ):
@@ -995,15 +1153,23 @@ def execute_plan(
 
 
 def shape_result_content(
-    result: dict, *, single_turn_ephemeral: bool | None = None, ephemeral: bool | None = None,
-    collect_spill_telemetry: bool = False, visible_tools: Iterable[str] | None = None, lane: str | None = None,
+    result: dict,
+    *,
+    single_turn_ephemeral: bool | None = None,
+    ephemeral: bool | None = None,
+    collect_spill_telemetry: bool = False,
+    visible_tools: Iterable[str] | None = None,
+    lane: str | None = None,
 ) -> str:
     return shape_tool_result_content(
-        result, single_turn_ephemeral=single_turn_ephemeral, ephemeral=ephemeral,
-        collect_spill_telemetry=collect_spill_telemetry, visible_tools=visible_tools, lane=lane,
+        result,
+        single_turn_ephemeral=single_turn_ephemeral,
+        ephemeral=ephemeral,
+        collect_spill_telemetry=collect_spill_telemetry,
+        visible_tools=visible_tools,
+        lane=lane,
     )
 
 
 def tool_definitions(registry: Mapping[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     return cluster_tool_definitions(registry if registry is not None else REGISTRY)
-

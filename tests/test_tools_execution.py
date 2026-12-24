@@ -27,13 +27,19 @@ def test_adapt_call_for_execution_shell_sets_default_cwd_and_env_filters_none(tm
     assert adapted["args"]["timeout_s"] == 120
 
 
-def test_execute_plan_calls_applies_process_environment_to_runtime_subprocess(tmp_path, monkeypatch):
+def test_execute_plan_calls_applies_process_environment_to_runtime_subprocess(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("TOAS_ENV_TEST", "host-value")
     monkeypatch.setenv("TOAS_ENV_REMOVE", "remove-me")
 
     def _execute(_call):
         return run_subprocess(
-            [sys.executable, "-c", "import os; print(os.getenv('TOAS_ENV_TEST', 'missing')); print(os.getenv('TOAS_ENV_REMOVE', 'missing')); print(bool(os.getenv('PATH')))"],
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.getenv('TOAS_ENV_TEST', 'missing')); print(os.getenv('TOAS_ENV_REMOVE', 'missing')); print(bool(os.getenv('PATH')))",
+            ],
             cwd=tmp_path,
             timeout_s=5,
         )
@@ -53,7 +59,11 @@ def test_execute_plan_calls_applies_replace_policy_after_process_environment(tmp
 
     def _execute(_call):
         return run_subprocess(
-            [sys.executable, "-c", "import os; print(os.getenv('TOAS_ENV_TEST', 'missing')); print(bool(os.getenv('PATH')))"],
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.getenv('TOAS_ENV_TEST', 'missing')); print(bool(os.getenv('PATH')))",
+            ],
             cwd=tmp_path,
             timeout_s=5,
         )
@@ -89,7 +99,9 @@ def test_adapt_call_for_execution_shell_resolves_relative_and_absolute_cwd(tmp_p
     abs_call = {"tool_name": "shell", "args": {"argv": ["pwd"], "cwd": str(abs_target)}}
 
     rel_adapted = adapt_call_for_execution(rel, default_shell_cwd=str(base), default_shell_env=None)
-    abs_adapted = adapt_call_for_execution(abs_call, default_shell_cwd=str(base), default_shell_env=None)
+    abs_adapted = adapt_call_for_execution(
+        abs_call, default_shell_cwd=str(base), default_shell_env=None
+    )
 
     assert rel_adapted["args"]["cwd"] == str((base / "sub").resolve())
     assert abs_adapted["args"]["cwd"] == str(abs_target.resolve())
@@ -98,9 +110,19 @@ def test_adapt_call_for_execution_shell_resolves_relative_and_absolute_cwd(tmp_p
 def test_adapt_call_for_execution_resolves_supported_path_tools(tmp_path):
     base = tmp_path / "base"
     base.mkdir()
-    for tool_name in ["read_file", "search", "write_file", "get_structure", "code_survey", "replace_range", "replace_block"]:
+    for tool_name in [
+        "read_file",
+        "search",
+        "write_file",
+        "get_structure",
+        "code_survey",
+        "replace_range",
+        "replace_block",
+    ]:
         call = {"tool_name": tool_name, "args": {"path": "x/y.txt"}}
-        adapted = adapt_call_for_execution(call, default_shell_cwd=str(base), default_shell_env=None)
+        adapted = adapt_call_for_execution(
+            call, default_shell_cwd=str(base), default_shell_env=None
+        )
         assert adapted["args"]["path"] == str((base / "x/y.txt").resolve())
 
 
@@ -111,15 +133,27 @@ def test_adapt_call_for_execution_resolves_multi_path_search(tmp_path):
     (base / "dir with space").mkdir(parents=True)
 
     space_call = {"tool_name": "search", "args": {"query": "x", "path": "src tests"}}
-    adapted_space = adapt_call_for_execution(space_call, default_shell_cwd=str(base), default_shell_env=None)
-    assert adapted_space["args"]["path"] == [str((base / "src").resolve()), str((base / "tests").resolve())]
+    adapted_space = adapt_call_for_execution(
+        space_call, default_shell_cwd=str(base), default_shell_env=None
+    )
+    assert adapted_space["args"]["path"] == [
+        str((base / "src").resolve()),
+        str((base / "tests").resolve()),
+    ]
 
     list_call = {"tool_name": "search", "args": {"query": "x", "path": ["src", "tests"]}}
-    adapted_list = adapt_call_for_execution(list_call, default_shell_cwd=str(base), default_shell_env=None)
-    assert adapted_list["args"]["path"] == [str((base / "src").resolve()), str((base / "tests").resolve())]
+    adapted_list = adapt_call_for_execution(
+        list_call, default_shell_cwd=str(base), default_shell_env=None
+    )
+    assert adapted_list["args"]["path"] == [
+        str((base / "src").resolve()),
+        str((base / "tests").resolve()),
+    ]
 
     single_space_call = {"tool_name": "search", "args": {"query": "x", "path": "dir with space"}}
-    adapted_single = adapt_call_for_execution(single_space_call, default_shell_cwd=str(base), default_shell_env=None)
+    adapted_single = adapt_call_for_execution(
+        single_space_call, default_shell_cwd=str(base), default_shell_env=None
+    )
     assert adapted_single["args"]["path"] == str((base / "dir with space").resolve())
 
 
@@ -129,8 +163,12 @@ def test_adapt_call_for_execution_ignores_unsupported_or_non_string_paths(tmp_pa
     not_supported = {"tool_name": "echo", "args": {"path": "x"}}
     non_string = {"tool_name": "read_file", "args": {"path": 123}}
 
-    not_supported_adapted = adapt_call_for_execution(not_supported, default_shell_cwd=str(base), default_shell_env=None)
-    non_string_adapted = adapt_call_for_execution(non_string, default_shell_cwd=str(base), default_shell_env=None)
+    not_supported_adapted = adapt_call_for_execution(
+        not_supported, default_shell_cwd=str(base), default_shell_env=None
+    )
+    non_string_adapted = adapt_call_for_execution(
+        non_string, default_shell_cwd=str(base), default_shell_env=None
+    )
 
     assert not_supported_adapted["args"]["path"] == "x"
     assert non_string_adapted["args"]["path"] == 123
@@ -166,7 +204,9 @@ def test_execute_plan_calls_success_error_and_intention_projection(tmp_path):
 
     assert results[0]["intention"] == "inspect cwd"
     assert results[1]["tool_name"] == "read_file"
-    assert {key: value for key, value in results[2].items() if key not in {"duration_ms", "timestamp"}} == {
+    assert {
+        key: value for key, value in results[2].items() if key not in {"duration_ms", "timestamp"}
+    } == {
         "tool_name": "bad",
         "ok": False,
         "summary": "boom",
@@ -204,12 +244,18 @@ def test_execute_plan_calls_preserves_intent_alias_in_results():
 
 
 def test_execute_plan_calls_preserves_structured_repair_suggestion():
-    suggestion = {"type": "frontier_repair", "tool_name": "replace_block", "args_patch": {"search_indent": 4}}
+    suggestion = {
+        "type": "frontier_repair",
+        "tool_name": "replace_block",
+        "args_patch": {"search_indent": 4},
+    }
 
     def _execute(_call):
         raise RepairSuggestionError("mismatch", repair_suggestion=suggestion)
 
-    result = execute_plan_calls([{"tool_name": "replace_block", "args": {}}], execute_call=_execute)[0]
+    result = execute_plan_calls(
+        [{"tool_name": "replace_block", "args": {}}], execute_call=_execute
+    )[0]
 
     assert result["repair_suggestion"] == suggestion
 
@@ -333,7 +379,9 @@ def test_execute_plan_calls_captures_unexpected_exception_with_traceback():
     def _execute(_call):
         raise SyntaxError("unexpected syntax error in file.py", ("file.py", 10, 1, "bad"))
 
-    result = execute_plan_calls([{"tool_name": "custom_tool", "args": {}}], execute_call=_execute)[0]
+    result = execute_plan_calls([{"tool_name": "custom_tool", "args": {}}], execute_call=_execute)[
+        0
+    ]
 
     assert result["ok"] is False
     assert result["tool_name"] == "custom_tool"
@@ -428,7 +476,9 @@ def test_execute_plan_calls_continue_on_error_returned_failure_and_call_override
         {"tool_name": "tool_a", "args": {}, "continue_on_error": False},
         {"tool_name": "tool_b", "args": {}},
     ]
-    results_override = execute_plan_calls(plan_override_false, execute_call=_execute, continue_on_error=True)
+    results_override = execute_plan_calls(
+        plan_override_false, execute_call=_execute, continue_on_error=True
+    )
     assert len(results_override) == 1
     assert results_override[0]["ok"] is False
 
@@ -480,7 +530,13 @@ def test_apply_io_redirection(tmp_path):
     assert apply_io_redirection(raw, {}, workspace_root=tmp_path) is raw
 
     # out=scratch (with non-redirected stderr present)
-    out_scratch = {"tool_name": "shell", "ok": True, "stdout": "scratch content", "stderr": "warn msg", "exit_code": 0}
+    out_scratch = {
+        "tool_name": "shell",
+        "ok": True,
+        "stdout": "scratch content",
+        "stderr": "warn msg",
+        "exit_code": 0,
+    }
     res = apply_io_redirection(out_scratch, {"out": "scratch"}, workspace_root=tmp_path)
     assert res["out_redirected"] is True
     assert res["out_block_id"].startswith("ib_")
@@ -497,11 +553,19 @@ def test_apply_io_redirection(tmp_path):
     assert log_file.read_text(encoding="utf-8") == "line 1\n"
 
     out_file2 = {"tool_name": "shell", "ok": True, "stdout": "line 2\n", "exit_code": 0}
-    apply_io_redirection(out_file2, {"out": "logs/run.log", "append_out": True}, workspace_root=tmp_path)
+    apply_io_redirection(
+        out_file2, {"out": "logs/run.log", "append_out": True}, workspace_root=tmp_path
+    )
     assert log_file.read_text(encoding="utf-8") == "line 1\nline 2\n"
 
     # err=scratch (with non-redirected stdout present)
-    err_scratch = {"tool_name": "shell", "ok": False, "stdout": "info msg", "stderr": "error text", "exit_code": 1}
+    err_scratch = {
+        "tool_name": "shell",
+        "ok": False,
+        "stdout": "info msg",
+        "stderr": "error text",
+        "exit_code": 1,
+    }
     res_err = apply_io_redirection(err_scratch, {"err": "scratch"}, workspace_root=tmp_path)
     assert res_err["err_redirected"] is True
     assert res_err["err_block_id"].startswith("ib_")
@@ -517,12 +581,16 @@ def test_apply_io_redirection(tmp_path):
     assert err_log.read_text(encoding="utf-8") == "err 1\n"
 
     err_file2 = {"tool_name": "shell", "ok": False, "stderr": "err 2\n", "exit_code": 1}
-    apply_io_redirection(err_file2, {"err": "logs/err.log", "append_err": True}, workspace_root=tmp_path)
+    apply_io_redirection(
+        err_file2, {"err": "logs/err.log", "append_err": True}, workspace_root=tmp_path
+    )
     assert err_log.read_text(encoding="utf-8") == "err 1\nerr 2\n"
 
     # State artifacts can use result content when no process stream exists.
     content_only = {"content": "artifact body"}
-    apply_io_redirection(content_only, {"out": "artifact.txt", "err": "empty.txt"}, workspace_root=tmp_path)
+    apply_io_redirection(
+        content_only, {"out": "artifact.txt", "err": "empty.txt"}, workspace_root=tmp_path
+    )
     assert (tmp_path / "artifact.txt").read_bytes() == b"artifact body"
     assert (tmp_path / "empty.txt").read_bytes() == b""
 
@@ -561,7 +629,9 @@ def test_execute_plan_calls_attaches_call_warnings_to_result():
         {
             "tool_name": "echo",
             "args": {"text": "hi"},
-            "warnings": ["ignored invalid fence bound max_lines='nope' (expected positive int); using default"],
+            "warnings": [
+                "ignored invalid fence bound max_lines='nope' (expected positive int); using default"
+            ],
         }
     ]
     results = execute_plan_calls(
@@ -588,9 +658,3 @@ def test_execute_plan_calls_classifies_executable_grant_denied_without_pause():
     assert result["failure_kind"] == "authorization"
     assert result["outcome"] == "blocked"
     assert "grant_denial" not in result
-
-
-
-
-
-

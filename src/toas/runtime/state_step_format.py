@@ -45,8 +45,7 @@ def parse_state_marker(marker_str: str) -> dict[str, Any] | None:
     is_key = False
     if trailer:
         is_key = any(
-            part.strip().lower() in {"key", "key:true", "key=true"}
-            for part in trailer.split()
+            part.strip().lower() in {"key", "key:true", "key=true"} for part in trailer.split()
         )
 
     return {
@@ -93,8 +92,7 @@ def partition_state_transcript(
 
     turns = parse_transcript(transcript) if isinstance(transcript, str) else list(transcript)
     state_indices = [
-        index for index, turn in enumerate(turns)
-        if turn.get("role") in {"state", "state-diff"}
+        index for index, turn in enumerate(turns) if turn.get("role") in {"state", "state-diff"}
     ]
     if not state_indices:
         raise ValueError("state turn must begin with ## TOAS:STATE/1 or ## TOAS:STATE-DIFF/1")
@@ -198,7 +196,9 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     payload["turn_type"] = "state" if kind == "STATE" else "state_diff"
     for field in ("handle", "source_handle", "target_handle", "is_key"):
         payload[field] = marker_info[field]
-    payload["state_number"] = marker_info["state_number"] if marker_info["state_number"] is not None else 1
+    payload["state_number"] = (
+        marker_info["state_number"] if marker_info["state_number"] is not None else 1
+    )
     payload["format"] = format_name
     return payload
 
@@ -301,7 +301,9 @@ def render_state_turn_parts(
     if fmt not in {"yaml", "markdown"}:
         raise ValueError("state format must be 'yaml' or 'markdown'")
     payload = _build_state_turn_payload(body)
-    marker = _format_state_marker(body.state_patch is not None, marker_spec or StateTurnMarkerSpec())
+    marker = _format_state_marker(
+        body.state_patch is not None, marker_spec or StateTurnMarkerSpec()
+    )
     literal_payload = _literalize_multiline_strings(payload)
     dumped = yaml.dump(
         literal_payload,

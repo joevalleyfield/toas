@@ -27,7 +27,9 @@ def render_transcript_blocks(nodes: list[dict]) -> str:
         if node["role"] == "result":
             validate_result_node(node)
             if node.get("transcript_render") in {"assistant_message", "user_message"}:
-                role = "assistant" if node.get("transcript_render") == "assistant_message" else "user"
+                role = (
+                    "assistant" if node.get("transcript_render") == "assistant_message" else "user"
+                )
                 marker = node.get("marker") or render_transcript_marker(role)
                 lines.append(marker)
                 if node.get("telemetry_comment"):
@@ -68,7 +70,9 @@ def _render_llm_input_item(node: dict) -> list[str]:
     if "role" not in node:
         item_type = str(node.get("type") or "item")
         call_id = node.get("call_id")
-        header = f"## TOAS:RESPONSES-ITEM {item_type}" + (f" (call_id={call_id})" if isinstance(call_id, str) and call_id else "")
+        header = f"## TOAS:RESPONSES-ITEM {item_type}" + (
+            f" (call_id={call_id})" if isinstance(call_id, str) and call_id else ""
+        )
         body = (
             escape_transcript_content(str(node.get("output") or ""))
             if item_type == "function_call_output"
@@ -86,11 +90,20 @@ def _render_llm_input_item(node: dict) -> list[str]:
     lines = [render_transcript_marker(node["role"]), ""]
     reasoning = node.get("reasoning_content")
     if isinstance(reasoning, str) and reasoning:
-        lines.extend(["## TOAS:THINKING", escape_transcript_content(reasoning), "## /TOAS:THINKING", ""])
+        lines.extend(
+            ["## TOAS:THINKING", escape_transcript_content(reasoning), "## /TOAS:THINKING", ""]
+        )
     content = node.get("content")
     lines.extend([escape_transcript_content(content if isinstance(content, str) else ""), ""])
     if tool_calls := node.get("tool_calls"):
-        lines.extend(["```json native-calls", json.dumps(tool_calls, ensure_ascii=False, indent=2), "```", ""])
+        lines.extend(
+            [
+                "```json native-calls",
+                json.dumps(tool_calls, ensure_ascii=False, indent=2),
+                "```",
+                "",
+            ]
+        )
     return lines
 
 

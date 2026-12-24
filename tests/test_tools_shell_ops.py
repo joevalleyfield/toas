@@ -51,7 +51,10 @@ def test_normalize_shell_argv_scalars_and_errors():
     ]
     with pytest.raises(RuntimeError, match="custom error: argv must be a non-empty list"):
         normalize_shell_argv([], error_prefix="custom error")
-    with pytest.raises(RuntimeError, match=r"custom error: argv element at index 0 \(\{'a': 1\}\) must be a string or scalar, got dict"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"custom error: argv element at index 0 \(\{'a': 1\}\) must be a string or scalar, got dict",
+    ):
         normalize_shell_argv([{"a": 1}], error_prefix="custom error")
 
 
@@ -71,7 +74,10 @@ def test_shell_launcher_argv_windows_prefers_bash(monkeypatch):
 
 def test_shell_launcher_argv_windows_fallbacks(monkeypatch):
     monkeypatch.setattr("toas.tools_cluster.shell_ops.sys.platform", "win32")
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.shutil.which", lambda name: "C:/bin/sh" if name == "sh" else None)
+    monkeypatch.setattr(
+        "toas.tools_cluster.shell_ops.shutil.which",
+        lambda name: "C:/bin/sh" if name == "sh" else None,
+    )
     assert shell_launcher_argv("echo hi") == ["sh", "-lc", "echo hi"]
 
     monkeypatch.setattr("toas.tools_cluster.shell_ops.shutil.which", lambda _name: None)
@@ -112,7 +118,9 @@ def test_normalize_windows_shell_env_is_noop_on_non_windows(monkeypatch):
 
 
 def test_apply_environment_policy_resolves_outer_executable_and_composes_path(monkeypatch):
-    monkeypatch.setattr("toas.runtime.environment_policy.shutil.which", lambda name, path=None: f"/bin/{name}")
+    monkeypatch.setattr(
+        "toas.runtime.environment_policy.shutil.which", lambda name, path=None: f"/bin/{name}"
+    )
     policy = EnvironmentPolicy(
         profiles=(EnvironmentProfile("msys", path_prepend=("/msys/bin",), path_append=("/tail",)),),
         bindings=(RuntimeEnvironmentBinding("family:bash", "msys"),),
@@ -123,7 +131,11 @@ def test_apply_environment_policy_resolves_outer_executable_and_composes_path(mo
         policy=policy,
     )
     assert argv == ["/bin/bash", "-lc", "echo hi"]
-    expected = ["/msys/bin", "/host", "/tail"] if os.name == "nt" else ["/msys/bin", "/host", "/HOST", "/tail"]
+    expected = (
+        ["/msys/bin", "/host", "/tail"]
+        if os.name == "nt"
+        else ["/msys/bin", "/host", "/HOST", "/tail"]
+    )
     assert env["PATH"] == os.pathsep.join(expected)
 
 
@@ -136,15 +148,20 @@ def test_environment_policy_context_restores_previous_policy():
 
 
 def test_resolve_executable_preserves_explicit_paths_and_unresolved_names(monkeypatch):
-    monkeypatch.setattr("toas.runtime.environment_policy.shutil.which", lambda name, path=None: None)
+    monkeypatch.setattr(
+        "toas.runtime.environment_policy.shutil.which", lambda name, path=None: None
+    )
     assert resolve_executable("./tool", env={}) == "./tool"
     assert resolve_executable("missing", env={}) == "missing"
 
 
-@pytest.mark.parametrize(("platform", "expected"), [
-    ("win32", r"C:\Program Files (x86)\probe.exe"),
-    ("linux", "/c/Program Files (x86)/probe.exe"),
-])
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        ("win32", r"C:\Program Files (x86)\probe.exe"),
+        ("linux", "/c/Program Files (x86)/probe.exe"),
+    ],
+)
 def test_resolve_executable_translates_msys_drive_only_on_windows(monkeypatch, platform, expected):
     from toas.runtime import environment_policy
 
@@ -169,7 +186,9 @@ def test_apply_environment_policy_prefers_exact_binding_and_supports_replace(mon
             RuntimeEnvironmentBinding("exact:/opt/python.exe", "exact", mode="replace"),
         ),
     )
-    argv, env = apply_environment_policy({"PATH": "/host", "HOST": "yes"}, ["python", "-V"], policy=policy)
+    argv, env = apply_environment_policy(
+        {"PATH": "/host", "HOST": "yes"}, ["python", "-V"], policy=policy
+    )
     assert argv == ["/opt/python.exe", "-V"]
     assert env == {"EXACT": "yes", "PATH": "/python"}
 
@@ -210,7 +229,9 @@ def test_normalize_windows_shell_env_preserves_host_path_for_every_runtime(monke
     assert normalized["PATH"] == host_path
 
 
-def test_run_subprocess_applies_case_insensitive_process_environment_overrides_on_windows(monkeypatch, tmp_path):
+def test_run_subprocess_applies_case_insensitive_process_environment_overrides_on_windows(
+    monkeypatch, tmp_path
+):
     from toas.runtime.environment_policy import active_environment_overrides
     from toas.tools_cluster.shell_ops import run_subprocess
 
@@ -224,7 +245,9 @@ def test_run_subprocess_applies_case_insensitive_process_environment_overrides_o
         return subprocess.CompletedProcess(["echo"], 0, stdout="ok\n", stderr="")
 
     monkeypatch.setattr("toas.tools_cluster.shell_ops.subprocess.run", _run)
-    with active_environment_overrides({"toas_env_test": "transcript-value", "path": "C:/Transcript;C:/TRANSCRIPT"}):
+    with active_environment_overrides(
+        {"toas_env_test": "transcript-value", "path": "C:/Transcript;C:/TRANSCRIPT"}
+    ):
         run_subprocess(["/bin/echo", "ok"], cwd=tmp_path, timeout_s=1, stream_stdout_override=False)
 
     assert seen["env"]["toas_env_test"] == "transcript-value"
@@ -284,19 +307,29 @@ def test_validate_shell_args_happy_and_errors(tmp_path):
     assert out[0] == ["echo", "hi"]
 
     coerced = validate_shell_args(
-        {"argv": ["find", ".", "-maxdepth", 3, "-empty", True, "-scale", 1.5], "cwd": str(tmp_path), "timeout_s": 3},
+        {
+            "argv": ["find", ".", "-maxdepth", 3, "-empty", True, "-scale", 1.5],
+            "cwd": str(tmp_path),
+            "timeout_s": 3,
+        },
         workspace_path_fn=lambda p: Path(p),
         effective_shell_allowed={"find"},
     )
     assert coerced[0] == ["find", ".", "-maxdepth", "3", "-empty", "true", "-scale", "1.5"]
 
-    with pytest.raises(RuntimeError, match=r"argv element at index 1 \(\{'bad': 'dict'\}\) must be a string or scalar, got dict"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"argv element at index 1 \(\{'bad': 'dict'\}\) must be a string or scalar, got dict",
+    ):
         validate_shell_args(
             {"argv": ["echo", {"bad": "dict"}], "cwd": str(tmp_path)},
             workspace_path_fn=lambda p: Path(p),
             effective_shell_allowed={"echo"},
         )
-    with pytest.raises(RuntimeError, match=r"argv element at index 1 \(None\) must be a string or scalar, got NoneType"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"argv element at index 1 \(None\) must be a string or scalar, got NoneType",
+    ):
         validate_shell_args(
             {"argv": ["echo", None], "cwd": str(tmp_path)},
             workspace_path_fn=lambda p: Path(p),
@@ -304,7 +337,9 @@ def test_validate_shell_args_happy_and_errors(tmp_path):
         )
 
     with pytest.raises(RuntimeError, match="argv must be a non-empty list"):
-        validate_shell_args({}, workspace_path_fn=lambda p: Path(p), effective_shell_allowed={"echo"})
+        validate_shell_args(
+            {}, workspace_path_fn=lambda p: Path(p), effective_shell_allowed={"echo"}
+        )
     with pytest.raises(RuntimeError, match="disallows command"):
         validate_shell_args(
             {"argv": ["rm", "-rf", "/"], "cwd": str(tmp_path)},
@@ -518,7 +553,9 @@ def test_shell_file_launcher_argv_modes(tmp_path, monkeypatch):
     assert shell_file_launcher_argv(target, runtime=["bash", "-e"]) == ["bash", "-e", str(target)]
     with pytest.raises(RuntimeError, match="shell runtime must be a non-empty list"):
         shell_file_launcher_argv(target, runtime=[])
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ("/bin/bash", "-lc"))
+    monkeypatch.setattr(
+        "toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ("/bin/bash", "-lc")
+    )
     assert shell_file_launcher_argv(target, workdir=tmp_path) == ["/bin/bash", str(target)]
     monkeypatch.setattr("toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ())
     assert shell_file_launcher_argv(target, workdir=tmp_path) == ["sh", str(target)]
@@ -536,7 +573,10 @@ def test_run_user_shell_needs_shell_hint_and_command_mode(fake_shell_subprocess)
 def test_run_user_shell_validation_errors(tmp_path):
     with pytest.raises(RuntimeError, match="argv must be a non-empty list"):
         run_user_shell([])
-    with pytest.raises(RuntimeError, match=r"argv element at index 1 \(\{'a': 1\}\) must be a string or scalar, got dict"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"argv element at index 1 \(\{'a': 1\}\) must be a string or scalar, got dict",
+    ):
         run_user_shell(["echo", {"a": 1}])
     with pytest.raises(RuntimeError, match="cwd must be a string"):
         run_user_shell(["echo"], cwd=1)
@@ -593,7 +633,13 @@ def test_execute_shell_call_context_and_user_validation(tmp_path):
 def test_execute_shell_call_assistant_path(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "toas.tools_cluster.shell_ops.run_subprocess",
-        lambda argv, *, cwd, timeout_s, env=None: {"tool_name": "shell", "ok": True, "argv": argv, "cwd": str(cwd), "summary": "exit=0"},
+        lambda argv, *, cwd, timeout_s, env=None: {
+            "tool_name": "shell",
+            "ok": True,
+            "argv": argv,
+            "cwd": str(cwd),
+            "summary": "exit=0",
+        },
     )
     out = execute_shell_call(
         {"argv": ["echo", "hi"], "cwd": str(tmp_path)},
@@ -620,7 +666,10 @@ def test_execute_shell_call_assistant_records_diagnostic_on_subprocess_error(mon
 
 
 def test_append_shell_diag_ignores_write_failures(monkeypatch):
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.error_log", lambda *_a, **_k: (_ for _ in ()).throw(OSError("no sink")))
+    monkeypatch.setattr(
+        "toas.tools_cluster.shell_ops.error_log",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError("no sink")),
+    )
     _append_shell_diag({"kind": "probe"})
 
 
@@ -645,7 +694,9 @@ def test_execute_shell_call_assistant_writes_jsonl_diagnostics_to_error_log(tmp_
 def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatch, tmp_path):
     seen: dict[str, object] = {}
 
-    def _fake_run_user_shell(argv, *, cwd=".", timeout_s=None, command=None, env_overrides=None, input=None):  # type: ignore[no-untyped-def]
+    def _fake_run_user_shell(
+        argv, *, cwd=".", timeout_s=None, command=None, env_overrides=None, input=None
+    ):  # type: ignore[no-untyped-def]
         seen["argv"] = argv
         seen["command"] = command
         return {"ok": True, "summary": "exit=0", "argv": argv, "cwd": cwd}
@@ -731,13 +782,18 @@ def test_run_subprocess_environment_overrides_preserve_inherited_path(monkeypatc
 def test_probe_process_snapshot_returns_process_output(monkeypatch):
     monkeypatch.setattr(
         "toas.tools_cluster.shell_ops.subprocess.run",
-        lambda *a, **k: subprocess.CompletedProcess(["ps"], 0, stdout=" PID CMD\n 1 init\n", stderr=""),
+        lambda *a, **k: subprocess.CompletedProcess(
+            ["ps"], 0, stdout=" PID CMD\n 1 init\n", stderr=""
+        ),
     )
     assert _probe_process_snapshot(1) == "PID CMD\n 1 init"
 
 
 def test_probe_process_snapshot_reports_probe_failure(monkeypatch):
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.subprocess.run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
+    monkeypatch.setattr(
+        "toas.tools_cluster.shell_ops.subprocess.run",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")),
+    )
     assert _probe_process_snapshot(1) == "ps probe failed: OSError('no ps')"
 
 
@@ -790,7 +846,10 @@ def test_resolve_user_argv_paths():
     out = _resolve_user_argv(args={"argv": ["find", ".", "-maxdepth", 3]}, command=None)
     assert out == ["find", ".", "-maxdepth", "3"]
 
-    with pytest.raises(RuntimeError, match=r"argv element at index 1 \(None\) must be a string or scalar, got NoneType"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"argv element at index 1 \(None\) must be a string or scalar, got NoneType",
+    ):
         _resolve_user_argv(args={"argv": ["echo", None]}, command=None)
 
 
@@ -823,6 +882,7 @@ def test_execute_shell_call_assistant_preserves_literal_wildcards_in_argv(monkey
     assert out["ok"] is True
     assert captured_argv == requested_argv
 
+
 def test_resolve_user_cwd_paths(tmp_path):
     out = _resolve_user_cwd(args={"cwd": str(tmp_path)}, base_cwd=None)
     assert out == str(tmp_path.resolve())
@@ -838,9 +898,12 @@ def test_resolve_user_cwd_paths(tmp_path):
 
 def test_run_subprocess_with_env(tmp_path):
     from toas.tools_cluster.shell_ops import run_subprocess
+
     out = run_subprocess(
         [sys.executable, "-c", "import os; print(os.environ['CUSTOM_VAR'])"],
-        cwd=tmp_path, timeout_s=5, env={"CUSTOM_VAR": "hello_from_env"},
+        cwd=tmp_path,
+        timeout_s=5,
+        env={"CUSTOM_VAR": "hello_from_env"},
     )
     assert out["ok"] is True
     assert "hello_from_env" in out["stdout"]
@@ -849,11 +912,22 @@ def test_run_subprocess_with_env(tmp_path):
 def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "toas.tools_cluster.shell_ops.run_subprocess",
-        lambda argv, *, cwd, timeout_s, **kwargs: {"tool_name": "shell", "ok": True, "argv": argv, "cwd": str(cwd), "summary": "exit=0"},
+        lambda argv, *, cwd, timeout_s, **kwargs: {
+            "tool_name": "shell",
+            "ok": True,
+            "argv": argv,
+            "cwd": str(cwd),
+            "summary": "exit=0",
+        },
     )
     # Assistant context with spill kwargs
     out_ast = execute_shell_call(
-        {"argv": ["echo", "hi"], "cwd": str(tmp_path), "threshold_lines": 150, "spill_mode": "tail"},
+        {
+            "argv": ["echo", "hi"],
+            "cwd": str(tmp_path),
+            "threshold_lines": 150,
+            "spill_mode": "tail",
+        },
         context="assistant",
         workspace_path_fn=lambda p: Path(p),
         effective_shell_allowed={"echo"},
@@ -896,7 +970,9 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
 def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):
     seen: list[dict[str, str | None] | None] = []
 
-    def fake_run_user_shell(argv, *, cwd, timeout_s=None, command=None, env_overrides=None, input=None):
+    def fake_run_user_shell(
+        argv, *, cwd, timeout_s=None, command=None, env_overrides=None, input=None
+    ):
         seen.append(env_overrides)
         return {"tool_name": "shell", "ok": True, "argv": argv, "cwd": cwd, "summary": "exit=0"}
 
@@ -913,7 +989,9 @@ def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path
     assert out["ok"] is True
     assert seen == [{"FOO": "from_arg", "KEEP": "1", "BAR": "2"}]
 
-    with pytest.raises(RuntimeError, match="invalid arguments for user shell command: env must be a mapping"):
+    with pytest.raises(
+        RuntimeError, match="invalid arguments for user shell command: env must be a mapping"
+    ):
         execute_shell_call(
             {"command": "env", "env": {"FOO": 123}},
             context="user",
@@ -1090,12 +1168,15 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
     from toas.tools import execute_call, shape_result_content, shell_allow_policy, workspace_policy
 
     monkeypatch.chdir(tmp_path)
-    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), shell_allow_policy(allowed_commands=None):
+    with (
+        workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)),
+        shell_allow_policy(allowed_commands=None),
+    ):
         bounded_result = execute_call(
             {
                 "tool_name": "shell_script",
                 "args": {
-                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\' | head -n 200',
+                    "script": "awk 'BEGIN { for (i=1; i<=200; i++) printf \"line %03d %035d\\n\", i, 0 }' | head -n 200",
                     "cwd": ".",
                 },
             }
@@ -1111,7 +1192,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
             {
                 "tool_name": "shell_script",
                 "args": {
-                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\'',
+                    "script": "awk 'BEGIN { for (i=1; i<=200; i++) printf \"line %03d %035d\\n\", i, 0 }'",
                     "cwd": ".",
                 },
             }
@@ -1125,7 +1206,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
             {
                 "tool_name": "shell_script",
                 "args": {
-                    "script": 'awk \'BEGIN { for (i=1; i<=1200; i++) printf "line %04d\\n", i }\' | head -n 1200',
+                    "script": "awk 'BEGIN { for (i=1; i<=1200; i++) printf \"line %04d\\n\", i }' | head -n 1200",
                     "cwd": ".",
                 },
             }
@@ -1140,7 +1221,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
             {
                 "tool_name": "shell_script",
                 "args": {
-                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\' | head -n 200',
+                    "script": "awk 'BEGIN { for (i=1; i<=200; i++) printf \"line %03d %035d\\n\", i, 0 }' | head -n 200",
                     "cwd": ".",
                     "max_lines": 50,
                 },
@@ -1162,7 +1243,9 @@ def test_apply_environment_policy_resolves_relative_executable_with_cwd(tmp_path
         bindings=(RuntimeEnvironmentBinding(selector="missing_tool", profile="extra"),),
     )
     with active_environment_policy(policy):
-        argv, _env = apply_environment_policy({"PATH": ""}, ["missing_tool", "--version"], cwd=tmp_path)
+        argv, _env = apply_environment_policy(
+            {"PATH": ""}, ["missing_tool", "--version"], cwd=tmp_path
+        )
     assert argv == ["missing_tool", "--version"]
 
 
@@ -1182,7 +1265,9 @@ def test_run_subprocess_resolves_relative_executable_through_cwd(monkeypatch, tm
     name = "hi.cmd" if is_win else "hi.sh"
     script = tmp_path / "sub" / name
     script.parent.mkdir()
-    script.write_text("@echo off\r\necho ok\r\n" if is_win else "#!/bin/sh\necho ok\n", encoding="utf-8")
+    script.write_text(
+        "@echo off\r\necho ok\r\n" if is_win else "#!/bin/sh\necho ok\n", encoding="utf-8"
+    )
     if not is_win:
         script.chmod(0o755)
     seen: list[list[str]] = []
@@ -1203,6 +1288,3 @@ def test_run_subprocess_resolves_relative_executable_through_cwd(monkeypatch, tm
     assert seen == [[str(script)], [str(script)]]
     assert rel["argv"] == [rel_arg]
     assert pathed["argv"] == [name]
-
-
-

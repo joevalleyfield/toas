@@ -11,7 +11,9 @@ from toas.daemon import handle_request
 from toas.runtime import request_dispatch_adapter as rda
 
 
-def _write_configured_session(tmp_path: Path, text: str, *, config_name: str = "session.md") -> None:
+def _write_configured_session(
+    tmp_path: Path, text: str, *, config_name: str = "session.md"
+) -> None:
     target = tmp_path / ".toas" / "session.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
@@ -35,7 +37,10 @@ def test_handle_request_step_returns_stdout_and_applies_step(tmp_path, monkeypat
     monkeypatch.setattr(
         sgr,
         "generate_assistant_message",
-        lambda messages, settings=None, extra_body=None, on_delta=None: {"role": "assistant", "content": "hi"},
+        lambda messages, settings=None, extra_body=None, on_delta=None: {
+            "role": "assistant",
+            "content": "hi",
+        },
     )
 
     response = handle_request({"request_id": "r1", "op": "step", "payload": {}})
@@ -51,13 +56,18 @@ def test_handle_request_step_returns_stdout_and_applies_step(tmp_path, monkeypat
 
 def test_handle_request_step_uses_configured_session_transcript_path(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("toas.toml").write_text('[session]\ntranscript_path = ".toas/session-a.md"\n', encoding="utf-8")
+    Path("toas.toml").write_text(
+        '[session]\ntranscript_path = ".toas/session-a.md"\n', encoding="utf-8"
+    )
     Path(".toas/session-a.md").parent.mkdir(parents=True, exist_ok=True)
     Path(".toas/session-a.md").write_text("## TOAS:USER\nhello\n", encoding="utf-8")
     monkeypatch.setattr(
         sgr,
         "generate_assistant_message",
-        lambda messages, settings=None, extra_body=None, on_delta=None: {"role": "assistant", "content": "hi"},
+        lambda messages, settings=None, extra_body=None, on_delta=None: {
+            "role": "assistant",
+            "content": "hi",
+        },
     )
 
     response = handle_request({"request_id": "r1", "op": "step", "payload": {}})
@@ -69,7 +79,9 @@ def test_handle_request_step_uses_configured_session_transcript_path(tmp_path, m
     assert not Path("session.md").exists()
 
 
-def test_handle_request_step_projects_operator_result_and_writes_command_records(tmp_path, monkeypatch):
+def test_handle_request_step_projects_operator_result_and_writes_command_records(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     _write_configured_session(tmp_path, "## TOAS:USER\n\n/pwd\n")
 
@@ -137,7 +149,11 @@ def test_prompt_skill_advertisement_local_and_daemon(monkeypatch, tmp_path):
         assert response["ok"] is True
         assert response["payload"]["stdout"].strip() == local.strip()
         catalog = local.split("```skills block_id=skills_catalog\n", 1)[1].split("```", 1)[0]
-        names = {line.removeprefix("- ").split(":", 1)[0] for line in catalog.splitlines() if line.startswith("- ")}
+        names = {
+            line.removeprefix("- ").split(":", 1)[0]
+            for line in catalog.splitlines()
+            if line.startswith("- ")
+        }
         assert names == expected
         inventory = skills_list_lines()
         assert {row["name"] for row in inventory.skills if row["is_advertised"]} == expected
@@ -278,9 +294,14 @@ def test_daemon_top_level_wrappers_delegate(monkeypatch):
 
     monkeypatch.setattr(
         "toas.config.config_from_discovered_paths",
-        lambda *, workdir: type("Config", (), {"diagnostics": {"level": "debug"}, "workdir": workdir})(),
+        lambda *, workdir: type(
+            "Config", (), {"diagnostics": {"level": "debug"}, "workdir": workdir}
+        )(),
     )
-    monkeypatch.setattr("toas.runtime.logging_bootstrap.configure_logging", lambda diagnostics: calls.setdefault("logging", diagnostics))
+    monkeypatch.setattr(
+        "toas.runtime.logging_bootstrap.configure_logging",
+        lambda diagnostics: calls.setdefault("logging", diagnostics),
+    )
     monkeypatch.setattr(daemon, "serve_forever_impl", _capture("serve", "served"))
     monkeypatch.setattr(daemon, "start_impl", _capture("start", {"running": True}))
     monkeypatch.setattr(daemon, "stop_impl", _capture("stop", {"running": False}))
@@ -304,12 +325,20 @@ def test_daemon_process_and_backend_delegate_wrappers(monkeypatch, tmp_path):
 
     monkeypatch.setattr(daemon, "pid_path_impl", lambda: tmp_path / "daemon.pid")
     monkeypatch.setattr(daemon, "vim_port_path_impl", lambda: tmp_path / "daemon.port")
-    monkeypatch.setattr(daemon, "read_pid_impl", lambda pid_path_fn: seen.setdefault("read_pid_fn", pid_path_fn)() and 17)
-    monkeypatch.setattr(daemon, "is_pid_running_impl", lambda pid: seen.setdefault("pid", pid) == 17)
+    monkeypatch.setattr(
+        daemon,
+        "read_pid_impl",
+        lambda pid_path_fn: seen.setdefault("read_pid_fn", pid_path_fn)() and 17,
+    )
+    monkeypatch.setattr(
+        daemon, "is_pid_running_impl", lambda pid: seen.setdefault("pid", pid) == 17
+    )
     monkeypatch.setattr(
         daemon,
         "run_step_healthcheck_impl",
-        lambda *, rpc_request_fn: seen.setdefault("rpc_request_fn", rpc_request_fn) is daemon.rpc_request,
+        lambda *, rpc_request_fn: (
+            seen.setdefault("rpc_request_fn", rpc_request_fn) is daemon.rpc_request
+        ),
     )
     monkeypatch.setattr(
         daemon,
@@ -352,7 +381,10 @@ def test_daemon_process_and_backend_delegate_wrappers(monkeypatch, tmp_path):
     assert daemon._is_pid_running(17) is True
     assert daemon._run_step_healthcheck() is True
     assert daemon._managed_backend_status(mode="managed", workdir="/tmp") == {
-        "wrapped": {"kind": "status", "request": {"request": {"mode": "managed", "workdir": "/tmp"}}}
+        "wrapped": {
+            "kind": "status",
+            "request": {"request": {"mode": "managed", "workdir": "/tmp"}},
+        }
     }
     assert daemon._managed_backend_start({"mode": "managed", "workdir": "/tmp"}) == {
         "wrapped": {"kind": "start", "request": {"request": {"mode": "managed", "workdir": "/tmp"}}}
@@ -361,7 +393,10 @@ def test_daemon_process_and_backend_delegate_wrappers(monkeypatch, tmp_path):
         "wrapped": {"kind": "stop", "request": {"request": {"mode": "managed", "workdir": "/tmp"}}}
     }
     assert daemon._managed_backend_restart({"mode": "managed", "workdir": "/tmp"}) == {
-        "wrapped": {"kind": "restart", "request": {"request": {"mode": "managed", "workdir": "/tmp"}}}
+        "wrapped": {
+            "kind": "restart",
+            "request": {"request": {"mode": "managed", "workdir": "/tmp"}},
+        }
     }
     assert daemon._stale_socket_cleanup() == {"cleaned": True}
     assert seen["read_pid_fn"] is daemon._pid_path

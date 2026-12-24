@@ -30,7 +30,9 @@ def _config(*, async_runs="enabled", streaming_mode="enabled", cancellation_mode
         cancellation_mode=cancellation_mode,
         async_backend_mode="rpc",
     )
-    managed = SimpleNamespace(command=("python",), cwd="", env=(("A", "B"),), health_url="", health_timeout_s=1.0)
+    managed = SimpleNamespace(
+        command=("python",), cwd="", env=(("A", "B"),), health_url="", health_timeout_s=1.0
+    )
     backend = SimpleNamespace(mode="managed-local", managed_local=managed)
     return SimpleNamespace(runtime=runtime, backend=backend)
 
@@ -159,7 +161,9 @@ def test_run_step_async_local_backend_placeholder_rejects_when_strict_guard_enab
     cfg.runtime.async_backend_mode = "local"
     deps = _deps(
         config=cfg,
-        rpc=lambda _op, _payload=None: (_ for _ in ()).throw(AssertionError("rpc should not be called")),
+        rpc=lambda _op, _payload=None: (_ for _ in ()).throw(
+            AssertionError("rpc should not be called")
+        ),
     )
     with pytest.raises(SystemExit, match="step --async local backend not implemented yet"):
         run_step_async(deps)
@@ -193,7 +197,9 @@ def test_run_step_async_local_backend_ensures_host_when_missing():
     cfg.runtime.async_backend_mode = "local"
     deps = _deps(
         config=cfg,
-        rpc=lambda _op, _payload=None: (_ for _ in ()).throw(AssertionError("rpc should not be called")),
+        rpc=lambda _op, _payload=None: (_ for _ in ()).throw(
+            AssertionError("rpc should not be called")
+        ),
         out=out,
     )
     deps = AsyncCommandDeps(
@@ -204,6 +210,7 @@ def test_run_step_async_local_backend_ensures_host_when_missing():
     )
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+
     def _start_local(payload):
         seen["payload"] = dict(payload)
         return {"run_id": "r1", "status": "running"}
@@ -382,7 +389,10 @@ def test_run_watch_ignores_non_dict_event_items():
 def test_run_watch_follow_retries_and_sleeps_until_success():
     out = []
     sleeps = []
-    calls = [{"status": "running", "next_offset": 0, "next_seq": 0}, {"status": "succeeded", "next_offset": 0, "next_seq": 0}]
+    calls = [
+        {"status": "running", "next_offset": 0, "next_seq": 0},
+        {"status": "succeeded", "next_offset": 0, "next_seq": 0},
+    ]
 
     def _rpc(_op, _payload=None):
         return calls.pop(0)
@@ -479,7 +489,9 @@ def test_run_watch_local_backend_falls_back_to_rpc_when_strict_guard_disabled(mo
         "r1",
         deps=_deps(
             config=cfg,
-            rpc=lambda _op, _payload=None: (_ for _ in ()).throw(AssertionError("rpc should not be called")),
+            rpc=lambda _op, _payload=None: (_ for _ in ()).throw(
+                AssertionError("rpc should not be called")
+            ),
             out=out,
         ),
     )
@@ -533,7 +545,10 @@ def test_run_cancel_prints_forced_terminal_status_on_escalation():
                     "event_id": 0,
                     "kind": "cancelled",
                     "ts": "2026-05-16T00:00:00Z",
-                    "payload": {"status": "cancelled", "error": "cancel escalated by operator; forced termination"},
+                    "payload": {
+                        "status": "cancelled",
+                        "error": "cancel escalated by operator; forced termination",
+                    },
                     "final": True,
                     "cancel_of": None,
                 },
@@ -597,7 +612,13 @@ def test_run_cancel_local_backend_falls_back_to_rpc_when_strict_guard_disabled(m
     )
     run_cancel(
         "r1",
-        _deps(config=cfg, rpc=lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("rpc should not be called")), out=out),
+        _deps(
+            config=cfg,
+            rpc=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                AssertionError("rpc should not be called")
+            ),
+            out=out,
+        ),
     )
     assert out == ["run_id=r1 status=cancelling backend=local\n"]
 
@@ -831,7 +852,11 @@ def test_start_async_step_uses_runtime_adapter(monkeypatch):
 
 def test_watch_async_step_wires_activity_store_call(monkeypatch):
     activity_store = types.ModuleType("toas.runtime.async_activity_store_api")
-    activity_store.watch_async_step = lambda payload: {"status": "running", "next_offset": payload["offset"], "next_seq": 0}
+    activity_store.watch_async_step = lambda payload: {
+        "status": "running",
+        "next_offset": payload["offset"],
+        "next_seq": 0,
+    }
     monkeypatch.setitem(sys.modules, "toas.runtime.async_activity_store_api", activity_store)
 
     out = _watch_async_step({"run_id": "r1", "offset": 2, "since_seq": 0, "workdir": "/tmp"})
@@ -841,7 +866,10 @@ def test_watch_async_step_wires_activity_store_call(monkeypatch):
 
 def test_cancel_async_step_wires_activity_store_call(monkeypatch):
     activity_store = types.ModuleType("toas.runtime.async_activity_store_api")
-    activity_store.cancel_async_step = lambda payload: {"status": "cancelling", "run_id": payload["run_id"]}
+    activity_store.cancel_async_step = lambda payload: {
+        "status": "cancelling",
+        "run_id": payload["run_id"],
+    }
     monkeypatch.setitem(sys.modules, "toas.runtime.async_activity_store_api", activity_store)
 
     out = _cancel_async_step({"run_id": "r1", "workdir": "/tmp"})
@@ -873,6 +901,7 @@ def test_watch_event_text_early_return_non_delta_phase():
 
 def test_write_run_event_swallows_exceptions(monkeypatch):
     from toas.runtime.async_start_adapter import write_run_event
+
     monkeypatch.setattr(
         "toas.runtime.async_start_adapter.write_run_record",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("disk full")),
@@ -882,6 +911,7 @@ def test_write_run_event_swallows_exceptions(monkeypatch):
 
 def test_start_async_step_passes_all_fns_to_impl(monkeypatch):
     from toas.runtime.async_start_adapter import start_async_step
+
     received = {}
 
     def _fake_impl(payload, **kwargs):

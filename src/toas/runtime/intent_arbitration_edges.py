@@ -170,9 +170,17 @@ def select_user_intent_candidates(
         operator_values = [operator_command] if operator_command is not None else []
     operator_spans = iter(extract_operator_command_spans(content))
     for command in operator_values:
-        position = next((offset for parsed, offset in operator_spans if parsed == command), positions["operator"])
+        position = next(
+            (offset for parsed, offset in operator_spans if parsed == command),
+            positions["operator"],
+        )
         all_candidates.append(
-            {"kind": "operator", "value": command, "position": position, "initial_index": len(all_candidates)}
+            {
+                "kind": "operator",
+                "value": command,
+                "position": position,
+                "initial_index": len(all_candidates),
+            }
         )
     plan_candidates = _plan_candidates_from_content(content) if include_plan_candidates else []
     if plan_candidates:
@@ -188,13 +196,23 @@ def select_user_intent_candidates(
             )
     elif plan is not None:
         all_candidates.append(
-            {"kind": "plan", "value": plan, "position": positions["plan"], "initial_index": len(all_candidates)}
+            {
+                "kind": "plan",
+                "value": plan,
+                "position": positions["plan"],
+                "initial_index": len(all_candidates),
+            }
         )
     shell_candidates = _shell_candidates_from_content(content) if include_shell_candidates else []
     if shell_candidates:
         for shell_value, position in shell_candidates:
             all_candidates.append(
-                {"kind": "shell", "value": shell_value, "position": position, "initial_index": len(all_candidates)}
+                {
+                    "kind": "shell",
+                    "value": shell_value,
+                    "position": position,
+                    "initial_index": len(all_candidates),
+                }
             )
     elif (
         shell_argv is not None

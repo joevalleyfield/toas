@@ -1,4 +1,5 @@
 """Operator commands for prompt browsing and rendering."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -38,17 +39,23 @@ def handle_prompt_command(
         token = args[i]
         if token == "--mode":
             if i + 1 >= len(args):
-                raise ValueError("usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]")
+                raise ValueError(
+                    "usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]"
+                )
             mode = args[i + 1]
             i += 2
             continue
         if token == "--constraint":
             if i + 1 >= len(args):
-                raise ValueError("usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]")
+                raise ValueError(
+                    "usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]"
+                )
             constraints.append(args[i + 1])
             i += 2
             continue
-        raise ValueError("usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]")
+        raise ValueError(
+            "usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]"
+        )
     exact = None
     try:
         exact = step_mod.load_prompt_ref(
@@ -56,7 +63,9 @@ def handle_prompt_command(
             mode=mode,
             constraints=constraints or None,
             options=PromptRenderOptions.from_config(
-                context.config, working=context.working, events=context.events,
+                context.config,
+                working=context.working,
+                events=context.events,
                 policy=step_mod.generation_policy_from_config(context.config),
                 shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
                     context.working,
@@ -88,6 +97,18 @@ def handle_prompt_command(
 def get_prompts_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for prompt browsing and rendering."""
     return (
-        OperatorCommandDescriptor("prompts", "compat alias for /prompt", "usage: /prompts [prefix]", "transcript", handle_prompts_command),
-        OperatorCommandDescriptor("prompt", "browse or render prompt assets", "usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]", "transcript", handle_prompt_command),
+        OperatorCommandDescriptor(
+            "prompts",
+            "compat alias for /prompt",
+            "usage: /prompts [prefix]",
+            "transcript",
+            handle_prompts_command,
+        ),
+        OperatorCommandDescriptor(
+            "prompt",
+            "browse or render prompt assets",
+            "usage: /prompt [ref_or_prefix] [--mode <direct|mimic>] [--constraint <name> ...]",
+            "transcript",
+            handle_prompt_command,
+        ),
     )

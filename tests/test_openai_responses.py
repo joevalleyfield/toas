@@ -122,54 +122,61 @@ def test_openai_responses_driver_non_streaming_harvests_opaque_reasoning_calls_a
     def handler(req: httpx.Request) -> httpx.Response:
         assert req.url.path == "/v1/responses"
         seen.append(json.loads(req.content))
-        return httpx.Response(200, json={
-            "id": "resp_1",
-            "object": "response",
-            "created_at": 1,
-            "model": "gpt-5-2026",
-            "status": "completed",
-            "output": [
-                {
-                    "id": "rs_1",
-                    "type": "reasoning",
-                    "summary": [{"type": "summary_text", "text": "Checking file first."}],
-                    "content": [{"type": "reasoning_text", "text": "Need echo."}],
-                    "encrypted_content": "gAAAA_opaque_1",
-                    "status": "completed",
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5-2026",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "rs_1",
+                        "type": "reasoning",
+                        "summary": [{"type": "summary_text", "text": "Checking file first."}],
+                        "content": [{"type": "reasoning_text", "text": "Need echo."}],
+                        "encrypted_content": "gAAAA_opaque_1",
+                        "status": "completed",
+                    },
+                    {
+                        "id": "fc_1",
+                        "type": "function_call",
+                        "call_id": "call_echo_1",
+                        "name": "echo",
+                        "arguments": '{"text":"hi"}',
+                        "status": "completed",
+                    },
+                    {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [
+                            {"type": "output_text", "text": "Running echo now.", "annotations": []}
+                        ],
+                    },
+                ],
+                "usage": {
+                    "input_tokens": 25,
+                    "input_tokens_details": {"cached_tokens": 8},
+                    "output_tokens": 12,
+                    "total_tokens": 37,
                 },
-                {
-                    "id": "fc_1",
-                    "type": "function_call",
-                    "call_id": "call_echo_1",
-                    "name": "echo",
-                    "arguments": '{"text":"hi"}',
-                    "status": "completed",
-                },
-                {
-                    "id": "msg_1",
-                    "type": "message",
-                    "role": "assistant",
-                    "status": "completed",
-                    "content": [{"type": "output_text", "text": "Running echo now.", "annotations": []}],
-                },
-            ],
-            "usage": {
-                "input_tokens": 25,
-                "input_tokens_details": {"cached_tokens": 8},
-                "output_tokens": 12,
-                "total_tokens": 37,
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
             },
-            "parallel_tool_calls": True,
-            "temperature": 1.0,
-            "tool_choice": "auto",
-            "tools": [],
-            "top_p": 1.0,
-        })
+        )
 
     client = _mock_responses_client(handler)
     resp = complete_chat_response(
         [{"role": "user", "content": "Say hi"}],
-        settings=Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="disabled"),
+        settings=Settings(
+            llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="disabled"
+        ),
         extra_body={"reasoning_effort": "medium"},
         max_tokens=200,
         client=client,
@@ -180,37 +187,156 @@ def test_openai_responses_driver_non_streaming_harvests_opaque_reasoning_calls_a
     assert resp["content"] == "Running echo now."
     assert resp["model"] == "gpt-5-2026"
     assert resp["reasoning_content"] == "Checking file first.\n\nNeed echo."
-    assert resp["usage"] == {"prompt_tokens": 25, "completion_tokens": 12, "total_tokens": 37, "cached_tokens": 8}
-    assert resp["tool_calls"] == [{
-        "id": "call_echo_1",
-        "item_id": "fc_1",
-        "type": "function",
-        "function": {"name": "echo", "arguments": '{"text":"hi"}'},
-    }]
-    assert resp["reasoning_items"] == [{
-        "id": "rs_1",
-        "type": "reasoning",
-        "summary": [{"type": "summary_text", "text": "Checking file first."}],
-        "content": [{"type": "reasoning_text", "text": "Need echo."}],
-        "encrypted_content": "gAAAA_opaque_1",
-        "status": "completed",
-    }]
+    assert resp["usage"] == {
+        "prompt_tokens": 25,
+        "completion_tokens": 12,
+        "total_tokens": 37,
+        "cached_tokens": 8,
+    }
+    assert resp["tool_calls"] == [
+        {
+            "id": "call_echo_1",
+            "item_id": "fc_1",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"hi"}'},
+        }
+    ]
+    assert resp["reasoning_items"] == [
+        {
+            "id": "rs_1",
+            "type": "reasoning",
+            "summary": [{"type": "summary_text", "text": "Checking file first."}],
+            "content": [{"type": "reasoning_text", "text": "Need echo."}],
+            "encrypted_content": "gAAAA_opaque_1",
+            "status": "completed",
+        }
+    ]
 
 
 def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() -> None:
     events_sse = [
-        {"type": "response.created", "sequence_number": 0, "response": {"id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "output": [], "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0, "status": "in_progress"}},
-        {"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": {"id": "rs_1", "type": "reasoning", "summary": [], "status": "in_progress"}},
-        {"type": "response.reasoning_summary_text.delta", "sequence_number": 2, "item_id": "rs_1", "output_index": 0, "summary_index": 0, "delta": "think "},
-        {"type": "response.reasoning_text.delta", "sequence_number": 3, "item_id": "rs_1", "output_index": 0, "content_index": 0, "delta": "more"},
-        {"type": "response.output_item.done", "sequence_number": 4, "output_index": 0, "item": {"id": "rs_1", "type": "reasoning", "summary": [{"type": "summary_text", "text": "think "}], "encrypted_content": "enc_stream", "status": "completed"}},
-        {"type": "response.output_item.added", "sequence_number": 5, "output_index": 1, "item": {"id": "fc_1", "type": "function_call", "call_id": "call_s1", "name": "echo", "arguments": "", "status": "in_progress"}},
-        {"type": "response.function_call_arguments.delta", "sequence_number": 6, "item_id": "fc_1", "output_index": 1, "delta": '{"text":'},
-        {"type": "response.function_call_arguments.done", "sequence_number": 7, "item_id": "fc_1", "output_index": 1, "name": "echo", "arguments": '{"text":"ok"}'},
-        {"type": "response.output_item.done", "sequence_number": 8, "output_index": 1, "item": {"id": "fc_1", "type": "function_call", "call_id": "call_s1", "name": "echo", "arguments": '{"text":"ok"}', "status": "completed"}},
-        {"type": "response.output_item.added", "sequence_number": 9, "output_index": 2, "item": {"id": "msg_1", "type": "message", "role": "assistant", "status": "in_progress", "content": []}},
-        {"type": "response.output_text.delta", "sequence_number": 10, "item_id": "msg_1", "output_index": 2, "content_index": 0, "delta": "", "logprobs": []},
-        {"type": "response.output_text.delta", "sequence_number": 11, "item_id": "msg_1", "output_index": 2, "content_index": 0, "delta": "Done.\n## USER\nhijack", "logprobs": []},
+        {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "output": [],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+                "status": "in_progress",
+            },
+        },
+        {
+            "type": "response.output_item.added",
+            "sequence_number": 1,
+            "output_index": 0,
+            "item": {"id": "rs_1", "type": "reasoning", "summary": [], "status": "in_progress"},
+        },
+        {
+            "type": "response.reasoning_summary_text.delta",
+            "sequence_number": 2,
+            "item_id": "rs_1",
+            "output_index": 0,
+            "summary_index": 0,
+            "delta": "think ",
+        },
+        {
+            "type": "response.reasoning_text.delta",
+            "sequence_number": 3,
+            "item_id": "rs_1",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": "more",
+        },
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 4,
+            "output_index": 0,
+            "item": {
+                "id": "rs_1",
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "think "}],
+                "encrypted_content": "enc_stream",
+                "status": "completed",
+            },
+        },
+        {
+            "type": "response.output_item.added",
+            "sequence_number": 5,
+            "output_index": 1,
+            "item": {
+                "id": "fc_1",
+                "type": "function_call",
+                "call_id": "call_s1",
+                "name": "echo",
+                "arguments": "",
+                "status": "in_progress",
+            },
+        },
+        {
+            "type": "response.function_call_arguments.delta",
+            "sequence_number": 6,
+            "item_id": "fc_1",
+            "output_index": 1,
+            "delta": '{"text":',
+        },
+        {
+            "type": "response.function_call_arguments.done",
+            "sequence_number": 7,
+            "item_id": "fc_1",
+            "output_index": 1,
+            "name": "echo",
+            "arguments": '{"text":"ok"}',
+        },
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 8,
+            "output_index": 1,
+            "item": {
+                "id": "fc_1",
+                "type": "function_call",
+                "call_id": "call_s1",
+                "name": "echo",
+                "arguments": '{"text":"ok"}',
+                "status": "completed",
+            },
+        },
+        {
+            "type": "response.output_item.added",
+            "sequence_number": 9,
+            "output_index": 2,
+            "item": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "status": "in_progress",
+                "content": [],
+            },
+        },
+        {
+            "type": "response.output_text.delta",
+            "sequence_number": 10,
+            "item_id": "msg_1",
+            "output_index": 2,
+            "content_index": 0,
+            "delta": "",
+            "logprobs": [],
+        },
+        {
+            "type": "response.output_text.delta",
+            "sequence_number": 11,
+            "item_id": "msg_1",
+            "output_index": 2,
+            "content_index": 0,
+            "delta": "Done.\n## USER\nhijack",
+            "logprobs": [],
+        },
     ]
     sse_body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events_sse)
     client = _mock_responses_client(lambda _r: httpx.Response(200, text=sse_body))
@@ -220,7 +346,12 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
     opened: list[object] = []
     resp = call_backend(
         [{"role": "user", "content": "hi"}],
-        settings=Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled", llm_transport_mode="single_user_blob"),
+        settings=Settings(
+            llm_provider="openai-responses",
+            llm_model="gpt-5",
+            llm_stream_mode="enabled",
+            llm_transport_mode="single_user_blob",
+        ),
         client=client,
         on_delta=deltas.append,
         on_reasoning_delta=reasoning_deltas.append,
@@ -231,23 +362,75 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
     assert "".join(reasoning_deltas) == "think more"
     assert resp.content == "Done.\n"
     assert resp.content_origin == "assistant_turn_overrun"
-    assert resp.reasoning_items == [{
-        "id": "rs_1", "type": "reasoning",
-        "summary": [{"type": "summary_text", "text": "think "}],
-        "encrypted_content": "enc_stream", "status": "completed",
-    }]
-    assert resp.tool_calls == [{"id": "call_s1", "item_id": "fc_1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"ok"}'}}]
+    assert resp.reasoning_items == [
+        {
+            "id": "rs_1",
+            "type": "reasoning",
+            "summary": [{"type": "summary_text", "text": "think "}],
+            "encrypted_content": "enc_stream",
+            "status": "completed",
+        }
+    ]
+    assert resp.tool_calls == [
+        {
+            "id": "call_s1",
+            "item_id": "fc_1",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"ok"}'},
+        }
+    ]
 
     # Non-delta output_item.done + reasoning_fallback + completed envelope with output item
     fallback_sse = [
-        {"type": "response.output_item.done", "sequence_number": 0, "output_index": 0, "item": {"id": "rs_fb", "type": "reasoning", "summary": [{"type": "summary_text", "text": "only reasoning"}], "status": "completed"}},
-        {"type": "response.completed", "sequence_number": 1, "response": {"id": "r2", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed", "output": [{"id": "rs_fb", "type": "reasoning", "summary": [{"type": "summary_text", "text": "only reasoning"}], "status": "completed"}], "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0, "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}}},
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 0,
+            "output_index": 0,
+            "item": {
+                "id": "rs_fb",
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "only reasoning"}],
+                "status": "completed",
+            },
+        },
+        {
+            "type": "response.completed",
+            "sequence_number": 1,
+            "response": {
+                "id": "r2",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "rs_fb",
+                        "type": "reasoning",
+                        "summary": [{"type": "summary_text", "text": "only reasoning"}],
+                        "status": "completed",
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+                "usage": {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8},
+            },
+        },
     ]
-    fb_client = _mock_responses_client(lambda _r: httpx.Response(200, text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in fallback_sse)))
+    fb_client = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in fallback_sse),
+        )
+    )
     fb_reasoning: list[str] = []
     fb_resp = call_backend(
         [{"role": "user", "content": "hi"}],
-        settings=Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled"),
+        settings=Settings(
+            llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled"
+        ),
         client=fb_client,
         on_reasoning_delta=fb_reasoning.append,
     )
@@ -258,12 +441,30 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
 
     # Message delivered only via output_item.done (including overrun branch)
     done_msg_sse = [
-        {"type": "response.output_item.done", "sequence_number": 0, "output_index": 0, "item": {"id": "m1", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Hi\n## USER\nno"}]}},
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 0,
+            "output_index": 0,
+            "item": {
+                "id": "m1",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "Hi\n## USER\nno"}],
+            },
+        },
     ]
-    done_client = _mock_responses_client(lambda _r: httpx.Response(200, text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in done_msg_sse)))
+    done_client = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in done_msg_sse),
+        )
+    )
     done_resp = call_backend(
         [{"role": "user", "content": "hi"}],
-        settings=Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled"),
+        settings=Settings(
+            llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled"
+        ),
         client=done_client,
     )
     assert done_resp.content == "Hi\n"
@@ -271,89 +472,222 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
 
 
 def test_openai_responses_driver_error_and_incomplete_paths() -> None:
-    settings = Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="disabled")
+    settings = Settings(
+        llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="disabled"
+    )
 
     # 1. Refusal content works as output; empty completion raises PermanentGenerationError
-    refusal_client = _mock_responses_client(lambda _r: httpx.Response(200, json={
-        "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed",
-        "output": [{"id": "m1", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "refusal", "refusal": "Cannot comply."}]}],
-        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-    }))
-    assert call_backend([{"role": "user", "content": "x"}], settings=settings, client=refusal_client).content == "Cannot comply."
+    refusal_client = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "m1",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "refusal", "refusal": "Cannot comply."}],
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+            },
+        )
+    )
+    assert (
+        call_backend(
+            [{"role": "user", "content": "x"}], settings=settings, client=refusal_client
+        ).content
+        == "Cannot comply."
+    )
 
-    empty_client = _mock_responses_client(lambda _r: httpx.Response(200, json={
-        "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed",
-        "output": [{"id": "rs_1", "type": "reasoning", "summary": [], "encrypted_content": "enc_only"}],
-        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-    }))
+    empty_client = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "rs_1",
+                        "type": "reasoning",
+                        "summary": [],
+                        "encrypted_content": "enc_only",
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+            },
+        )
+    )
     with pytest.raises(PermanentGenerationError, match="empty responses completion content"):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=empty_client)
 
     # 2. Failed response transient vs permanent + incomplete tool call + missing output
-    failed_transient = _mock_responses_client(lambda _r: httpx.Response(200, json={
-        "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "failed",
-        "error": {"code": "server_error", "message": "upstream overloaded"}, "output": [],
-        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-    }))
+    failed_transient = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "failed",
+                "error": {"code": "server_error", "message": "upstream overloaded"},
+                "output": [],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+            },
+        )
+    )
     with pytest.raises(TransientGenerationError, match="upstream overloaded"):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=failed_transient)
 
-    incomplete_fc = _mock_responses_client(lambda _r: httpx.Response(200, json={
-        "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "incomplete",
-        "output": [{"id": "fc_1", "type": "function_call", "call_id": "c1", "name": "echo", "arguments": "{", "status": "incomplete"}],
-        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-    }))
+    incomplete_fc = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "incomplete",
+                "output": [
+                    {
+                        "id": "fc_1",
+                        "type": "function_call",
+                        "call_id": "c1",
+                        "name": "echo",
+                        "arguments": "{",
+                        "status": "incomplete",
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+            },
+        )
+    )
     with pytest.raises(PermanentGenerationError, match="incomplete native tool call response"):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=incomplete_fc)
 
-    bad_payload_client = SimpleNamespace(responses=SimpleNamespace(create=lambda **_kw: SimpleNamespace(output="not-a-list", error=None, status="completed")))
+    bad_payload_client = SimpleNamespace(
+        responses=SimpleNamespace(
+            create=lambda **_kw: SimpleNamespace(
+                output="not-a-list", error=None, status="completed"
+            )
+        )
+    )
     with pytest.raises(PermanentGenerationError, match="missing output list"):
-        call_backend([{"role": "user", "content": "x"}], settings=settings, client=bad_payload_client)  # type: ignore[arg-type]
+        call_backend(
+            [{"role": "user", "content": "x"}], settings=settings, client=bad_payload_client
+        )  # type: ignore[arg-type]
 
     # 3. HTTP error classification + BrokenPipeError + stream error events + unknown event
-    err_400_client = _mock_responses_client(lambda _r: httpx.Response(400, json={"error": {"message": "bad param"}}))
+    err_400_client = _mock_responses_client(
+        lambda _r: httpx.Response(400, json={"error": {"message": "bad param"}})
+    )
     with pytest.raises(PermanentGenerationError):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=err_400_client)
 
-    pipe_client = SimpleNamespace(responses=SimpleNamespace(create=lambda **_kw: (_ for _ in ()).throw(BrokenPipeError("broken"))))
+    pipe_client = SimpleNamespace(
+        responses=SimpleNamespace(
+            create=lambda **_kw: (_ for _ in ()).throw(BrokenPipeError("broken"))
+        )
+    )
     with pytest.raises(BrokenPipeError):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=pipe_client)  # type: ignore[arg-type]
 
-    stream_settings = Settings(llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled")
+    stream_settings = Settings(
+        llm_provider="openai-responses", llm_model="gpt-5", llm_stream_mode="enabled"
+    )
     stream_err_sse = (
         'event: response.unknown\ndata: {"type":"response.unknown"}\n\n'
         'event: error\ndata: {"type":"error","code":"rate_limit_exceeded","message":"slow down"}\n\n'
     )
     stream_err_client = _mock_responses_client(lambda _r: httpx.Response(200, text=stream_err_sse))
     with pytest.raises(TransientGenerationError, match="slow down"):
-        call_backend([{"role": "user", "content": "x"}], settings=stream_settings, client=stream_err_client)
+        call_backend(
+            [{"role": "user", "content": "x"}], settings=stream_settings, client=stream_err_client
+        )
 
-    stream_fail_sse = (
-        'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"id":"r1","object":"response","created_at":1,"model":"gpt-5","status":"failed","error":{"code":"invalid_prompt","message":"bad prompt"},"output":[],"parallel_tool_calls":true,"temperature":1.0,"tool_choice":"auto","tools":[],"top_p":1.0}}\n\n'
+    stream_fail_sse = 'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"id":"r1","object":"response","created_at":1,"model":"gpt-5","status":"failed","error":{"code":"invalid_prompt","message":"bad prompt"},"output":[],"parallel_tool_calls":true,"temperature":1.0,"tool_choice":"auto","tools":[],"top_p":1.0}}\n\n'
+    stream_fail_client = _mock_responses_client(
+        lambda _r: httpx.Response(200, text=stream_fail_sse)
     )
-    stream_fail_client = _mock_responses_client(lambda _r: httpx.Response(200, text=stream_fail_sse))
     with pytest.raises(PermanentGenerationError, match="bad prompt"):
-        call_backend([{"role": "user", "content": "x"}], settings=stream_settings, client=stream_fail_client)
+        call_backend(
+            [{"role": "user", "content": "x"}], settings=stream_settings, client=stream_fail_client
+        )
 
-    stream_fail_no_err_sse = (
-        'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"id":"r1","object":"response","created_at":1,"model":"gpt-5","status":"cancelled","output":[],"parallel_tool_calls":true,"temperature":1.0,"tool_choice":"auto","tools":[],"top_p":1.0}}\n\n'
-    )
+    stream_fail_no_err_sse = 'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"id":"r1","object":"response","created_at":1,"model":"gpt-5","status":"cancelled","output":[],"parallel_tool_calls":true,"temperature":1.0,"tool_choice":"auto","tools":[],"top_p":1.0}}\n\n'
     with pytest.raises(PermanentGenerationError, match="response.failed"):
-        call_backend([{"role": "user", "content": "x"}], settings=stream_settings, client=_mock_responses_client(lambda _r: httpx.Response(200, text=stream_fail_no_err_sse)))
+        call_backend(
+            [{"role": "user", "content": "x"}],
+            settings=stream_settings,
+            client=_mock_responses_client(
+                lambda _r: httpx.Response(200, text=stream_fail_no_err_sse)
+            ),
+        )
 
     # 4. Incomplete call on item status even if response status absent
-    incomplete_item_client = _mock_responses_client(lambda _r: httpx.Response(200, json={
-        "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed",
-        "output": [{"id": "fc_1", "type": "function_call", "call_id": "c1", "name": "echo", "arguments": "{}", "status": "incomplete"}],
-        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-    }))
+    incomplete_item_client = _mock_responses_client(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "fc_1",
+                        "type": "function_call",
+                        "call_id": "c1",
+                        "name": "echo",
+                        "arguments": "{}",
+                        "status": "incomplete",
+                    }
+                ],
+                "parallel_tool_calls": True,
+                "temperature": 1.0,
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 1.0,
+            },
+        )
+    )
     with pytest.raises(PermanentGenerationError, match="incomplete native tool call response"):
-        call_backend([{"role": "user", "content": "x"}], settings=settings, client=incomplete_item_client)
+        call_backend(
+            [{"role": "user", "content": "x"}], settings=settings, client=incomplete_item_client
+        )
 
 
 def test_effort_mapping_and_native_advertisement_for_openai_responses(tmp_path: Path) -> None:
     cfg_path = tmp_path / "toas.toml"
-    cfg_path.write_text("""
+    cfg_path.write_text(
+        """
 [generation]
 effort = "medium"
 
@@ -378,7 +712,9 @@ model = "gpt-5"
 [llm.effort_mappings.oai.gpt-5-mapped]
 path = "reasoning.effort"
 values = { xhigh = "xhigh", off = "none" }
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     cfg = config_from_file(cfg_path)
     policy = generation_policy_from_config(cfg)
     resp_settings = Settings(llm_provider="openai-responses", llm_model="gpt-5")
@@ -390,10 +726,15 @@ values = { xhigh = "xhigh", off = "none" }
     # Dialect-only effort with explicit mapping on openai-responses
     xhigh_cfg = config_from_file(cfg_path)
     xhigh_policy = generation_policy_from_config(
-        OperatorConfig(**{**xhigh_cfg.__dict__, "generation": type(xhigh_cfg.generation)(effort="xhigh")})
+        OperatorConfig(
+            **{**xhigh_cfg.__dict__, "generation": type(xhigh_cfg.generation)(effort="xhigh")}
+        )
     )
     xhigh_mapped = apply_effort_mapping(
-        xhigh_policy, xhigh_cfg, "oai", Settings(llm_provider="openai-responses", llm_model="gpt-5-mapped"),
+        xhigh_policy,
+        xhigh_cfg,
+        "oai",
+        Settings(llm_provider="openai-responses", llm_model="gpt-5-mapped"),
     )
     assert (xhigh_mapped.extra_body or {})["reasoning"] == {"effort": "xhigh"}
     assert not xhigh_mapped.effort_error
@@ -405,7 +746,12 @@ values = { xhigh = "xhigh", off = "none" }
         working=[{"role": "user", "content": "hi"}],
         operator_config=cfg,
         base_settings=Settings(),
-        settings_sources={"model": "config", "endpoint": "config", "api_key": "default", "transport": "default"},
+        settings_sources={
+            "model": "config",
+            "endpoint": "config",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=policy,
         events_path=events_path,
         project_messages=lambda w: w,
@@ -415,11 +761,16 @@ values = { xhigh = "xhigh", off = "none" }
     req_fields = inv.native_tool_advertisement["request_fields"]
     assert req_fields["tool_choice"] == "auto"
     assert [t["name"] for t in req_fields["tools"]] == ["echo", "read_file"]
-    assert all(t["type"] == "function" and t["strict"] is False and "function" not in t for t in req_fields["tools"])
+    assert all(
+        t["type"] == "function" and t["strict"] is False and "function" not in t
+        for t in req_fields["tools"]
+    )
 
 
 @pytest.mark.parametrize("retention", ["full", "presence", "none"])
-def test_reasoning_items_retention_and_same_route_ordinary_turn_exclusion(tmp_path: Path, retention: str) -> None:
+def test_reasoning_items_retention_and_same_route_ordinary_turn_exclusion(
+    tmp_path: Path, retention: str
+) -> None:
     events_path = tmp_path / ".toas" / "events.jsonl"
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
     (tmp_path / ".toas" / "config.toml").write_text(
@@ -433,7 +784,12 @@ def test_reasoning_items_retention_and_same_route_ordinary_turn_exclusion(tmp_pa
     user1 = write_message_events(str(events_path), [{"role": "user", "content": "Hello"}])
     deps = build_step_cli_deps()
     base_port = default_model_invocation_port()
-    opaque_item = {"id": "rs_opaque", "type": "reasoning", "summary": [], "encrypted_content": "gAAAA_secret"}
+    opaque_item = {
+        "id": "rs_opaque",
+        "type": "reasoning",
+        "summary": [],
+        "encrypted_content": "gAAAA_secret",
+    }
     port = type(base_port)(
         generate=lambda *_a, **_kw: {
             "role": "assistant",
@@ -453,18 +809,33 @@ def test_reasoning_items_retention_and_same_route_ordinary_turn_exclusion(tmp_pa
         write_audit=base_port.write_audit,
     )
     runner = GenerationRunner(
-        deps=deps, events_path=events_path, operator_config=cfg,
-        base_settings=Settings(), settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=generation_policy_from_config(cfg), stream_state={}, invocation_port=port,
+        deps=deps,
+        events_path=events_path,
+        operator_config=cfg,
+        base_settings=Settings(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=generation_policy_from_config(cfg),
+        stream_state={},
+        invocation_port=port,
     )
     asst1 = persist_messages_and_llm_calls(events_path, [runner.generate(user1)])[0]
-    write_message_events(str(events_path), [{"role": "user", "content": "Next", "parent": asst1["id"]}])
+    write_message_events(
+        str(events_path), [{"role": "user", "content": "Next", "parent": asst1["id"]}]
+    )
 
-    call_rec, = (e["payload"] for e in read_log(str(events_path)) if e.get("kind") == "llm_call")
+    (call_rec,) = (e["payload"] for e in read_log(str(events_path)) if e.get("kind") == "llm_call")
     if retention == "full":
         assert call_rec["response"]["reasoning_items"] == [opaque_item]
         assert call_rec["response_has_reasoning_content"] is True
-        assert "opaque provider reasoning items retained" in reasoning_text(events_path=events_path).text
+        assert (
+            "opaque provider reasoning items retained"
+            in reasoning_text(events_path=events_path).text
+        )
     elif retention == "presence":
         assert "reasoning_items" not in call_rec["response"]
         assert call_rec["response_has_reasoning_content"] is True
@@ -487,23 +858,52 @@ def test_responses_settled_claims_and_render_llm_input_blocks() -> None:
     items = [
         {"role": "user", "content": "hi"},
         {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "enc"},
-        {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "echo", "arguments": '{"text":"x"}'},
+        {
+            "type": "function_call",
+            "id": "fc_1",
+            "call_id": "c1",
+            "name": "echo",
+            "arguments": '{"text":"x"}',
+        },
         {"type": "function_call_output", "call_id": "c1", "output": "[OK] echo: x"},
     ]
     with_claims = project_settled_claims(
         items,
-        working=[{"id": "m1", "role": "user", "content": "/claim set a \"val\""}],
-        events=[{"kind": "claim_delta", "related_to": "m1", "payload": {"action": "set", "claim_id": "a", "text": "val", "authority": "operator"}}],
+        working=[{"id": "m1", "role": "user", "content": '/claim set a "val"'}],
+        events=[
+            {
+                "kind": "claim_delta",
+                "related_to": "m1",
+                "payload": {
+                    "action": "set",
+                    "claim_id": "a",
+                    "text": "val",
+                    "authority": "operator",
+                },
+            }
+        ],
         mode="operator",
     )
     assert with_claims[-1]["role"] == "user"
     assert "Operator-confirmed claims" in with_claims[-1]["content"]
 
-    rendered = render_llm_input_blocks([
-        *items,
-        {"role": "assistant", "content": "call", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "echo", "arguments": "{}"}}]},
-        {"role": "tool", "tool_call_id": "c2", "content": "tool-out"},
-    ])
+    rendered = render_llm_input_blocks(
+        [
+            *items,
+            {
+                "role": "assistant",
+                "content": "call",
+                "tool_calls": [
+                    {
+                        "id": "c2",
+                        "type": "function",
+                        "function": {"name": "echo", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c2", "content": "tool-out"},
+        ]
+    )
     assert "## TOAS:RESPONSES-ITEM reasoning" in rendered
     assert "## TOAS:RESPONSES-ITEM function_call (call_id=c1)" in rendered
     assert "## TOAS:RESPONSES-ITEM function_call_output (call_id=c1)" in rendered
@@ -511,7 +911,9 @@ def test_responses_settled_claims_and_render_llm_input_blocks() -> None:
     assert "```json native-calls" in rendered
 
 
-def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     monkeypatch.setenv("TOAS_LLM_TRACE", "full")
@@ -534,15 +936,49 @@ def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(tmp_
         body = json.loads(req.content)
         seen.append((req.url.path, body))
         if req.url.path.endswith("/responses"):
-            return httpx.Response(200, json={
-                "id": "r1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed",
-                "output": [
-                    {"id": "rs_1", "type": "reasoning", "summary": [], "encrypted_content": "enc_1"},
-                    {"id": "fc_1", "type": "function_call", "call_id": "call_r1", "name": "echo", "arguments": '{"text":"cross"}', "status": "completed"},
+            return httpx.Response(
+                200,
+                json={
+                    "id": "r1",
+                    "object": "response",
+                    "created_at": 1,
+                    "model": "gpt-5",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "rs_1",
+                            "type": "reasoning",
+                            "summary": [],
+                            "encrypted_content": "enc_1",
+                        },
+                        {
+                            "id": "fc_1",
+                            "type": "function_call",
+                            "call_id": "call_r1",
+                            "name": "echo",
+                            "arguments": '{"text":"cross"}',
+                            "status": "completed",
+                        },
+                    ],
+                    "parallel_tool_calls": True,
+                    "temperature": 1.0,
+                    "tool_choice": "auto",
+                    "tools": [],
+                    "top_p": 1.0,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": "chat-model",
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "Switched to chat."},
+                    }
                 ],
-                "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
-            })
-        return httpx.Response(200, json={"model": "chat-model", "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Switched to chat."}}]})
+            },
+        )
 
     monkeypatch.setattr(llm, "get_client", lambda _s: _mock_responses_client(handler))
     cli.run_step()
@@ -552,20 +988,36 @@ def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(tmp_
     result = capsys.readouterr().out
 
     # Switch to openai Chat Completions before step 3
-    config.write_text(config.read_text(encoding="utf-8").replace('provider = "openai-responses"', 'provider = "openai"'), encoding="utf-8")
-    session.write_text(initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nFinish.\n", encoding="utf-8")
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            'provider = "openai-responses"', 'provider = "openai"'
+        ),
+        encoding="utf-8",
+    )
+    session.write_text(
+        initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nFinish.\n", encoding="utf-8"
+    )
     cli.run_step()
     assert "Switched to chat." in capsys.readouterr().out
     assert seen[-1][0].endswith("/chat/completions")
     msgs = seen[-1][1]["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant", "tool", "user"]
-    assert msgs[1]["tool_calls"] == [{"id": "call_r1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"cross"}'}}]
+    assert msgs[1]["tool_calls"] == [
+        {
+            "id": "call_r1",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"cross"}'},
+        }
+    ]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("stream", [False, True])
 def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stream: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stream: bool,
 ) -> None:
     captured_requests: list[dict] = []
     stream_flag = stream
@@ -582,21 +1034,81 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
             if not stream_flag:
                 body = (
                     {
-                        "id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed",
+                        "id": "resp_1",
+                        "object": "response",
+                        "created_at": 1,
+                        "model": "gpt-5",
+                        "status": "completed",
                         "output": [
-                            {"id": "rs_e2e", "type": "reasoning", "summary": [{"type": "summary_text", "text": "Will call echo."}], "encrypted_content": "gAAAA_e2e_opaque", "status": "completed"},
-                            {"id": "fc_e2e", "type": "function_call", "call_id": "call_e2e_1", "name": "echo", "arguments": '{"text":"e2e-token"}', "status": "completed"},
-                            {"id": "msg_e2e", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Calling echo.", "annotations": []}]},
+                            {
+                                "id": "rs_e2e",
+                                "type": "reasoning",
+                                "summary": [{"type": "summary_text", "text": "Will call echo."}],
+                                "encrypted_content": "gAAAA_e2e_opaque",
+                                "status": "completed",
+                            },
+                            {
+                                "id": "fc_e2e",
+                                "type": "function_call",
+                                "call_id": "call_e2e_1",
+                                "name": "echo",
+                                "arguments": '{"text":"e2e-token"}',
+                                "status": "completed",
+                            },
+                            {
+                                "id": "msg_e2e",
+                                "type": "message",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [
+                                    {
+                                        "type": "output_text",
+                                        "text": "Calling echo.",
+                                        "annotations": [],
+                                    }
+                                ],
+                            },
                         ],
-                        "usage": {"input_tokens": 20, "input_tokens_details": {"cached_tokens": 5}, "output_tokens": 10, "total_tokens": 30},
-                        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
+                        "usage": {
+                            "input_tokens": 20,
+                            "input_tokens_details": {"cached_tokens": 5},
+                            "output_tokens": 10,
+                            "total_tokens": 30,
+                        },
+                        "parallel_tool_calls": True,
+                        "temperature": 1.0,
+                        "tool_choice": "auto",
+                        "tools": [],
+                        "top_p": 1.0,
                     }
                     if turn_idx == 1
                     else {
-                        "id": f"resp_{turn_idx}", "object": "response", "created_at": 2, "model": "gpt-5", "status": "completed",
-                        "output": [{"id": f"msg_{turn_idx}", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": f"Ack turn {turn_idx}.", "annotations": []}]}],
+                        "id": f"resp_{turn_idx}",
+                        "object": "response",
+                        "created_at": 2,
+                        "model": "gpt-5",
+                        "status": "completed",
+                        "output": [
+                            {
+                                "id": f"msg_{turn_idx}",
+                                "type": "message",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [
+                                    {
+                                        "type": "output_text",
+                                        "text": f"Ack turn {turn_idx}.",
+                                        "annotations": [],
+                                    }
+                                ],
+                            }
+                        ],
                         "usage": {"input_tokens": 30, "output_tokens": 6, "total_tokens": 36},
-                        "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0,
+                        "parallel_tool_calls": True,
+                        "temperature": 1.0,
+                        "tool_choice": "auto",
+                        "tools": [],
+                        "top_p": 1.0,
                     }
                 )
                 encoded = json.dumps(body).encode("utf-8")
@@ -609,22 +1121,143 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
 
             events = (
                 [
-                    {"type": "response.created", "sequence_number": 0, "response": {"id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-5", "output": [], "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0, "status": "in_progress"}},
-                    {"type": "response.reasoning_summary_text.delta", "sequence_number": 1, "item_id": "rs_e2e", "output_index": 0, "summary_index": 0, "delta": "Will call echo."},
-                    {"type": "response.output_item.done", "sequence_number": 2, "output_index": 0, "item": {"id": "rs_e2e", "type": "reasoning", "summary": [{"type": "summary_text", "text": "Will call echo."}], "encrypted_content": "gAAAA_e2e_opaque", "status": "completed"}},
-                    {"type": "response.output_item.added", "sequence_number": 3, "output_index": 1, "item": {"id": "fc_e2e", "type": "function_call", "call_id": "call_e2e_1", "name": "echo", "arguments": "", "status": "in_progress"}},
-                    {"type": "response.function_call_arguments.delta", "sequence_number": 4, "item_id": "fc_e2e", "output_index": 1, "delta": '{"text":"e2e-token"}'},
-                    {"type": "response.output_item.done", "sequence_number": 5, "output_index": 1, "item": {"id": "fc_e2e", "type": "function_call", "call_id": "call_e2e_1", "name": "echo", "arguments": '{"text":"e2e-token"}', "status": "completed"}},
-                    {"type": "response.output_text.delta", "sequence_number": 6, "item_id": "msg_e2e", "output_index": 2, "content_index": 0, "delta": "Calling echo.", "logprobs": []},
-                    {"type": "response.completed", "sequence_number": 7, "response": {"id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-5", "status": "completed", "output": [], "usage": {"input_tokens": 20, "input_tokens_details": {"cached_tokens": 5}, "output_tokens": 10, "total_tokens": 30}, "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0}},
+                    {
+                        "type": "response.created",
+                        "sequence_number": 0,
+                        "response": {
+                            "id": "resp_1",
+                            "object": "response",
+                            "created_at": 1,
+                            "model": "gpt-5",
+                            "output": [],
+                            "parallel_tool_calls": True,
+                            "temperature": 1.0,
+                            "tool_choice": "auto",
+                            "tools": [],
+                            "top_p": 1.0,
+                            "status": "in_progress",
+                        },
+                    },
+                    {
+                        "type": "response.reasoning_summary_text.delta",
+                        "sequence_number": 1,
+                        "item_id": "rs_e2e",
+                        "output_index": 0,
+                        "summary_index": 0,
+                        "delta": "Will call echo.",
+                    },
+                    {
+                        "type": "response.output_item.done",
+                        "sequence_number": 2,
+                        "output_index": 0,
+                        "item": {
+                            "id": "rs_e2e",
+                            "type": "reasoning",
+                            "summary": [{"type": "summary_text", "text": "Will call echo."}],
+                            "encrypted_content": "gAAAA_e2e_opaque",
+                            "status": "completed",
+                        },
+                    },
+                    {
+                        "type": "response.output_item.added",
+                        "sequence_number": 3,
+                        "output_index": 1,
+                        "item": {
+                            "id": "fc_e2e",
+                            "type": "function_call",
+                            "call_id": "call_e2e_1",
+                            "name": "echo",
+                            "arguments": "",
+                            "status": "in_progress",
+                        },
+                    },
+                    {
+                        "type": "response.function_call_arguments.delta",
+                        "sequence_number": 4,
+                        "item_id": "fc_e2e",
+                        "output_index": 1,
+                        "delta": '{"text":"e2e-token"}',
+                    },
+                    {
+                        "type": "response.output_item.done",
+                        "sequence_number": 5,
+                        "output_index": 1,
+                        "item": {
+                            "id": "fc_e2e",
+                            "type": "function_call",
+                            "call_id": "call_e2e_1",
+                            "name": "echo",
+                            "arguments": '{"text":"e2e-token"}',
+                            "status": "completed",
+                        },
+                    },
+                    {
+                        "type": "response.output_text.delta",
+                        "sequence_number": 6,
+                        "item_id": "msg_e2e",
+                        "output_index": 2,
+                        "content_index": 0,
+                        "delta": "Calling echo.",
+                        "logprobs": [],
+                    },
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 7,
+                        "response": {
+                            "id": "resp_1",
+                            "object": "response",
+                            "created_at": 1,
+                            "model": "gpt-5",
+                            "status": "completed",
+                            "output": [],
+                            "usage": {
+                                "input_tokens": 20,
+                                "input_tokens_details": {"cached_tokens": 5},
+                                "output_tokens": 10,
+                                "total_tokens": 30,
+                            },
+                            "parallel_tool_calls": True,
+                            "temperature": 1.0,
+                            "tool_choice": "auto",
+                            "tools": [],
+                            "top_p": 1.0,
+                        },
+                    },
                 ]
                 if turn_idx == 1
                 else [
-                    {"type": "response.output_text.delta", "sequence_number": 0, "item_id": f"msg_{turn_idx}", "output_index": 0, "content_index": 0, "delta": f"Ack turn {turn_idx}.", "logprobs": []},
-                    {"type": "response.completed", "sequence_number": 1, "response": {"id": f"resp_{turn_idx}", "object": "response", "created_at": 2, "model": "gpt-5", "status": "completed", "output": [], "usage": {"input_tokens": 30, "output_tokens": 6, "total_tokens": 36}, "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0}},
+                    {
+                        "type": "response.output_text.delta",
+                        "sequence_number": 0,
+                        "item_id": f"msg_{turn_idx}",
+                        "output_index": 0,
+                        "content_index": 0,
+                        "delta": f"Ack turn {turn_idx}.",
+                        "logprobs": [],
+                    },
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 1,
+                        "response": {
+                            "id": f"resp_{turn_idx}",
+                            "object": "response",
+                            "created_at": 2,
+                            "model": "gpt-5",
+                            "status": "completed",
+                            "output": [],
+                            "usage": {"input_tokens": 30, "output_tokens": 6, "total_tokens": 36},
+                            "parallel_tool_calls": True,
+                            "temperature": 1.0,
+                            "tool_choice": "auto",
+                            "tools": [],
+                            "top_p": 1.0,
+                        },
+                    },
                 ]
             )
-            sse_bytes = "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events).encode("utf-8")
+            sse_bytes = "".join(
+                f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Content-Length", str(len(sse_bytes)))
@@ -712,7 +1345,12 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
 
         req2_input = captured_requests[1]["body"]["input"]
         assert [item.get("role") or item.get("type") for item in req2_input] == [
-            "user", "reasoning", "assistant", "function_call", "function_call_output", "user",
+            "user",
+            "reasoning",
+            "assistant",
+            "function_call",
+            "function_call_output",
+            "user",
         ]
         assert req2_input[1] == {
             "id": "rs_e2e",
@@ -739,17 +1377,28 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
         # `toas llm-input <confirm_msg_id> --envelope` matches wire input 1:1
         rows_after_step3 = read_log(str(events_path))
         confirm_msg_id = next(
-            row["id"] for row in reversed(rows_after_step3)
+            row["id"]
+            for row in reversed(rows_after_step3)
             if row.get("role") == "user" and row.get("content") == "Confirm."
         )
-        assert llm_input_messages(events_path=events_path, head_id=confirm_msg_id, envelope=True).messages == req2_input
+        assert (
+            llm_input_messages(
+                events_path=events_path, head_id=confirm_msg_id, envelope=True
+            ).messages
+            == req2_input
+        )
         env_cli_out = run_cli("llm-input", confirm_msg_id, "--envelope")
         assert "## TOAS:RESPONSES-ITEM reasoning" in env_cli_out
         assert "## TOAS:RESPONSES-ITEM function_call (call_id=call_e2e_1)" in env_cli_out
         assert "## TOAS:RESPONSES-ITEM function_call_output (call_id=call_e2e_1)" in env_cli_out
 
         # Step 4: edit the adopted ### RESULT -> branches and falls back to ordinary text, dropping call_id & opaque reasoning
-        edited_transcript = adopted_plan + "\n" + result.replace("e2e-token", "edited-token") + "\n## TOAS:USER\n\nEdited follow-up.\n"
+        edited_transcript = (
+            adopted_plan
+            + "\n"
+            + result.replace("e2e-token", "edited-token")
+            + "\n## TOAS:USER\n\nEdited follow-up.\n"
+        )
         session.write_text(edited_transcript, encoding="utf-8")
         ack4 = run_cli("step")
         assert session.read_text(encoding="utf-8") == edited_transcript
@@ -771,19 +1420,30 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
         assert len(captured_requests) == 3
         plain_prompt = run_cli("prompt", "default")
         assert "issue TOAS-local YAML action blocks exclusively" in plain_prompt
-        session.write_text(switched + "\n" + selection + "\n## TOAS:USER\n\nAnswer without tools.\n", encoding="utf-8")
+        session.write_text(
+            switched + "\n" + selection + "\n## TOAS:USER\n\nAnswer without tools.\n",
+            encoding="utf-8",
+        )
         plain_answer = run_cli("step")
         assert "Ack turn 4." in plain_answer
         assert not captured_requests[3]["body"].get("tools")
         assert "function_call_output" not in json.dumps(captured_requests[3]["body"]["input"])
         assert events_path.read_text(encoding="utf-8").startswith(after_step4_journal)
         after_plain_journal = events_path.read_text(encoding="utf-8")
-        switch_back = session.read_text(encoding="utf-8") + "\n" + plain_answer + "\n## TOAS:USER\n\n/model select native\n"
+        switch_back = (
+            session.read_text(encoding="utf-8")
+            + "\n"
+            + plain_answer
+            + "\n## TOAS:USER\n\n/model select native\n"
+        )
         session.write_text(switch_back, encoding="utf-8")
         native_selection = run_cli("step")
         assert len(captured_requests) == 4
         assert "TOAS NATIVE ACTION LANE" in run_cli("prompt", "default")
-        session.write_text(switch_back + "\n" + native_selection + "\n## TOAS:USER\n\nEcho again.\n", encoding="utf-8")
+        session.write_text(
+            switch_back + "\n" + native_selection + "\n## TOAS:USER\n\nEcho again.\n",
+            encoding="utf-8",
+        )
         assert "Ack turn 5." in run_cli("step")
         assert [tool["name"] for tool in captured_requests[4]["body"]["tools"]] == ["echo"]
         assert events_path.read_text(encoding="utf-8").startswith(after_plain_journal)

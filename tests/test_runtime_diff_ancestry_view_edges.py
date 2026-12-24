@@ -17,8 +17,14 @@ def test_build_diff_lines_same_head():
 
 
 def test_build_diff_lines_diverging_and_no_common_raises():
-    lineage_a = [{"id": "r", "role": "user", "content": "root"}, {"id": "a", "role": "assistant", "content": "a"}]
-    lineage_b = [{"id": "r", "role": "user", "content": "root"}, {"id": "b", "role": "assistant", "content": "b"}]
+    lineage_a = [
+        {"id": "r", "role": "user", "content": "root"},
+        {"id": "a", "role": "assistant", "content": "a"},
+    ]
+    lineage_b = [
+        {"id": "r", "role": "user", "content": "root"},
+        {"id": "b", "role": "assistant", "content": "b"},
+    ]
     lines = build_diff_lines(
         head_a="a",
         head_b="b",
@@ -48,7 +54,10 @@ def test_build_diff_lines_diverging_and_no_common_raises():
 
 def test_build_diff_lines_handles_no_diverging_branch():
     lineage_a = [{"id": "r", "role": "user", "content": "root"}]
-    lineage_b = [{"id": "r", "role": "user", "content": "root"}, {"id": "b", "role": "assistant", "content": "b"}]
+    lineage_b = [
+        {"id": "r", "role": "user", "content": "root"},
+        {"id": "b", "role": "assistant", "content": "b"},
+    ]
     lines = build_diff_lines(
         head_a="r",
         head_b="b",
@@ -62,7 +71,10 @@ def test_build_diff_lines_handles_no_diverging_branch():
 
 
 def test_build_ancestry_lines_applies_depth():
-    lineage = [{"id": "n0", "role": "user", "content": "a"}, {"id": "n1", "role": "assistant", "content": "b"}]
+    lineage = [
+        {"id": "n0", "role": "user", "content": "a"},
+        {"id": "n1", "role": "assistant", "content": "b"},
+    ]
     lines = build_ancestry_lines(
         lineage=lineage,
         depth=1,

@@ -36,8 +36,7 @@ def decision_cli(monkeypatch, tmp_path, capsys):
         "{'touch': (lambda argv: argv == ['touch', 'prefix-marker'],)})\n"
     )
     (workspace / "config.toml").write_text(
-        '[runtime]\nstreaming_mode = "disabled"\n'
-        '[shell]\nallowed_commands = ["touch", "mkdir"]\n'
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch", "mkdir"]\n'
     )
 
     def run(*args):
@@ -79,7 +78,10 @@ def test_decision_start_adopts_completed_result_before_model_failure(decision_cl
     assert transcript.read_text() == saved
     records = read_logical_history(str(workspace / "events.jsonl"))
     assert [record["kind"] for record in records if "kind" in record] == [
-        "tool_request", "tool_result", "llm_call", "llm_call",
+        "tool_request",
+        "tool_result",
+        "llm_call",
+        "llm_call",
     ]
 
 
@@ -95,7 +97,8 @@ def test_local_cli_adopts_deny_once_before_an_ordinary_step(decision_cli, histor
     journal = workspace / "events.jsonl"
     if historical_denial:
         source = next(
-            record for record in read_logical_history(str(journal))
+            record
+            for record in read_logical_history(str(journal))
             if record.get("kind") == "tool_result" and "grant_denial" in record.get("payload", {})
         )
         denial = {
@@ -130,13 +133,15 @@ def test_local_cli_adopts_deny_once_before_an_ordinary_step(decision_cli, histor
     assert outcome.quiescent
     assert len(calls) == 1
     assert "BLOCKED" in str(calls[0]) and reply in str(calls[0])
-    appended = [json.loads(line) for line in journal.read_bytes()[len(before):].splitlines()]
+    appended = [json.loads(line) for line in journal.read_bytes()[len(before) :].splitlines()]
     assert not any(record.get("kind") for record in appended)
     assert Path("prefix-marker").stat().st_mtime_ns == marker_time
     assert not Path("denied-marker").exists() and not Path("suffix-marker").exists()
 
 
-def test_live_cli_retries_same_id_and_rejects_stale_or_unsafe_replies(decision_cli, monkeypatch, capsys):
+def test_live_cli_retries_same_id_and_rejects_stale_or_unsafe_replies(
+    decision_cli, monkeypatch, capsys
+):
     run, workspace, transcript = decision_cli
     published = []
     poll_output = '{"choice":null}'
@@ -409,10 +414,7 @@ def test_allow_preserves_cwd_path_grant_and_workspace_checks(decision_cli, tmp_p
     subdir.mkdir()
     cwd_changed = step_bounded(
         max_turns=1,
-        session_text=(
-            "## TOAS:USER\n\n/cd sub\n\n"
-            f"## TOAS:USER\n\n/decision allow {cwd_id}\n"
-        ),
+        session_text=(f"## TOAS:USER\n\n/cd sub\n\n## TOAS:USER\n\n/decision allow {cwd_id}\n"),
     )
     assert "working directory changed since denial" in (cwd_changed.rendered_text or "")
     assert not (subdir / "denied-marker").exists() and not Path("denied-marker").exists()
@@ -468,7 +470,10 @@ def test_allow_rejects_missing_denial_metadata(decision_cli, tmp_path):
     journal = workspace / "events.jsonl"
     records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
     for rec in records:
-        if rec.get("kind") == "tool_result" and rec.get("metadata", {}).get("execution_id") == missing_cwd.command_decision_id:
+        if (
+            rec.get("kind") == "tool_result"
+            and rec.get("metadata", {}).get("execution_id") == missing_cwd.command_decision_id
+        ):
             rec["payload"].pop("grant_denial_cwd", None)
     journal.write_text("\n".join(json.dumps(rec) for rec in records) + "\n", encoding="utf-8")
     res_no_cwd = step_bounded(

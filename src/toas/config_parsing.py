@@ -57,12 +57,22 @@ class ConfigValidationError(ValueError):
 def validate_llm_values(values: dict, policy_type) -> dict:
     roundtrip = values.get("reasoning_roundtrip", "off")
     if roundtrip not in REASONING_ROUNDTRIP_MODES:
-        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
-    normalized = {key: value for key, value in values.items() if key not in {"models", "effort_mappings", "continuation"}}
+        raise ValueError(
+            f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}"
+        )
+    normalized = {
+        key: value
+        for key, value in values.items()
+        if key not in {"models", "effort_mappings", "continuation"}
+    }
     unknown = sorted(normalized.keys() - {field.name for field in fields(policy_type)})
     if unknown:
         keys = ", ".join(f"llm.{key}" for key in unknown)
-        hint = "; API credentials use llm.api_key_source and llm.api_key_ref (default TOAS_LLM_API_KEY)" if "api_key" in unknown else ""
+        hint = (
+            "; API credentials use llm.api_key_source and llm.api_key_ref (default TOAS_LLM_API_KEY)"
+            if "api_key" in unknown
+            else ""
+        )
         raise ConfigValidationError(f"invalid configuration: unknown config key: {keys}{hint}")
     return normalized
 
@@ -188,7 +198,12 @@ def _validate_nonneg_int(dotted_key: str, value: object) -> int:
 
 
 def _validate_nonneg_float(dotted_key: str, value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
         raise ValueError(f"{dotted_key}: expected non-negative number, got {value!r}")
     return float(value)
 
@@ -326,13 +341,20 @@ def _endpoint_api_key_source(raw: str, *, dotted_key: str) -> str:
 
 
 _ENDPOINT_FIELD_PARSERS: dict[str, Callable[..., object]] = {
-    "models": _endpoint_list, "api_key_source": _endpoint_api_key_source,
-    "generation.thinking_budget_tokens": _parse_int_nonnegative, "generation.max_tokens": _parse_int_nonnegative,
-    "generation.max_retries": _parse_int_nonnegative, "generation.retry_delay_s": _parse_float_nonnegative,
-    "generation.avoid_terms": _endpoint_list, "generation.id_slot": parse_optional_int_nonnegative,
-    "generation.cache_prompt": parse_optional_bool, "generation.thinking_mode": parse_choice_value,
-    "generation.transport_mode": parse_choice_value, "generation.effort": parse_choice_value,
-    "rate_limit.min_interval_s": _parse_float_nonnegative, "rate_limit.requests_per_minute": _endpoint_rpm,
+    "models": _endpoint_list,
+    "api_key_source": _endpoint_api_key_source,
+    "generation.thinking_budget_tokens": _parse_int_nonnegative,
+    "generation.max_tokens": _parse_int_nonnegative,
+    "generation.max_retries": _parse_int_nonnegative,
+    "generation.retry_delay_s": _parse_float_nonnegative,
+    "generation.avoid_terms": _endpoint_list,
+    "generation.id_slot": parse_optional_int_nonnegative,
+    "generation.cache_prompt": parse_optional_bool,
+    "generation.thinking_mode": parse_choice_value,
+    "generation.transport_mode": parse_choice_value,
+    "generation.effort": parse_choice_value,
+    "rate_limit.min_interval_s": _parse_float_nonnegative,
+    "rate_limit.requests_per_minute": _endpoint_rpm,
 }
 
 
@@ -349,7 +371,10 @@ def _parse_endpoint_catalog(raw: str, *, dotted_key: str) -> dict[str, object]:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(f"{dotted_key}: invalid JSON: {exc}") from exc
-    if not isinstance(data, dict) or any(not key.strip() or key != key.strip() or not isinstance(item, dict) for key, item in data.items()):
+    if not isinstance(data, dict) or any(
+        not key.strip() or key != key.strip() or not isinstance(item, dict)
+        for key, item in data.items()
+    ):
         raise ValueError(f"{dotted_key}: expected a JSON object keyed by endpoint ID")
     return data
 
@@ -361,11 +386,28 @@ def config_revert_hint(dotted_key: str, previous: object) -> str:
         if previous is None:
             revert = f"/config unset {dotted_key}"
         else:
-            value = ",".join(map(str, previous)) if isinstance(previous, (list, tuple)) else str(previous)
+            value = (
+                ",".join(map(str, previous))
+                if isinstance(previous, (list, tuple))
+                else str(previous)
+            )
             revert = shlex.join(["/config", "set", dotted_key, value])
-    elif dotted_key in {"capability_advertisement.lane", "capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist", "capability_advertisement.native_tools"} and previous is None:
+    elif (
+        dotted_key
+        in {
+            "capability_advertisement.lane",
+            "capability_advertisement.skill_allowlist",
+            "capability_advertisement.skill_denylist",
+            "capability_advertisement.native_tools",
+        }
+        and previous is None
+    ):
         revert = f"/config unset {dotted_key}"
-    elif isinstance(previous, (list, tuple)) and dotted_key in {"capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist", "capability_advertisement.native_tools"}:
+    elif isinstance(previous, (list, tuple)) and dotted_key in {
+        "capability_advertisement.skill_allowlist",
+        "capability_advertisement.skill_denylist",
+        "capability_advertisement.native_tools",
+    }:
         revert = f"/config set {dotted_key} {','.join(previous) or '[]'}"
     else:
         revert = f"/config set {dotted_key} {previous}"
@@ -374,7 +416,11 @@ def config_revert_hint(dotted_key: str, previous: object) -> str:
 
 def config_set_value(dotted_key: str, raw: str, effective: dict[str, object]) -> object:
     """Record an authored endpoint delta; other settings use the validated effective value."""
-    return _parse_endpoint_catalog(raw, dotted_key=dotted_key) if dotted_key == "llm.endpoints" else effective[dotted_key]
+    return (
+        _parse_endpoint_catalog(raw, dotted_key=dotted_key)
+        if dotted_key == "llm.endpoints"
+        else effective[dotted_key]
+    )
 
 
 def _parse_restoration_compactors(raw: str, *, dotted_key: str) -> dict[str, str]:
@@ -399,10 +445,14 @@ def _parse_restoration_compactors(raw: str, *, dotted_key: str) -> dict[str, str
 
 
 _SCALAR_VALUE_PARSERS: dict[str, Callable[..., object]] = {
-    "generation.thinking_budget_tokens": _parse_int_nonnegative, "generation.max_tokens": _parse_int_nonnegative,
-    "generation.max_retries": _parse_int_nonnegative, "storage.hot_journal_limit_mb": _parse_int_nonnegative,
-    "backend_startup.thinking_budget_tokens": _parse_int_nonnegative, "generation.retry_delay_s": _parse_float_nonnegative,
-    "generation.id_slot": parse_optional_int_nonnegative, "generation.cache_prompt": parse_optional_bool,
+    "generation.thinking_budget_tokens": _parse_int_nonnegative,
+    "generation.max_tokens": _parse_int_nonnegative,
+    "generation.max_retries": _parse_int_nonnegative,
+    "storage.hot_journal_limit_mb": _parse_int_nonnegative,
+    "backend_startup.thinking_budget_tokens": _parse_int_nonnegative,
+    "generation.retry_delay_s": _parse_float_nonnegative,
+    "generation.id_slot": parse_optional_int_nonnegative,
+    "generation.cache_prompt": parse_optional_bool,
     "llm.endpoints": _parse_endpoint_catalog,
 }
 
@@ -418,7 +468,9 @@ def parse_config_value(
     if (endpoint_field := endpoint_config_field(dotted_key)) is not None:
         return normalize_endpoint_set_value(endpoint_field, raw)[1]
     if dotted_key == "llm.backends":
-        raise ValueError("llm.backends is legacy input; use /config endpoint ... or edit llm.endpoints")
+        raise ValueError(
+            "llm.backends is legacy input; use /config endpoint ... or edit llm.endpoints"
+        )
     if dotted_key not in valid_keys:
         raise ValueError(f"unknown config key: {dotted_key}")
     current = _field_default_for_key(dotted_key, operator_config_cls=operator_config_cls)
@@ -441,23 +493,27 @@ def parse_config_value(
         "llm.wire",
         "llm.wire.effort_mappings",
         "llm.wire.continuation.carriers",
-        "llm.wire.user_agents", "llm.wire.native_lanes",
+        "llm.wire.user_agents",
+        "llm.wire.native_lanes",
         "llm.wire.reasoning_roundtrip_destinations",
         "backend.managed_local",
         "spill.profiles",
     }:
-        raise ValueError(
-            f"{dotted_key} cannot be set via /config set; "
-            "edit toas.toml"
-        )
+        raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
     if dotted_key in {"llm.wire.continuation.strategy", "llm.wire.user_agent"}:
         from .config_llm import validate_user_agent
         from .runtime.continuation_affinity import validate_continuation_strategy
 
-        parser = validate_user_agent if dotted_key == "llm.wire.user_agent" else validate_continuation_strategy
+        parser = (
+            validate_user_agent
+            if dotted_key == "llm.wire.user_agent"
+            else validate_continuation_strategy
+        )
         return parser(raw, scope=dotted_key)
     if dotted_key in {"shell.allowed", "shell.allowed_commands"}:
-        commands_value = normalize_shell_grants(tuple(part.strip() for part in raw.split(",") if part.strip()))
+        commands_value = normalize_shell_grants(
+            tuple(part.strip() for part in raw.split(",") if part.strip())
+        )
         if not commands_value:
             raise ValueError(f"{dotted_key}: expected comma-separated non-empty shell grants")
         return commands_value
@@ -468,13 +524,21 @@ def parse_config_value(
         "capability_advertisement.skill_denylist",
         "capability_advertisement.native_tools",
     }:
-        return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
+        return (
+            ()
+            if raw.strip() == "[]"
+            else tuple(part.strip() for part in raw.split(",") if part.strip())
+        )
     if dotted_key == "capability_advertisement.hidden_tools":
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "prompt.constraints":
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "workspace.readable_paths":
-        return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
+        return (
+            ()
+            if raw.strip() == "[]"
+            else tuple(part.strip() for part in raw.split(",") if part.strip())
+        )
     if dotted_key == "session.restoration_compactors":
         return _parse_restoration_compactors(raw, dotted_key=dotted_key)
     if dotted_key in {"spill.safety_brake_lines", "spill.safety_brake_bytes"}:

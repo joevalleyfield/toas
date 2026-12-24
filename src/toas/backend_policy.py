@@ -50,7 +50,9 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
         id_slot = parse_optional_int_nonnegative(raw_id_slot, dotted_key="TOAS_LLM_ID_SLOT")
 
     cache_prompt = generation.cache_prompt
-    if (raw_cache_prompt := os.environ.get("TOAS_LLM_CACHE_PROMPT")) is not None and raw_cache_prompt.strip():
+    if (
+        raw_cache_prompt := os.environ.get("TOAS_LLM_CACHE_PROMPT")
+    ) is not None and raw_cache_prompt.strip():
         cache_prompt = parse_optional_bool(raw_cache_prompt, dotted_key="TOAS_LLM_CACHE_PROMPT")
 
     effort = generation.effort if generation.effort not in {"unset", ""} else None
@@ -89,10 +91,16 @@ def apply_effort_mapping(
     mapping = config.llm.effort_mappings.get(endpoint, {}).get(model)
     if mapping is None and effort not in DIALECT_ONLY_EFFORT_VALUES:
         is_resp = settings.llm_provider == "openai-responses"
-        extra = {k: v for k, v in (policy.extra_body or {}).items() if not (is_resp and k == "reasoning_effort")}
+        extra = {
+            k: v
+            for k, v in (policy.extra_body or {}).items()
+            if not (is_resp and k == "reasoning_effort")
+        }
         return replace(
             policy,
-            extra_body=deep_merge(extra, {"reasoning": {"effort": effort}}) if is_resp else policy.extra_body,
+            extra_body=deep_merge(extra, {"reasoning": {"effort": effort}})
+            if is_resp
+            else policy.extra_body,
             effort_outcome=f"sent as {'reasoning.effort' if is_resp else 'reasoning_effort'}={effort!r}",
         )
 
@@ -106,7 +114,9 @@ def apply_effort_mapping(
         )
         return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)
     if not mapping.path:
-        return replace(policy, extra_body=extra or None, effort_outcome="suppressed by target mapping")
+        return replace(
+            policy, extra_body=extra or None, effort_outcome="suppressed by target mapping"
+        )
     if settings.llm_provider not in {"openai", "openai-responses"}:
         error = f"generation.effort mapping unsupported for provider {settings.llm_provider!r}. Wire mappings require an OpenAI-compatible provider."
         return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)

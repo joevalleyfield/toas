@@ -14,15 +14,17 @@ from ..tools_cluster.registry import SPILL_CONTROLS
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
 _NAME_ALIASES: tuple[str, ...] = ("tool_name", "operation", "name", "tool")
 _ARG_ALIASES: tuple[str, ...] = ("args", "arguments", "params", "parameters")
-_MISPLACED_EXEC_KEYS: frozenset[str] = frozenset({
-    "operation",
-    "tool_name",
-    *_ARG_ALIASES,
-    "argv",
-    "intent",
-    "intention",
-    *SPILL_CONTROLS,
-})
+_MISPLACED_EXEC_KEYS: frozenset[str] = frozenset(
+    {
+        "operation",
+        "tool_name",
+        *_ARG_ALIASES,
+        "argv",
+        "intent",
+        "intention",
+        *SPILL_CONTROLS,
+    }
+)
 # (field_name, expected_kind, allow_nested_in_normalized_args)
 _ENVELOPE_FIELD_SPECS: tuple[tuple[str, str, bool], ...] = (
     ("label", "nonempty_str", False),
@@ -91,7 +93,12 @@ def _resolve_callable_target(
         return None, shell_call, set(), shell_err
 
     if name is not None and command_text is not None:
-        return None, None, set(), "conflicting callable keys: shell command with tool_name/operation"
+        return (
+            None,
+            None,
+            set(),
+            "conflicting callable keys: shell command with tool_name/operation",
+        )
     if not isinstance(name, str) or not name.strip():
         return None, None, set(), "missing callable name"
     raw_name = name.strip()
@@ -244,10 +251,9 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
             if key not in ("intent", "intention") and key not in SPILL_CONTROLS
         },
     }
-    err = (
-        _apply_intent_and_spill_controls(item, normalized_args, normalized)
-        or _apply_envelope_fields(item, normalized_args, normalized)
-    )
+    err = _apply_intent_and_spill_controls(
+        item, normalized_args, normalized
+    ) or _apply_envelope_fields(item, normalized_args, normalized)
     return (None, err) if err is not None else (normalized, None)
 
 
@@ -258,7 +264,9 @@ def normalize_tool_plan(parsed: object) -> tuple[list[dict] | None, str | None]:
             return None, "continue_on_error must be a boolean"
         plan, error = normalize_tool_plan(parsed["pending_tools"])
         if plan is not None and coe is not None:
-            plan = [{**c, "continue_on_error": coe} if "continue_on_error" not in c else c for c in plan]
+            plan = [
+                {**c, "continue_on_error": coe} if "continue_on_error" not in c else c for c in plan
+            ]
         return plan, error
     if isinstance(parsed, dict):
         normalized, error = _normalize_tool_call(parsed)
@@ -287,7 +295,9 @@ def _parse_yaml_plan(block: str) -> list[dict] | None:
     return _as_tool_plan(parsed)
 
 
-def extract_plan_with_status(content: str, *, yaml_position: str = "tail") -> tuple[list[dict] | None, bool]:
+def extract_plan_with_status(
+    content: str, *, yaml_position: str = "tail"
+) -> tuple[list[dict] | None, bool]:
     if yaml_position not in ("tail", "first", "any"):
         raise ValueError(f"invalid yaml_position: {yaml_position}")
     matches = _YAML_BLOCK_RE.findall(strip_inert_regions(content))
@@ -341,4 +351,9 @@ def recorded_command_decision(plan: list[dict] | dict, denial: dict | None) -> d
     plan_index, operation_index = denial["plan_index"], denial["operation_index"]
     selected = plans[plan_index] if 0 <= plan_index < len(plans) else []
     operation = selected[operation_index] if 0 <= operation_index < len(selected) else {}
-    return operation if operation.get("tool_name") in {"exec", "shell"} and operation.get("args", {}).get("argv") == denial["argv"] else None
+    return (
+        operation
+        if operation.get("tool_name") in {"exec", "shell"}
+        and operation.get("args", {}).get("argv") == denial["argv"]
+        else None
+    )

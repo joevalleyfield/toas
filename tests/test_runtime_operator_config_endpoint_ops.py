@@ -26,23 +26,33 @@ def _ctx(config: OperatorConfig):
 
 def test_config_endpoint_result_add_and_list():
     cfg = OperatorConfig()
-    out = config_endpoint_result(["endpoint", "add", "b1", "http://x"], step_mod=object(), context=_ctx(cfg))
+    out = config_endpoint_result(
+        ["endpoint", "add", "b1", "http://x"], step_mod=object(), context=_ctx(cfg)
+    )
     assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["base_url"] == "http://x"
     out = config_endpoint_result(["endpoint", "list"], step_mod=object(), context=_ctx(cfg))
     assert out[0]["content"] == "no configured endpoints"
 
 
 def test_config_endpoint_result_set_and_validation_errors():
-    cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
-    out = config_endpoint_result(["endpoint", "set", "b1.default_model", "m2"], step_mod=object(), context=_ctx(cfg))
+    cfg = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
+    out = config_endpoint_result(
+        ["endpoint", "set", "b1.default_model", "m2"], step_mod=object(), context=_ctx(cfg)
+    )
     assert "updated endpoint b1.default_model" in out[0]["content"]
 
     with pytest.raises(ValueError, match="endpoint field must be one of"):
-        config_endpoint_result(["endpoint", "set", "b1.bad", "x"], step_mod=object(), context=_ctx(cfg))
+        config_endpoint_result(
+            ["endpoint", "set", "b1.bad", "x"], step_mod=object(), context=_ctx(cfg)
+        )
 
 
 def test_config_endpoint_remove_and_unknown_subcommand_errors():
-    cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
+    cfg = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
     out = config_endpoint_result(["endpoint", "remove", "b1"], step_mod=object(), context=_ctx(cfg))
     assert out[0]["config_update"]["llm"]["endpoints"] == {"b1": {"__op__": "unset"}}
 
@@ -53,18 +63,28 @@ def test_config_endpoint_remove_and_unknown_subcommand_errors():
 
 
 def test_config_endpoint_set_models_and_api_key_source_validation():
-    cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
-    out = config_endpoint_result(["endpoint", "set", "b1.models", "m1,m2"], step_mod=object(), context=_ctx(cfg))
+    cfg = OperatorConfig(
+        llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),))
+    )
+    out = config_endpoint_result(
+        ["endpoint", "set", "b1.models", "m1,m2"], step_mod=object(), context=_ctx(cfg)
+    )
     assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["models"] == ["m1", "m2"]
 
-    out = config_endpoint_result(["endpoint", "set", "b1.api_key_source", "keyring"], step_mod=object(), context=_ctx(cfg))
+    out = config_endpoint_result(
+        ["endpoint", "set", "b1.api_key_source", "keyring"], step_mod=object(), context=_ctx(cfg)
+    )
     assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["api_key_source"] == "keyring"
 
-    out = config_endpoint_result(["endpoint", "set", "b1.provider", "gemini-rest"], step_mod=object(), context=_ctx(cfg))
+    out = config_endpoint_result(
+        ["endpoint", "set", "b1.provider", "gemini-rest"], step_mod=object(), context=_ctx(cfg)
+    )
     assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["provider"] == "gemini-rest"
 
     with pytest.raises(ValueError, match="endpoint api_key_source must be env\\|keyring"):
-        config_endpoint_result(["endpoint", "set", "b1.api_key_source", "bad"], step_mod=object(), context=_ctx(cfg))
+        config_endpoint_result(
+            ["endpoint", "set", "b1.api_key_source", "bad"], step_mod=object(), context=_ctx(cfg)
+        )
 
 
 def test_config_endpoint_capture_uses_runtime_settings():
@@ -81,7 +101,9 @@ def test_config_endpoint_capture_uses_runtime_settings():
         Settings = _Settings
 
     cfg = OperatorConfig()
-    out = config_endpoint_result(["endpoint", "capture", "local"], step_mod=_StepMod(), context=_ctx(cfg))
+    out = config_endpoint_result(
+        ["endpoint", "capture", "local"], step_mod=_StepMod(), context=_ctx(cfg)
+    )
     endpoint = out[0]["config_update"]["llm"]["endpoints"]["local"]
     assert endpoint["base_url"] == "http://captured/v1"
     assert endpoint["default_model"] == "captured-model"

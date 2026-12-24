@@ -22,6 +22,7 @@ from toas.runtime.model_backend_lifecycle import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _request(
     *,
     mode: str = "managed-local",
@@ -80,6 +81,7 @@ def _stopped_proc(pid: int = 1234, exit_code: int = 0) -> MagicMock:
 # status
 # ---------------------------------------------------------------------------
 
+
 def test_status_external_mode():
     lc = _lifecycle()
     result = lc.status(_request(mode="external"))
@@ -115,6 +117,7 @@ def test_status_failed_when_process_exited():
 # start
 # ---------------------------------------------------------------------------
 
+
 def test_start_external_mode_skips():
     events = []
     lc = _lifecycle(event_writer_fn=lambda req, **kw: events.append(kw))
@@ -149,13 +152,21 @@ def test_start_health_failure_raises_and_terminates():
     lc = _lifecycle(
         spawn_fn=lambda *a, **k: proc,
         health_probe_fn=lambda url, t: False,
-        time_fn=(lambda _calls=[0]: [0.0, 999.0][min(_calls[0], 1)] or _calls.__setitem__(0, _calls[0] + 1) or [0.0, 999.0][min(_calls[0] - 1, 1)])(),
+        time_fn=(
+            lambda _calls=[0]: (
+                [0.0, 999.0][min(_calls[0], 1)]
+                or _calls.__setitem__(0, _calls[0] + 1)
+                or [0.0, 999.0][min(_calls[0] - 1, 1)]
+            )
+        )(),
     )
     # Use a simpler time approach: just make deadline expire immediately
     call_count = [0]
+
     def _time():
         call_count[0] += 1
         return 0.0 if call_count[0] == 1 else 999.0
+
     lc._time = _time
 
     with pytest.raises(RuntimeError, match="health check"):
@@ -167,9 +178,11 @@ def test_start_health_fail_terminate_exception_swallowed():
     proc = _running_proc(pid=77)
     proc.terminate.side_effect = Exception("no terminate")
     call_count = [0]
+
     def _time():
         call_count[0] += 1
         return 0.0 if call_count[0] == 1 else 999.0
+
     lc = _lifecycle(
         spawn_fn=lambda *a, **k: proc,
         health_probe_fn=lambda url, t: False,
@@ -220,6 +233,7 @@ def test_start_env_overlay_applied():
 # ---------------------------------------------------------------------------
 # stop
 # ---------------------------------------------------------------------------
+
 
 def test_stop_external_mode_skips():
     events = []
@@ -275,6 +289,7 @@ def test_stop_kill_exception_swallowed():
 # restart
 # ---------------------------------------------------------------------------
 
+
 def test_restart_blocked_by_active_runs():
     lc = _lifecycle(active_runs_fn=lambda: True)
     with pytest.raises(RuntimeError, match="active run in progress"):
@@ -316,12 +331,14 @@ def test_restart_event_written_after_start():
 # _default_health_probe and _noop_event_writer
 # ---------------------------------------------------------------------------
 
+
 def test_default_health_probe_empty_url():
     assert _default_health_probe("", 1.0) is True
 
 
 def test_default_health_probe_success():
     from unittest.mock import MagicMock, patch
+
     mock_response = MagicMock()
     mock_response.status = 200
     with patch("urllib.request.urlopen") as mock_open:
@@ -331,6 +348,7 @@ def test_default_health_probe_success():
 
 def test_default_health_probe_failure_status():
     from unittest.mock import MagicMock, patch
+
     mock_response = MagicMock()
     mock_response.status = 500
     with patch("urllib.request.urlopen") as mock_open:
@@ -340,6 +358,7 @@ def test_default_health_probe_failure_status():
 
 def test_default_health_probe_exception():
     from unittest.mock import patch
+
     with patch("urllib.request.urlopen", side_effect=OSError("refused")):
         assert _default_health_probe("http://localhost:8080", 1.0) is False
 
@@ -351,6 +370,7 @@ def test_noop_event_writer_does_not_raise():
 # ---------------------------------------------------------------------------
 # make_graph_event_writer
 # ---------------------------------------------------------------------------
+
 
 def test_graph_event_writer_calls_write_record():
     calls = []
@@ -367,6 +387,7 @@ def test_graph_event_writer_calls_write_record():
 def test_graph_event_writer_swallows_exceptions():
     def _boom(*a, **k):
         raise OSError("disk full")
+
     writer = make_graph_event_writer(_boom)
     writer(_request(), action="stop", status="ok")  # must not raise
 
@@ -375,14 +396,19 @@ def test_graph_event_writer_swallows_exceptions():
 # request_from_payload
 # ---------------------------------------------------------------------------
 
+
 def test_request_from_payload_mode_and_command():
-    req = request_from_payload({"mode": "managed-local", "command": ["python", "-m", "server"], "workdir": "/tmp"})
+    req = request_from_payload(
+        {"mode": "managed-local", "command": ["python", "-m", "server"], "workdir": "/tmp"}
+    )
     assert req.mode == "managed-local"
     assert req.command == ("python", "-m", "server")
 
 
 def test_request_from_payload_env_normalization():
-    req = request_from_payload({"mode": "external", "env": {"A": 1, " ": "skip"}, "workdir": "/tmp"})
+    req = request_from_payload(
+        {"mode": "external", "env": {"A": 1, " ": "skip"}, "workdir": "/tmp"}
+    )
     assert req.env.get("A") == "1"
     assert " " not in req.env
 
@@ -397,6 +423,7 @@ def test_request_from_payload_defaults():
 # ---------------------------------------------------------------------------
 # result_to_dict
 # ---------------------------------------------------------------------------
+
 
 def test_result_to_dict_running():
     r = BackendLifecycleResult(mode="managed-local", status="running", pid=42)
@@ -421,6 +448,7 @@ def test_result_to_dict_failed():
 # ---------------------------------------------------------------------------
 # Fingerprint and Stale Config tests
 # ---------------------------------------------------------------------------
+
 
 def test_backend_fingerprint_stale_detection():
     proc = _running_proc(pid=100)
@@ -453,4 +481,3 @@ def test_backend_fingerprint_stale_detection():
     start_res2 = lc.start(req2)
     assert start_res2.status == "stale"
     assert start_res2.pid == 100
-

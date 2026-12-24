@@ -23,7 +23,8 @@ def test_endpoint_declarations_replay_in_order_and_ignore_invalid_or_external_op
         declarations.append("/config endpoint remove local")
     config, applied = _branch_config_from_direct_declarations(
         step_mod=step_mod,
-        working=[{"role": "user", "content": command} for command in declarations] + [{"role": "user", "content": "/config endpoint list"}],
+        working=[{"role": "user", "content": command} for command in declarations]
+        + [{"role": "user", "content": "/config endpoint list"}],
         baseline_config=OperatorConfig(),
     )
     assert applied
@@ -63,19 +64,27 @@ def test_endpoint_survives_config_reconstitution_and_stays_branch_local(tmp_path
     monkeypatch.setattr("toas.llm_harness.fetch_models", fetch)
     assert "model catalog refreshed" in submit("/models refresh local")
     assert "discovered-model" in submit("/models known local")
-    assert "updated endpoint local.default_model" in submit("/config endpoint set local.default_model discovered-model")
+    assert "updated endpoint local.default_model" in submit(
+        "/config endpoint set local.default_model discovered-model"
+    )
     assert "model=discovered-model" in submit("/config endpoint list")
     assert "discovered-model" in submit("/models known local")
     assert fetches == [True]
     assert "model=discovered-model" in submit("/model select local discovered-model")
     assert "active model target: local-discovered-model" in submit("/model")
-    assert "unknown endpoint" in submit("/config target add broken local.default_model discovered-model")
+    assert "unknown endpoint" in submit(
+        "/config target add broken local.default_model discovered-model"
+    )
     assert "added model target chosen" in submit("/config target add chosen local discovered-model")
-    assert "chosen: endpoint=local, model=discovered-model, status=ready" in submit("/model targets")
+    assert "chosen: endpoint=local, model=discovered-model, status=ready" in submit(
+        "/model targets"
+    )
     assert "Model selection: target=chosen" in submit("/model select chosen")
     assert "active model target: chosen" in submit("/model")
     records = read_log(str(tmp_path / ".toas/events.jsonl"))
-    assert any(event.get("kind") == "config_override" and event.get("related_to") for event in records)
+    assert any(
+        event.get("kind") == "config_override" and event.get("related_to") for event in records
+    )
 
     transcript = branch_point
     assert "no configured endpoints" in submit("/config endpoint list")
@@ -100,7 +109,9 @@ def test_endpoint_model_refresh_survives_frontier_restep(tmp_path, monkeypatch):
     submit("/config endpoint add remote http://localhost:9000/v1")
 
     # 1. Initial attempt fails
-    monkeypatch.setattr("toas.llm_harness.fetch_models", lambda _settings: {"error": "401 Unauthorized"})
+    monkeypatch.setattr(
+        "toas.llm_harness.fetch_models", lambda _settings: {"error": "401 Unauthorized"}
+    )
     failed_output = submit("/models refresh remote")
     assert "model catalog refresh failed for remote" in failed_output
 
@@ -110,7 +121,9 @@ def test_endpoint_model_refresh_survives_frontier_restep(tmp_path, monkeypatch):
     transcript = transcript[:idx].rstrip() + "\n"
     session.write_text(transcript, encoding="utf-8")
 
-    monkeypatch.setattr("toas.llm_harness.fetch_models", lambda _settings: {"data": [{"id": "restep-model"}]})
+    monkeypatch.setattr(
+        "toas.llm_harness.fetch_models", lambda _settings: {"data": [{"id": "restep-model"}]}
+    )
     output = StringIO()
     with redirect_stdout(output):
         run_step(session_path=str(session))
@@ -132,19 +145,24 @@ def test_endpoint_model_refresh_survives_frontier_restep(tmp_path, monkeypatch):
     assert "model=restep-model" in selected
 
 
-
-@pytest.mark.parametrize("selection,expected_target,expected_model", [
-    ("/model select known", "known", "known-model"),
-    ("/model select local brand", "local-brand", "org/brand"),
-])
-def test_acknowledged_model_selection_controls_edited_branch(tmp_path, monkeypatch, selection, expected_target, expected_model):
+@pytest.mark.parametrize(
+    "selection,expected_target,expected_model",
+    [
+        ("/model select known", "known", "known-model"),
+        ("/model select local brand", "local-brand", "org/brand"),
+    ],
+)
+def test_acknowledged_model_selection_controls_edited_branch(
+    tmp_path, monkeypatch, selection, expected_target, expected_model
+):
     import json
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / "toas.toml").write_text(
         '[llm]\nmodel = "fallback"\n'
         '[llm.targets.known]\nmodel = "known-model"\n'
-        '[llm.endpoints.local]\nbase_url = "http://localhost:9000/v1"\nmodels = ["org/brand"]\n', encoding="utf-8",
+        '[llm.endpoints.local]\nbase_url = "http://localhost:9000/v1"\nmodels = ["org/brand"]\n',
+        encoding="utf-8",
     )
     path = tmp_path / "session.md"
     events = tmp_path / ".toas/events.jsonl"
@@ -176,7 +194,13 @@ def test_acknowledged_model_selection_controls_edited_branch(tmp_path, monkeypat
     assert json.loads(submit("What's next?", preview=True))["model"] == expected_model
     assert events.read_bytes() == before_preview
     assert before_preview.startswith(prefix)
-    select_requests = [event for event in read_log(str(events)) if event.get("kind") == "command_request" and event["payload"].get("command") == "model" and event["payload"].get("args", [])[:1] == ["select"]]
+    select_requests = [
+        event
+        for event in read_log(str(events))
+        if event.get("kind") == "command_request"
+        and event["payload"].get("command") == "model"
+        and event["payload"].get("args", [])[:1] == ["select"]
+    ]
     assert len(select_requests) == 1
     # A later clear/restore must win over the retained selection receipt.
     reset = "/config unset llm.target" if expected_target == "known" else "/config restore"
@@ -195,4 +219,15 @@ def test_acknowledged_model_selection_controls_edited_branch(tmp_path, monkeypat
     transcript = initial.replace("Typoo", "Different")
     assert "[ERROR]" in submit("/config set missing.field invalid\n" + selection)
     assert json.loads(submit("What's next?", preview=True))["model"] == "fallback"
-    assert len([event for event in read_log(str(events)) if event.get("kind") == "command_request" and event["payload"].get("command") == "model" and event["payload"].get("args", [])[:1] == ["select"]]) == 1
+    assert (
+        len(
+            [
+                event
+                for event in read_log(str(events))
+                if event.get("kind") == "command_request"
+                and event["payload"].get("command") == "model"
+                and event["payload"].get("args", [])[:1] == ["select"]
+            ]
+        )
+        == 1
+    )

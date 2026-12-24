@@ -1,4 +1,5 @@
 """Declarative operator command registry and descriptor contracts."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -102,7 +103,9 @@ class OperatorCommandRegistry:
         if descriptor is None:
             return None
 
-        source = descriptor.source or (f"command.{descriptor.name}" if descriptor.fenced else "command.operator")
+        source = descriptor.source or (
+            f"command.{descriptor.name}" if descriptor.fenced else "command.operator"
+        )
         fenced = descriptor.fenced
 
         from ..assets.presentation_loader import (
@@ -121,7 +124,11 @@ class OperatorCommandRegistry:
                     res = descriptor.help_handler(context, step_mod)
                     return self._coerce_result(res, context=context, source=source, fenced=fenced)
                 if descriptor.usage:
-                    return [build_command_result_node(descriptor.usage, context=context, source=source, fenced=fenced)]
+                    return [
+                        build_command_result_node(
+                            descriptor.usage, context=context, source=source, fenced=fenced
+                        )
+                    ]
 
             if descriptor.handler is None:
                 return None
@@ -141,10 +148,21 @@ class OperatorCommandRegistry:
     ) -> list[dict]:
         """Coerce raw handler returns (string, dict, or list of dicts) into standard result nodes."""
         if isinstance(result, str):
-            return [build_command_result_node(result, context=context, source=source, fenced=fenced)]
-        if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], str) and isinstance(result[1], dict):
+            return [
+                build_command_result_node(result, context=context, source=source, fenced=fenced)
+            ]
+        if (
+            isinstance(result, tuple)
+            and len(result) == 2
+            and isinstance(result[0], str)
+            and isinstance(result[1], dict)
+        ):
             content, extra = result
-            return [build_command_result_node(content, context=context, source=source, fenced=fenced, **extra)]
+            return [
+                build_command_result_node(
+                    content, context=context, source=source, fenced=fenced, **extra
+                )
+            ]
         if isinstance(result, dict):
             return [result]
         if isinstance(result, list):
@@ -162,7 +180,9 @@ def _handle_step_command(args: list[str], context: OperatorCommandContext, step_
     return f"[STEP] budget: {count}"
 
 
-def _builtin_descriptor_providers() -> tuple[Callable[[], tuple[OperatorCommandDescriptor, ...]], ...]:
+def _builtin_descriptor_providers() -> tuple[
+    Callable[[], tuple[OperatorCommandDescriptor, ...]], ...
+]:
     from .command_decision_handoff import get_decision_command_descriptors
     from .operator_command_coordination import get_coordination_command_descriptors
     from .operator_command_lens import get_lens_command_descriptors
@@ -202,15 +222,88 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
     )
 
     core_descriptors = (
-        OperatorCommandDescriptor("claim", "Pin, correct, promote, or retire a branch claim", CLAIM_USAGE, "context", handle_claim_command),
-        OperatorCommandDescriptor("config", "Inspect or update operator configuration", _CONFIG_USAGE, "configuration", lambda args, context, step_mod: _handle_config_command(args, step_mod=step_mod, context=context), source="command.config", fenced=True, help_handler=lambda context, step_mod: step_mod.render_help_config()),
-        OperatorCommandDescriptor("help", "Display session help or topic documentation", "usage: /help [topic]", "help", lambda args, context, step_mod: _handle_help_command(args, step_mod=step_mod, context=context), source="command.help", fenced=True),
-        OperatorCommandDescriptor("run", "Execute selected assistant plan or operations", f"usage: {RUN_USAGE}", "execution", lambda args, context, step_mod: handle_source_reference_commands("run", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("stage", "Stage selected assistant plan as next user message", f"usage: {STAGE_USAGE}", "execution", lambda args, context, step_mod: handle_source_reference_commands("stage", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("skills", "List available agent skills", "usage: /skills", "skills", lambda args, context, step_mod: handle_skills_commands("skills", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("skill", "Inspect or activate a skill", "usage: /skill <name>", "skills", lambda args, context, step_mod: handle_skills_commands("skill", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("specialize", "Specialize a skill for current workspace", "usage: /specialize <name>", "skills", lambda args, context, step_mod: handle_skills_commands("specialize", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("step", "Advance execution budget", "usage: /step [N]", "execution", _handle_step_command),
+        OperatorCommandDescriptor(
+            "claim",
+            "Pin, correct, promote, or retire a branch claim",
+            CLAIM_USAGE,
+            "context",
+            handle_claim_command,
+        ),
+        OperatorCommandDescriptor(
+            "config",
+            "Inspect or update operator configuration",
+            _CONFIG_USAGE,
+            "configuration",
+            lambda args, context, step_mod: _handle_config_command(
+                args, step_mod=step_mod, context=context
+            ),
+            source="command.config",
+            fenced=True,
+            help_handler=lambda context, step_mod: step_mod.render_help_config(),
+        ),
+        OperatorCommandDescriptor(
+            "help",
+            "Display session help or topic documentation",
+            "usage: /help [topic]",
+            "help",
+            lambda args, context, step_mod: _handle_help_command(
+                args, step_mod=step_mod, context=context
+            ),
+            source="command.help",
+            fenced=True,
+        ),
+        OperatorCommandDescriptor(
+            "run",
+            "Execute selected assistant plan or operations",
+            f"usage: {RUN_USAGE}",
+            "execution",
+            lambda args, context, step_mod: handle_source_reference_commands(
+                "run", args, step_mod=step_mod, context=context
+            ),
+        ),
+        OperatorCommandDescriptor(
+            "stage",
+            "Stage selected assistant plan as next user message",
+            f"usage: {STAGE_USAGE}",
+            "execution",
+            lambda args, context, step_mod: handle_source_reference_commands(
+                "stage", args, step_mod=step_mod, context=context
+            ),
+        ),
+        OperatorCommandDescriptor(
+            "skills",
+            "List available agent skills",
+            "usage: /skills",
+            "skills",
+            lambda args, context, step_mod: handle_skills_commands(
+                "skills", args, step_mod=step_mod, context=context
+            ),
+        ),
+        OperatorCommandDescriptor(
+            "skill",
+            "Inspect or activate a skill",
+            "usage: /skill <name>",
+            "skills",
+            lambda args, context, step_mod: handle_skills_commands(
+                "skill", args, step_mod=step_mod, context=context
+            ),
+        ),
+        OperatorCommandDescriptor(
+            "specialize",
+            "Specialize a skill for current workspace",
+            "usage: /specialize <name>",
+            "skills",
+            lambda args, context, step_mod: handle_skills_commands(
+                "specialize", args, step_mod=step_mod, context=context
+            ),
+        ),
+        OperatorCommandDescriptor(
+            "step",
+            "Advance execution budget",
+            "usage: /step [N]",
+            "execution",
+            _handle_step_command,
+        ),
     )
     for descriptor in core_descriptors:
         registry.register(descriptor)

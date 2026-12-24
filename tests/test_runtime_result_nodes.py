@@ -38,7 +38,10 @@ def test_make_result_node_stamps_projection_lane_and_extra_fields():
     ],
 )
 def test_projection_lane_for_result_origin(origin_role, origin_kind, expected):
-    assert projection_lane_for_result_origin(origin_role=origin_role, origin_kind=origin_kind) == expected
+    assert (
+        projection_lane_for_result_origin(origin_role=origin_role, origin_kind=origin_kind)
+        == expected
+    )
 
 
 def test_validate_result_node_ignores_non_result_nodes():

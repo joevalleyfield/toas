@@ -49,8 +49,15 @@ def _generate_with_retention(
         deps=deps,
         events_path=events_path,
         operator_config=config,
-        base_settings=Settings(llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="m"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        base_settings=Settings(
+            llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="m"
+        ),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=generation_policy_from_config(config),
         stream_state={},
         invocation_port=port,
@@ -59,7 +66,9 @@ def _generate_with_retention(
     return persist_messages_and_llm_calls(events_path, [node])[0]
 
 
-def test_storage_reasoning_retention_modes_decoupled_from_trace_mode(tmp_path: Path, monkeypatch) -> None:
+def test_storage_reasoning_retention_modes_decoupled_from_trace_mode(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     assert config_value_choices("storage.reasoning_retention") == ("none", "presence", "full")
     assert StoragePolicy().reasoning_retention == "full"
@@ -91,7 +100,9 @@ def test_storage_reasoning_retention_modes_decoupled_from_trace_mode(tmp_path: P
     assert "response_has_reasoning_content" not in calls[none_msg["id"]]
 
 
-def test_cli_reasoning_retrieval_across_segments_origins_and_errors(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_cli_reasoning_retrieval_across_segments_origins_and_errors(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     segments_dir = tmp_path / ".toas" / "segments"
@@ -121,7 +132,9 @@ def test_cli_reasoning_retrieval_across_segments_origins_and_errors(tmp_path: Pa
 
     # Hot journal holds presence-only and no-reasoning turns
     hot_user = write_message_events(str(events_path), [{"role": "user", "content": "Hot turn"}])
-    pres_asst = _generate_with_retention(events_path=events_path, working=hot_user, retention="presence")
+    pres_asst = _generate_with_retention(
+        events_path=events_path, working=hot_user, retention="presence"
+    )
     plain_asst = _generate_with_retention(
         events_path=events_path,
         working=hot_user,

@@ -7,7 +7,9 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 
-_READ_FILE_SUMMARY_RANGE_RE = re.compile(r"^([0-9]+)(?:-([0-9]+))?(?: \(0 lines; file has [0-9]+ lines\))?\Z")
+_READ_FILE_SUMMARY_RANGE_RE = re.compile(
+    r"^([0-9]+)(?:-([0-9]+))?(?: \(0 lines; file has [0-9]+ lines\))?\Z"
+)
 
 
 def is_abs_path_text(raw_path: str) -> bool:
@@ -30,7 +32,11 @@ def normalize_workspace_path(
             candidate = Path(raw_path)
         elif cwd is not None:
             candidate = Path(cwd) / raw_path
-    effective_root = workspace_root if workspace_root is not None else (Path.cwd() if (candidate is not None and (is_abs or cwd is not None)) else None)
+    effective_root = (
+        workspace_root
+        if workspace_root is not None
+        else (Path.cwd() if (candidate is not None and (is_abs or cwd is not None)) else None)
+    )
     if candidate is not None and effective_root is not None:
         try:
             return candidate.resolve().relative_to(effective_root.resolve()).as_posix()
@@ -48,7 +54,9 @@ def parse_read_file_summary_bounds(summary: str, raw_path: str) -> tuple[int | N
     if summary.startswith(f"{raw_path}:"):
         match = _READ_FILE_SUMMARY_RANGE_RE.fullmatch(summary[len(raw_path) + 1 :])
     else:
-        match = re.search(r":([0-9]+)(?:-([0-9]+))?(?: \(0 lines; file has [0-9]+ lines\))?\Z", summary)
+        match = re.search(
+            r":([0-9]+)(?:-([0-9]+))?(?: \(0 lines; file has [0-9]+ lines\))?\Z", summary
+        )
     if match is None:
         return None, None
     return int(match.group(1)), (int(match.group(2)) if match.group(2) is not None else None)
@@ -110,7 +118,11 @@ def resolve_search_paths(
 def adapt_search_path_arg(raw_path: object, *, base: Path) -> str | list[str] | None:
     if not (
         isinstance(raw_path, str)
-        or (isinstance(raw_path, list) and raw_path and all(isinstance(item, str) and item for item in raw_path))
+        or (
+            isinstance(raw_path, list)
+            and raw_path
+            and all(isinstance(item, str) and item for item in raw_path)
+        )
     ):
         return None
     resolved = resolve_search_paths(

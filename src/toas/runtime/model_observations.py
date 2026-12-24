@@ -17,7 +17,9 @@ def observe_endpoint_models(
     observation = {
         "endpoint": settings.llm_base_url,
         "requested_model": settings.llm_model,
-        "protocol": "openai-compatible" if settings.llm_provider == "openai" else settings.llm_provider,
+        "protocol": "openai-compatible"
+        if settings.llm_provider == "openai"
+        else settings.llm_provider,
     }
     try:
         if include_raw:
@@ -32,7 +34,11 @@ def observe_endpoint_models(
     except Exception as exc:
         return {**observation, "status": "unavailable", "error": str(exc)}
     if not isinstance(payload, dict):
-        return {**observation, "status": "malformed", "error": "endpoint returned a non-object response"}
+        return {
+            **observation,
+            "status": "malformed",
+            "error": "endpoint returned a non-object response",
+        }
     raw_response = payload.get("_raw_response")
     result_base = {**observation, "status": "ok"}
     if isinstance(raw_response, str):
@@ -46,7 +52,11 @@ def observe_endpoint_models(
     if raw_models is None:
         raw_models = payload.get("models")
     if not isinstance(raw_models, list):
-        return {**observation, "status": "malformed", "error": "endpoint response has no model list"}
+        return {
+            **observation,
+            "status": "malformed",
+            "error": "endpoint response has no model list",
+        }
 
     models: list[str] = []
     for item in raw_models:
@@ -69,7 +79,9 @@ def merge_endpoint_model_ids(
 ) -> EndpointCatalogEntry:
     """Merge observed IDs without deleting or rewriting endpoint metadata."""
     models = list(endpoint.models)
-    observations = {observation.id: observation.last_seen for observation in endpoint.model_observations}
+    observations = {
+        observation.id: observation.last_seen for observation in endpoint.model_observations
+    }
     for model_id in observed_models:
         normalized = model_id.strip()
         if normalized and normalized not in models:

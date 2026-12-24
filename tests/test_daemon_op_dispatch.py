@@ -24,7 +24,11 @@ def test_safe_op_call_success_uses_specific_validator_and_handler():
         validate_payload_object=lambda payload: payload,
     )
 
-    assert response == {"request_id": "r1", "ok": True, "payload": {"status": "ok", "payload": {"validated": "x"}}}
+    assert response == {
+        "request_id": "r1",
+        "ok": True,
+        "payload": {"status": "ok", "payload": {"validated": "x"}},
+    }
 
 
 def test_safe_op_call_uses_default_validator_when_op_missing_from_map():
@@ -69,7 +73,9 @@ def test_safe_op_call_async_payload_errors_include_payload_echo():
         op="step_async",
         payload="oops",
         handler=lambda _p: {},
-        payload_validators={"step_async": lambda _payload: (_ for _ in ()).throw(ValueError("bad payload"))},
+        payload_validators={
+            "step_async": lambda _payload: (_ for _ in ()).throw(ValueError("bad payload"))
+        },
         async_ops_with_payload_errors={"step_async"},
         make_ok_response=_ok,
         make_error_response=_err,
@@ -86,7 +92,9 @@ def test_safe_op_call_non_async_payload_error_is_plain_message():
         op="watch",
         payload={"run_id": "x"},
         handler=lambda _p: {},
-        payload_validators={"watch": lambda _payload: (_ for _ in ()).throw(TypeError("offset invalid"))},
+        payload_validators={
+            "watch": lambda _payload: (_ for _ in ()).throw(TypeError("offset invalid"))
+        },
         async_ops_with_payload_errors={"step_async"},
         make_ok_response=_ok,
         make_error_response=_err,

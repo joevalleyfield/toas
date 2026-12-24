@@ -211,8 +211,15 @@ def cmd_create(args: argparse.Namespace) -> None:
 
     change_res = run_cmd(
         [
-            "jj", "-R", target_dir, "log", "-r", "@", "--no-graph",
-            "-T", 'change_id.shortest() ++ " (" ++ commit_id.shortest() ++ ")"',
+            "jj",
+            "-R",
+            target_dir,
+            "log",
+            "-r",
+            "@",
+            "--no-graph",
+            "-T",
+            'change_id.shortest() ++ " (" ++ commit_id.shortest() ++ ")"',
         ],
         cwd=repo_root,
         check=False,
@@ -236,7 +243,7 @@ def cmd_list(args: argparse.Namespace) -> None:
 
     print(f"Jujutsu workspaces for repo: {repo_root}\n")
     print(f"{'NAME':<20} {'EXISTS':<8} {'PATH':<50}")
-    print(f"{'-'*18} {'-'*6} {'-'*48}")
+    print(f"{'-' * 18} {'-' * 6} {'-' * 48}")
 
     for ws_name in registered_workspaces(repo_root):
         path = ws_paths.get(ws_name, "(path unknown)")

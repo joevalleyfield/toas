@@ -273,7 +273,8 @@ def test_heal_candidate_yaml_already_quoted_intent_not_requoted():
         "- operation: read_file\n"
         "  arguments:\n"
         "    path: src/toas/runtime/yaml_healing.py\n"
-        '  intent: "Fix this: it''s broke"\n'
+        '  intent: "Fix this: it'
+        's broke"\n'
         "  { broken: [\n"
     )
     assert heal_candidate_yaml(block) is None
@@ -477,14 +478,7 @@ def test_heal_assistant_completion_unhealable_syntax_error():
 
 
 def test_heal_assistant_completion_fenced_healed_conflicting_keys_untouched():
-    raw = (
-        "```yaml\n"
-        "- tool_name: foo\n"
-        "  operation: bar\n"
-        "  search_block: |\n"
-        "  hello\n"
-        "```\n"
-    )
+    raw = "```yaml\n- tool_name: foo\n  operation: bar\n  search_block: |\n  hello\n```\n"
     healed = heal_assistant_completion(raw)
     assert healed == raw
 
@@ -510,8 +504,7 @@ def test_format_yaml_error_includes_problem_location_and_snippet():
     except yaml.YAMLError as exc:
         long_msg = format_yaml_error(exc, long_bad)
     assert "..." in long_msg
-    assert format_yaml_error(yaml.MarkedYAMLError(problem="bad scalar")) == "invalid YAML: bad scalar"
+    assert (
+        format_yaml_error(yaml.MarkedYAMLError(problem="bad scalar")) == "invalid YAML: bad scalar"
+    )
     assert format_yaml_error(yaml.YAMLError("plain error")) == "invalid YAML: plain error"
-
-
-

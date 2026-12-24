@@ -1,4 +1,5 @@
 """Lossless source-form adapters for retry materialization."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,7 +21,9 @@ class RetryMaterialization:
 
 def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> RetryMaterialization:
     """Patch the operation's actual args mapping and check the executed shape."""
-    refusal = RetryMaterialization(None, "YAML args cannot be patched without changing the authored operation")
+    refusal = RetryMaterialization(
+        None, "YAML args cannot be patched without changing the authored operation"
+    )
     try:
         operation = yaml.compose(content, Loader=yaml.SafeLoader)
         if isinstance(operation, yaml.SequenceNode) and len(operation.value) == 1:
@@ -50,7 +53,11 @@ def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> Ret
             if len(timeouts) > 1:
                 return refusal
             if "timeout_s" in call["args"]:
-                return RetryMaterialization(content) if normalize_tool_plan(yaml.safe_load(content))[0] == [call] else refusal
+                return (
+                    RetryMaterialization(content)
+                    if normalize_tool_plan(yaml.safe_load(content))[0] == [call]
+                    else refusal
+                )
             if args.flow_style:
                 start = args.end_mark.index - 1
                 insertion = f"timeout_s: {timeout_s}"
@@ -72,11 +79,16 @@ def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> Ret
     return refusal
 
 
-def materialize_executable_fence_timeout(*, content: str, opening_offset: int, timeout_s: int) -> RetryMaterialization:
+def materialize_executable_fence_timeout(
+    *, content: str, opening_offset: int, timeout_s: int
+) -> RetryMaterialization:
     """Patch one active executable fence header without touching its body."""
     if not isinstance(timeout_s, int) or timeout_s <= 0:
         return RetryMaterialization(None, "timeout must be a positive integer")
-    fence = next((item for item in scan_markdown_fences(content) if item.opening_offset == opening_offset), None)
+    fence = next(
+        (item for item in scan_markdown_fences(content) if item.opening_offset == opening_offset),
+        None,
+    )
     if fence is None:
         return RetryMaterialization(None, "source fence is unavailable")
     activation = classify_fence_activation(fence)
@@ -99,7 +111,10 @@ def materialize_executable_fence_timeout(*, content: str, opening_offset: int, t
         patched = content[: attribute.value_start] + str(timeout_s) + content[attribute.value_end :]
     else:
         patched = content[:insert_offset] + f" timeout_s={timeout_s}" + content[insert_offset:]
-    patched_fence = next((item for item in scan_markdown_fences(patched) if item.opening_offset == opening_offset), None)
+    patched_fence = next(
+        (item for item in scan_markdown_fences(patched) if item.opening_offset == opening_offset),
+        None,
+    )
     if patched_fence is None or classify_fence_activation(patched_fence).status != "active":
         return RetryMaterialization(None, "patched fence is not executable")
     return RetryMaterialization(patched)

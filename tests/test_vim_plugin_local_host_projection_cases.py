@@ -12,7 +12,16 @@ def _run(scenario: str) -> dict:
     root = Path(__file__).resolve().parents[1]
     script = root / "tests" / "vim" / "vim_plugin_local_host_projection_cases.py"
     proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", "vim", "--scenario", scenario, "--timeout-s", "12"],
+        [
+            sys.executable,
+            str(script),
+            "--vim-bin",
+            "vim",
+            "--scenario",
+            scenario,
+            "--timeout-s",
+            "12",
+        ],
         cwd=str(root),
         capture_output=True,
         text=True,
@@ -197,8 +206,6 @@ def test_multi_turn_tool_projection_then_llm_stream(prior_answer):
     assert "I have inspected the file." in result["live_text"]
 
 
-
-
 def test_stream_cursor_anchor_below_run_tracks_offset():
     result = _run("stream_cursor_anchor_below_run")
     assert result["errors"] == []
@@ -211,7 +218,6 @@ def test_stream_cursor_anchor_below_run_tracks_offset():
     assert result["text"][-3:] == ["tail heading", "tail text", "last line"]
     assert result["manual_preserved"] == [4, "tail text", "manual chunk"]
     assert result["manual_followed"] == [1, "next manual chunk"]
-
 
 
 @pytest.mark.parametrize("projection", ["", "_with_projection"])
@@ -231,7 +237,9 @@ def test_terminal_projection_replaces_same_batch_and_later_streamed_deltas():
     assert result["errors"] == []
     assert result["status"] == "succeeded"
     for lines in (result["live_text"], result["text"]):
-        assert [line for line in lines if line.startswith("## TOAS:ASSISTANT")] == ["## TOAS:ASSISTANT/2"]
+        assert [line for line in lines if line.startswith("## TOAS:ASSISTANT")] == [
+            "## TOAS:ASSISTANT/2"
+        ]
         assert lines.count("Canonical answer") == 1
         assert all("stale tail" not in line for line in lines)
     assert all("TOAS:RUN" not in line for line in result["text"])

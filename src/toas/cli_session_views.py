@@ -21,7 +21,9 @@ def run_history(
         print_fn(line)
 
 
-def run_session_path(*, ensure_file, resolve_events_path, read_log, resolve_session_path, print_fn=print):
+def run_session_path(
+    *, ensure_file, resolve_events_path, read_log, resolve_session_path, print_fn=print
+):
     ensure_file(resolve_events_path())
     events = read_log(str(resolve_events_path()))
     print_fn(resolve_session_path(events).as_posix())

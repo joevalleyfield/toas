@@ -1,4 +1,5 @@
 """Hierarchical Agent Skills discovery engine for TOAS."""
+
 from __future__ import annotations
 
 import re
@@ -95,7 +96,7 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     match = _FRONTMATTER_RE.match(text)
     if not match:
         return {}, text.strip()
-    body = text[match.end():].strip()
+    body = text[match.end() :].strip()
     raw_yaml = match.group(1)
     try:
         data = yaml.safe_load(raw_yaml) or {}
@@ -115,8 +116,16 @@ def _parse_delegation_metadata(metadata: dict[str, Any]) -> SkillDelegationMetad
     delegatable = raw_delegatable if isinstance(raw_delegatable, bool) else True
 
     raw_tools = metadata.get("allowed_tools")
-    tools_seq = (raw_tools,) if isinstance(raw_tools, str) else raw_tools if isinstance(raw_tools, (list, tuple)) else ()
-    allowed_tools = tuple(dict.fromkeys(item.strip() for item in tools_seq if isinstance(item, str) and item.strip()))
+    tools_seq = (
+        (raw_tools,)
+        if isinstance(raw_tools, str)
+        else raw_tools
+        if isinstance(raw_tools, (list, tuple))
+        else ()
+    )
+    allowed_tools = tuple(
+        dict.fromkeys(item.strip() for item in tools_seq if isinstance(item, str) and item.strip())
+    )
 
     return SkillDelegationMetadata(
         delegatable=delegatable,
@@ -249,15 +258,17 @@ def discover_skills(
         for ed in extra_dirs:
             candidates.append((ed.resolve(), "workspace"))
 
-    candidates.extend([
-        (ws / ".agents" / "skills", "workspace"),
-        (ws / ".gemini" / "skills", "workspace"),
-        (ws / ".toas" / "skills", "workspace"),
-        (ws / "skills", "workspace"),
-        (home / ".gemini" / "antigravity" / "skills", "global"),
-        (home / ".config" / "toas" / "skills", "global"),
-        (home / ".agents" / "skills", "global"),
-    ])
+    candidates.extend(
+        [
+            (ws / ".agents" / "skills", "workspace"),
+            (ws / ".gemini" / "skills", "workspace"),
+            (ws / ".toas" / "skills", "workspace"),
+            (ws / "skills", "workspace"),
+            (home / ".gemini" / "antigravity" / "skills", "global"),
+            (home / ".config" / "toas" / "skills", "global"),
+            (home / ".agents" / "skills", "global"),
+        ]
+    )
 
     bundled_dir = _bundled_skills_dir()
     if bundled_dir and bundled_dir.is_dir():
@@ -327,7 +338,9 @@ def discover_skills(
                 continue
             if alias in resolved_aliases:
                 existing_name = resolved_aliases[alias]
-                alias_collisions.setdefault(name, []).append(f"{alias} (claimed by {existing_name})")
+                alias_collisions.setdefault(name, []).append(
+                    f"{alias} (claimed by {existing_name})"
+                )
             else:
                 resolved_aliases[alias] = name
 

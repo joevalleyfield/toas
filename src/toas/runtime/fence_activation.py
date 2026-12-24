@@ -1,4 +1,5 @@
 """Potency classification and declarative tool mapping for Markdown fences."""
+
 from __future__ import annotations
 
 import re
@@ -50,7 +51,9 @@ class FenceToolSpec:
 
 
 _SCRIPT_ARGS: dict[str, str] = _ident("runtime", "cwd", "streams", "sections", "max_blocks")
-_BASH_ARGS: dict[str, str] = _ident("runtime", "cwd", "streams", "sections", "max_blocks", "show_silent")
+_BASH_ARGS: dict[str, str] = _ident(
+    "runtime", "cwd", "streams", "sections", "max_blocks", "show_silent"
+)
 _WRITE_ARGS: dict[str, str] = {
     "path": "path",
     "overwrite": "force",
@@ -71,12 +74,59 @@ _REPLACE_ARGS: dict[str, str] = _ident(
 # verb is a 1-row entry here: small args come from the info string, raw body
 # binds to ``body_arg``.
 FENCE_TOOL_SPECS: dict[str, FenceToolSpec] = {
-    "bash": FenceToolSpec("bash", "shell_script", "script", _BASH_ARGS, supports_bounds=True, body_mode="bash_script", exec_mode="standard"),
-    "python": FenceToolSpec("python", "python_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
-    "powershell": FenceToolSpec("powershell", "powershell_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
-    "interpreter": FenceToolSpec("interpreter", "interpreter_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="interpreter"),
-    "write": FenceToolSpec("write", "write_file", "content", _WRITE_ARGS, required_attrs=("path",), verb="write", composable_with_exec=True),
-    "replace": FenceToolSpec("replace", "replace_block", "replacement_block", _REPLACE_ARGS, required_attrs=("path",), verb="replace"),
+    "bash": FenceToolSpec(
+        "bash",
+        "shell_script",
+        "script",
+        _BASH_ARGS,
+        supports_bounds=True,
+        body_mode="bash_script",
+        exec_mode="standard",
+    ),
+    "python": FenceToolSpec(
+        "python",
+        "python_script",
+        "script",
+        _SCRIPT_ARGS,
+        supports_bounds=True,
+        body_mode="script",
+        exec_mode="standard",
+    ),
+    "powershell": FenceToolSpec(
+        "powershell",
+        "powershell_script",
+        "script",
+        _SCRIPT_ARGS,
+        supports_bounds=True,
+        body_mode="script",
+        exec_mode="standard",
+    ),
+    "interpreter": FenceToolSpec(
+        "interpreter",
+        "interpreter_script",
+        "script",
+        _SCRIPT_ARGS,
+        supports_bounds=True,
+        body_mode="script",
+        exec_mode="interpreter",
+    ),
+    "write": FenceToolSpec(
+        "write",
+        "write_file",
+        "content",
+        _WRITE_ARGS,
+        required_attrs=("path",),
+        verb="write",
+        composable_with_exec=True,
+    ),
+    "replace": FenceToolSpec(
+        "replace",
+        "replace_block",
+        "replacement_block",
+        _REPLACE_ARGS,
+        required_attrs=("path",),
+        verb="replace",
+    ),
 }
 
 
@@ -120,31 +170,46 @@ class FenceActivation:
         return next((verb for verb in self.verbs if verb != "exec"), None)
 
 
-BOUND_ATTRIBUTES: frozenset[str] = frozenset({
-    "head_lines",
-    "max_bytes",
-    "max_line_length",
-    "max_lines",
-    "spill_mode",
-    "tail_lines",
-    "timeout_s",
-})
+BOUND_ATTRIBUTES: frozenset[str] = frozenset(
+    {
+        "head_lines",
+        "max_bytes",
+        "max_line_length",
+        "max_lines",
+        "spill_mode",
+        "tail_lines",
+        "timeout_s",
+    }
+)
 
-_COMMON_ACTIVATION_ATTRIBUTES: frozenset[str] = frozenset({
-    "append_err",
-    "append_out",
-    "continue_on_error",
-    "err",
-    "out",
-    "ref",
-    "search",
-    "stdin",
+_COMMON_ACTIVATION_ATTRIBUTES: frozenset[str] = (
+    frozenset(
+        {
+            "append_err",
+            "append_out",
+            "continue_on_error",
+            "err",
+            "out",
+            "ref",
+            "search",
+            "stdin",
+            "toolset",
+            "toolsets",
+            "trailing_newline",
+        }
+    )
+    | BOUND_ATTRIBUTES
+)
+
+_NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = (
     "toolset",
     "toolsets",
-    "trailing_newline",
-}) | BOUND_ATTRIBUTES
-
-_NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = ("toolset", "toolsets", "path", "search", "stdin", "out", "err")
+    "path",
+    "search",
+    "stdin",
+    "out",
+    "err",
+)
 
 
 def _verb_specs() -> dict[str, FenceToolSpec]:
@@ -152,7 +217,9 @@ def _verb_specs() -> dict[str, FenceToolSpec]:
 
 
 def _allowed_attributes() -> frozenset[str]:
-    spec_attrs = {attr for spec in FENCE_TOOL_SPECS.values() for attr in (*spec.arg_map, *spec.required_attrs)}
+    spec_attrs = {
+        attr for spec in FENCE_TOOL_SPECS.values() for attr in (*spec.arg_map, *spec.required_attrs)
+    }
     return _COMMON_ACTIVATION_ATTRIBUTES | frozenset(spec_attrs)
 
 
@@ -224,7 +291,9 @@ def _parse_activation_attributes(
             break
         parsed[key] = value
     if error is None and "persist" in parsed:
-        error = "persist attribute is retired; use `write path=<dest> exec` to save and run a script"
+        error = (
+            "persist attribute is retired; use `write path=<dest> exec` to save and run a script"
+        )
     if error is None and (set(parsed) - _allowed_attributes()):
         error = "activation form has unknown attributes"
     if error is None:
@@ -280,7 +349,9 @@ def _resolve_exec_language(
     return canonical, predicate, None, error
 
 
-def _resolve_activation_toolset(has_exec: bool, canonical: str, parsed_attributes: Mapping[str, str]) -> str | None:
+def _resolve_activation_toolset(
+    has_exec: bool, canonical: str, parsed_attributes: Mapping[str, str]
+) -> str | None:
     if has_exec and "toolset" in parsed_attributes:
         toolsets, _ = _parse_toolsets(parsed_attributes["toolset"])
         return ",".join(toolsets)
@@ -298,7 +369,10 @@ class _BodyMarker:
 
 
 def _is_plain_language_fence(fence: MarkdownFence) -> bool:
-    return len(fence.info_tokens) == 1 and fence.info_tokens[0].casefold() not in {"inert", "toas-output"}
+    return len(fence.info_tokens) == 1 and fence.info_tokens[0].casefold() not in {
+        "inert",
+        "toas-output",
+    }
 
 
 def _parse_body_marker(fence: MarkdownFence) -> _BodyMarker | None:
@@ -314,13 +388,20 @@ def _parse_body_marker(fence: MarkdownFence) -> _BodyMarker | None:
     line_end = line_start + len(raw_line)
     directive = match.group("directive")
     if directive is None or not directive.strip():
-        return _BodyMarker(marker_index, line_end, None, line_end, (), "body activation marker is empty")
+        return _BodyMarker(
+            marker_index, line_end, None, line_end, (), "body activation marker is empty"
+        )
     directive_offset = line_start + match.start("directive")
     try:
         tokens = tuple(shlex.split(directive))
     except ValueError as exc:
         return _BodyMarker(
-            marker_index, line_end, directive, directive_offset, (), f"malformed body activation marker: {exc}"
+            marker_index,
+            line_end,
+            directive,
+            directive_offset,
+            (),
+            f"malformed body activation marker: {exc}",
         )
     return _BodyMarker(marker_index, line_end, directive, directive_offset, tokens)
 
@@ -347,7 +428,9 @@ def resolve_fence_body_text(fence: MarkdownFence) -> str:
     return "".join(lines[: marker.marker_index] + lines[marker.marker_index + 1 :])
 
 
-def body_marker_timeout_target(fence: MarkdownFence) -> tuple[int, tuple[FenceAttribute, ...] | None] | None:
+def body_marker_timeout_target(
+    fence: MarkdownFence,
+) -> tuple[int, tuple[FenceAttribute, ...] | None] | None:
     """Return ``(insert_offset, attribute_spans)`` for a body-marker fence, or ``None``."""
     if not _is_plain_language_fence(fence):
         return None
@@ -389,14 +472,18 @@ def _resolve_activation_source(
     if body_marker is None:
         return FenceActivation("inert", language, "none", "no activation marker")
     body_error = body_marker.token_error or (
-        None if _has_known_verb(body_marker.tokens, known_verbs) else "body activation marker requires an activation verb"
+        None
+        if _has_known_verb(body_marker.tokens, known_verbs)
+        else "body activation marker requires an activation verb"
     )
     if body_error is not None:
         return FenceActivation("unsupported", language, "body-marker", body_error)
     return body_marker.tokens
 
 
-def _activation_reason(non_exec_verbs: list[str], has_exec: bool, reason_override: str | None) -> str:
+def _activation_reason(
+    non_exec_verbs: list[str], has_exec: bool, reason_override: str | None
+) -> str:
     if reason_override is not None:
         return reason_override
     if non_exec_verbs and has_exec:
@@ -443,7 +530,9 @@ def _classify_tokens(
 
     reason_override = None
     if has_exec:
-        canonical, predicate, reason_override, error = _resolve_exec_language(language, predicate, parsed_attributes)
+        canonical, predicate, reason_override, error = _resolve_exec_language(
+            language, predicate, parsed_attributes
+        )
         if error is not None:
             return FenceActivation("unsupported", canonical, predicate, error)
     else:
@@ -475,7 +564,9 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
     if not tokens:
         return FenceActivation("inert", None, "none", "no activation marker")
     language = tokens[0].casefold()
-    if language in {"inert", "toas-output"} or "inert" in {token.casefold() for token in tokens[1:]}:
+    if language in {"inert", "toas-output"} or "inert" in {
+        token.casefold() for token in tokens[1:]
+    }:
         return FenceActivation("inert", language, "explicit-inert", "explicit inert fence form")
 
     verb_specs = _verb_specs()

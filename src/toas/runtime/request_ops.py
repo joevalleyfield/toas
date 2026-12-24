@@ -113,7 +113,13 @@ def run_op_capture_stdout(op: str, payload: dict, *, cli_module: Any, capture_st
             "predecessor_path": payload.get("session"),
             "accepted_name": payload.get("accepted_name"),
         }
-        kwargs.update({key: payload[key] for key in ("ignore_preceding_graph", "exclude_tail", "handoff_id") if payload.get(key)})
+        kwargs.update(
+            {
+                key: payload[key]
+                for key in ("ignore_preceding_graph", "exclude_tail", "handoff_id")
+                if payload.get(key)
+            }
+        )
         return capture_stdout(cli_module.run_session_continue, **kwargs)
     raise KeyError(op)
 

@@ -34,7 +34,9 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
             "object": "chat.completion.chunk",
             "created": int(time.time()),
             "model": "fake-model",
-            "choices": [{"index": 0, "delta": {"content": "hello from fake llm\n"}, "finish_reason": None}],
+            "choices": [
+                {"index": 0, "delta": {"content": "hello from fake llm\n"}, "finish_reason": None}
+            ],
         }
         self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
         self.wfile.flush()
@@ -129,7 +131,13 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
             if msys_bash is not None:
                 # Keep Vim paths in MSYS form while the host argv stays native.
                 command = msys_bash
-                args = ["-lic", 'exec /usr/bin/vim -S "$@"', "toas-smoke", _vim_path(script, msys=True), *vim_args]
+                args = [
+                    "-lic",
+                    'exec /usr/bin/vim -S "$@"',
+                    "toas-smoke",
+                    _vim_path(script, msys=True),
+                    *vim_args,
+                ]
             else:
                 command = vim_bin
                 args = [*vim_args, "-S", script.as_posix()]
@@ -144,7 +152,11 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
             child.expect(EOF)
             child.close()
             if not out.exists():
-                return {"ok": False, "result": None, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
+                return {
+                    "ok": False,
+                    "result": None,
+                    "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+                }
             result = json.loads(out.read_text(encoding="utf-8").strip())
             ok = (
                 child.exitstatus == 0
@@ -163,7 +175,9 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vim-bin", default="vim")
-    ap.add_argument("--msys-bash", help="Windows path to Git for Windows bash.exe. Runs its bundled MSYS Vim.")
+    ap.add_argument(
+        "--msys-bash", help="Windows path to Git for Windows bash.exe. Runs its bundled MSYS Vim."
+    )
     ap.add_argument("--timeout-s", type=float, default=20.0)
     ns = ap.parse_args()
     if ns.msys_bash and sys.platform != "win32":

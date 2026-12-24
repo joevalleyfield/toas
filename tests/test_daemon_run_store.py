@@ -34,7 +34,9 @@ def test_watch_async_step_returns_events_without_aggregate_chunk():
 def test_emit_stream_event_supports_lane_phase_metadata():
     run = drs.AsyncRun(run_id="rmeta", workdir="/tmp", process=None)
     with run.lock:
-        event = drs.emit_stream_event(run, "llm_delta", {"text": "x"}, lane="llm_answer", phase="delta")
+        event = drs.emit_stream_event(
+            run, "llm_delta", {"text": "x"}, lane="llm_answer", phase="delta"
+        )
     assert event["lane"] == "llm_answer"
     assert event["phase"] == "delta"
     assert run.llm_answer_bytes == 1
@@ -45,7 +47,9 @@ def test_finalize_terminal_state_fails_succeeded_run_without_answer_payload():
     writes = []
 
     with run.lock:
-        drs.emit_stream_event(run, "llm_reasoning", {"text": "thinking"}, lane="llm_reasoning", phase="delta")
+        drs.emit_stream_event(
+            run, "llm_reasoning", {"text": "thinking"}, lane="llm_reasoning", phase="delta"
+        )
         drs.finalize_terminal_state(run, write_run_event_fn=lambda *args: writes.append(args))
 
     assert run.status == "failed"
@@ -76,14 +80,18 @@ def test_finalize_terminal_state_allows_succeeded_without_answer_when_visible_re
     writes = []
 
     with run.lock:
-        drs.emit_stream_event(run, "llm_reasoning", {"text": "thinking"}, lane="llm_reasoning", phase="delta")
+        drs.emit_stream_event(
+            run, "llm_reasoning", {"text": "thinking"}, lane="llm_reasoning", phase="delta"
+        )
         run.meta["allow_reasoning_only_success"] = True
         drs.finalize_terminal_state(run, write_run_event_fn=lambda *args: writes.append(args))
 
     assert run.status == "succeeded"
     assert run.error is None
     assert not any(e["type"] == "error" for e in run.events)
-    assert any(e["type"] == "llm_done" and e["payload"]["status"] == "succeeded" for e in run.events)
+    assert any(
+        e["type"] == "llm_done" and e["payload"]["status"] == "succeeded" for e in run.events
+    )
     assert writes
 
 
@@ -123,7 +131,9 @@ def test_finalize_terminal_state_keeps_succeeded_with_answer_payload():
         drs.finalize_terminal_state(run, write_run_event_fn=lambda *args: writes.append(args))
     assert run.status == "succeeded"
     assert run.error is None
-    assert any(e["type"] == "llm_done" and e["payload"]["status"] == "succeeded" for e in run.events)
+    assert any(
+        e["type"] == "llm_done" and e["payload"]["status"] == "succeeded" for e in run.events
+    )
     assert writes
 
 
@@ -179,8 +189,12 @@ def test_tool_progress_rejects_assistant_projection_even_with_projection_source_
 
 
 def test_event_with_lane_phase_defaults_adds_terminal_defaults_when_missing():
-    err_event = drs._event_with_lane_phase_defaults({"type": "error", "seq": 1, "payload": {"message": "boom"}})
-    done_event = drs._event_with_lane_phase_defaults({"type": "llm_done", "seq": 2, "payload": {"status": "failed"}})
+    err_event = drs._event_with_lane_phase_defaults(
+        {"type": "error", "seq": 1, "payload": {"message": "boom"}}
+    )
+    done_event = drs._event_with_lane_phase_defaults(
+        {"type": "llm_done", "seq": 2, "payload": {"status": "failed"}}
+    )
     assert err_event["lane"] == "run"
     assert err_event["phase"] == "end"
     assert done_event["lane"] == "llm_answer"
@@ -270,7 +284,9 @@ def test_watch_async_step_keeps_tool_done_non_terminal_until_run_done():
     with run.lock:
         run.status = "running"
         drs.emit_stream_event(run, "tool_progress", {"text": "line\n"}, lane="tool", phase="delta")
-        drs.emit_stream_event(run, "tool_done", {"operation": "shell", "ok": True}, lane="tool", phase="end")
+        drs.emit_stream_event(
+            run, "tool_done", {"operation": "shell", "ok": True}, lane="tool", phase="end"
+        )
     drs.register_run(run)
 
     out = drs.watch_async_step({"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 0})
@@ -284,8 +300,20 @@ def test_watch_async_step_projects_tool_start_and_lifecycle_events():
     run = drs.AsyncRun(run_id="r-tool-start-lifecycle", workdir="/tmp", process=None)
     with run.lock:
         run.status = "running"
-        drs.emit_stream_event(run, "tool_start", {"operation": "read_file", "index": 1, "total": 2}, lane="tool", phase="start")
-        drs.emit_stream_event(run, "tool_done", {"operation": "read_file", "ok": True, "index": 1, "total": 2}, lane="tool", phase="end")
+        drs.emit_stream_event(
+            run,
+            "tool_start",
+            {"operation": "read_file", "index": 1, "total": 2},
+            lane="tool",
+            phase="start",
+        )
+        drs.emit_stream_event(
+            run,
+            "tool_done",
+            {"operation": "read_file", "ok": True, "index": 1, "total": 2},
+            lane="tool",
+            phase="end",
+        )
     drs.register_run(run)
 
     out = drs.watch_async_step({"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 0})
@@ -296,7 +324,6 @@ def test_watch_async_step_projects_tool_start_and_lifecycle_events():
     assert out["events"][0]["phase"] == "start"
     assert out["events"][0]["lane"] == "tool"
     assert out["next_seq"] == 2
-
 
 
 def test_watch_async_step_keeps_projection_done_non_terminal_until_run_done():
@@ -329,7 +356,9 @@ def test_watch_async_step_keeps_projection_done_non_terminal_until_run_done():
         run.status = "succeeded"
         drs.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
 
-    terminal = drs.watch_async_step({"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 2})
+    terminal = drs.watch_async_step(
+        {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 2}
+    )
 
     assert terminal["status"] == "succeeded"
     assert [event["type"] for event in terminal["events"]] == ["run_done"]
@@ -376,9 +405,11 @@ def test_capture_stream_view_honors_optional_bounds():
         drs.emit_stream_event(run, "llm_delta", {"text": "ab"})
         drs.emit_stream_event(run, "llm_delta", {"text": "cd"})
 
-    out_full, status_full, err_full, next_seq_full, events_full, run_mode_full = drs._capture_stream_view(
-        run=run,
-        since_seq=0,
+    out_full, status_full, err_full, next_seq_full, events_full, run_mode_full = (
+        drs._capture_stream_view(
+            run=run,
+            since_seq=0,
+        )
     )
     assert out_full == "abcdef"
     assert status_full == "running"
@@ -486,7 +517,9 @@ def test_watch_async_step_follow_waits_for_new_output(monkeypatch):
                 drs.emit_stream_event(run, "llm_delta", {"text": "ready"})
 
     monkeypatch.setattr(drs.time, "sleep", _sleep)
-    out = drs.watch_async_step({"run_id": "r5", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 1.0})
+    out = drs.watch_async_step(
+        {"run_id": "r5", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 1.0}
+    )
     assert out["mode"] == "follow"
     assert "chunk" not in out
     assert out["next_offset"] == 5
@@ -535,7 +568,9 @@ def test_watch_async_step_follow_asyncio_path_uses_asyncio_run(monkeypatch):
         coro.close()
 
     monkeypatch.setattr(drs.asyncio, "run", _fake_run)
-    out = drs.watch_async_step({"run_id": "r5a", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 0.01})
+    out = drs.watch_async_step(
+        {"run_id": "r5a", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 0.01}
+    )
     assert out["status"] == "running"
     assert called["run"] == 1
 
@@ -626,7 +661,9 @@ def test_watch_async_step_follow_timeout_breaks_without_sleep(monkeypatch):
         run.status = "running"
     drs.register_run(run)
     monkeypatch.setattr(drs.time, "time", lambda: 10_000.0)
-    out = drs.watch_async_step({"run_id": "rt", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 0.0})
+    out = drs.watch_async_step(
+        {"run_id": "rt", "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 0.0}
+    )
     assert out["status"] == "running"
     assert "chunk" not in out
 
@@ -647,7 +684,12 @@ def test_watch_async_step_poll_exposes_incremental_progress_for_user_and_callabl
         run.output += "tick-c-1\n"
         drs.emit_stream_event(run, "llm_delta", {"text": "tick-c-1\n"})
     out_callable = drs.watch_async_step(
-        {"run_id": "r6", "mode": "poll", "offset": out_user["next_offset"], "since_seq": out_user["next_seq"]}
+        {
+            "run_id": "r6",
+            "mode": "poll",
+            "offset": out_user["next_offset"],
+            "since_seq": out_user["next_seq"],
+        }
     )
     assert "chunk" not in out_callable
     assert out_callable["next_offset"] == len("tick-u-1\ntick-c-1\n")
@@ -954,7 +996,9 @@ def test_watch_async_step_after_second_cancel_surfaces_terminal_done_once():
     cancel_out = drs.cancel_async_step({"run_id": "r2-force-watch"})
     assert cancel_out["status"] == "cancelled"
 
-    watch_out = drs.watch_async_step({"run_id": "r2-force-watch", "mode": "poll", "offset": 0, "since_seq": 0})
+    watch_out = drs.watch_async_step(
+        {"run_id": "r2-force-watch", "mode": "poll", "offset": 0, "since_seq": 0}
+    )
 
     assert watch_out["status"] == "cancelled"
     done_events = [e for e in watch_out.get("events", []) if e.get("type") == "run_done"]
@@ -1084,7 +1128,9 @@ def test_watch_async_step_force_cancel_kill_exception_still_transitions_terminal
     assert "cancel timed out" in out.get("error", "")
 
 
-def test_cancel_async_step_applies_timed_out_cancellation_policy_before_status_check(monkeypatch, _clear_run_store):
+def test_cancel_async_step_applies_timed_out_cancellation_policy_before_status_check(
+    monkeypatch, _clear_run_store
+):
     class _Proc:
         def terminate(self):
             return None
@@ -1141,7 +1187,13 @@ def test_forced_cancel_timeout_does_not_poison_subsequent_run(monkeypatch):
     monkeypatch.setenv("TOAS_CANCEL_TERMINAL_TIMEOUT_S", "10")
 
     out_cancelled = drs.watch_async_step(
-        {"run_id": cancelled.run_id, "mode": "follow", "offset": 0, "since_seq": 0, "timeout_s": 0.25}
+        {
+            "run_id": cancelled.run_id,
+            "mode": "follow",
+            "offset": 0,
+            "since_seq": 0,
+            "timeout_s": 0.25,
+        }
     )
     assert out_cancelled["status"] == "cancelled"
 
@@ -1152,7 +1204,9 @@ def test_forced_cancel_timeout_does_not_poison_subsequent_run(monkeypatch):
         drs.emit_stream_event(next_run, "llm_delta", {"text": "hello"})
     drs.register_run(next_run)
 
-    out_next = drs.watch_async_step({"run_id": next_run.run_id, "mode": "poll", "offset": 0, "since_seq": 0})
+    out_next = drs.watch_async_step(
+        {"run_id": next_run.run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+    )
     assert out_next["status"] == "running"
     assert "chunk" not in out_next
     assert out_next["next_seq"] == 1
@@ -1215,8 +1269,12 @@ def test_forced_cancel_policy_with_write_hook_finalizes_record_once():
     run.cancel_requested_at = time.time() - 11.0
 
     writes = []
-    drs._apply_cancellation_terminality_policy(run, write_run_event_fn=lambda *args: writes.append(args))
-    drs._apply_cancellation_terminality_policy(run, write_run_event_fn=lambda *args: writes.append(args))
+    drs._apply_cancellation_terminality_policy(
+        run, write_run_event_fn=lambda *args: writes.append(args)
+    )
+    drs._apply_cancellation_terminality_policy(
+        run, write_run_event_fn=lambda *args: writes.append(args)
+    )
 
     done_events = [e for e in run.events if e["type"] == "run_done"]
     assert run.status == "cancelled"
@@ -1300,6 +1358,7 @@ def test_cancel_protocol_shape_parity_across_cancel_flag(monkeypatch, cancel_fla
     class _Proc:
         def terminate(self):
             return None
+
         def kill(self):
             return None
 
@@ -1313,6 +1372,7 @@ def test_cancel_protocol_shape_parity_across_cancel_flag(monkeypatch, cancel_fla
 
 def test_debug_log_emits_via_stdlib_logging(caplog):
     import logging
+
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.async_activity_store_impl"):
         drs._debug_log({"kind": "watch", "run_id": "r1"})
     assert any('"kind": "watch"' in r.message for r in caplog.records)
@@ -1320,6 +1380,7 @@ def test_debug_log_emits_via_stdlib_logging(caplog):
 
 def test_debug_log_suppressed_when_level_above_debug(caplog):
     import logging
+
     with caplog.at_level(logging.WARNING, logger="toas.runtime.async_activity_store_impl"):
         drs._debug_log({"kind": "watch", "run_id": "r1"})
     assert not caplog.records

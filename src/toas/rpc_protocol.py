@@ -93,7 +93,9 @@ def validate_request(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def validate_response(message: dict[str, Any], *, expected_request_id: str | None = None) -> dict[str, Any]:
+def validate_response(
+    message: dict[str, Any], *, expected_request_id: str | None = None
+) -> dict[str, Any]:
     version = message.get("protocol_version")
     if version != PROTOCOL_VERSION:
         raise RpcProtocolError(f"unsupported protocol version: {version}")

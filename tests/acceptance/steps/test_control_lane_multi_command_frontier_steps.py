@@ -12,7 +12,10 @@ from toas.operator_api import step_once as operator_step_once
 scenarios("../features/control_lane_multi_command_frontier.feature")
 
 
-@given("a TOAS-managed repository workspace for control-lane batching", target_fixture="acceptance_state")
+@given(
+    "a TOAS-managed repository workspace for control-lane batching",
+    target_fixture="acceptance_state",
+)
 def given_workspace(tmp_path: Path) -> dict:
     repo = tmp_path / "repo"
     materialize_workspace(target_dir=repo, cfg=load_workspace_config())
@@ -63,15 +66,13 @@ def then_verify_order(acceptance_state: dict) -> None:
 
 
 @when("the operator submits one TOAS:USER turn with mixed multi-instance intents")
-def when_submit_mixed_multi_instance_user_turn(acceptance_state: dict, capsys, python_command) -> None:
+def when_submit_mixed_multi_instance_user_turn(
+    acceptance_state: dict, capsys, python_command
+) -> None:
     shell_command = python_command("print('first-shell')")
     second_shell_command = python_command("print('second-shell')")
     (acceptance_state["repo"] / "toas.toml").write_text(
-        (
-            "[extraction]\n"
-            "user_shell = true\n"
-            "operator_command = true\n"
-        ),
+        ("[extraction]\nuser_shell = true\noperator_command = true\n"),
         encoding="utf-8",
     )
     session_path = acceptance_state["repo"] / ".toas" / "session.md"

@@ -1,4 +1,5 @@
 """Operator-facing aggregate-only spill telemetry command."""
+
 from __future__ import annotations
 
 import json
@@ -9,7 +10,12 @@ from .cli_usage import SPILL_TELEMETRY_USAGE
 from .runtime.spill_telemetry import aggregate_spill_telemetry_file
 
 
-def run_cli_spill(args: list[str], *, default_events_path: Path | None = None, print_fn: Callable[..., None] = print) -> None:
+def run_cli_spill(
+    args: list[str],
+    *,
+    default_events_path: Path | None = None,
+    print_fn: Callable[..., None] = print,
+) -> None:
     if not args or args[0] in {"--help", "-h"}:
         print_fn(SPILL_TELEMETRY_USAGE)
         return

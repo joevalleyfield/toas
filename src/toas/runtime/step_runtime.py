@@ -94,7 +94,9 @@ class CommandWorkspaceState:
     ) -> CommandWorkspaceState:
         return CommandWorkspaceState(
             command_cwd=context_update["cwd"] if context_update else self.command_cwd,
-            previous_command_cwd=context_update.get("previous_cwd") if context_update else self.previous_command_cwd,
+            previous_command_cwd=context_update.get("previous_cwd")
+            if context_update
+            else self.previous_command_cwd,
             workspace_mode=workspace_update["mode"] if workspace_update else self.workspace_mode,
             workspace_roots=workspace_update["roots"] if workspace_update else self.workspace_roots,
         )
@@ -139,7 +141,9 @@ def _provenance_env_for_working(
     events_path: Path | None = None,
 ) -> dict[str, str]:
     env: dict[str, str] = {}
-    head = next((node for node in reversed(working) if isinstance(node.get("id"), str) and node["id"]), None)
+    head = next(
+        (node for node in reversed(working) if isinstance(node.get("id"), str) and node["id"]), None
+    )
     if head is not None:
         env["TOAS_HEAD_MESSAGE_ID"] = head["id"]
         turn_id = head.get("turn_id")
@@ -171,10 +175,17 @@ def _resolve_execution_dependencies(
         return generate_fn, execute
 
     def execute_fn(_working, plan):
-        policy_root = command_cwd if (
-            not workspace_roots or any(Path(command_cwd).resolve() == Path(r).resolve() for r in workspace_roots)
-        ) else workspace_roots[0]
-        executable_policy = resolve_executable_grant_policy(workspace_root=policy_root, config=config)
+        policy_root = (
+            command_cwd
+            if (
+                not workspace_roots
+                or any(Path(command_cwd).resolve() == Path(r).resolve() for r in workspace_roots)
+            )
+            else workspace_roots[0]
+        )
+        executable_policy = resolve_executable_grant_policy(
+            workspace_root=policy_root, config=config
+        )
         return step_mod._execute_plan(
             plan,
             origin_role=_working[-1]["role"] if _working else "assistant",
@@ -182,11 +193,15 @@ def _resolve_execution_dependencies(
             workspace_mode=workspace_mode,
             workspace_roots=workspace_roots,
             env_modifiers=step_mod.resolve_effective_env_modifiers(_working),
-            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(_working, config, events),
+            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
+                _working, config, events
+            ),
             executable_grant_policy=executable_policy,
             session_context=session_context,
             assistant_timeout_s=config.shell.assistant_timeout_s,
-            assistant_timeout_source=(config_sources or {}).get("shell.assistant_timeout_s", "default"),
+            assistant_timeout_source=(config_sources or {}).get(
+                "shell.assistant_timeout_s", "default"
+            ),
             stream_stdout_enabled=(
                 stream_stdout_enabled
                 if stream_stdout_enabled is not None
@@ -223,14 +238,20 @@ def _collect_frontier_intents(
     config,
     stream_stdout_enabled: bool | None = None,
 ) -> FrontierIntents:
-    turn_inert = frontier.get("role") == "user" and step_mod._has_turn_header_inert_directive(frontier["content"])
+    turn_inert = frontier.get("role") == "user" and step_mod._has_turn_header_inert_directive(
+        frontier["content"]
+    )
     plan, _ = step_mod.extract_plan_with_status(
         frontier["content"],
         yaml_position=config.extraction.yaml_position,
     )
     if turn_inert:
         plan = None
-    operator_command = step_mod._extract_operator_command(frontier["content"]) if config.extraction.operator_command else None
+    operator_command = (
+        step_mod._extract_operator_command(frontier["content"])
+        if config.extraction.operator_command
+        else None
+    )
     extract_operator_commands = getattr(step_mod, "extract_operator_commands", None)
     operator_commands = (
         extract_operator_commands(frontier["content"])
@@ -256,7 +277,9 @@ def _collect_frontier_intents(
         else None
     )
     loose_command, loose_command_recovered = (
-        step_mod._extract_loose_command(frontier["content"]) if config.extraction.loose_command_fallback else (None, False)
+        step_mod._extract_loose_command(frontier["content"])
+        if config.extraction.loose_command_fallback
+        else (None, False)
     )
     if turn_inert:
         loose_command, loose_command_recovered = (None, False)
@@ -271,7 +294,9 @@ def _collect_frontier_intents(
     return FrontierIntents(
         turn_inert=turn_inert,
         plan=plan,
-        staged_plan=extract_staged_plan(frontier["content"]) if frontier.get("role") == "user" and not turn_inert else [],
+        staged_plan=extract_staged_plan(frontier["content"])
+        if frontier.get("role") == "user" and not turn_inert
+        else [],
         operator_commands=operator_commands,
         shell_command=shell_command,
         shell_argv=shell_argv,
@@ -351,8 +376,10 @@ def _append_candidate_nodes(
                 "order": candidate["order"],
                 "total": candidate["total"],
             }
-        if isinstance(node, dict) and node.get("role") == "result" and (
-            candidate["total"] > 1 or record_execution
+        if (
+            isinstance(node, dict)
+            and node.get("role") == "result"
+            and (candidate["total"] > 1 or record_execution)
         ):
             node["_executed_intent"] = candidate
         appended_nodes.append(node)
@@ -374,7 +401,8 @@ def _run_user_intent_candidate(
     if kind == "operator":
         position = candidate.get("position")
         if position is not None and any(
-            overlay.start() < position < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(frontier_content)
+            overlay.start() < position < overlay.end()
+            for overlay in POLICY_OVERLAY_RE.finditer(frontier_content)
         ):
             candidate = {**candidate, "policy_overlay": True}
             record_execution = True
@@ -404,7 +432,9 @@ def _run_user_intent_candidate(
                     origin_kind="slash_command",
                 )
             ]
-        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
+        _append_candidate_nodes(
+            consequences, nodes, candidate=candidate, record_execution=record_execution
+        )
         return
     if kind == "plan":
         plan = candidate["value"]
@@ -419,7 +449,9 @@ def _run_user_intent_candidate(
             env_modifiers=intents.env_modifiers,
             stream_stdout_enabled=intents.stream_stdout_enabled,
         )
-        _append_candidate_nodes(consequences, results, candidate=candidate, record_execution=record_execution)
+        _append_candidate_nodes(
+            consequences, results, candidate=candidate, record_execution=record_execution
+        )
         return
     if kind == "shell":
         try:
@@ -446,7 +478,9 @@ def _run_user_intent_candidate(
                     },
                 )
             ]
-        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
+        _append_candidate_nodes(
+            consequences, nodes, candidate=candidate, record_execution=record_execution
+        )
         return
     if kind == "unsupported_exec":
         language = candidate["value"].get("language") or "unknown"
@@ -459,7 +493,9 @@ def _run_user_intent_candidate(
                 payload={"ok": False, "error": reason},
             )
         ]
-        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
+        _append_candidate_nodes(
+            consequences, nodes, candidate=candidate, record_execution=record_execution
+        )
         return
     raise RuntimeError(f"unknown user intent candidate kind: {kind}")
 
@@ -542,13 +578,31 @@ def _build_new_transcript_nodes(
     annotated = []
     for j, node in enumerate(new_from_transcript):
         if j in corrections:
-            annotated.append({**node, "provenance": {"source": "user_correction", "corrects": corrections[j]}})
+            annotated.append(
+                {**node, "provenance": {"source": "user_correction", "corrects": corrections[j]}}
+            )
         elif node.get("role") == "user" and "provenance" not in node and j not in uncertain:
             annotated.append({**node, "provenance": {"source": "user_authored"}})
         elif j in replayed_assistant_ids:
-            annotated.append({**node, "provenance": {"source": "assistant_restep", "restep_of": replayed_assistant_ids[j]}})
+            annotated.append(
+                {
+                    **node,
+                    "provenance": {
+                        "source": "assistant_restep",
+                        "restep_of": replayed_assistant_ids[j],
+                    },
+                }
+            )
         elif j in replayed_control_ids:
-            annotated.append({**node, "provenance": {"source": "control_restep", "restep_of": replayed_control_ids[j]}})
+            annotated.append(
+                {
+                    **node,
+                    "provenance": {
+                        "source": "control_restep",
+                        "restep_of": replayed_control_ids[j],
+                    },
+                }
+            )
         else:
             annotated.append(node)
     _append_frontier_debug(
@@ -579,7 +633,9 @@ def _requires_execution_evidence(node: dict) -> bool:
     return node.get("metadata", {}).get("execution_requires_evidence") is True
 
 
-def _adjacent_config_load_resolution(*, source_message_id: str | None, events: list[dict]) -> dict | None:
+def _adjacent_config_load_resolution(
+    *, source_message_id: str | None, events: list[dict]
+) -> dict | None:
     """Return the immutable result written immediately after one load control."""
     if not source_message_id:
         return None
@@ -588,7 +644,10 @@ def _adjacent_config_load_resolution(*, source_message_id: str | None, events: l
             continue
         resolution = events[index + 1]
         payload = resolution.get("payload")
-        if resolution.get("kind") != "config_load_resolution" or resolution.get("related_to") != source_message_id:
+        if (
+            resolution.get("kind") != "config_load_resolution"
+            or resolution.get("related_to") != source_message_id
+        ):
             return None
         if not isinstance(payload, dict) or payload.get("reconstitution_eligible") is not True:
             return None
@@ -597,7 +656,9 @@ def _adjacent_config_load_resolution(*, source_message_id: str | None, events: l
     return None
 
 
-def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], baseline_config, events: list[dict] | None = None):
+def _branch_config_from_direct_declarations(
+    *, step_mod, working: list[dict], baseline_config, events: list[dict] | None = None
+):
     """Reduce transcript-native config deltas and proven immutable load results."""
     config = baseline_config
     overrides: dict = {}
@@ -615,7 +676,9 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                 elif kind == "policy_override":
                     key, action = payload["key"], payload["action"]
                     if key in {"shell.allowed", "shell.allowed_commands"} and (
-                        action in {"add", "remove", "reset"} or action == "unset" and payload.get("value") is not None
+                        action in {"add", "remove", "reset"}
+                        or action == "unset"
+                        and payload.get("value") is not None
                     ):
                         continue
                     if action == "set":
@@ -625,7 +688,10 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                 else:
                     continue
                 config, overrides = _apply_live_config_update(
-                    config=config, baseline_config=baseline_config, overrides=overrides, update=update,
+                    config=config,
+                    baseline_config=baseline_config,
+                    overrides=overrides,
+                    update=update,
                 )
                 applied = True
             continue
@@ -640,13 +706,29 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
             except ValueError:
                 continue
             update = None
-            if len(args) == 4 and args[1] == "set" and (args[2] in step_mod.valid_config_keys() or endpoint_config_field(args[2]) is not None):
+            if (
+                len(args) == 4
+                and args[1] == "set"
+                and (
+                    args[2] in step_mod.valid_config_keys()
+                    or endpoint_config_field(args[2]) is not None
+                )
+            ):
                 try:
                     updated = step_mod.apply_dotted_override(config, args[2], args[3])
                 except ValueError:
                     continue
-                update = _nested_override(args[2], config_set_value(args[2], args[3], step_mod.flatten_config(updated)))
-            elif len(args) == 3 and args[1] == "unset" and (args[2] in step_mod.valid_config_keys() or endpoint_config_field(args[2]) is not None):
+                update = _nested_override(
+                    args[2], config_set_value(args[2], args[3], step_mod.flatten_config(updated))
+                )
+            elif (
+                len(args) == 3
+                and args[1] == "unset"
+                and (
+                    args[2] in step_mod.valid_config_keys()
+                    or endpoint_config_field(args[2]) is not None
+                )
+            ):
                 update = {"__op__": "unset", "key": args[2]}
             elif len(args) == 2 and args[1] == "restore":
                 update = {"__op__": "restore"}
@@ -658,12 +740,17 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
             elif len(args) in {2, 3} and args[1] == "load":
                 provenance = node.get("provenance")
                 update = _adjacent_config_load_resolution(
-                    source_message_id=provenance.get("restep_of") if isinstance(provenance, dict) else None,
+                    source_message_id=provenance.get("restep_of")
+                    if isinstance(provenance, dict)
+                    else None,
                     events=events or [],
                 )
             if update is not None:
                 config, overrides = _apply_live_config_update(
-                    config=config, baseline_config=baseline_config, overrides=overrides, update=update,
+                    config=config,
+                    baseline_config=baseline_config,
+                    overrides=overrides,
+                    update=update,
                 )
                 applied = True
         # Model discovery/capture is observational: retain the recorded catalog
@@ -673,11 +760,15 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                 if event.get("kind") != "config_override" or event.get("related_to") != source_id:
                     continue
                 llm_update = event.get("payload", {}).get("llm", {})
-                catalog_update = {key: llm_update[key] for key in ("endpoints", "targets") if key in llm_update}
+                catalog_update = {
+                    key: llm_update[key] for key in ("endpoints", "targets") if key in llm_update
+                }
                 if not catalog_update:
                     continue
                 config, overrides = _apply_live_config_update(
-                    config=config, baseline_config=baseline_config, overrides=overrides,
+                    config=config,
+                    baseline_config=baseline_config,
+                    overrides=overrides,
                     update={"llm": catalog_update},
                 )
                 applied = True
@@ -702,8 +793,15 @@ def _branch_command_context_from_direct_declarations(
     for node in working[:-1]:
         if _requires_execution_evidence(node):
             for event in events or []:
-                if event.get("kind") == "command_context" and event.get("related_to") == node.get("id") and node.get("id"):
-                    cwd, previous_cwd = event["payload"]["cwd"], event["payload"].get("previous_cwd")
+                if (
+                    event.get("kind") == "command_context"
+                    and event.get("related_to") == node.get("id")
+                    and node.get("id")
+                ):
+                    cwd, previous_cwd = (
+                        event["payload"]["cwd"],
+                        event["payload"].get("previous_cwd"),
+                    )
                     applied = True
             continue
         content = node.get("content")
@@ -735,7 +833,9 @@ def _branch_command_context_from_direct_declarations(
     return cwd, previous_cwd, applied
 
 
-def _stabilize_lcp_for_assistant_tail_replay(*, nodes: list[dict], bound_log: list[dict], lcp_index: int) -> int:
+def _stabilize_lcp_for_assistant_tail_replay(
+    *, nodes: list[dict], bound_log: list[dict], lcp_index: int
+) -> int:
     """Prevent n-1 fallback when only terminal assistant replay text drifts.
 
     This protects transcript-first progression for the observed sequence:
@@ -756,7 +856,12 @@ def _stabilize_lcp_for_assistant_tail_replay(*, nodes: list[dict], bound_log: li
         return lcp_index
     tail_content = str(tail_node.get("content", ""))
     bound_content = str(tail_bound.get("content", ""))
-    if "## RESULT" not in tail_content and "### RESULT" not in tail_content and "## RESULT" not in bound_content and "### RESULT" not in bound_content:
+    if (
+        "## RESULT" not in tail_content
+        and "### RESULT" not in tail_content
+        and "## RESULT" not in bound_content
+        and "### RESULT" not in bound_content
+    ):
         return lcp_index
     # If all prior messages remain identical and only the final body differs,
     # keep full frontier alignment to avoid reusing n-1.
@@ -798,10 +903,23 @@ def _execute_frontier_consequences(
         stream_stdout_enabled=stream_stdout_enabled,
     )
     from .shell_runtime import active_shell_runtime
+
     route_config = resolve_branch_native_lane(env.config, working=env.working, events=env.events)
-    with active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill), active_tool_visibility(capability=route_config.capability_advertisement), delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events), active_claim_branch(working=env.working, events=env.events):
+    with (
+        active_shell_runtime(env.config.runtime.shell_runtime),
+        active_spill_policy(env.config.spill),
+        active_tool_visibility(capability=route_config.capability_advertisement),
+        delegation_runtime_context(
+            operator_config=env.config, working=env.working, events=env.events
+        ),
+        active_claim_branch(working=env.working, events=env.events),
+    ):
         should_return_early = _route_frontier_consequence_path(
-            env, frontier=frontier, consequences=consequences, intents=intents, preview=preview,
+            env,
+            frontier=frontier,
+            consequences=consequences,
+            intents=intents,
+            preview=preview,
         )
     diagnostic_notice = (env.config_sources or {}).get("__diagnostics__")
     if diagnostic_notice and not _has_config_diagnostic(
@@ -863,9 +981,13 @@ def _working_with_transcript_tail_frontier(
         return [transcript_tail]
     if newly_materialized_nodes and reconstructed_working[-1] is newly_materialized_nodes[-1]:
         materialized_tail = newly_materialized_nodes[-1]
-        if transcript_tail.get("role") == materialized_tail.get("role") and transcript_tail.get("content") == materialized_tail.get("content"):
+        if transcript_tail.get("role") == materialized_tail.get("role") and transcript_tail.get(
+            "content"
+        ) == materialized_tail.get("content"):
             return reconstructed_working
-    if _requires_execution_evidence(reconstructed_working[-1]) and _lcp([transcript_tail], reconstructed_working[-1:]):
+    if _requires_execution_evidence(reconstructed_working[-1]) and _lcp(
+        [transcript_tail], reconstructed_working[-1:]
+    ):
         return reconstructed_working
     return reconstructed_working[:-1] + [transcript_tail]
 
@@ -909,11 +1031,15 @@ def _route_frontier_consequence_path(
             preview=preview,
         )
         return should_return_early if consequences else False
-    assistant_candidates = _select_assistant_plan_candidates(
-        content=frontier["content"],
-        plan=intents.plan,
-        yaml_position=env.config.extraction.yaml_position,
-    ) if frontier["role"] == "assistant" and not intents.turn_inert else []
+    assistant_candidates = (
+        _select_assistant_plan_candidates(
+            content=frontier["content"],
+            plan=intents.plan,
+            yaml_position=env.config.extraction.yaml_position,
+        )
+        if frontier["role"] == "assistant" and not intents.turn_inert
+        else []
+    )
     if assistant_candidates:
         plan_candidates = [c for c in assistant_candidates if c["kind"] != "unsupported_exec"]
         plan_index = 0
@@ -921,7 +1047,11 @@ def _route_frontier_consequence_path(
             if candidate["kind"] == "unsupported_exec":
                 language = candidate["value"].get("language") or "unknown"
                 reason = candidate["value"].get("reason") or "unsupported executable fence"
-                consequences.append(_make_assistant_tool_error_node(f"[ERROR] executable fence `{language} exec`: {reason}"))
+                consequences.append(
+                    _make_assistant_tool_error_node(
+                        f"[ERROR] executable fence `{language} exec`: {reason}"
+                    )
+                )
                 continue
             if _handle_plan_frontier(
                 env,
@@ -959,7 +1089,9 @@ def _route_frontier_consequence_path(
     return False
 
 
-def _should_project_assistant_single_shell(*, step_mod, frontier: dict, loose_command, plan) -> bool:
+def _should_project_assistant_single_shell(
+    *, step_mod, frontier: dict, loose_command, plan
+) -> bool:
     return (
         frontier["role"] == "assistant"
         and loose_command is not None
@@ -999,9 +1131,12 @@ def _handle_plan_frontier(
     failed_index, authorization_denied = classify_plan_frontier_failures(results)
     frontier_content = frontier["content"]
     bash_denial = bool(
-        authorization_denied and action_plan is not None and action_plan.language_fence
+        authorization_denied
+        and action_plan is not None
+        and action_plan.language_fence
         # A compound write-and-run fence cannot retry one operation by replaying the fence.
-        and len(plan) == 1 and plan[0]["tool_name"] == "shell_script"
+        and len(plan) == 1
+        and plan[0]["tool_name"] == "shell_script"
     )
     assistant_shell_authorization = (
         frontier["role"] == "assistant"
@@ -1010,24 +1145,45 @@ def _handle_plan_frontier(
         and env.step_mod._assistant_results_include_shell_block(results)
     )
     recovery_staged = False
-    if bash_denial and frontier["role"] == "assistant" and env.config.extraction.shell_staging == "auto":
-        consequences.append(build_compact_disallow_frontier(
-            plan_index=plan_call.plan_index, has_following=bool(plan_call.following_candidates),
-        ))
-        recovery_staged = True
-    elif (bool(plan_call.following_candidates) and authorization_denied) or not assistant_shell_authorization:
-        recovery_staged = _append_plan_recovery_consequence(
-            consequences=consequences, plan=plan, results=results, frontier_content=frontier_content,
-            allow_failure_recovery=frontier["role"] != "user", plan_call=plan_call,
+    if (
+        bash_denial
+        and frontier["role"] == "assistant"
+        and env.config.extraction.shell_staging == "auto"
+    ):
+        consequences.append(
+            build_compact_disallow_frontier(
+                plan_index=plan_call.plan_index,
+                has_following=bool(plan_call.following_candidates),
+            )
         )
-    if not recovery_staged and not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
+        recovery_staged = True
+    elif (
+        bool(plan_call.following_candidates) and authorization_denied
+    ) or not assistant_shell_authorization:
+        recovery_staged = _append_plan_recovery_consequence(
+            consequences=consequences,
+            plan=plan,
+            results=results,
+            frontier_content=frontier_content,
+            allow_failure_recovery=frontier["role"] != "user",
+            plan_call=plan_call,
+        )
+    if not recovery_staged and not (
+        feeds_back_tool_errors() and failed_index is not None and not authorization_denied
+    ):
         repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
         if repair_frontier is not None:
             consequences.append(repair_frontier)
     if not recovery_staged and _should_auto_stage_assistant_shell_block(
-        step_mod=env.step_mod, frontier_role=frontier["role"], plan=plan, results=results, config=env.config,
+        step_mod=env.step_mod,
+        frontier_role=frontier["role"],
+        plan=plan,
+        results=results,
+        config=env.config,
     ):
-        consequences.append(_build_assistant_auto_staged_plan(step_mod=env.step_mod, plan=plan, config=env.config))
+        consequences.append(
+            _build_assistant_auto_staged_plan(step_mod=env.step_mod, plan=plan, config=env.config)
+        )
     return should_stop_following_candidates(
         has_following_scope=plan_call.following_candidates is not None,
         results=results,
@@ -1060,20 +1216,28 @@ def _append_plan_recovery_consequence(
         results=results,
         plan_call=plan_call,
     )
-    consequences.append({
-        "role": "user",
-        "content": render_plan_recovery(
-            parts.retry_call,
-            parts.remainder,
-            retry_source=opts.retry_source if opts.retry_source is not None else parts.failed_source,
-            retry_content=opts.retry_content if opts.retry_content is not None else parts.retry_content,
-            retry_note=opts.retry_note,
-            remainder_source=None if opts.remainder_reference is not None else parts.remainder_source,
-            remainder_reference=opts.remainder_reference,
-        ),
-        "provenance": {"source": "adopted", **(opts.recovery_provenance or {})},
-        "recovery_transition": "frontier",
-    })
+    consequences.append(
+        {
+            "role": "user",
+            "content": render_plan_recovery(
+                parts.retry_call,
+                parts.remainder,
+                retry_source=opts.retry_source
+                if opts.retry_source is not None
+                else parts.failed_source,
+                retry_content=opts.retry_content
+                if opts.retry_content is not None
+                else parts.retry_content,
+                retry_note=opts.retry_note,
+                remainder_source=None
+                if opts.remainder_reference is not None
+                else parts.remainder_source,
+                remainder_reference=opts.remainder_reference,
+            ),
+            "provenance": {"source": "adopted", **(opts.recovery_provenance or {})},
+            "recovery_transition": "frontier",
+        }
+    )
     return True
 
 
@@ -1092,7 +1256,11 @@ def _repair_command_arg(*, result: dict, operation_index: int | None = None) -> 
     if tool_name != "replace_block" or not isinstance(args_patch, dict):
         return None
     search_indent = args_patch.get("search_indent")
-    if set(args_patch) != {"search_indent"} or not isinstance(search_indent, int) or search_indent < 0:
+    if (
+        set(args_patch) != {"search_indent"}
+        or not isinstance(search_indent, int)
+        or search_indent < 0
+    ):
         return None
     prefix = f"{operation_index}:" if operation_index is not None else ""
     return f"{prefix}search_indent={search_indent}"
@@ -1114,7 +1282,12 @@ def _build_plan_repair_frontier(*, results: list[dict], plan_size: int) -> dict 
     command_args = [
         command_arg
         for index, result in enumerate(results, start=1)
-        if (command_arg := _repair_command_arg(result=result, operation_index=index if indexed else None)) is not None
+        if (
+            command_arg := _repair_command_arg(
+                result=result, operation_index=index if indexed else None
+            )
+        )
+        is not None
     ]
     if not command_args:
         return None
@@ -1125,16 +1298,22 @@ def _build_plan_repair_frontier(*, results: list[dict], plan_size: int) -> dict 
     }
 
 
-def _should_auto_stage_assistant_shell_block(*, step_mod, frontier_role: str, plan, results: list[dict], config) -> bool:
+def _should_auto_stage_assistant_shell_block(
+    *, step_mod, frontier_role: str, plan, results: list[dict], config
+) -> bool:
     has_shell = step_mod._plan_contains_shell(plan)
     auto_stage = config.extraction.shell_staging == "auto"
     blocked_shell = step_mod._assistant_results_include_shell_block(results)
     return frontier_role == "assistant" and has_shell and auto_stage and blocked_shell
 
 
-def _handle_assistant_non_plan_frontier(*, step_mod, loose_command, loose_command_recovered: bool) -> dict:
+def _handle_assistant_non_plan_frontier(
+    *, step_mod, loose_command, loose_command_recovered: bool
+) -> dict:
     if loose_command is not None:
-        return step_mod._assistant_loose_command_projection(loose_command, recovered=loose_command_recovered)
+        return step_mod._assistant_loose_command_projection(
+            loose_command, recovered=loose_command_recovered
+        )
     return {
         "role": "user",
         "content": "",
@@ -1201,18 +1380,25 @@ def _handle_user_or_control_frontier(
         include_plan_candidates=not intents.turn_inert,
         operator_commands=intents.operator_commands,
     )
-    if preview and (intents.staged_plan or not all(_allows_generation_preview(candidate) for candidate in candidates)):
+    if preview and (
+        intents.staged_plan
+        or not all(_allows_generation_preview(candidate) for candidate in candidates)
+    ):
         return False
     retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
     kinds = {c["kind"] for c in candidates}
     recover_on_failure = retry or (
-        (len(candidates) > 1 and kinds != {"shell"}) or (bool(intents.staged_plan) and "operator" in kinds)
+        (len(candidates) > 1 and kinds != {"shell"})
+        or (bool(intents.staged_plan) and "operator" in kinds)
     )
     if recover_on_failure and "id" not in frontier:
         frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
     for candidate in candidates:
         consequence_start = len(consequences)
-        with active_spill_policy(env.config.spill), active_tool_visibility(capability=env.config.capability_advertisement):
+        with (
+            active_spill_policy(env.config.spill),
+            active_tool_visibility(capability=env.config.capability_advertisement),
+        ):
             _run_user_intent_candidate(
                 env,
                 candidate=candidate,
@@ -1223,27 +1409,32 @@ def _handle_user_or_control_frontier(
             )
         emitted = consequences[consequence_start:]
         recovery_idx = next(
-            (index for index, node in enumerate(emitted) if node.get("recovery_transition") == "frontier"),
+            (
+                index
+                for index, node in enumerate(emitted)
+                if node.get("recovery_transition") == "frontier"
+            ),
             None,
         )
         if recovery_idx is not None:
             if recover_on_failure:
                 consequences[consequence_start + recovery_idx] = _mixed_turn_retry_node(
-                    frontier=frontier, candidate=candidate, recovery_content=emitted[recovery_idx]["content"],
+                    frontier=frontier,
+                    candidate=candidate,
+                    recovery_content=emitted[recovery_idx]["content"],
                     preserve_staged=bool(intents.staged_plan),
                 )
             break
         failed_index = next(
-            (
-                index for index, node in enumerate(emitted)
-                if _is_failed_frontier_result(node)
-            ),
+            (index for index, node in enumerate(emitted) if _is_failed_frontier_result(node)),
             None,
         )
         if recover_on_failure and failed_index is not None:
             consequences.append(
                 _mixed_turn_retry_node(
-                    frontier=frontier, candidate=candidate, failed_index=failed_index,
+                    frontier=frontier,
+                    candidate=candidate,
+                    failed_index=failed_index,
                     preserve_staged=bool(intents.staged_plan),
                 )
             )
@@ -1251,16 +1442,33 @@ def _handle_user_or_control_frontier(
         for node in emitted:
             if isinstance(node, dict):
                 if node.get("context_update") or node.get("workspace_update"):
-                    env = replace(env, workspace=env.workspace.with_updates(context_update=node.get("context_update"), workspace_update=node.get("workspace_update")))
+                    env = replace(
+                        env,
+                        workspace=env.workspace.with_updates(
+                            context_update=node.get("context_update"),
+                            workspace_update=node.get("workspace_update"),
+                        ),
+                    )
                 if (node.get("_executed_intent") or {}).get("policy_overlay"):
-                    env = replace(env, config=resolve_route_native_lane_for_config(apply_emitted_config_updates(env.config, node), working=env.working))
+                    env = replace(
+                        env,
+                        config=resolve_route_native_lane_for_config(
+                            apply_emitted_config_updates(env.config, node), working=env.working
+                        ),
+                    )
     else:
-        if intents.staged_plan and not any(_is_failed_frontier_result(node) for node in consequences):
-            consequences.append({
-                "role": "user",
-                "content": render_promoted_staged_plan(frontier["content"], intents.staged_plan),
-                "provenance": {"source": "adopted"},
-            })
+        if intents.staged_plan and not any(
+            _is_failed_frontier_result(node) for node in consequences
+        ):
+            consequences.append(
+                {
+                    "role": "user",
+                    "content": render_promoted_staged_plan(
+                        frontier["content"], intents.staged_plan
+                    ),
+                    "provenance": {"source": "adopted"},
+                }
+            )
             return False
     return _handle_user_generation_fallback(
         step_mod=env.step_mod,
@@ -1275,8 +1483,10 @@ def _handle_user_or_control_frontier(
 
 def _is_failed_frontier_result(node: dict) -> bool:
     return (
-        isinstance(node.get("payload"), dict) and node["payload"].get("ok") is False
-        or node.get("origin_kind") == "slash_command" and node["content"].startswith("[ERROR]")
+        isinstance(node.get("payload"), dict)
+        and node["payload"].get("ok") is False
+        or node.get("origin_kind") == "slash_command"
+        and node["content"].startswith("[ERROR]")
     )
 
 
@@ -1288,11 +1498,22 @@ def _allows_generation_preview(candidate: dict) -> bool:
     return descriptor is not None and descriptor.preview_generation
 
 
-def _handle_user_generation_fallback(*, step_mod, frontier: dict, consequences: list[dict], candidates: list[dict], working: list[dict], config, generate) -> bool:
+def _handle_user_generation_fallback(
+    *,
+    step_mod,
+    frontier: dict,
+    consequences: list[dict],
+    candidates: list[dict],
+    working: list[dict],
+    config,
+    generate,
+) -> bool:
     if candidates:
         return False
     if frontier["role"] == "control":
-        consequences.append({"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}})
+        consequences.append(
+            {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+        )
         return False
     guarded = step_mod._generation_guard_result(working=working, config=config)
     if guarded is not None:
@@ -1326,16 +1547,20 @@ def _bootstrap_seed_consequences(*, step_mod, config) -> tuple[list[dict], list[
     return [bootstrap_node], [bootstrap_node, next_user_slot]
 
 
-def _build_run_step_frontier_context(*, step_mod, transcript: str, log: list[dict], bind_index: int = 0) -> ReconciliationHandoff:
-    bind_index, lcp_index, new_from_transcript, divergence_parent, diagnostics = _build_new_transcript_nodes(
-        step_mod=step_mod,
-        transcript=transcript,
-        log=log,
-        lineage=log,
-        bind_index=bind_index,
-        anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
+def _build_run_step_frontier_context(
+    *, step_mod, transcript: str, log: list[dict], bind_index: int = 0
+) -> ReconciliationHandoff:
+    bind_index, lcp_index, new_from_transcript, divergence_parent, diagnostics = (
+        _build_new_transcript_nodes(
+            step_mod=step_mod,
+            transcript=transcript,
+            log=log,
+            lineage=log,
+            bind_index=bind_index,
+            anchor_index=None,
+            bind_parent=None,
+            storage_tip_parent=None,
+        )
     )
     reconstructed_working = log[bind_index : bind_index + lcp_index] + new_from_transcript
     transcript_nodes = step_mod.parse_transcript(transcript)
@@ -1367,7 +1592,11 @@ def _preview_content(node: dict | None) -> str | None:
 
 def _log_run_step_frontier_context(handoff: ReconciliationHandoff, *, log: list[dict]) -> None:
     lineage_tail = log[-1] if log else None
-    lcp_lineage_tail = log[handoff.lcp_index - 1] if handoff.lcp_index > 0 and handoff.lcp_index - 1 < len(log) else None
+    lcp_lineage_tail = (
+        log[handoff.lcp_index - 1]
+        if handoff.lcp_index > 0 and handoff.lcp_index - 1 < len(log)
+        else None
+    )
     frontier = handoff.frontier
     _append_frontier_debug(
         {
@@ -1381,10 +1610,16 @@ def _log_run_step_frontier_context(handoff: ReconciliationHandoff, *, log: list[
             "frontier_id": frontier.get("id") if isinstance(frontier, dict) else None,
             "frontier_preview": _preview_content(frontier),
             "lineage_tail_id": lineage_tail.get("id") if isinstance(lineage_tail, dict) else None,
-            "lineage_tail_role": lineage_tail.get("role") if isinstance(lineage_tail, dict) else None,
+            "lineage_tail_role": lineage_tail.get("role")
+            if isinstance(lineage_tail, dict)
+            else None,
             "lineage_tail_preview": _preview_content(lineage_tail),
-            "lcp_lineage_tail_id": lcp_lineage_tail.get("id") if isinstance(lcp_lineage_tail, dict) else None,
-            "lcp_lineage_tail_role": lcp_lineage_tail.get("role") if isinstance(lcp_lineage_tail, dict) else None,
+            "lcp_lineage_tail_id": lcp_lineage_tail.get("id")
+            if isinstance(lcp_lineage_tail, dict)
+            else None,
+            "lcp_lineage_tail_role": lcp_lineage_tail.get("role")
+            if isinstance(lcp_lineage_tail, dict)
+            else None,
             "lcp_lineage_tail_preview": _preview_content(lcp_lineage_tail),
         }
     )
@@ -1416,7 +1651,9 @@ def run_step(  # noqa: PLR0913
     workspace_roots = workspace_roots or [str(Path.cwd().resolve())]
     config = config or OperatorConfig()
     durable_events = list(events if events is not None else log)
-    baseline_config = file_config or config_from_discovered_paths(workdir=Path(command_cwd).expanduser().resolve())
+    baseline_config = file_config or config_from_discovered_paths(
+        workdir=Path(command_cwd).expanduser().resolve()
+    )
 
     handoff = _build_run_step_frontier_context(
         step_mod=step_mod,
@@ -1433,7 +1670,8 @@ def run_step(  # noqa: PLR0913
 
     is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
     branch_source_ids = {
-        node["id"] for node in handoff.working_for_frontier[:-1]
+        node["id"]
+        for node in handoff.working_for_frontier[:-1]
         if _requires_execution_evidence(node) and "id" in node
     }
     branch_config, branch_config_present = _branch_config_from_direct_declarations(
@@ -1452,22 +1690,31 @@ def run_step(  # noqa: PLR0913
     )
     context_baseline_cwd = str(Path.cwd().resolve()) if is_rewrite else command_cwd
     context_baseline_previous_cwd = None if is_rewrite else previous_command_cwd
-    command_cwd, previous_command_cwd, _branch_context_present = _branch_command_context_from_direct_declarations(
+    command_cwd, previous_command_cwd, _branch_context_present = (
+        _branch_command_context_from_direct_declarations(
+            working=handoff.working_for_frontier,
+            command_cwd=context_baseline_cwd,
+            previous_command_cwd=context_baseline_previous_cwd,
+            workspace_mode=workspace_mode,
+            workspace_roots=workspace_roots,
+            events=durable_events,
+        )
+    )
+    config = resolve_branch_native_lane(
+        branch_config if is_rewrite or branch_config_present else config,
         working=handoff.working_for_frontier,
-        command_cwd=context_baseline_cwd,
-        previous_command_cwd=context_baseline_previous_cwd,
-        workspace_mode=workspace_mode,
-        workspace_roots=workspace_roots,
         events=durable_events,
     )
-    config = resolve_branch_native_lane(branch_config if is_rewrite or branch_config_present else config, working=handoff.working_for_frontier, events=durable_events)
     if is_rewrite and branch_source_ids:
         # Keep command inspection and execution on the same reconstructed branch.
         durable_events = [
-            event for event in durable_events
-            if (event.get("kind") not in {"policy_override", "config_override", "shell_scope_grant"}
+            event
+            for event in durable_events
+            if (
+                event.get("kind") not in {"policy_override", "config_override", "shell_scope_grant"}
                 or session_shell_grant_edit(event)
-                or event.get("related_to") in branch_source_ids)
+                or event.get("related_to") in branch_source_ids
+            )
         ]
     generate, execute = _resolve_execution_dependencies(
         step_mod=step_mod,
@@ -1518,7 +1765,9 @@ def run_step(  # noqa: PLR0913
             consequences=[
                 _make_assistant_tool_error_node(
                     callable_near_miss_error,
-                    origin_role=handoff.frontier["role"] if isinstance(handoff.frontier, dict) else "user",
+                    origin_role=handoff.frontier["role"]
+                    if isinstance(handoff.frontier, dict)
+                    else "user",
                 )
             ],
             frontier=handoff.frontier,
@@ -1528,25 +1777,47 @@ def run_step(  # noqa: PLR0913
         )
         return handoff_new + consequences, consequences
     persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
-    with active_provenance_env(_provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)), active_shell_sections_policy(config.shell.user_sections, config.shell.assistant_sections, show_silent=config.shell.show_silent):
+    with (
+        active_provenance_env(
+            _provenance_env_for_working(
+                persisted_prefix, session_path=session_path, events_path=events_path
+            )
+        ),
+        active_shell_sections_policy(
+            config.shell.user_sections,
+            config.shell.assistant_sections,
+            show_silent=config.shell.show_silent,
+        ),
+    ):
         consequences, should_return_early = _execute_frontier_consequences(
             FrontierRunEnv(
-                step_mod=step_mod, events=durable_events, working=handoff.working_for_frontier,
-                transcript=transcript, execute=execute, generate=generate, config=config,
-                config_sources=config_sources, already_executed_indices=already_executed_indices,
+                step_mod=step_mod,
+                events=durable_events,
+                working=handoff.working_for_frontier,
+                transcript=transcript,
+                execute=execute,
+                generate=generate,
+                config=config,
+                config_sources=config_sources,
+                already_executed_indices=already_executed_indices,
                 workspace=CommandWorkspaceState(
-                    command_cwd=command_cwd, previous_command_cwd=previous_command_cwd,
-                    workspace_mode=workspace_mode, workspace_roots=workspace_roots,
+                    command_cwd=command_cwd,
+                    previous_command_cwd=previous_command_cwd,
+                    workspace_mode=workspace_mode,
+                    workspace_roots=workspace_roots,
                 ),
             ),
-            stream_stdout_enabled=stream_stdout_enabled, preview=preview,
+            stream_stdout_enabled=stream_stdout_enabled,
+            preview=preview,
         )
     if callable_intent_present and not consequences and not preview:
         _append_frontier_debug(
             {
                 "phase": "run_step_callable_guard",
                 "error": "callable frontier produced no consequences",
-                "frontier_role": handoff.frontier.get("role") if isinstance(handoff.frontier, dict) else None,
+                "frontier_role": handoff.frontier.get("role")
+                if isinstance(handoff.frontier, dict)
+                else None,
                 "frontier_preview": (
                     str(handoff.frontier.get("content", ""))[:160]
                     if isinstance(handoff.frontier, dict) and handoff.frontier.get("content")
@@ -1559,8 +1830,12 @@ def run_step(  # noqa: PLR0913
         )
         raise RuntimeError("callable frontier produced no consequences")
     consequences = _decorate_result_telemetry(
-        new_from_transcript=handoff_new, consequences=consequences, frontier=handoff.frontier,
-        working=handoff.working_for_frontier, events=durable_events, config=config,
+        new_from_transcript=handoff_new,
+        consequences=consequences,
+        frontier=handoff.frontier,
+        working=handoff.working_for_frontier,
+        events=durable_events,
+        config=config,
     )
     return handoff_new + consequences, consequences
 
@@ -1580,7 +1855,9 @@ def _telemetry_context(
     if not prior_working:
         prior_events = []
     elif prior_ids:
-        prior_events = [e for e in events if isinstance(e, dict) and e.get("id") in prior_ids] or list(prior_working)
+        prior_events = [
+            e for e in events if isinstance(e, dict) and e.get("id") in prior_ids
+        ] or list(prior_working)
     else:
         prior_events = list(events)
     mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
@@ -1609,7 +1886,10 @@ def _decorate_user_telemetry(
     )
 
     session_policy, estimator, prior_working, prior_events, mode = _telemetry_context(
-        new_from_transcript=new_from_transcript, working=working, events=events, config=config,
+        new_from_transcript=new_from_transcript,
+        working=working,
+        events=events,
+        config=config,
     )
     cum_items = list(prior_events)
     user_ns = getattr(
@@ -1635,7 +1915,10 @@ def _decorate_user_telemetry(
         (
             item["id"]
             for item in reversed(prior_events)
-            if isinstance(item, dict) and "role" in item and "content" in item and isinstance(item.get("id"), str)
+            if isinstance(item, dict)
+            and "role" in item
+            and "content" in item
+            and isinstance(item.get("id"), str)
         ),
         None,
     )
@@ -1701,7 +1984,10 @@ def _decorate_result_telemetry(
     )
 
     _policy, estimator, _prior_working, prior_events, mode = _telemetry_context(
-        new_from_transcript=new_from_transcript, working=working, events=events, config=config,
+        new_from_transcript=new_from_transcript,
+        working=working,
+        events=events,
+        config=config,
     )
     cum_items = [*prior_events, *new_from_transcript]
     frontier_idx = (
@@ -1753,19 +2039,26 @@ def _decorate_step_telemetry(
     return decorated_new, decorated_consequences
 
 
-def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: list[dict], config) -> bool:
+def _frontier_has_callable_intent(
+    *, step_mod, frontier: dict | None, working: list[dict], config
+) -> bool:
     if not isinstance(frontier, dict):
         return False
-    intents = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=working, config=config)
+    intents = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=working, config=config
+    )
     return any(
         (
             intents.plan is not None,
             intents.staged_plan,
-            config.extraction.operator_command and step_mod._extract_operator_command(frontier["content"]) is not None,
+            config.extraction.operator_command
+            and step_mod._extract_operator_command(frontier["content"]) is not None,
             intents.shell_command is not None,
             intents.shell_argv is not None,
             intents.loose_command is not None,
-            not intents.turn_inert and frontier.get("role") == "assistant" and _select_assistant_plan_candidates(
+            not intents.turn_inert
+            and frontier.get("role") == "assistant"
+            and _select_assistant_plan_candidates(
                 content=frontier["content"],
                 plan=intents.plan,
                 yaml_position=config.extraction.yaml_position,
@@ -1775,7 +2068,11 @@ def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: l
 
 
 def _frontier_callable_near_miss_error(*, step_mod, frontier: dict | None, config) -> str | None:
-    if not isinstance(frontier, dict) or frontier.get("role") != "assistant" or not (content := str(frontier.get("content", ""))):
+    if (
+        not isinstance(frontier, dict)
+        or frontier.get("role") != "assistant"
+        or not (content := str(frontier.get("content", "")))
+    ):
         return None
     if xml_error := diagnose_xml_fence_near_miss(content):
         return xml_error
@@ -1784,7 +2081,11 @@ def _frontier_callable_near_miss_error(*, step_mod, frontier: dict | None, confi
     extractor = getattr(step_mod, "_extract_frontier_assistant_candidates", None)
     if not callable(extractor):
         return None
-    candidates, skipped = extractor(content, projection_shape=getattr(config.extraction, "projection_shape", "auto"))
+    candidates, skipped = extractor(
+        content, projection_shape=getattr(config.extraction, "projection_shape", "auto")
+    )
     if candidates or not skipped or "yaml parse error" not in skipped[0]:
         return None
-    return "[ERROR] callable-looking assistant block is not valid YAML for extraction\n" + skipped[0]
+    return (
+        "[ERROR] callable-looking assistant block is not valid YAML for extraction\n" + skipped[0]
+    )

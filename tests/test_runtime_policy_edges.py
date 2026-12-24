@@ -1,4 +1,3 @@
-
 from dataclasses import replace
 
 from toas.config import LLMPolicy, OperatorConfig
@@ -13,13 +12,12 @@ from toas.runtime.policy_edges import (
 
 def test_load_operator_config_for_workdir_reads_file_and_session_override(tmp_path):
     (tmp_path / "toas.toml").write_text(
-        "[runtime]\nthinking_stream_mode = \"disabled\"\nprompt_progress_mode = \"disabled\"\n",
+        '[runtime]\nthinking_stream_mode = "disabled"\nprompt_progress_mode = "disabled"\n',
         encoding="utf-8",
     )
     events_path = tmp_path / ".toas" / "events.jsonl"
     write_config_override_record(
         str(events_path),
-
         {"runtime": {"thinking_stream_mode": "enabled", "prompt_progress_mode": "enabled"}},
     )
 
@@ -33,11 +31,10 @@ def test_stream_flags_for_workdir_returns_flags_and_handles_errors(tmp_path, mon
     monkeypatch.delenv("TOAS_STREAM_THINKING", raising=False)
     monkeypatch.delenv("TOAS_STREAM_PROMPT_PROGRESS", raising=False)
     (tmp_path / "toas.toml").write_text(
-        "[runtime]\nthinking_stream_mode = \"enabled\"\nprompt_progress_mode = \"disabled\"\n",
+        '[runtime]\nthinking_stream_mode = "enabled"\nprompt_progress_mode = "disabled"\n',
         encoding="utf-8",
     )
     assert stream_flags_for_workdir(tmp_path) == (True, False)
-
 
     monkeypatch.setattr(
         "toas.runtime.policy_edges.load_operator_config_for_workdir",
@@ -49,7 +46,7 @@ def test_stream_flags_for_workdir_returns_flags_and_handles_errors(tmp_path, mon
 def test_load_operator_config_for_workdir_prefers_hidden_project_config(tmp_path):
     (tmp_path / ".toas").mkdir()
     (tmp_path / ".toas" / "config.toml").write_text(
-        "[runtime]\nthinking_stream_mode = \"enabled\"\nprompt_progress_mode = \"enabled\"\n",
+        '[runtime]\nthinking_stream_mode = "enabled"\nprompt_progress_mode = "enabled"\n',
         encoding="utf-8",
     )
     cfg = load_operator_config_for_workdir(tmp_path)
@@ -59,7 +56,7 @@ def test_load_operator_config_for_workdir_prefers_hidden_project_config(tmp_path
 
 def test_stream_flags_for_workdir_env_truthy_overrides_config(tmp_path, monkeypatch):
     (tmp_path / "toas.toml").write_text(
-        "[runtime]\nthinking_stream_mode = \"disabled\"\nprompt_progress_mode = \"disabled\"\n",
+        '[runtime]\nthinking_stream_mode = "disabled"\nprompt_progress_mode = "disabled"\n',
         encoding="utf-8",
     )
     monkeypatch.setenv("TOAS_STREAM_THINKING", "1")
@@ -69,7 +66,7 @@ def test_stream_flags_for_workdir_env_truthy_overrides_config(tmp_path, monkeypa
 
 def test_stream_flags_for_workdir_env_falsy_overrides_config(tmp_path, monkeypatch):
     (tmp_path / "toas.toml").write_text(
-        "[runtime]\nthinking_stream_mode = \"enabled\"\nprompt_progress_mode = \"enabled\"\n",
+        '[runtime]\nthinking_stream_mode = "enabled"\nprompt_progress_mode = "enabled"\n',
         encoding="utf-8",
     )
     monkeypatch.setenv("TOAS_STREAM_THINKING", "0")
@@ -80,7 +77,9 @@ def test_stream_flags_for_workdir_env_falsy_overrides_config(tmp_path, monkeypat
 def test_settings_for_runtime_session_override_wins_for_model_transport_stream():
     config = replace(
         OperatorConfig(),
-        llm=LLMPolicy(base_url="http://cfg/v1", api_key_source="env", api_key_ref="TOAS_LLM_API_KEY"),
+        llm=LLMPolicy(
+            base_url="http://cfg/v1", api_key_source="env", api_key_ref="TOAS_LLM_API_KEY"
+        ),
     )
     overrides = {
         "llm": {"model": "override-model"},
@@ -120,6 +119,7 @@ def test_settings_for_runtime_gemini_rest_base_url_default():
 
     from toas.config import LLMPolicy, OperatorConfig
     from toas.runtime.policy_edges import settings_for_runtime
+
     config = replace(
         OperatorConfig(),
         llm=LLMPolicy(provider="gemini-rest", base_url=""),
@@ -229,7 +229,10 @@ def test_build_config_sources_with_config_diagnostics():
         operator_config=config,
         config_diagnostics=(diag,),
     )
-    assert sources["__diagnostics__"] == "/tmp/toas.toml (line 2, col 10): Invalid value at line 2, col 10"
+    assert (
+        sources["__diagnostics__"]
+        == "/tmp/toas.toml (line 2, col 10): Invalid value at line 2, col 10"
+    )
 
 
 def test_extract_node_policy_updates():
@@ -248,7 +251,12 @@ def test_extract_node_policy_updates():
     assert updates[0] == {"key": "a.b", "scope": "session", "action": "set", "value": 1}
     assert updates[1] == {"key": "c.d", "scope": "workspace", "action": "unset"}
     assert updates[2] == {"key": "llm.target", "scope": "session", "action": "set", "value": "tgt1"}
-    assert updates[3] == {"key": "shell.allowed", "scope": "session", "action": "add", "value": ["cargo", "rustc"]}
+    assert updates[3] == {
+        "key": "shell.allowed",
+        "scope": "session",
+        "action": "add",
+        "value": ["cargo", "rustc"],
+    }
 
     # Legacy target unset and legacy shell reset and single grant
     node2 = {
@@ -271,7 +279,3 @@ def test_extract_node_policy_updates():
     assert updates3 == [
         {"key": "shell.allowed", "scope": "session", "action": "remove", "value": ["echo"]},
     ]
-
-
-
-

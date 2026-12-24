@@ -105,7 +105,9 @@ def test_select_user_intent_candidates_any_mode_ignores_ambiguous_multiple_yaml_
 
 
 def test_select_user_intent_candidates_any_mode_ignores_yaml_parse_errors():
-    content = "```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n```yaml\n: bad: [\n```\n"
+    content = (
+        "```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n```yaml\n: bad: [\n```\n"
+    )
     out = select_user_intent_candidates(
         content=content,
         plan=None,
@@ -156,7 +158,7 @@ def test_select_user_intent_candidates_keeps_shell_after_inert_result():
         "output\n"
         "```\n\n"
         "## TOAS:USER\n\n"
-        "$ find . -name \"README.md\"\n"
+        '$ find . -name "README.md"\n'
     )
 
     out = select_user_intent_candidates(
@@ -175,11 +177,7 @@ def test_select_user_intent_candidates_keeps_shell_after_inert_result():
 
 def test_select_user_intent_candidates_ignores_quoted_yaml_block():
     content = (
-        "> ```yaml\n"
-        "> - operation: shell\n"
-        ">   arguments:\n"
-        ">     argv: [\"echo\", \"hi mom\"]\n"
-        "> ```\n"
+        '> ```yaml\n> - operation: shell\n>   arguments:\n>     argv: ["echo", "hi mom"]\n> ```\n'
     )
     out = select_user_intent_candidates(
         content=content,
@@ -231,7 +229,9 @@ def test_select_user_intent_candidates_does_not_duplicate_prompted_bash_fence_as
     )
 
     assert [item["kind"] for item in out] == ["plan"]
-    assert out[0]["value"] == [{"tool_name": "shell_script", "args": {"script": "echo one\necho two"}}]
+    assert out[0]["value"] == [
+        {"tool_name": "shell_script", "args": {"script": "echo one\necho two"}}
+    ]
 
 
 def test_select_user_intent_candidates_interleaves_yaml_and_json_plans():
@@ -283,9 +283,10 @@ def test_plan_candidates_skip_unsupported_yaml_activation(monkeypatch):
         lambda _fence: SimpleNamespace(language="yaml", status="unsupported"),
     )
 
-    assert iae._plan_candidates_from_content(
-        "```yaml\n- tool_name: echo\n  args: {text: no}\n```"
-    ) == []
+    assert (
+        iae._plan_candidates_from_content("```yaml\n- tool_name: echo\n  args: {text: no}\n```")
+        == []
+    )
 
 
 def test_select_user_intent_candidates_captures_python_exec_language():
@@ -299,7 +300,9 @@ def test_select_user_intent_candidates_captures_python_exec_language():
     )
 
     assert out[0]["kind"] == "plan"
-    assert out[0]["value"] == [{"tool_name": "python_script", "args": {"script": 'print("Hi Mom!")'}}]
+    assert out[0]["value"] == [
+        {"tool_name": "python_script", "args": {"script": 'print("Hi Mom!")'}}
+    ]
 
 
 def test_select_user_intent_candidates_captures_powershell_exec_language():
@@ -312,10 +315,12 @@ def test_select_user_intent_candidates_captures_powershell_exec_language():
         yaml_position="tail",
     )
 
-    assert out[0]["value"] == [{
-        "tool_name": "powershell_script",
-        "args": {"script": 'Write-Output "Hi Mom!"'},
-    }]
+    assert out[0]["value"] == [
+        {
+            "tool_name": "powershell_script",
+            "args": {"script": 'Write-Output "Hi Mom!"'},
+        }
+    ]
 
 
 def test_select_user_intent_candidates_captures_explicit_runtime_for_unknown_language():
@@ -354,7 +359,10 @@ def test_select_user_intent_candidates_captures_write_fence_plan():
     assert len(out) == 1
     assert out[0]["kind"] == "plan"
     assert out[0]["value"] == [
-        {"tool_name": "write_file", "args": {"path": "src/example.py", "content": "print('hello world')\n"}}
+        {
+            "tool_name": "write_file",
+            "args": {"path": "src/example.py", "content": "print('hello world')\n"},
+        }
     ]
 
 
@@ -404,7 +412,9 @@ def test_intent_arbitration_edges_branch_coverage():
         "```yaml\n- operation: echo\n  arguments:\n    text: first\n```\n"
         "```yaml\n- operation: echo\n  arguments:\n    text: second\n```\n"
     )
-    pos_first = iae._plan_position(content_two, plan=[{"tool_name": "echo", "args": {"text": "first"}}], yaml_position="first")
+    pos_first = iae._plan_position(
+        content_two, plan=[{"tool_name": "echo", "args": {"text": "first"}}], yaml_position="first"
+    )
     assert pos_first == content_two.index("```yaml")
 
     # Line 71: yaml_position == "any" with one valid plan
@@ -412,7 +422,9 @@ def test_intent_arbitration_edges_branch_coverage():
         "```yaml\ninvalid: structure\n```\n"
         "```yaml\n- operation: echo\n  arguments:\n    text: valid\n```\n"
     )
-    pos_any = iae._plan_position(content_any, plan=[{"tool_name": "echo", "args": {"text": "valid"}}], yaml_position="any")
+    pos_any = iae._plan_position(
+        content_any, plan=[{"tool_name": "echo", "args": {"text": "valid"}}], yaml_position="any"
+    )
     assert pos_any == content_any.index("```yaml\n- operation: echo")
 
     # Line 84: raw plan without fences
@@ -422,8 +434,7 @@ def test_intent_arbitration_edges_branch_coverage():
 
     # Line 113: yaml block with non-plan content skipped
     content_non_plan = (
-        "```yaml\nfoo: bar\n```\n"
-        "```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n"
+        "```yaml\nfoo: bar\n```\n```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n"
     )
     candidates_non_plan = iae._plan_candidates_from_content(content_non_plan)
     assert len(candidates_non_plan) == 1
@@ -436,22 +447,66 @@ def test_intent_arbitration_edges_branch_coverage():
         ("```bash exec cwd=\necho hi\n```", "bash", "cwd value must not be empty"),
         ('```bash exec runtime="sh -e \'"\necho hi\n```', "bash", "invalid runtime value"),
         ('```bash exec runtime="   "\necho hi\n```', "bash", "runtime value must not be empty"),
-        ("```bash exec persist=true\necho hi\n```", "bash", "persist attribute is retired; use `write path=<dest> exec`"),
-        ("```python exec persist=maybe\nprint(1)\n```", "python", "persist attribute is retired; use `write path=<dest> exec`"),
-        ("```python exec continue_on_error=maybe\nprint(1)\n```", "python", "continue_on_error must be true or false"),
-        ("```python exec path=a.py\nprint(1)\n```", "python", "python exec fence does not support path attribute"),
+        (
+            "```bash exec persist=true\necho hi\n```",
+            "bash",
+            "persist attribute is retired; use `write path=<dest> exec`",
+        ),
+        (
+            "```python exec persist=maybe\nprint(1)\n```",
+            "python",
+            "persist attribute is retired; use `write path=<dest> exec`",
+        ),
+        (
+            "```python exec continue_on_error=maybe\nprint(1)\n```",
+            "python",
+            "continue_on_error must be true or false",
+        ),
+        (
+            "```python exec path=a.py\nprint(1)\n```",
+            "python",
+            "python exec fence does not support path attribute",
+        ),
         ('```bc exec runtime=bc cwd=" "\n1+1\n```', "bc", "cwd value must not be empty"),
         ("```sql exec\nselect 1;\n```", "sql", "interpreter exec fence requires runtime attribute"),
-        ("```python write path=a.py mode=bogus\nx = 1\n```", "python", "mode must be append or overwrite"),
-        ("```python write path=a.py overwrite=maybe\nx = 1\n```", "python", "overwrite must be true or false"),
-        ("```python write path=a.py timeout_s=5\nx = 1\n```", "python", "write fence does not support timeout_s attribute"),
-        ("```bash write path=a.sh exec persist=true\necho 1\n```", "bash", "persist attribute is retired; use `write path=<dest> exec`"),
-        ('```json exec max_lines=200\n{"tool_name":"echo","args":{"text":"hi"}}\n```', "json", "structured json fence"),
-        ("```yaml exec timeout_s=10\n- tool_name: echo\n  args: {text: hi}\n```", "yaml", "structured yaml fence"),
+        (
+            "```python write path=a.py mode=bogus\nx = 1\n```",
+            "python",
+            "mode must be append or overwrite",
+        ),
+        (
+            "```python write path=a.py overwrite=maybe\nx = 1\n```",
+            "python",
+            "overwrite must be true or false",
+        ),
+        (
+            "```python write path=a.py timeout_s=5\nx = 1\n```",
+            "python",
+            "write fence does not support timeout_s attribute",
+        ),
+        (
+            "```bash write path=a.sh exec persist=true\necho 1\n```",
+            "bash",
+            "persist attribute is retired; use `write path=<dest> exec`",
+        ),
+        (
+            '```json exec max_lines=200\n{"tool_name":"echo","args":{"text":"hi"}}\n```',
+            "json",
+            "structured json fence",
+        ),
+        (
+            "```yaml exec timeout_s=10\n- tool_name: echo\n  args: {text: hi}\n```",
+            "yaml",
+            "structured yaml fence",
+        ),
         ("```bash exec bogus=1\necho hi\n```", "bash", "activation form has unknown attributes"),
         ("```bash exec extra\necho hi\n```", "bash", "activation form has extra tokens"),
         ("```python replace\nx = 2\n```", "python", "replace fence requires path attribute"),
-        ("```python replace path=a.py search=missing_id\nx = 2\n```", "python", "replace search target 'missing_id' was not found"),
+        (
+            "```python replace path=a.py search=missing_id\nx = 2\n```",
+            "python",
+            "replace search target 'missing_id' was not found",
+        ),
         ("```python replace path=a.py\nx = 2\n```", "python", "immediately preceding search fence"),
     ],
 )
@@ -504,6 +559,3 @@ def test_select_user_intent_candidates_powershell_and_bad_bounds_remain_executab
         yaml_position="tail",
     )
     assert empty_out == []
-
-
-

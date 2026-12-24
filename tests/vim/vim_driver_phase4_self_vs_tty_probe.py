@@ -9,22 +9,25 @@ from pathlib import Path
 
 
 def _mk_script(out_path: Path) -> str:
-    return "\n".join(
-        [
-            "set nocompatible",
-            "set hidden",
-            "set noswapfile",
-            "set shortmess+=I",
-            "file phase4-head2head.txt",
-            "normal! gg0",
-            "normal! iABC",
-            "normal! \\<Esc>",
-            "sleep 700m",
-            "normal! oPOST_BLOCK\\<Esc>",
-            f"write! {str(out_path)}",
-            "qa!",
-        ]
-    ) + "\n"
+    return (
+        "\n".join(
+            [
+                "set nocompatible",
+                "set hidden",
+                "set noswapfile",
+                "set shortmess+=I",
+                "file phase4-head2head.txt",
+                "normal! gg0",
+                "normal! iABC",
+                "normal! \\<Esc>",
+                "sleep 700m",
+                "normal! oPOST_BLOCK\\<Esc>",
+                f"write! {str(out_path)}",
+                "qa!",
+            ]
+        )
+        + "\n"
+    )
 
 
 def run_probe(*, vim_bin: str) -> dict[str, object]:
@@ -76,7 +79,9 @@ def run_probe(*, vim_bin: str) -> dict[str, object]:
         }
 
         return {
-            "ok": direct.returncode == 0 and via_tty.returncode == 0 and markers["vim_has_post_block"],
+            "ok": direct.returncode == 0
+            and via_tty.returncode == 0
+            and markers["vim_has_post_block"],
             "direct_rc": direct.returncode,
             "tty_rc": via_tty.returncode,
             "direct_ms": direct_ms,

@@ -25,14 +25,14 @@ def run_phase2(*, vim_bin: str, timeout_s: float, delay_ms: int) -> dict[str, ob
         child.send("iSTART")
         child.send("\x1b")
         child.send(
-            ":call timer_start("
-            + str(delay_ms)
-            + ", {-> execute('normal! GoASYNC_DONE')})\r"
+            ":call timer_start(" + str(delay_ms) + ", {-> execute('normal! GoASYNC_DONE')})\r"
         )
         child.send(
             ":call timer_start("
             + str(delay_ms + 250)
-            + ", {-> execute('write! " + out_path.as_posix().replace("'", "''") + "')})\r"
+            + ", {-> execute('write! "
+            + out_path.as_posix().replace("'", "''")
+            + "')})\r"
         )
         child.send(":call timer_start(" + str(delay_ms + 450) + ", {-> execute('qa!')})\r")
 

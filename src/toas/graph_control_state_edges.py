@@ -43,7 +43,11 @@ def active_command_context(
         if event.get("kind") != "command_context":
             continue
         source_id = event.get("related_to")
-        if resolved_ids is not None and isinstance(source_id, str) and source_id not in resolved_ids:
+        if (
+            resolved_ids is not None
+            and isinstance(source_id, str)
+            and source_id not in resolved_ids
+        ):
             continue
         payload = event.get("payload", {})
         next_cwd = payload.get("cwd")
@@ -67,7 +71,11 @@ def active_workspace_scope(
         if event.get("kind") != "workspace_scope":
             continue
         source_id = event.get("related_to")
-        if resolved_ids is not None and isinstance(source_id, str) and source_id not in resolved_ids:
+        if (
+            resolved_ids is not None
+            and isinstance(source_id, str)
+            and source_id not in resolved_ids
+        ):
             continue
         payload = event.get("payload", {})
         next_mode = payload.get("mode")
@@ -141,7 +149,11 @@ def active_policy_state(
     for event in events[start_idx:]:
         kind = event.get("kind")
         source_id = event.get("related_to")
-        if resolved_ids is not None and isinstance(source_id, str) and source_id not in resolved_ids:
+        if (
+            resolved_ids is not None
+            and isinstance(source_id, str)
+            and source_id not in resolved_ids
+        ):
             continue
         payload = event.get("payload")
         if not isinstance(payload, dict):
@@ -152,11 +164,22 @@ def active_policy_state(
             scope = payload.get("scope")
             action = payload.get("action")
             value = payload.get("value")
-            if not isinstance(key, str) or not key or scope not in HISTORY_POLICY_SCOPES or not isinstance(action, str):
+            if (
+                not isinstance(key, str)
+                or not key
+                or scope not in HISTORY_POLICY_SCOPES
+                or not isinstance(action, str)
+            ):
                 continue
-            canon_key = "shell.allowed_commands" if key in {"shell.allowed", "shell.allowed_commands"} else key
+            canon_key = (
+                "shell.allowed_commands"
+                if key in {"shell.allowed", "shell.allowed_commands"}
+                else key
+            )
 
-            grant_edit = action in {"add", "remove", "reset"} or action == "unset" and value is not None
+            grant_edit = (
+                action in {"add", "remove", "reset"} or action == "unset" and value is not None
+            )
             if canon_key == "shell.allowed_commands" and grant_edit:
                 coll = scopes[scope]["collections"]["shell.allowed_commands"]
                 if action == "reset":
@@ -164,7 +187,13 @@ def active_policy_state(
                     coll["removed"].clear()
                     coll["sources"].clear()
                 else:
-                    values = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple, set)) else ()
+                    values = (
+                        [value]
+                        if isinstance(value, str)
+                        else value
+                        if isinstance(value, (list, tuple, set))
+                        else ()
+                    )
                     for grant in values:
                         if not isinstance(grant, str) or not grant:
                             continue
@@ -182,18 +211,26 @@ def active_policy_state(
                     scopes[scope]["sources"].clear()
                     scopes[scope]["config"] = {}
                 elif action == "unset":
-                    to_remove = [k for k in scopes[scope]["scalars"] if k == canon_key or k.startswith(canon_key + ".")]
+                    to_remove = [
+                        k
+                        for k in scopes[scope]["scalars"]
+                        if k == canon_key or k.startswith(canon_key + ".")
+                    ]
                     for k in to_remove:
                         scopes[scope]["scalars"].pop(k, None)
                         scopes[scope]["sources"].pop(k, None)
-                    scopes[scope]["config"] = delete_config_override(scopes[scope]["config"], canon_key)
+                    scopes[scope]["config"] = delete_config_override(
+                        scopes[scope]["config"], canon_key
+                    )
                 elif action == "set":
                     if canon_key == "llm.target":
                         if isinstance(value, str) and value.strip():
                             scopes[scope]["scalars"][canon_key] = value.strip()
                             if isinstance(source_id, str):
                                 scopes[scope]["sources"][canon_key] = source_id
-                            scopes[scope]["config"] = merge_config_updates(scopes[scope]["config"], {"llm": {"target": value.strip()}})
+                            scopes[scope]["config"] = merge_config_updates(
+                                scopes[scope]["config"], {"llm": {"target": value.strip()}}
+                            )
                     else:
                         scopes[scope]["scalars"][canon_key] = value
                         if isinstance(source_id, str):
@@ -204,7 +241,9 @@ def active_policy_state(
                         for p in parts[:-1]:
                             cur = cur.setdefault(p, {})
                         cur[parts[-1]] = value
-                        scopes[scope]["config"] = merge_config_updates(scopes[scope]["config"], nested)
+                        scopes[scope]["config"] = merge_config_updates(
+                            scopes[scope]["config"], nested
+                        )
 
         elif kind == "shell_scope_grant":
             scope = payload.get("scope", "session")
@@ -257,9 +296,13 @@ def active_policy_state(
                 if isinstance(dotted, str) and dotted:
                     scopes["session"]["scalars"].pop(dotted, None)
                     scopes["session"]["sources"].pop(dotted, None)
-                    scopes["session"]["config"] = delete_config_override(scopes["session"]["config"], dotted)
+                    scopes["session"]["config"] = delete_config_override(
+                        scopes["session"]["config"], dotted
+                    )
             else:
-                scopes["session"]["config"] = merge_config_updates(scopes["session"]["config"], payload)
+                scopes["session"]["config"] = merge_config_updates(
+                    scopes["session"]["config"], payload
+                )
                 for k, v in _flatten_dict(payload).items():
                     scopes["session"]["scalars"][k] = v
                     if isinstance(source_id, str):
@@ -292,10 +335,7 @@ def active_policy_state(
         }
         for scope in POLICY_SCOPES
     }
-    scalars = {
-        scope: dict(scopes[scope]["scalars"])
-        for scope in POLICY_SCOPES
-    }
+    scalars = {scope: dict(scopes[scope]["scalars"]) for scope in POLICY_SCOPES}
 
     return {
         "scopes": scopes,

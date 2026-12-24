@@ -35,7 +35,7 @@ class StreamPacingAccumulator:
         if self._last_emit_at is not None:
             self.inter_emit_ms.append(max(0.0, (now - self._last_emit_at) * 1000.0))
             if len(self.inter_emit_ms) > self.max_intervals:
-                del self.inter_emit_ms[:-self.max_intervals]
+                del self.inter_emit_ms[: -self.max_intervals]
         self._last_emit_at = now
 
     def snapshot(self) -> dict:
@@ -43,7 +43,9 @@ class StreamPacingAccumulator:
         return {
             "emit_batches": self.emit_batches,
             "events_emitted": self.events_emitted,
-            "avg_batch_events": (self._batch_event_total / self.emit_batches) if self.emit_batches else None,
+            "avg_batch_events": (self._batch_event_total / self.emit_batches)
+            if self.emit_batches
+            else None,
             "inter_emit_ms": {
                 "sample_count": len(intervals),
                 "p50_ms": _percentile(intervals, 0.50),

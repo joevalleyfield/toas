@@ -41,9 +41,13 @@ def test_local_decision_rejects_unrecognized_ids_and_choices(tmp_path):
     with pytest.raises(FileNotFoundError):
         inbox.reply("unknown", "allow")
     with pytest.raises(ValueError, match="at least two distinct choices"):
-        inbox.publish(DecisionMessage("one", "Subject", "Context", "Question?", ("yes", "yes"), "source"))
+        inbox.publish(
+            DecisionMessage("one", "Subject", "Context", "Question?", ("yes", "yes"), "source")
+        )
 
-    inbox.publish(DecisionMessage("one", "Subject", "Context", "Question?", ("yes", "no"), "source"))
+    inbox.publish(
+        DecisionMessage("one", "Subject", "Context", "Question?", ("yes", "no"), "source")
+    )
     with pytest.raises(ValueError, match="unknown choice"):
         inbox.reply("one", "yes for everything")
     (tmp_path / "one.reply.json").write_text('{"choice": "arbitrary value"}')

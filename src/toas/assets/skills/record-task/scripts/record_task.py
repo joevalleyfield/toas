@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Flexible task recording helper for the record-task skill."""
+
 from __future__ import annotations
 
 import argparse
@@ -92,7 +93,7 @@ keywords: {kind}, open
 
 ## Context & Motivation
 
-{evidence or 'Recorded via record-task skill.'}
+{evidence or "Recorded via record-task skill."}
 
 ## In Scope
 
@@ -115,7 +116,7 @@ keywords: {kind}, open
 
 ## Why
 
-{intent or evidence or 'Recorded via record-task skill.'}
+{intent or evidence or "Recorded via record-task skill."}
 
 ## Scope
 

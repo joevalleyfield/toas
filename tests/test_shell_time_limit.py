@@ -69,8 +69,16 @@ def test_live_shell_time_limit_double_repeated_and_remove():
     assert ctl.mark_timed_out() is False
 
     # Repeated double or remove on an unlimited run reports no_time_limit.
-    assert ctl.adjust("double") == {"outcome": "no_time_limit", "unlimited": True, "remaining_s": None}
-    assert ctl.adjust("remove") == {"outcome": "no_time_limit", "unlimited": True, "remaining_s": None}
+    assert ctl.adjust("double") == {
+        "outcome": "no_time_limit",
+        "unlimited": True,
+        "remaining_s": None,
+    }
+    assert ctl.adjust("remove") == {
+        "outcome": "no_time_limit",
+        "unlimited": True,
+        "remaining_s": None,
+    }
 
 
 def test_live_shell_time_limit_timeout_and_finished_guards():
@@ -81,15 +89,31 @@ def test_live_shell_time_limit_timeout_and_finished_guards():
 
     # Already at deadline even before mark_timed_out is called.
     now[0] = 15.0
-    assert ctl.adjust("double") == {"outcome": "already_timed_out", "unlimited": False, "remaining_s": 0.0}
-    assert ctl.adjust("remove") == {"outcome": "already_timed_out", "unlimited": False, "remaining_s": 0.0}
+    assert ctl.adjust("double") == {
+        "outcome": "already_timed_out",
+        "unlimited": False,
+        "remaining_s": 0.0,
+    }
+    assert ctl.adjust("remove") == {
+        "outcome": "already_timed_out",
+        "unlimited": False,
+        "remaining_s": 0.0,
+    }
     assert ctl.mark_timed_out() is True
     assert ctl.mark_timed_out() is False
-    assert ctl.adjust("double") == {"outcome": "already_timed_out", "unlimited": False, "remaining_s": 0.0}
+    assert ctl.adjust("double") == {
+        "outcome": "already_timed_out",
+        "unlimited": False,
+        "remaining_s": 0.0,
+    }
 
     finished = LiveShellTimeLimit(timeout_s=5, clock=lambda: now[0])
     finished.mark_finished()
-    assert finished.adjust("double") == {"outcome": "already_finished", "unlimited": False, "remaining_s": None}
+    assert finished.adjust("double") == {
+        "outcome": "already_finished",
+        "unlimited": False,
+        "remaining_s": None,
+    }
 
 
 def test_validate_time_limit_payload_contract():
@@ -123,17 +147,26 @@ def test_adjust_async_step_time_limit_states(tmp_path):
     )
     try:
         # Running with no shell active yet.
-        assert adjust_async_step_time_limit({"run_id": run.run_id, "action": "double"})["outcome"] == "no_active_shell"
+        assert (
+            adjust_async_step_time_limit({"run_id": run.run_id, "action": "double"})["outcome"]
+            == "no_active_shell"
+        )
 
         # Running after a prior shell finished normally.
         done_ctl = LiveShellTimeLimit(timeout_s=5)
         done_ctl.mark_finished()
         run.meta["shell_time_limit"] = done_ctl
-        assert adjust_async_step_time_limit({"run_id": run.run_id, "action": "double"})["outcome"] == "no_active_shell"
+        assert (
+            adjust_async_step_time_limit({"run_id": run.run_id, "action": "double"})["outcome"]
+            == "no_active_shell"
+        )
 
         # Terminal run without timeout.
         run.status = "succeeded"
-        assert adjust_async_step_time_limit({"run_id": run.run_id, "action": "remove"})["outcome"] == "already_finished"
+        assert (
+            adjust_async_step_time_limit({"run_id": run.run_id, "action": "remove"})["outcome"]
+            == "already_finished"
+        )
 
         # Terminal run whose shell timed out still reports already_timed_out.
         now = [0.0]
@@ -154,9 +187,12 @@ def test_wait_for_process_without_active_run_and_race_recovery(tmp_path):
 
     # No active run: normal completion and timeout fallback.
     proc_ok = subprocess.Popen(_sleep_argv(0.01, "ok"), cwd=str(tmp_path), stdout=subprocess.PIPE)
-    assert wait_for_process_with_time_limit(
-        proc=proc_ok, timeout_s=5, error_message_fn=shell_timeout_error_message
-    ) == 0
+    assert (
+        wait_for_process_with_time_limit(
+            proc=proc_ok, timeout_s=5, error_message_fn=shell_timeout_error_message
+        )
+        == 0
+    )
     if proc_ok.stdout is not None:
         proc_ok.stdout.close()
 
@@ -185,13 +221,18 @@ def test_wait_for_process_without_active_run_and_race_recovery(tmp_path):
         def mark_timed_out(self) -> bool:
             return False
 
-    proc_race = subprocess.Popen(_sleep_argv(0.01, "race"), cwd=str(tmp_path), stdout=subprocess.PIPE)
-    assert wait_for_process_with_time_limit(
-        proc=proc_race,
-        timeout_s=5,
-        error_message_fn=shell_timeout_error_message,
-        controller=_RaceController(),
-    ) == 0
+    proc_race = subprocess.Popen(
+        _sleep_argv(0.01, "race"), cwd=str(tmp_path), stdout=subprocess.PIPE
+    )
+    assert (
+        wait_for_process_with_time_limit(
+            proc=proc_race,
+            timeout_s=5,
+            error_message_fn=shell_timeout_error_message,
+            controller=_RaceController(),
+        )
+        == 0
+    )
     if proc_race.stdout is not None:
         proc_race.stdout.close()
 
@@ -320,7 +361,7 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
 
     # 1) USER fenced shell block with timeout_s=1 sleeping 1.2s -> doubled via RPC survives!
     session.write_text(
-        f"## TOAS:USER\n\n```sh exec timeout_s=1\n\"{py}\" -c \"import time; time.sleep(1.2); print('user-doubled-ok')\"\n```\n",
+        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.2); print(\'user-doubled-ok\')"\n```\n',
         encoding="utf-8",
     )
     started = runtime.handle_request(
@@ -377,7 +418,7 @@ def test_user_lane_async_step_already_timed_out_intact(tmp_path):
     run2_dir.mkdir()
     session2 = run2_dir / "session.md"
     session2.write_text(
-        f"## TOAS:USER\n\n```sh exec timeout_s=1\n\"{py}\" -c \"import time; time.sleep(5)\"\n```\n",
+        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(5)"\n```\n',
         encoding="utf-8",
     )
     started2 = runtime.handle_request(

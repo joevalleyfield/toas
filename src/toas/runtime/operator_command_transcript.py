@@ -1,4 +1,5 @@
 """Operator commands for transcript transformation and inspection: graph, outline, compact, concept-graph, abridge."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -105,7 +106,9 @@ def _parse_compact_options(args: list[str]) -> bool:
         return False
     if args == ["--verbose"]:
         return True
-    raise ValueError("usage: /compact (mechanical options moved to /abridge); optional flag: --verbose")
+    raise ValueError(
+        "usage: /compact (mechanical options moved to /abridge); optional flag: --verbose"
+    )
 
 
 def _run_transcript_generation(
@@ -161,7 +164,14 @@ def handle_compact_command(
     if isinstance(outcome, str):
         return outcome
     prompt, handoff, update = outcome
-    meta: dict[str, Any] = {"transcript_render": "assistant_message", "compaction_update": update, "workspace_update": {"mode": context.workspace_mode, "roots": list(context.workspace_roots)}}
+    meta: dict[str, Any] = {
+        "transcript_render": "assistant_message",
+        "compaction_update": update,
+        "workspace_update": {
+            "mode": context.workspace_mode,
+            "roots": list(context.workspace_roots),
+        },
+    }
     if not verbose:
         return handoff, meta
     return [
@@ -239,7 +249,9 @@ def handle_state_command(
     goal_hint = " ".join(goal_parts).strip()
     if not goal_hint and context.working:
         frontier_text = str(context.working[-1].get("content", ""))
-        prose_lines = [line for line in frontier_text.splitlines() if not line.strip().startswith("/state")]
+        prose_lines = [
+            line for line in frontier_text.splitlines() if not line.strip().startswith("/state")
+        ]
         goal_hint = "\n".join(prose_lines).strip()
     if goal_hint:
         state["goal"] = goal_hint
@@ -266,7 +278,9 @@ def handle_state_command(
 
             diagnostic = format_yaml_error(exc, raw, label="/state seed YAML")
             fenced_raw = render_fenced_output(
-                content=raw, kind="rejected_response", source="model.state",
+                content=raw,
+                kind="rejected_response",
+                source="model.state",
             )
             return (
                 f"{diagnostic}\n\nRejected `/state` seed YAML\n\n{fenced_raw}",
@@ -288,10 +302,49 @@ def handle_state_command(
 def get_transcript_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for transcript graph, outline, compaction, and abridgement."""
     return (
-        OperatorCommandDescriptor("graph", "render transcript graph projection", "usage: /graph [--projection temporal|consequence]", "transcript", handle_graph_command),
-        OperatorCommandDescriptor("outline", "render high-level transcript outline", "usage: /outline", "transcript", handle_outline_command),
-        OperatorCommandDescriptor("compact", "compact transcript via semantic handoff", "usage: /compact [--verbose]", "transcript", handle_compact_command, preview_generation=True),
-        OperatorCommandDescriptor("concept-graph", "extract concept graph summary", "usage: /concept-graph", "transcript", handle_concept_graph_command, preview_generation=True),
-        OperatorCommandDescriptor("abridge", "collapse bulky result blocks in transcript", "usage: /abridge [--dry-run] [--threshold <n>]", "transcript", handle_abridge_command),
-        OperatorCommandDescriptor("state", "enter a structured state episode", "usage: /state [--template <name>] [--blank] [goal...]", "transcript", handle_state_command, preview_generation=True),
+        OperatorCommandDescriptor(
+            "graph",
+            "render transcript graph projection",
+            "usage: /graph [--projection temporal|consequence]",
+            "transcript",
+            handle_graph_command,
+        ),
+        OperatorCommandDescriptor(
+            "outline",
+            "render high-level transcript outline",
+            "usage: /outline",
+            "transcript",
+            handle_outline_command,
+        ),
+        OperatorCommandDescriptor(
+            "compact",
+            "compact transcript via semantic handoff",
+            "usage: /compact [--verbose]",
+            "transcript",
+            handle_compact_command,
+            preview_generation=True,
+        ),
+        OperatorCommandDescriptor(
+            "concept-graph",
+            "extract concept graph summary",
+            "usage: /concept-graph",
+            "transcript",
+            handle_concept_graph_command,
+            preview_generation=True,
+        ),
+        OperatorCommandDescriptor(
+            "abridge",
+            "collapse bulky result blocks in transcript",
+            "usage: /abridge [--dry-run] [--threshold <n>]",
+            "transcript",
+            handle_abridge_command,
+        ),
+        OperatorCommandDescriptor(
+            "state",
+            "enter a structured state episode",
+            "usage: /state [--template <name>] [--blank] [goal...]",
+            "transcript",
+            handle_state_command,
+            preview_generation=True,
+        ),
     )

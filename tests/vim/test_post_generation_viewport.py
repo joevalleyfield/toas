@@ -11,7 +11,10 @@ def test_vim_step_preserves_viewport_when_canonical_output_shrinks(tmp_path: Pat
     repo = script.parents[2]
     args = ["-Nu", "NONE", "-i", "NONE", "-n", "-S", script.as_posix()]
     child = spawn(
-        "vim", args, cwd=str(tmp_path), env={**os.environ, "TOAS_TEST_REPO": repo.as_posix()},
+        "vim",
+        args,
+        cwd=str(tmp_path),
+        env={**os.environ, "TOAS_TEST_REPO": repo.as_posix()},
     )
     try:
         child.expect(EOF)

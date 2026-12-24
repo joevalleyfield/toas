@@ -1,4 +1,5 @@
 """Transport request-timeout and stream-abort helpers for LLM drivers."""
+
 from __future__ import annotations
 
 import socket
@@ -8,7 +9,9 @@ from contextvars import ContextVar
 from typing import Any
 from urllib import request
 
-_ACTIVE_REQUEST_TIMEOUT_S: ContextVar[float | None] = ContextVar("toas_llm_request_timeout_s", default=None)
+_ACTIVE_REQUEST_TIMEOUT_S: ContextVar[float | None] = ContextVar(
+    "toas_llm_request_timeout_s", default=None
+)
 
 _SOCKET_WRAPPER_ATTRS = (
     "_sock",
@@ -40,7 +43,9 @@ def current_request_timeout() -> float | None:
 
 def urlopen_request(req: request.Request) -> Any:
     timeout_s = _ACTIVE_REQUEST_TIMEOUT_S.get()
-    return request.urlopen(req, timeout=timeout_s) if timeout_s is not None else request.urlopen(req)
+    return (
+        request.urlopen(req, timeout=timeout_s) if timeout_s is not None else request.urlopen(req)
+    )
 
 
 def close_stream_safely(stream: object) -> None:

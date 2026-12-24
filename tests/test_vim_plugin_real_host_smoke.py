@@ -25,4 +25,3 @@ def test_real_host_plugin_surface_smoke():
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
     assert "hello from fake llm" in result["text"]
-

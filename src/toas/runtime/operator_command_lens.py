@@ -1,4 +1,5 @@
 """Operator commands for context lens inspection and management."""
+
 from __future__ import annotations
 
 import re
@@ -88,7 +89,9 @@ def _lens_doctor_suggestions(code: str) -> list[str]:
 
 
 def _validate_lens_source_ids(source_ids: list[str], *, known_message_ids: set[str]) -> None:
-    missing_source_ids = sorted({source_id for source_id in source_ids if source_id not in known_message_ids})
+    missing_source_ids = sorted(
+        {source_id for source_id in source_ids if source_id not in known_message_ids}
+    )
     if missing_source_ids:
         known_preview = ", ".join(sorted(known_message_ids)[:8]) if known_message_ids else "(none)"
         raise ValueError(
@@ -128,7 +131,9 @@ def _collect_known_message_ids(*, context: OperatorCommandContext) -> set[str]:
     return known
 
 
-def _parse_lens_set_args(set_args: list[str], *, frontier_content: str, usage: str) -> tuple[str, str, list[str], str]:
+def _parse_lens_set_args(
+    set_args: list[str], *, frontier_content: str, usage: str
+) -> tuple[str, str, list[str], str]:
     if set_args and not set_args[0].startswith("--"):
         if len(set_args) not in {3, 4}:
             raise ValueError(usage)
@@ -145,7 +150,9 @@ def _parse_lens_set_args(set_args: list[str], *, frontier_content: str, usage: s
     i = 0
     while i < len(set_args):
         token = set_args[i]
-        if token not in {"--title", "--distillation", "--source", "--use-when"} or i + 1 >= len(set_args):
+        if token not in {"--title", "--distillation", "--source", "--use-when"} or i + 1 >= len(
+            set_args
+        ):
             raise ValueError(usage)
         val = set_args[i + 1]
         if token == "--source":
@@ -165,7 +172,9 @@ def _parse_lens_set_args(set_args: list[str], *, frontier_content: str, usage: s
     return title, distillation_value, source_id_list, use_when
 
 
-def _lens_list_result(args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> str:
+def _lens_list_result(
+    args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> str:
     artifacts = collect_lens_artifacts_from_events(context.events)
     if not artifacts:
         return "lens artifacts: (none)"
@@ -173,11 +182,15 @@ def _lens_list_result(args: list[str], *, usage: str, step_mod: Any, context: Op
     for artifact in artifacts:
         pointers = ",".join(artifact.source_pointers) if artifact.source_pointers else "-"
         use_when = artifact.use_when or "-"
-        lines.append(f"- {artifact.title}: {artifact.distillation} [sources={pointers}] [use_when={use_when}]")
+        lines.append(
+            f"- {artifact.title}: {artifact.distillation} [sources={pointers}] [use_when={use_when}]"
+        )
     return "\n".join(lines)
 
 
-def _lens_packet_result(packet_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> str:
+def _lens_packet_result(
+    packet_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> str:
     folded, expanded_refs, expansion_mode = _parse_lens_packet_args(packet_args, usage=usage)
     packet, quality = _build_lens_packet_quality(step_mod=step_mod, context=context)
     if folded:
@@ -190,7 +203,9 @@ def _lens_packet_result(packet_args: list[str], *, usage: str, step_mod: Any, co
     return _render_lens_packet_summary(packet, quality)
 
 
-def _lens_doctor_result(args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> str:
+def _lens_doctor_result(
+    args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> str:
     if args:
         raise ValueError(usage)
     _packet, quality = _build_lens_packet_quality(step_mod=step_mod, context=context)
@@ -225,15 +240,23 @@ def _frontier_user_content(working: list[dict]) -> str:
     return content if isinstance(content, str) else ""
 
 
-def _lens_set_result(set_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _lens_set_result(
+    set_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     frontier_content = _frontier_user_content(context.working)
-    title, distillation, source_ids, use_when = _parse_lens_set_args(set_args, frontier_content=frontier_content, usage=usage)
+    title, distillation, source_ids, use_when = _parse_lens_set_args(
+        set_args, frontier_content=frontier_content, usage=usage
+    )
     if not title or not distillation:
         raise ValueError(usage)
     if not source_ids:
         raise ValueError("source_ids_csv must include at least one message id")
-    _validate_lens_source_ids(source_ids, known_message_ids=_collect_known_message_ids(context=context))
-    replacing = any(artifact.title == title for artifact in collect_lens_artifacts_from_events(context.events))
+    _validate_lens_source_ids(
+        source_ids, known_message_ids=_collect_known_message_ids(context=context)
+    )
+    replacing = any(
+        artifact.title == title for artifact in collect_lens_artifacts_from_events(context.events)
+    )
     replacing_str = " (replacing existing title)" if replacing else ""
     return f"lens set: {title}{replacing_str}", {
         "lens_update": {
@@ -246,14 +269,18 @@ def _lens_set_result(set_args: list[str], *, usage: str, step_mod: Any, context:
     }
 
 
-def _lens_remove_result(remove_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _lens_remove_result(
+    remove_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(remove_args) != 1 or not remove_args[0].strip():
         raise ValueError(usage)
     title = remove_args[0].strip()
     return f"lens removed: {title}", {"lens_update": {"action": "remove", "title": title}}
 
 
-def _lens_reset_result(reset_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
+def _lens_reset_result(
+    reset_args: list[str], *, usage: str, step_mod: Any, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if reset_args:
         raise ValueError(usage)
     return "lens artifacts reset", {"lens_update": {"action": "reset"}}
@@ -290,5 +317,11 @@ def handle_lens_command(
 def get_lens_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for context lens commands."""
     return (
-        OperatorCommandDescriptor("lens", "inspect or modify durable context lens artifacts", "usage: /lens [list|packet [--folded] [--mode <manual|auto_frontier|auto_signals|auto>] [--expand <id,...>]|doctor|set <title> <distillation> <source_ids_csv> [use_when]|set --title <title> --source <ids_csv> [--source <id> ...] [--distillation <text>] [--use-when <text>]|remove <title>|reset]", "transcript", handle_lens_command),
+        OperatorCommandDescriptor(
+            "lens",
+            "inspect or modify durable context lens artifacts",
+            "usage: /lens [list|packet [--folded] [--mode <manual|auto_frontier|auto_signals|auto>] [--expand <id,...>]|doctor|set <title> <distillation> <source_ids_csv> [use_when]|set --title <title> --source <ids_csv> [--source <id> ...] [--distillation <text>] [--use-when <text>]|remove <title>|reset]",
+            "transcript",
+            handle_lens_command,
+        ),
     )

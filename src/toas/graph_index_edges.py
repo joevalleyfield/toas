@@ -9,7 +9,9 @@ from pathlib import Path
 
 INDEX_ID_BYTES = 72
 INDEX_STRUCT = struct.Struct(f">IQ{INDEX_ID_BYTES}s")
-INDEX_RECORD_SIZE = INDEX_STRUCT.size  # 84 bytes: uint32 line_number + uint64 byte_offset + 72-byte message_id
+INDEX_RECORD_SIZE = (
+    INDEX_STRUCT.size
+)  # 84 bytes: uint32 line_number + uint64 byte_offset + 72-byte message_id
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,9 @@ def _events_stat_fingerprint(events_path: str) -> dict[str, int]:
 def _write_index_meta(events_path: str, index_path: str) -> None:
     meta_path = _index_meta_path(index_path)
     tmp_path = meta_path.with_name(f"{meta_path.name}.tmp")
-    tmp_path.write_text(json.dumps(_events_stat_fingerprint(events_path), sort_keys=True), encoding="utf-8")
+    tmp_path.write_text(
+        json.dumps(_events_stat_fingerprint(events_path), sort_keys=True), encoding="utf-8"
+    )
     tmp_path.replace(meta_path)
 
 

@@ -20,18 +20,29 @@ def _tool_lines(
         if tool.default_args:
             lines.append(f"  defaults: {', '.join(tool.default_args)}")
         if name == "search":
-            lines.append("  use when structured query/path/limit handling is needed; for first-pass discovery prefer `$ rg ...`.")
-            lines.append("  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
+            lines.append(
+                "  use when structured query/path/limit handling is needed; for first-pass discovery prefer `$ rg ...`."
+            )
+            lines.append(
+                "  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s"
+            )
         if name == "exec":
             commands = SHELL_ALLOWED if shell_allowed_commands is None else shell_allowed_commands
-            allowed = ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
+            allowed = (
+                ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()}))
+                or "(none)"
+            )
             lines.append(f"  allowed commands (shell.allowed_commands): {allowed}")
-            lines.append("  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
+            lines.append(
+                "  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s"
+            )
             lines.append("  limits: workspace-bounded")
     lines.append("")
     lines.append("callable aliases: operation/tool_name, arguments/args/params, intent/intention")
     if not compact:
-        lines.append("use a single operation by default; use a YAML list for tightly coupled multi-file updates")
+        lines.append(
+            "use a single operation by default; use a YAML list for tightly coupled multi-file updates"
+        )
     return lines
 
 

@@ -74,7 +74,10 @@ def test_config_help_renders_overview_curated_and_search_results():
     assert "/model select TARGET" in curated
 
     endpoint_set = render_config_help("endpoint set", valid_keys=["llm.model"])
-    assert "base_url, default_model, models, provider, api_key_source, api_key_ref, and notes" in endpoint_set
+    assert (
+        "base_url, default_model, models, provider, api_key_source, api_key_ref, and notes"
+        in endpoint_set
+    )
     assert "/config endpoint set NAME.api_key_ref ENV_VAR_NAME" in endpoint_set
     target_search = render_config_help("llm.targets", valid_keys=["llm.targets"])
     assert "durable named endpoint/model/generation selections" in target_search
@@ -160,7 +163,11 @@ def test_plain_help_renders_behavioral_facet_and_config_cross_link():
 
     runtime_cfg = render_config_help(
         "runtime",
-        valid_keys=["runtime.shell_runtime", "runtime.python_runtime", "runtime.powershell_runtime"],
+        valid_keys=[
+            "runtime.shell_runtime",
+            "runtime.python_runtime",
+            "runtime.powershell_runtime",
+        ],
     )
     assert "runtime.python_runtime" in runtime_cfg
     assert "runtime.powershell_runtime" in runtime_cfg
@@ -207,7 +214,7 @@ def test_plain_help_renders_capability_orientation_from_asset():
     assert "registry describes" in rendered
     assert "configured profile" in rendered
     assert "currently callable" in rendered
-    assert "capability_help(topic: \"capture_task_thread\")" in rendered
+    assert 'capability_help(topic: "capture_task_thread")' in rendered
     assert "arguments.title" in rendered
     assert "/config show capability_advertisement" in rendered
 
@@ -324,7 +331,9 @@ def test_config_help_execution_topic_and_plain_help():
     assert "model generation and candidate extraction" in plain
     assert "/help config execution" in plain
 
-    rendered_config = render_config_help("execution", valid_keys=["shell.allowed_commands", "shell.assistant_timeout_s"])
+    rendered_config = render_config_help(
+        "execution", valid_keys=["shell.allowed_commands", "shell.assistant_timeout_s"]
+    )
     assert "config help: execution" in rendered_config
     assert "shell.allowed_commands" in rendered_config
     assert "shell.assistant_timeout_s" in rendered_config
@@ -381,4 +390,3 @@ def test_config_help_values_and_persistence_topics_cover_cross_lane_positions():
     assert "config help: persistence" in config_persistence
     assert "step commit" in config_persistence
     assert "same-turn reads or saves" in config_persistence
-

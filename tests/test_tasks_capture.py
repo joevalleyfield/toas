@@ -36,6 +36,7 @@ def test_slugify() -> None:
 
 def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None:
     from toas.tasks import TaskCaptureEvent, TaskCaptureOutcome, TaskCapturePayload
+
     class _Adapter(TaskTrackerAdapter):
         def log_event(self, event: TaskCaptureEvent) -> None:
             return super().log_event(event)
@@ -67,7 +68,9 @@ def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None
             active_task_id: str | None = None,
             active_message_id: str | None = None,
         ) -> str:
-            return super().create_standalone_task(task_id, title, kind, evidence, active_task_id, active_message_id)
+            return super().create_standalone_task(
+                task_id, title, kind, evidence, active_task_id, active_message_id
+            )
 
         def mark_task_blocked(
             self,
@@ -89,7 +92,9 @@ def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None
                 suggested_resume_action,
             )
 
-        def route_to_inbox(self, title: str, kind: str, evidence: str, active_task_id: str | None = None) -> str:
+        def route_to_inbox(
+            self, title: str, kind: str, evidence: str, active_task_id: str | None = None
+        ) -> str:
             return super().route_to_inbox(title, kind, evidence, active_task_id)
 
     adapter = _Adapter()
@@ -108,18 +113,18 @@ def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None
 
 def test_local_markdown_adapter_next_task_id(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
-    
+
     # Dir doesn't exist
     assert adapter.get_next_task_id() == 1
-    
+
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     assert adapter.get_next_task_id() == 1
-    
+
     # Non-matching name
     (open_dir / "abc.md").write_text("hello", encoding="utf-8")
     assert adapter.get_next_task_id() == 1
-    
+
     # Matching names
     (open_dir / "12-something.md").write_text("hello", encoding="utf-8")
     (open_dir / "9-another.md").write_text("hello", encoding="utf-8")
@@ -144,18 +149,20 @@ def test_local_markdown_adapter_next_task_id_ignores_bad_match(monkeypatch, tmp_
 
 def test_local_markdown_adapter_resolve_task_file(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
-    
+
     # Missing parent task
     assert adapter._resolve_task_file("677") is None
-    
+
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     task_file = open_dir / "677-task-thread-capture.md"
     task_file.write_text("hello", encoding="utf-8")
-    
+
     assert adapter._resolve_task_file("677") == task_file.resolve()
     assert adapter._resolve_task_file("677-task-thread-capture") == task_file.resolve()
-    assert adapter._resolve_task_file("tasks/open/677-task-thread-capture.md") == task_file.resolve()
+    assert (
+        adapter._resolve_task_file("tasks/open/677-task-thread-capture.md") == task_file.resolve()
+    )
     assert adapter._resolve_task_file("invalid-id") is None
 
 
@@ -164,23 +171,23 @@ def test_local_markdown_adapter_edit_task_section(tmp_path: Path) -> None:
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     task_file = open_dir / "1-test.md"
-    
+
     # File not found
     assert not adapter.edit_task_section("1", "Risks", "my risk")
-    
+
     # Create file and test section appends
     task_file.write_text("# 1 test\n\n## Goal\n\nSome goal\n", encoding="utf-8")
-    
+
     # Section doesn't exist -> gets appended at bottom
     assert adapter.edit_task_section("1", "Risks", "risk item 1")
     content = task_file.read_text(encoding="utf-8")
     assert "## Risks\n\n- [ ] risk item 1\n" in content
-    
+
     # Section exists -> appends to list
     assert adapter.edit_task_section("1", "Risks", "risk item 2")
     content = task_file.read_text(encoding="utf-8")
     assert "## Risks\n\n- [ ] risk item 1\n- [ ] risk item 2\n" in content
-    
+
     # Another section doesn't exist
     assert adapter.edit_task_section("1", "Next Actions", "todo 1")
     content = task_file.read_text(encoding="utf-8")
@@ -197,7 +204,7 @@ def test_local_markdown_adapter_create_standalone_task(tmp_path: Path) -> None:
         active_task_id="5",
         active_message_id="m4",
     )
-    
+
     assert path == "tasks/open/10-my-task.md"
     p = tmp_path / path
     assert p.exists()
@@ -213,8 +220,10 @@ def test_local_markdown_adapter_mark_task_blocked(tmp_path: Path) -> None:
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     parent_file = open_dir / "5-parent.md"
-    parent_file.write_text("# 5 Parent Task\n\n## Goal\n\nImplement parent task\n", encoding="utf-8")
-    
+    parent_file.write_text(
+        "# 5 Parent Task\n\n## Goal\n\nImplement parent task\n", encoding="utf-8"
+    )
+
     success = adapter.mark_task_blocked(
         parent_task_file="5",
         blocker_task_file="tasks/open/6-blocker.md",
@@ -224,7 +233,7 @@ def test_local_markdown_adapter_mark_task_blocked(tmp_path: Path) -> None:
         resume_condition="Blocker is completed.",
         suggested_resume_action="Continue working.",
     )
-    
+
     assert success
     content = parent_file.read_text(encoding="utf-8")
     assert "# 5 Parent Task" in content
@@ -237,43 +246,44 @@ def test_local_markdown_adapter_mark_task_blocked(tmp_path: Path) -> None:
 
 def test_local_markdown_adapter_route_to_inbox(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
-    
+
     path = adapter.route_to_inbox(
         title="Unclear item",
         kind="unknown",
         evidence="some inline context\nline 2",
         active_task_id="5",
     )
-    
+
     assert path == "tasks/open/inbox.md"
     p = tmp_path / path
     assert p.exists()
     content = p.read_text(encoding="utf-8")
     assert "# Task Review Inbox" in content
-    assert "Review captured item: Unclear item (kind: unknown, active_task_id: 5) - Evidence: some inline context line 2" in content
+    assert (
+        "Review captured item: Unclear item (kind: unknown, active_task_id: 5) - Evidence: some inline context line 2"
+        in content
+    )
 
 
 def test_resolve_active_message_id(tmp_path: Path) -> None:
     # No events file
     assert resolve_active_message_id(tmp_path) is None
-    
+
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir(parents=True)
     events_file = toas_dir / "events.jsonl"
-    
+
     # Empty file
     events_file.write_text("", encoding="utf-8")
     assert resolve_active_message_id(tmp_path) is None
-    
+
     # Write events
     events = [
         {"id": "n1", "role": "user", "content": "hello", "parent": None},
         {"id": "n2", "role": "assistant", "content": "hi", "parent": "n1"},
     ]
-    events_file.write_text(
-        "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8"
-    )
-    
+    events_file.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
     assert resolve_active_message_id(tmp_path) == "n2"
 
 
@@ -283,7 +293,7 @@ def test_route_and_capture_inbox_no_title(tmp_path: Path) -> None:
         title="",
         kind="todo",
     )
-    
+
     assert res["ok"]
     assert res["target"] == "inbox"
     assert res["path"] == "tasks/open/inbox.md"
@@ -297,7 +307,7 @@ def test_route_and_capture_macro(tmp_path: Path) -> None:
         kind="todo",
         scope_hint="macro",
     )
-    
+
     assert res["ok"]
     assert res["target"] == "macro"
     assert res["path"] == "tasks/open/1-standalone-task.md"
@@ -310,7 +320,7 @@ def test_route_and_capture_micro(tmp_path: Path) -> None:
     open_dir.mkdir(parents=True)
     parent_file = open_dir / "5-parent.md"
     parent_file.write_text("# 5 Parent\n\n## Risks\n", encoding="utf-8")
-    
+
     res = route_and_capture(
         workspace_root=tmp_path,
         title="Possible Risk",
@@ -318,11 +328,11 @@ def test_route_and_capture_micro(tmp_path: Path) -> None:
         active_task_id="5",
         scope_hint="micro",
     )
-    
+
     assert res["ok"]
     assert res["target"] == "micro"
     assert res["path"] == "tasks/open/5-parent.md"
-    
+
     content = parent_file.read_text(encoding="utf-8")
     assert "## Risks\n- [ ] Possible Risk\n" in content
     ledger = tmp_path / "tasks" / "events.jsonl"
@@ -341,7 +351,7 @@ def test_route_and_capture_blocker(tmp_path: Path) -> None:
     open_dir.mkdir(parents=True)
     parent_file = open_dir / "5-parent.md"
     parent_file.write_text("# 5 Parent\n\nGoal description\n", encoding="utf-8")
-    
+
     res = route_and_capture(
         workspace_root=tmp_path,
         title="Blocked on API key",
@@ -349,12 +359,12 @@ def test_route_and_capture_blocker(tmp_path: Path) -> None:
         blocks_progress=True,
         active_task_id="5",
     )
-    
+
     assert res["ok"]
     assert res["target"] == "blocker"
     assert res["directive"] == "pause"
     assert res["path"] == "tasks/open/6-blocked-on-api-key.md"
-    
+
     assert (open_dir / "6-blocked-on-api-key.md").exists()
     content = parent_file.read_text(encoding="utf-8")
     assert "- **Status:** blocked" in content
@@ -369,7 +379,7 @@ def test_route_and_capture_inbox_parent_missing(tmp_path: Path) -> None:
         active_task_id="999",
         scope_hint="micro",
     )
-    
+
     assert res["ok"]
     assert res["target"] == "inbox"
     assert res["path"] == "tasks/open/inbox.md"
@@ -377,7 +387,7 @@ def test_route_and_capture_inbox_parent_missing(tmp_path: Path) -> None:
 
 def test_tool_registry_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    
+
     call = {
         "tool_name": "capture_task_thread",
         "args": {
@@ -385,12 +395,12 @@ def test_tool_registry_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             "kind": "todo",
             "evidence": "duplicate function definition",
             "scope_hint": "macro",
-        }
+        },
     }
-    
+
     assert "capture_task_thread" in REGISTRY
     result = execute_call(call)
-    
+
     assert result["ok"]
     assert result["target"] == "macro"
     assert result["path"] == "tasks/open/1-my-integrated-task.md"
@@ -399,14 +409,14 @@ def test_tool_registry_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_resolve_task_file_edge_cases(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
     assert adapter._resolve_task_file("") is None
-    
+
     assert adapter._resolve_task_file("tasks/open/nonexistent.md") is None
-    
+
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     test_file = open_dir / "test.md"
     test_file.write_text("hello", encoding="utf-8")
-    
+
     assert adapter._resolve_task_file("tasks/open/test.md") == test_file.resolve()
     assert adapter._resolve_task_file("some_other_dir/test.md") == test_file.resolve()
 
@@ -416,13 +426,15 @@ def test_edit_task_section_edge_cases(tmp_path: Path) -> None:
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True)
     task_file = open_dir / "1-test.md"
-    
+
     # Next header exists
-    task_file.write_text("# 1 test\n\n## Section A\n\n- item A\n\n## Section B\n\n- item B\n", encoding="utf-8")
+    task_file.write_text(
+        "# 1 test\n\n## Section A\n\n- item A\n\n## Section B\n\n- item B\n", encoding="utf-8"
+    )
     assert adapter.edit_task_section("1", "Section A", "item A2")
     content = task_file.read_text(encoding="utf-8")
     assert "## Section A\n\n- item A\n- [ ] item A2\n\n## Section B" in content
-    
+
     # Content doesn't end with \n
     task_file.write_text("# 1 test\n\n## Goal\nSome goal", encoding="utf-8")
     assert adapter.edit_task_section("1", "Risks", "my risk")
@@ -434,7 +446,7 @@ def test_mark_task_blocked_edge_cases(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
     # Parent missing
     assert not adapter.mark_task_blocked("5", "tasks/open/6.md", "why", "cap1")
-    
+
     # Parent has no H1 header
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True, exist_ok=True)
@@ -453,16 +465,19 @@ def test_route_to_inbox_edge_cases(tmp_path: Path) -> None:
     assert truncated in content
 
 
-def test_resolve_active_message_id_exception(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_active_message_id_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import toas.tasks
+
     # Make events file exist but mock read_log to fail
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir(parents=True)
     (toas_dir / "events.jsonl").write_text("{}", encoding="utf-8")
-    
+
     def mock_read_log(path: str):
         raise ValueError("corrupt")
-        
+
     monkeypatch.setattr(toas.tasks, "read_log", mock_read_log)
     assert resolve_active_message_id(tmp_path) is None
 
@@ -471,51 +486,71 @@ def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.Monkey
     # 1. Blocks progress but no active task id -> inbox
     res = route_and_capture(tmp_path, "Blocked", "blocker", blocks_progress=True)
     assert res["target"] == "inbox"
-    
+
     # Create parent task for subsequent tests
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True, exist_ok=True)
     parent_file = open_dir / "5-parent.md"
     parent_file.write_text("# 5 Parent\n\n## Unknowns\n\n", encoding="utf-8")
-    
+
     # 2. active_task_id present, kind="feature", scope_hint="" -> target="macro"
     res = route_and_capture(tmp_path, "New Feature", "feature", active_task_id="5")
     assert res["target"] == "macro"
-    
+
     # 3. kind="unknown", micro -> insert under Unknowns
-    res = route_and_capture(tmp_path, "Unknown Item", "unknown", active_task_id="5", scope_hint="micro")
+    res = route_and_capture(
+        tmp_path, "Unknown Item", "unknown", active_task_id="5", scope_hint="micro"
+    )
     assert res["target"] == "micro"
     content = parent_file.read_text(encoding="utf-8")
     assert "## Unknowns\n\n- [ ] Unknown Item" in content
-    
+
     # 4. micro with evidence -> title (evidence_first_line)
     parent_file.write_text("# 5 Parent\n\n## Next Actions\n\n", encoding="utf-8")
-    res = route_and_capture(tmp_path, "Action Item", "todo", active_task_id="5", scope_hint="micro", evidence="first line\nsecond line")
+    res = route_and_capture(
+        tmp_path,
+        "Action Item",
+        "todo",
+        active_task_id="5",
+        scope_hint="micro",
+        evidence="first line\nsecond line",
+    )
     assert res["target"] == "micro"
     content = parent_file.read_text(encoding="utf-8")
     assert "- [ ] Action Item (first line)" in content
-    
+
     # 5. micro but editing fails -> inbox
     parent_file.write_text("# 5 Parent\n\n## Next Actions\n\n", encoding="utf-8")
     monkeypatch.setattr(LocalMarkdownAdapter, "edit_task_section", lambda *args, **kwargs: False)
-    res = route_and_capture(tmp_path, "Failing item", "todo", active_task_id="5", scope_hint="micro")
+    res = route_and_capture(
+        tmp_path, "Failing item", "todo", active_task_id="5", scope_hint="micro"
+    )
     assert res["target"] == "inbox"
-    
+
     # 6. Blocker with evidence -> why_blocked has first line of evidence
-    res = route_and_capture(tmp_path, "Blocked on database", "blocker", blocks_progress=True, active_task_id="5", evidence="db credentials missing\ncheck config")
+    res = route_and_capture(
+        tmp_path,
+        "Blocked on database",
+        "blocker",
+        blocks_progress=True,
+        active_task_id="5",
+        evidence="db credentials missing\ncheck config",
+    )
     assert res["target"] == "blocker"
     content = parent_file.read_text(encoding="utf-8")
     assert "- **Why Blocked:** Blocked on database - db credentials missing" in content
-    
+
     # 7. Blocker but parent marking fails (parent lacks H1)
     parent_file.write_text("## No H1", encoding="utf-8")
-    res = route_and_capture(tmp_path, "Blocked again", "blocker", blocks_progress=True, active_task_id="5")
+    res = route_and_capture(
+        tmp_path, "Blocked again", "blocker", blocks_progress=True, active_task_id="5"
+    )
     assert res["target"] == "inbox"
 
 
 def test_task_capture_dataclasses_validation() -> None:
     from toas.tasks import TaskCaptureEvent, TaskCaptureOutcome, TaskCapturePayload
-    
+
     # 1. Payload validation
     with pytest.raises(TypeError, match="title must be a string"):
         TaskCapturePayload(title=123, kind="todo").validate()  # type: ignore
@@ -540,7 +575,9 @@ def test_task_capture_dataclasses_validation() -> None:
     with pytest.raises(TypeError, match="summary must be a string"):
         TaskCaptureOutcome(target="a", file_path="b", directive="c", summary=123).validate()  # type: ignore
     with pytest.raises(TypeError, match="active_message_id must be a string or None"):
-        TaskCaptureOutcome(target="a", file_path="b", directive="c", summary="d", active_message_id=123).validate()  # type: ignore
+        TaskCaptureOutcome(
+            target="a", file_path="b", directive="c", summary="d", active_message_id=123
+        ).validate()  # type: ignore
 
     # 3. Event validation
     p = TaskCapturePayload("A", "todo")
@@ -550,7 +587,9 @@ def test_task_capture_dataclasses_validation() -> None:
     with pytest.raises(TypeError, match="timestamp must be a string"):
         TaskCaptureEvent(capture_id="id", timestamp=123, payload=p, outcome=o).validate()  # type: ignore
     with pytest.raises(TypeError, match="version must be a string"):
-        TaskCaptureEvent(capture_id="id", timestamp="time", payload=p, outcome=o, version=123).validate()  # type: ignore
+        TaskCaptureEvent(
+            capture_id="id", timestamp="time", payload=p, outcome=o, version=123
+        ).validate()  # type: ignore
     with pytest.raises(TypeError, match="payload must be a TaskCapturePayload"):
         TaskCaptureEvent(capture_id="id", timestamp="time", payload=123, outcome=o).validate()  # type: ignore
     with pytest.raises(TypeError, match="outcome must be a TaskCaptureOutcome"):
@@ -562,7 +601,7 @@ def test_task_capture_dataclasses_validation() -> None:
     assert d["capture_id"] == "id"
     assert d["payload"]["title"] == "A"
     assert d["outcome"]["target"] == "macro"
-    
+
     e2 = TaskCaptureEvent.from_dict(d)
     assert e2.capture_id == "id"
     assert e2.payload.title == "A"
@@ -575,7 +614,9 @@ def test_task_capture_dataclasses_validation() -> None:
     with pytest.raises(TypeError, match="payload must be a dictionary"):
         TaskCaptureEvent.from_dict({"capture_id": "id", "timestamp": "time", "payload": 123})
     with pytest.raises(TypeError, match="outcome must be a dictionary"):
-        TaskCaptureEvent.from_dict({"capture_id": "id", "timestamp": "time", "payload": {}, "outcome": 123})
+        TaskCaptureEvent.from_dict(
+            {"capture_id": "id", "timestamp": "time", "payload": {}, "outcome": 123}
+        )
 
 
 def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
@@ -609,7 +650,7 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     assert res3["ok"]
     assert res3["capture_id"] == res1["capture_id"]
     assert p1.exists()  # Recreated!
-    
+
     lines_after_recovery = events_file.read_text(encoding="utf-8").splitlines()
     assert len(lines_after_recovery) == 1  # Still no duplicate events logged
 
@@ -620,15 +661,19 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     parent_file = open_dir / "10-parent.md"
     parent_file.write_text("# 10 Parent\n\n## Next Actions\n\n", encoding="utf-8")
 
-    res_micro1 = route_and_capture(tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro")
+    res_micro1 = route_and_capture(
+        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
+    )
     assert res_micro1["ok"]
     assert res_micro1["target"] == "micro"
-    
+
     content = parent_file.read_text(encoding="utf-8")
     assert "## Next Actions\n\n- [ ] Sub action" in content
 
     # Second call micro
-    res_micro2 = route_and_capture(tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro")
+    res_micro2 = route_and_capture(
+        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
+    )
     assert res_micro2["ok"]
     assert res_micro2["capture_id"] == res_micro1["capture_id"]
     # Check it was not duplicated in file
@@ -637,7 +682,9 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
 
     # Micro task recovery (checklist item deleted from file)
     parent_file.write_text("# 10 Parent\n\n## Next Actions\n\n", encoding="utf-8")
-    res_micro3 = route_and_capture(tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro")
+    res_micro3 = route_and_capture(
+        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
+    )
     assert res_micro3["ok"]
     assert res_micro3["capture_id"] == res_micro1["capture_id"]
     content = parent_file.read_text(encoding="utf-8")
@@ -647,15 +694,15 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     res_inb1 = route_and_capture(tmp_path, "", "todo")  # No title -> routes to inbox
     assert res_inb1["ok"]
     assert res_inb1["target"] == "inbox"
-    
+
     inbox_file = tmp_path / "tasks" / "open" / "inbox.md"
     assert inbox_file.exists()
-    
+
     # Second call inbox
     res_inb2 = route_and_capture(tmp_path, "", "todo")
     assert res_inb2["ok"]
     assert res_inb2["capture_id"] == res_inb1["capture_id"]
-    
+
     # Inbox recovery
     inbox_file.unlink()
     res_inb3 = route_and_capture(tmp_path, "", "todo")
@@ -669,7 +716,7 @@ def test_route_and_capture_explicit_capture_id(tmp_path: Path) -> None:
     res1 = route_and_capture(tmp_path, "Explicit task", "cleanup", capture_id=my_id)
     assert res1["ok"]
     assert res1["capture_id"] == my_id
-    
+
     # Idempotent match using capture_id
     res2 = route_and_capture(tmp_path, "Explicit task", "cleanup", capture_id=my_id)
     assert res2["ok"]
@@ -696,9 +743,9 @@ def test_verify_physical_event_edge_cases(tmp_path: Path, monkeypatch: pytest.Mo
         TaskCaptureOutcome,
         TaskCapturePayload,
     )
-    
+
     adapter = LocalMarkdownAdapter(tmp_path)
-    
+
     # 1. Empty file path
     payload = TaskCapturePayload("T", "todo")
     outcome = TaskCaptureOutcome("macro", "", "continue", "sum")
@@ -714,10 +761,12 @@ def test_verify_physical_event_edge_cases(tmp_path: Path, monkeypatch: pytest.Mo
     assert not adapter.verify_physical_event(event2)
 
     # 3. Micro with evidence and read failure
-    payload_micro = TaskCapturePayload("Sub", "todo", evidence="some evidence line\nline 2", active_task_id="10")
+    payload_micro = TaskCapturePayload(
+        "Sub", "todo", evidence="some evidence line\nline 2", active_task_id="10"
+    )
     outcome_micro = TaskCaptureOutcome("micro", "tasks/open/10-parent.md", "continue", "sum")
     event_micro = TaskCaptureEvent("cap1", "time", payload_micro, outcome_micro)
-    
+
     parent_file = tmp_path / "tasks" / "open" / "10-parent.md"
     parent_file.write_text("# 10 Parent\n\n## Next Actions\n\n- [ ] Sub (some evidence line)\n")
     assert adapter.verify_physical_event(event_micro)
@@ -725,6 +774,7 @@ def test_verify_physical_event_edge_cases(tmp_path: Path, monkeypatch: pytest.Mo
     # Read failure on micro
     def mock_read_text(*args, **kwargs):
         raise OSError("permission denied")
+
     monkeypatch.setattr(Path, "read_text", mock_read_text)
     assert not adapter.verify_physical_event(event_micro)
     monkeypatch.undo()
@@ -733,8 +783,10 @@ def test_verify_physical_event_edge_cases(tmp_path: Path, monkeypatch: pytest.Mo
     payload_inb = TaskCapturePayload("Inb", "todo", evidence="A" * 100, active_task_id="10")
     outcome_inb = TaskCaptureOutcome("inbox", "tasks/open/inbox.md", "continue", "sum")
     event_inb = TaskCaptureEvent("cap1", "time", payload_inb, outcome_inb)
-    
-    inbox_file.write_text(f"- [ ] Review captured item: Inb (kind: todo, active_task_id: 10) - Evidence: {'A'*77}...\n")
+
+    inbox_file.write_text(
+        f"- [ ] Review captured item: Inb (kind: todo, active_task_id: 10) - Evidence: {'A' * 77}...\n"
+    )
     assert adapter.verify_physical_event(event_inb)
 
     # Read failure on inbox
@@ -775,35 +827,40 @@ def test_route_and_capture_syncs_workboard(tmp_path: Path, monkeypatch: pytest.M
     # Copy sync_workboard.py into tmp_path so it can run
     scripts_dir = tmp_path / "tasks" / "scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
-    original_script_path = Path(__file__).resolve().parent.parent / "tasks" / "scripts" / "sync_workboard.py"
-    
+    original_script_path = (
+        Path(__file__).resolve().parent.parent / "tasks" / "scripts" / "sync_workboard.py"
+    )
+
     script_content = original_script_path.read_text(encoding="utf-8")
     (scripts_dir / "sync_workboard.py").write_text(script_content, encoding="utf-8")
 
     # 2. Run route_and_capture for standalone task
     res = route_and_capture(tmp_path, "Clean code", "cleanup", scope_hint="macro")
     assert res["ok"]
-    
+
     # Assert WORKBOARD.md has the standalone task synced under NOW
     wb_content = workboard_file.read_text(encoding="utf-8")
     assert "- **[T1-clean-code]** Clean code" in wb_content
     assert "- 1-clean-code Clean code" in wb_content
 
     # 3. Run route_and_capture for inbox item
-    res_inb = route_and_capture(tmp_path, "", "todo") # Empty title -> inbox
+    res_inb = route_and_capture(tmp_path, "", "todo")  # Empty title -> inbox
     assert res_inb["ok"]
-    
+
     # Assert WORKBOARD.md has the inbox item synced under Task Inbox
     wb_content_2 = workboard_file.read_text(encoding="utf-8")
     assert "- **[Inbox]** Review captured item:  (kind: todo)" in wb_content_2
 
     # 4. Trigger exception in _sync_workboard
     import subprocess
+
     def mock_run(*args, **kwargs):
         raise RuntimeError("simulated sync error")
+
     monkeypatch.setattr(subprocess, "run", mock_run)
     res_err = route_and_capture(tmp_path, "Error task", "cleanup", scope_hint="macro")
     assert res_err["ok"]
+
 
 def test_sync_workboard_helpers_relationship_roots_and_tree(tmp_path: Path) -> None:
     module = _load_sync_workboard_module()
@@ -968,7 +1025,13 @@ def test_parse_task_objective_tolerates_alternate_shapes(tmp_path: Path) -> None
     # match; the clean human title is used instead (no leading "# ").
     why_it_matters = _write(
         "260628-why-it-matters",
-        ["# Why It Matters Shape", "", "## Why It Matters", "", "Some prose that is not the objective."],
+        [
+            "# Why It Matters Shape",
+            "",
+            "## Why It Matters",
+            "",
+            "Some prose that is not the objective.",
+        ],
     )
     parsed = module.parse_task(why_it_matters)
     assert parsed.objective == "Why It Matters Shape"
@@ -1040,12 +1103,18 @@ def test_markdown_document_unit_and_blocker_idempotency(tmp_path: Path) -> None:
     task_file.write_text("# 1 test\n\n## Goal\nSome goal\n", encoding="utf-8")
     assert adapter.mark_task_blocked("1", "tasks/open/2.md", "why 1", "cap1")
     content1 = task_file.read_text(encoding="utf-8")
-    assert "- **Status:** blocked\n- **Blocked By:** tasks/open/2.md\n- **Why Blocked:** why 1\n" in content1
+    assert (
+        "- **Status:** blocked\n- **Blocked By:** tasks/open/2.md\n- **Why Blocked:** why 1\n"
+        in content1
+    )
 
     # Call again with updated blocker - should replace old block instead of duplicating
     assert adapter.mark_task_blocked("1", "tasks/open/3.md", "why 2", "cap2")
     content2 = task_file.read_text(encoding="utf-8")
-    assert "- **Status:** blocked\n- **Blocked By:** tasks/open/3.md\n- **Why Blocked:** why 2\n" in content2
+    assert (
+        "- **Status:** blocked\n- **Blocked By:** tasks/open/3.md\n- **Why Blocked:** why 2\n"
+        in content2
+    )
     assert "- **Blocked By:** tasks/open/2.md" not in content2
     assert content2.count("Status:") == 1
 
@@ -1057,6 +1126,7 @@ def test_markdown_document_unit_and_blocker_idempotency(tmp_path: Path) -> None:
 
     # 6. Coverage for MarkdownDocument empty serialize and invalid level in get_section_bounds
     from toas.tasks import MarkdownDocument
+
     doc_empty = MarkdownDocument("")
     assert doc_empty.serialize() == ""
 

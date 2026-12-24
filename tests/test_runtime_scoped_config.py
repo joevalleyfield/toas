@@ -1,4 +1,5 @@
 """Tests for scoped /config set and /config unset persistence."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -70,10 +71,15 @@ def test_config_set_and_unset_user_scope_round_trip(monkeypatch, tmp_path):
     assert loaded["top_flag"] is True
     assert loaded["llm"]["model"] == "qwen"
     assert loaded["llm"]["backends"] == [{"name": "local"}, {"name": "backup"}]
-    assert loaded["session"]["bootstrap_prompt_ref"] == "session-start/templates/pragmatic-fence-read_v1"
+    assert (
+        loaded["session"]["bootstrap_prompt_ref"]
+        == "session-start/templates/pragmatic-fence-read_v1"
+    )
 
     effective = config_from_discovered_paths(workdir=workdir, home=home)
-    assert effective.session.bootstrap_prompt_ref == "session-start/templates/pragmatic-fence-read_v1"
+    assert (
+        effective.session.bootstrap_prompt_ref == "session-start/templates/pragmatic-fence-read_v1"
+    )
 
     unset_nodes = _run_config(
         ["unset", "session.bootstrap_prompt_ref", "--scope", "user"],
@@ -187,7 +193,13 @@ max_tokens = 128
 def test_file_scope_serializes_tuple_setting_as_toml_array(tmp_path):
     context = _make_context(tmp_path)
     _run_config(
-        ["set", "capability_advertisement.skill_allowlist", "read-file,workboard", "--scope", "workspace"],
+        [
+            "set",
+            "capability_advertisement.skill_allowlist",
+            "read-file,workboard",
+            "--scope",
+            "workspace",
+        ],
         context=context,
     )
     path = tmp_path / ".toas" / "config.toml"

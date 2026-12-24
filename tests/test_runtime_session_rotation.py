@@ -111,7 +111,8 @@ def _compacted_repo(
 
 def test_continuation_prunes_only_unshared_predecessor_spills_and_expired_orphans(tmp_path):
     predecessor, _handoff_text = _compacted_repo(
-        tmp_path, handoff=_handoff(files="$ cat .toas/scratch/ib_handoff.txt"),
+        tmp_path,
+        handoff=_handoff(files="$ cat .toas/scratch/ib_handoff.txt"),
     )
     with predecessor.open("a") as stream:
         stream.write("\n## TOAS:USER\n\nstdin=ib_predecessor and ib_predecessor_longer\n")
@@ -127,7 +128,9 @@ def test_continuation_prunes_only_unshared_predecessor_spills_and_expired_orphan
     write_config_override_record(str(events), {"session": {"transcript_path": "overlay.md"}})
     write_surface_bind_record(str(events), surface_id="missing", transcript_path="missing.md")
     write_surface_bind_record(str(events), surface_id="side", transcript_path=" bound.md ")
-    write_surface_bind_record(str(events), surface_id="selected", transcript_path=".toas/session.md")
+    write_surface_bind_record(
+        str(events), surface_id="selected", transcript_path=".toas/session.md"
+    )
     write_surface_select_record(str(events), surface_id="selected")
     authored = predecessor.read_bytes()
     journal = events.read_bytes()
@@ -135,9 +138,15 @@ def test_continuation_prunes_only_unshared_predecessor_spills_and_expired_orphan
     scratch = toas_dir / "scratch"
     scratch.mkdir()
     keep = {
-        "ib_handoff.txt", "ib_configured.txt", "ib_bound.txt", "ib_other.txt",
-        "ib_predecessor_longer.txt", "ib_recent.txt", "ib_overlay.txt",
-        "sc_queue.txt", "ib_custom.bin",
+        "ib_handoff.txt",
+        "ib_configured.txt",
+        "ib_bound.txt",
+        "ib_other.txt",
+        "ib_predecessor_longer.txt",
+        "ib_recent.txt",
+        "ib_overlay.txt",
+        "sc_queue.txt",
+        "ib_custom.bin",
     }
     drop = {"ib_predecessor.txt", "ib_orphan.txt"}
     aged = time.time() - 15 * 24 * 60 * 60
@@ -209,7 +218,9 @@ def test_continuation_leaves_symlinked_scratch_directory_alone(tmp_path):
         # A junction exercises the same resolved-directory boundary on Windows.
         subprocess.run(
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(scratch), str(outside)],
-            check=True, capture_output=True, timeout=5,
+            check=True,
+            capture_output=True,
+            timeout=5,
         )
 
     assert continue_session(workdir=tmp_path, accepted_name="next")["status"] == "continued"
@@ -220,13 +231,13 @@ def test_continue_session_accepts_verbose_compact_prompt_shape(tmp_path):
     session_path, handoff = _compacted_repo(tmp_path)
     prompt = load_prompt_ref("compaction/handoff_v1")
     session_path.write_text(
-        "## TOAS:USER\n\n/compact\n\n"
-        f"## TOAS:USER\n\n{prompt}\n\n"
-        f"## TOAS:ASSISTANT\n\n{handoff}\n",
+        f"## TOAS:USER\n\n/compact\n\n## TOAS:USER\n\n{prompt}\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
     )
 
-    result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="verbose")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="verbose"
+    )
 
     assert result["status"] == "continued"
 
@@ -241,7 +252,9 @@ def test_continue_session_accepts_literal_verbose_compact_marker(tmp_path):
         encoding="utf-8",
     )
 
-    result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="literal-verbose")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="literal-verbose"
+    )
 
     assert result["status"] == "continued"
     nodes = parse_transcript((tmp_path / result["successor_path"]).read_text(encoding="utf-8"))
@@ -289,7 +302,9 @@ def test_continue_session_replays_graph_order_and_tail_controls(tmp_path):
         encoding="utf-8",
     )
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="ordered")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="ordered"
+    )
     nodes = parse_transcript((tmp_path / out["successor_path"]).read_text(encoding="utf-8"))
     assert [node["content"] for node in nodes] == [
         seed,
@@ -309,7 +324,9 @@ def test_continue_session_replays_graph_order_and_tail_controls(tmp_path):
         accepted_name="ignored",
         ignore_preceding_graph=True,
     )
-    ignored_nodes = parse_transcript((tmp_path / ignored["successor_path"]).read_text(encoding="utf-8"))
+    ignored_nodes = parse_transcript(
+        (tmp_path / ignored["successor_path"]).read_text(encoding="utf-8")
+    )
     assert [node["content"] for node in ignored_nodes[1:]] == [
         "/compact",
         handoff,
@@ -324,7 +341,9 @@ def test_continue_session_replays_graph_order_and_tail_controls(tmp_path):
         accepted_name="excluded",
         exclude_tail=True,
     )
-    excluded_nodes = parse_transcript((tmp_path / excluded["successor_path"]).read_text(encoding="utf-8"))
+    excluded_nodes = parse_transcript(
+        (tmp_path / excluded["successor_path"]).read_text(encoding="utf-8")
+    )
     assert [node["content"] for node in excluded_nodes[1:]] == [
         "/concept-graph",
         prompt,
@@ -385,7 +404,9 @@ def test_restoration_commands_and_continuation_unwrap_single_backtick_fences(tmp
     ]
 
     session_path, _ = _compacted_repo(tmp_path, handoff=handoff)
-    result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="backticks")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="backticks"
+    )
     assert result["status"] == "continued"
     assert result["restoration_commands"] == 7
     nodes = parse_transcript((tmp_path / result["successor_path"]).read_text(encoding="utf-8"))
@@ -435,12 +456,18 @@ def test_restoration_commands_add_agents_and_skip_bad_entries(tmp_path):
         "cat kept.txt",
         "uv run pytest -q",
     ]
-    missing = _handoff().replace("### Files to Restore", "### Missing").replace(
-        "### Commands to Run", "### Also Missing"
+    missing = (
+        _handoff()
+        .replace("### Files to Restore", "### Missing")
+        .replace("### Commands to Run", "### Also Missing")
     )
-    assert restoration_commands(missing, workdir=tmp_path) == ["cat AGENTS.md  # 1 lines, 1 words, 5 bytes"]
+    assert restoration_commands(missing, workdir=tmp_path) == [
+        "cat AGENTS.md  # 1 lines, 1 words, 5 bytes"
+    ]
 
-    assert restoration_plan(_handoff(), workdir=tmp_path) == restoration_commands(_handoff(), workdir=tmp_path)
+    assert restoration_plan(_handoff(), workdir=tmp_path) == restoration_commands(
+        _handoff(), workdir=tmp_path
+    )
 
 
 def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp_path, monkeypatch):
@@ -449,7 +476,9 @@ def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp
     from toas.config import OperatorConfig, SessionPolicy
 
     (tmp_path / "AGENTS.md").write_text("# Rules\nBe concise.\n", encoding="utf-8", newline="\n")
-    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n")
+    (tmp_path / "app.py").write_text(
+        "import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n"
+    )
     (tmp_path / "index.ts").write_text("export function run() {}\n", encoding="utf-8", newline="\n")
     (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8", newline="\n")
     handoff = _handoff(
@@ -503,7 +532,9 @@ def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp
     ]
 
 
-def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(tmp_path, monkeypatch):
+def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(
+    tmp_path, monkeypatch
+):
     from pathlib import Path
 
     from toas.config import OperatorConfig, SessionPolicy
@@ -514,8 +545,12 @@ def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(t
     user_toas.write_text("# User Rules\nAlways be direct.\n", encoding="utf-8", newline="\n")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
 
-    (tmp_path / "AGENTS.md").write_text("# Repo Rules\nBe concise.\n", encoding="utf-8", newline="\n")
-    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n")
+    (tmp_path / "AGENTS.md").write_text(
+        "# Repo Rules\nBe concise.\n", encoding="utf-8", newline="\n"
+    )
+    (tmp_path / "app.py").write_text(
+        "import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n"
+    )
     (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8", newline="\n")
 
     handoff = _handoff(
@@ -570,7 +605,9 @@ def test_explicit_successor_step_reads_staged_user_toas_md(tmp_path, monkeypatch
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session_path, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
 
-    result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="user-rules")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="user-rules"
+    )
 
     journal = tmp_path / ".toas/events.jsonl"
     successor = tmp_path / result["successor_path"]
@@ -601,16 +638,21 @@ def test_suggested_continuation_name_is_deterministic_and_has_fallback():
     assert suggested_continuation_name(_handoff(), today=datetime(2026, 8, 4, 16, 25)) == (
         "260804-1625-implement-explicit-transcript-continuation-witho"
     )
-    assert suggested_continuation_name(_handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="datetime") == "260804-1625"
-    assert suggested_continuation_name(_handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="date-slug") == (
-        "260804-implement-explicit-transcript-continuation-witho"
+    assert (
+        suggested_continuation_name(
+            _handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="datetime"
+        )
+        == "260804-1625"
     )
-    assert suggested_continuation_name(_handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="slug") == (
-        "implement-explicit-transcript-continuation-witho"
-    )
-    assert suggested_continuation_name(_handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="%Y%m%d_%H%M-{slug}") == (
-        "20260804_1625-implement-explicit-transcript-continuation-witho"
-    )
+    assert suggested_continuation_name(
+        _handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="date-slug"
+    ) == ("260804-implement-explicit-transcript-continuation-witho")
+    assert suggested_continuation_name(
+        _handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="slug"
+    ) == ("implement-explicit-transcript-continuation-witho")
+    assert suggested_continuation_name(
+        _handoff(), now=datetime(2026, 8, 4, 16, 25), name_format="%Y%m%d_%H%M-{slug}"
+    ) == ("20260804_1625-implement-explicit-transcript-continuation-witho")
 
     dynamic = suggested_continuation_name(_handoff())
     assert dynamic.endswith("-implement-explicit-transcript-continuation-witho")
@@ -622,7 +664,9 @@ def test_suggested_continuation_name_is_deterministic_and_has_fallback():
         "Implement explicit transcript continuation without journal rotation.",
         "***",
     )
-    assert suggested_continuation_name(blank, today=date(2026, 8, 4)) == "260804-0000-session-handoff"
+    assert (
+        suggested_continuation_name(blank, today=date(2026, 8, 4)) == "260804-0000-session-handoff"
+    )
     assert suggested_rotation_name(blank, today=date(2026, 8, 4)) == "260804-0000-session-handoff"
     assert suggested_continuation_name("free-form handoff", today=date(2026, 8, 4)) == (
         "260804-0000-session-handoff"
@@ -641,15 +685,18 @@ def test_suggested_continuation_name_prefers_successor_focus():
 
 def test_continuation_blocker_reports_active_runs_and_queues():
     assert continuation_blocker([]) is None
-    assert continuation_blocker([{"kind": "run", "payload": {"run_id": "r2", "status": "running"}}]) == (
-        "active run prevents session continuation: r2"
-    )
     assert continuation_blocker(
-        [
-            {"kind": "run", "payload": {"run_id": "r2", "status": "completed"}},
-            {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}},
-        ]
-    ) == "unresolved execution queue prevents session continuation: q1"
+        [{"kind": "run", "payload": {"run_id": "r2", "status": "running"}}]
+    ) == ("active run prevents session continuation: r2")
+    assert (
+        continuation_blocker(
+            [
+                {"kind": "run", "payload": {"run_id": "r2", "status": "completed"}},
+                {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}},
+            ]
+        )
+        == "unresolved execution queue prevents session continuation: q1"
+    )
     assert continuation_blocker([{"kind": "run", "payload": "bad"}]) is None
     assert rotation_blocker([]) is None
 
@@ -664,12 +711,13 @@ def test_successor_seed_composition_accepts_plain_seed_and_rejects_multiple_mess
         _seed_message("## TOAS:USER\n\none\n\n## TOAS:ASSISTANT\n\ntwo\n")
 
 
-
 def test_continue_session_suggest_is_mutation_free_and_projection_independent(tmp_path):
     session_path, _ = _compacted_repo(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     with events_path.open("a", encoding="utf-8") as stream:
-        stream.write('{"kind":"compaction_projection","payload":{"projection_message_id":"stale","selected":true}}\n')
+        stream.write(
+            '{"kind":"compaction_projection","payload":{"projection_message_id":"stale","selected":true}}\n'
+        )
     before_events = events_path.read_bytes()
     before_session = session_path.read_bytes()
 
@@ -747,7 +795,9 @@ def test_continue_session_does_not_rebind_unrelated_selected_surface(tmp_path):
     )
     write_surface_select_record(str(events_path), surface_id="other")
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="explicit")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="explicit"
+    )
 
     appended = read_log(str(events_path))[-1]
     assert appended["kind"] == "session_successor"
@@ -762,7 +812,9 @@ def test_continue_session_does_not_rebind_unrelated_selected_surface(tmp_path):
 def test_continue_session_inherits_predecessor_newlines(tmp_path, newline):
     session_path, _ = _compacted_repo(tmp_path, newline=newline)
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="newline")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="newline"
+    )
 
     data = (tmp_path / out["successor_path"]).read_bytes()
     if newline == "\r\n":
@@ -777,7 +829,9 @@ def test_continue_session_mixed_newlines_fall_back_to_lf(tmp_path):
     data = session_path.read_bytes().replace(b"\n", b"\r\n", 1)
     session_path.write_bytes(data)
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="mixed")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="mixed"
+    )
 
     assert b"\r\n" not in (tmp_path / out["successor_path"]).read_bytes()
 
@@ -787,7 +841,9 @@ def test_continue_session_resolves_collisions_without_overwrite(tmp_path):
     existing = tmp_path / ".toas" / "session-next.md"
     existing.write_text("keep", encoding="utf-8")
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="next")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="next"
+    )
 
     assert existing.read_text(encoding="utf-8") == "keep"
     assert out["successor_path"] == ".toas/session-next-2.md"
@@ -828,7 +884,9 @@ def test_continue_session_input_validation_and_safe_boundary_failures(tmp_path):
         continue_session(workdir=tmp_path, predecessor_path=".toas/missing.md")
 
     outside = tmp_path.parent / "outside-session.md"
-    outside.write_text("## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n# Handoff Summary\n", encoding="utf-8")
+    outside.write_text(
+        "## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n# Handoff Summary\n", encoding="utf-8"
+    )
     with pytest.raises(RuntimeError, match="inside the workspace"):
         continue_session(workdir=tmp_path, predecessor_path=str(outside))
 
@@ -863,7 +921,9 @@ def test_continue_session_preserves_arbitrary_handoff_with_empty_user_slot(tmp_p
     assert nodes[3]["content"] == ""
 
 
-def test_continue_session_cleans_successor_when_record_append_fails_without_bytes(tmp_path, monkeypatch):
+def test_continue_session_cleans_successor_when_record_append_fails_without_bytes(
+    tmp_path, monkeypatch
+):
     session_path, _ = _compacted_repo(tmp_path)
     monkeypatch.setattr(
         "toas.runtime.session_rotation.write_session_successor_record",
@@ -871,7 +931,9 @@ def test_continue_session_cleans_successor_when_record_append_fails_without_byte
     )
 
     with pytest.raises(RuntimeError, match="write failed"):
-        continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="failed")
+        continue_session(
+            workdir=tmp_path, predecessor_path=str(session_path), accepted_name="failed"
+        )
 
     assert not (tmp_path / ".toas" / "session-failed.md").exists()
 
@@ -884,16 +946,24 @@ def test_continue_session_cleans_temporary_file_when_successor_replace_fails(tmp
     )
 
     with pytest.raises(OSError, match="replace failed"):
-        continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="replace-failed")
+        continue_session(
+            workdir=tmp_path, predecessor_path=str(session_path), accepted_name="replace-failed"
+        )
 
     assert not (tmp_path / ".toas" / "session-replace-failed.md").exists()
     assert not list((tmp_path / ".toas").glob(".session-replace-failed.md.tmp-*"))
 
 
-def test_first_successor_step_synchronizes_messages_after_continuation_parent(tmp_path, python_command):
+def test_first_successor_step_synchronizes_messages_after_continuation_parent(
+    tmp_path, python_command
+):
     shell_command = python_command("__import__('pathlib').Path('missing.txt').read_text()")
-    session_path, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=f"$ {shell_command}"))
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="first-step")
+    session_path, _ = _compacted_repo(
+        tmp_path, handoff=_handoff(files="", commands=f"$ {shell_command}")
+    )
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="first-step"
+    )
     successor = tmp_path / out["successor_path"]
     transcript = successor.read_text(encoding="utf-8")
     events = read_log(str(tmp_path / ".toas" / "events.jsonl"))
@@ -921,10 +991,14 @@ def test_first_successor_step_synchronizes_messages_after_continuation_parent(tm
 
 def test_repeated_continuations_remain_on_one_lineage(tmp_path):
     first_path, _ = _compacted_repo(tmp_path)
-    first = continue_session(workdir=tmp_path, predecessor_path=str(first_path), accepted_name="first")
+    first = continue_session(
+        workdir=tmp_path, predecessor_path=str(first_path), accepted_name="first"
+    )
     events_path = tmp_path / ".toas" / "events.jsonl"
     first_successor = tmp_path / first["successor_path"]
-    write_message_events(str(events_path), parse_transcript(first_successor.read_text(encoding="utf-8")))
+    write_message_events(
+        str(events_path), parse_transcript(first_successor.read_text(encoding="utf-8"))
+    )
     second_handoff = _handoff(files="$ cat src/toas/graph.py", commands="").replace(
         "Implement explicit transcript continuation without journal rotation.",
         "Verify repeated continuation stays bounded.",
@@ -939,7 +1013,9 @@ def test_repeated_continuations_remain_on_one_lineage(tmp_path):
     with first_successor.open("a", encoding="utf-8", newline="") as stream:
         stream.write(f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{second_handoff}\n")
 
-    second = continue_session(workdir=tmp_path, predecessor_path=str(first_successor), accepted_name="second")
+    second = continue_session(
+        workdir=tmp_path, predecessor_path=str(first_successor), accepted_name="second"
+    )
     final_events = read_log(str(events_path))
     second_path = tmp_path / second["successor_path"]
     runtime = build_runtime_context(
@@ -1044,15 +1120,29 @@ def test_run_session_continue_forwards_replay_controls(tmp_path, monkeypatch, ca
 def test_resolve_target_path_normalizes_prefixes_and_extensions(tmp_path):
     sessions_dir = tmp_path / ".toas"
     sessions_dir.mkdir()
-    assert _resolve_target_path("261029-1625", sessions_dir=sessions_dir) == sessions_dir / "session-261029-1625.md"
-    assert _resolve_target_path("session-261029-1625", sessions_dir=sessions_dir) == sessions_dir / "session-261029-1625.md"
-    assert _resolve_target_path("session-261029-1625.md", sessions_dir=sessions_dir) == sessions_dir / "session-261029-1625.md"
-    assert _resolve_target_path("261029-1625.md", sessions_dir=sessions_dir) == sessions_dir / "session-261029-1625.md"
+    assert (
+        _resolve_target_path("261029-1625", sessions_dir=sessions_dir)
+        == sessions_dir / "session-261029-1625.md"
+    )
+    assert (
+        _resolve_target_path("session-261029-1625", sessions_dir=sessions_dir)
+        == sessions_dir / "session-261029-1625.md"
+    )
+    assert (
+        _resolve_target_path("session-261029-1625.md", sessions_dir=sessions_dir)
+        == sessions_dir / "session-261029-1625.md"
+    )
+    assert (
+        _resolve_target_path("261029-1625.md", sessions_dir=sessions_dir)
+        == sessions_dir / "session-261029-1625.md"
+    )
 
 
 def test_continue_session_respects_continuation_name_format_config(tmp_path):
     session_path, _ = _compacted_repo(tmp_path)
-    (tmp_path / "toas.toml").write_text('[session]\ncontinuation_name_format = "datetime"\n', encoding="utf-8")
+    (tmp_path / "toas.toml").write_text(
+        '[session]\ncontinuation_name_format = "datetime"\n', encoding="utf-8"
+    )
 
     out = continue_session(
         workdir=tmp_path,
@@ -1080,7 +1170,9 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
         encoding="utf-8",
     )
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="granted")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="granted"
+    )
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     roles = [node["role"] for node in nodes]
@@ -1088,6 +1180,7 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
     assert "allowed commands (shell.allowed_commands): echo, pytest, uv" in nodes[0]["content"]
     assert "/shell add pytest uv" in nodes[3]["content"]
     from toas.graph import project_llm_input_from_messages
+
     assert project_llm_input_from_messages(nodes)[-1]["content"] == (
         '$ rg -n -A3 "def |class |import" src/toas/step.py\n$ jj status'
     )
@@ -1096,12 +1189,20 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
 def test_continue_session_respects_toas_toml_restoration_compaction_toggle(tmp_path):
     session_path, _handoff_text = _compacted_repo(tmp_path)
     (tmp_path / "src" / "toas").mkdir(parents=True)
-    (tmp_path / "src" / "toas" / "step.py").write_text("def step():\n    pass\n", encoding="utf-8", newline="\n")
-    (tmp_path / "toas.toml").write_text("[session]\nrestoration_compaction = false\n", encoding="utf-8")
+    (tmp_path / "src" / "toas" / "step.py").write_text(
+        "def step():\n    pass\n", encoding="utf-8", newline="\n"
+    )
+    (tmp_path / "toas.toml").write_text(
+        "[session]\nrestoration_compaction = false\n", encoding="utf-8"
+    )
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="raw-restore")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="raw-restore"
+    )
     nodes = parse_transcript((tmp_path / out["successor_path"]).read_text(encoding="utf-8"))
-    assert nodes[-1]["content"] == "$ cat src/toas/step.py  # 2 lines, 3 words, 21 bytes\n$ jj status"
+    assert (
+        nodes[-1]["content"] == "$ cat src/toas/step.py  # 2 lines, 3 words, 21 bytes\n$ jj status"
+    )
 
 
 def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_path):
@@ -1116,7 +1217,9 @@ def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_pa
         encoding="utf-8",
     )
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="denied")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="denied"
+    )
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     assert nodes[3]["role"] == "user"
@@ -1125,7 +1228,9 @@ def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_pa
 
 def test_continue_session_does_not_serialize_when_grants_match_baseline(tmp_path):
     session_path, _ = _compacted_repo(tmp_path)
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="clean")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="clean"
+    )
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     roles = [node["role"] for node in nodes]
@@ -1145,7 +1250,9 @@ def test_continue_session_avoids_duplicate_grants_already_in_replay_nodes(tmp_pa
         encoding="utf-8",
     )
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="no-dup")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="no-dup"
+    )
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     control_nodes = [node for node in nodes if node["role"] == "control"]
@@ -1189,7 +1296,9 @@ def test_render_successor_replay_supports_custom_grant_commands():
     }
     rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
-    assert any(n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes)
+    assert any(
+        n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes
+    )
 
 
 def test_render_successor_replay_preserves_windows_shell_grants(monkeypatch):
@@ -1208,12 +1317,16 @@ def test_render_successor_replay_preserves_windows_shell_grants(monkeypatch):
     }
     rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
-    decl_nodes = [n for n in nodes if n.get("role") == "control" and "Shell policy:" in n.get("content", "")]
+    decl_nodes = [
+        n for n in nodes if n.get("role") == "control" and "Shell policy:" in n.get("content", "")
+    ]
     assert len(decl_nodes) == 1
     assert shell_declaration_events(decl_nodes[0])[0]["payload"]["value"] == (win_grant,)
 
 
-def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, fake_shell_subprocess, monkeypatch):
+def test_continue_session_end_to_end_allows_stepped_assistant_command(
+    tmp_path, fake_shell_subprocess, monkeypatch
+):
     from toas import cli
 
     events_path = tmp_path / ".toas" / "events.jsonl"
@@ -1232,9 +1345,11 @@ def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="e2e-grant")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="e2e-grant"
+    )
     successor_file = tmp_path / out["successor_path"]
-    
+
     # Reach the staged restoration before stepping an assistant plan.
     cli.run_step(session_path=str(successor_file))
     fake_shell_subprocess.reset_mock()
@@ -1249,7 +1364,9 @@ def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, 
         "intent: run tests\n"
         "```\n"
     )
-    successor_file.write_text(successor_file.read_text(encoding="utf-8") + assistant_plan, encoding="utf-8")
+    successor_file.write_text(
+        successor_file.read_text(encoding="utf-8") + assistant_plan, encoding="utf-8"
+    )
 
     cli.run_step(session_path=str(successor_file))
 
@@ -1278,7 +1395,9 @@ def test_continue_session_rolls_forward_model_selection(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="model-roll")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="model-roll"
+    )
     successor_file = tmp_path / out["successor_path"]
     content = successor_file.read_text(encoding="utf-8")
     assert "/model select qwen-local" in content
@@ -1290,9 +1409,7 @@ def test_continue_session_isolates_sibling_branches_and_serializes_config_overri
     session_path = tmp_path / ".toas" / "session.md"
     handoff = _handoff(commands="$ jj status")
     session_path.write_text(
-        "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:USER\n\n/compact\n\n"
-        f"## TOAS:ASSISTANT\n\n{handoff}\n",
+        f"## TOAS:USER\n\nstart\n\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
     )
 
@@ -1300,23 +1417,85 @@ def test_continue_session_isolates_sibling_branches_and_serializes_config_overri
         {"kind": "message", "id": "m1", "role": "user", "content": "start", "parent": None},
         # Sibling branch (not active head)
         {"kind": "message", "id": "m_sib", "role": "user", "content": "sibling", "parent": "m1"},
-        {"kind": "policy_override", "related_to": "m_sib", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "cargo"}},
-        {"kind": "policy_override", "related_to": "m_sib", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 45}},
-        {"kind": "target_selection", "related_to": "m_sib", "payload": {"action": "set", "target_id": "sibling-model"}},
+        {
+            "kind": "policy_override",
+            "related_to": "m_sib",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "cargo",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "m_sib",
+            "payload": {
+                "key": "shell.assistant_timeout_s",
+                "scope": "session",
+                "action": "set",
+                "value": 45,
+            },
+        },
+        {
+            "kind": "target_selection",
+            "related_to": "m_sib",
+            "payload": {"action": "set", "target_id": "sibling-model"},
+        },
         # Active branch
-        {"kind": "message", "id": "m_compact", "role": "user", "content": "/compact", "parent": "m1"},
-        {"kind": "message", "id": "m_act", "role": "assistant", "content": handoff, "parent": "m_compact"},
-        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
-        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 15}},
-        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "llm.targets", "scope": "session", "action": "set", "value": {}}},
-        {"kind": "target_selection", "related_to": "m_act", "payload": {"action": "set", "target_id": "active-model"}},
+        {
+            "kind": "message",
+            "id": "m_compact",
+            "role": "user",
+            "content": "/compact",
+            "parent": "m1",
+        },
+        {
+            "kind": "message",
+            "id": "m_act",
+            "role": "assistant",
+            "content": handoff,
+            "parent": "m_compact",
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "m_act",
+            "payload": {
+                "key": "shell.allowed",
+                "scope": "session",
+                "action": "add",
+                "value": "pytest",
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "m_act",
+            "payload": {
+                "key": "shell.assistant_timeout_s",
+                "scope": "session",
+                "action": "set",
+                "value": 15,
+            },
+        },
+        {
+            "kind": "policy_override",
+            "related_to": "m_act",
+            "payload": {"key": "llm.targets", "scope": "session", "action": "set", "value": {}},
+        },
+        {
+            "kind": "target_selection",
+            "related_to": "m_act",
+            "payload": {"action": "set", "target_id": "active-model"},
+        },
         {"kind": "head", "head_id": "m_act"},
     ]
     import json
 
     events_path.write_text("\n".join(json.dumps(e) for e in events_lines) + "\n", encoding="utf-8")
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="branch-scoped")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="branch-scoped"
+    )
     successor_text = (tmp_path / out["successor_path"]).read_text(encoding="utf-8")
     assert "/model select active-model" in successor_text
     assert "/config set shell.assistant_timeout_s 15" in successor_text
@@ -1329,7 +1508,11 @@ def test_continue_session_isolates_sibling_branches_and_serializes_config_overri
 @pytest.mark.parametrize("sibling_last", [True, False])
 @pytest.mark.parametrize("remove_from", ["predecessor", "successor", None])
 def test_continuation_carries_only_config_from_the_submitted_predecessor(
-    tmp_path, monkeypatch, capsys, sibling_last, remove_from,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    sibling_last,
+    remove_from,
 ):
     from toas import cli
 
@@ -1357,16 +1540,22 @@ def test_continuation_carries_only_config_from_the_submitted_predecessor(
         predecessor.write_text(prepared, encoding="utf-8")
     before = journal.read_bytes()
     submitted = predecessor.read_bytes()
-    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry"
+    )
     successor = tmp_path / result["successor_path"]
     staged = successor.read_text(encoding="utf-8").rstrip()
-    declarations = [line for line in staged.splitlines() if line.startswith(f"/config set {config_key}")]
+    declarations = [
+        line for line in staged.splitlines() if line.startswith(f"/config set {config_key}")
+    ]
     carry = 23 if remove_from == "predecessor" else 31
     assert declarations == [f"/config set {config_key} {carry}"]
     if remove_from == "successor":
         assert staged.endswith(final)
         staged = staged.removesuffix(final).rstrip()
-    successor.write_text(staged + f"\n\n## TOAS:USER\n\n/config show {config_key} --flat\n", encoding="utf-8")
+    successor.write_text(
+        staged + f"\n\n## TOAS:USER\n\n/config show {config_key} --flat\n", encoding="utf-8"
+    )
     cli.run_step(session_path=str(successor))
 
     timeout = 5 if remove_from == "successor" else carry
@@ -1375,7 +1564,9 @@ def test_continuation_carries_only_config_from_the_submitted_predecessor(
     assert journal.read_bytes().startswith(before)
 
 
-def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant(tmp_path, fake_shell_subprocess, monkeypatch, capsys):
+def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant(
+    tmp_path, fake_shell_subprocess, monkeypatch, capsys
+):
     from toas import cli
 
     events_path = tmp_path / ".toas" / "events.jsonl"
@@ -1397,10 +1588,14 @@ def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant
     # Step predecessor so pytest grant is durably recorded in events.jsonl.
     cli.run_step(session_path=str(session_path))
 
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="edited-control")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="edited-control"
+    )
     successor_file = tmp_path / out["successor_path"]
     # Operator explicitly removes the /shell add pytest control turn from the continuation.
-    edited = successor_file.read_text(encoding="utf-8").replace("<!-- TOAS:POLICY -->\n/shell add pytest\n<!-- /TOAS:POLICY -->\n\n", "")
+    edited = successor_file.read_text(encoding="utf-8").replace(
+        "<!-- TOAS:POLICY -->\n/shell add pytest\n<!-- /TOAS:POLICY -->\n\n", ""
+    )
     assistant_plan = (
         "\n## TOAS:ASSISTANT\n\n"
         "```yaml\n"
@@ -1440,16 +1635,22 @@ def test_continue_session_preserves_leading_h1_title(tmp_path):
         f"## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
     )
-    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="titled")
+    out = continue_session(
+        workdir=tmp_path, predecessor_path=str(session_path), accepted_name="titled"
+    )
     successor_text = (tmp_path / out["successor_path"]).read_text(encoding="utf-8")
     assert successor_text.startswith("# Declared Objective Lane\n\n## TOAS:USER\n\n")
 
 
-
-
-@pytest.mark.parametrize("grant,restoration", [("pytest", True), ("echo", True), (None, True), ("pytest", False)])
+@pytest.mark.parametrize(
+    "grant,restoration", [("pytest", True), ("echo", True), (None, True), ("pytest", False)]
+)
 def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_input(
-    tmp_path, fake_shell_subprocess, monkeypatch, grant, restoration,
+    tmp_path,
+    fake_shell_subprocess,
+    monkeypatch,
+    grant,
+    restoration,
 ):
     from toas import cli
     from toas.operator_api import llm_input_messages
@@ -1466,7 +1667,9 @@ def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_
         f"## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n{tail}",
         encoding="utf-8",
     )
-    outcome = continue_session(workdir=tmp_path, predecessor_path=str(session), accepted_name="staged")
+    outcome = continue_session(
+        workdir=tmp_path, predecessor_path=str(session), accepted_name="staged"
+    )
     successor = tmp_path / outcome["successor_path"]
     assert not fake_shell_subprocess.called
     staged = successor.read_text(encoding="utf-8")
@@ -1481,6 +1684,7 @@ def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_
     assert fake_shell_subprocess.call_count == int(restoration and grant is not None)
     events_path = session.parent / "events.jsonl"
     from toas.graph import project_transcript
+
     rebuilt = project_transcript(read_log(str(events_path)))
     if grant == "pytest":
         assert "/shell add pytest" in rebuilt
@@ -1490,12 +1694,19 @@ def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_
         assert rebuilt.count("<!-- TOAS:POLICY -->") == 2
         assert rebuilt.rstrip().endswith("$ printf restored")
     envelope = llm_input_messages(events_path=events_path, envelope=True).messages
-    capabilities = [message["content"] for message in envelope if message["content"].startswith("Effective assistant shell grants:")]
+    capabilities = [
+        message["content"]
+        for message in envelope
+        if message["content"].startswith("Effective assistant shell grants:")
+    ]
     if grant == "pytest":
         assert len(capabilities) == 1 and "pytest" in capabilities[0]
     else:
         assert not capabilities
-    assert not any("/shell add" in message["content"] or "shell grant updated" in message["content"] for message in envelope)
+    assert not any(
+        "/shell add" in message["content"] or "shell grant updated" in message["content"]
+        for message in envelope
+    )
 
 
 def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypatch, capsys):
@@ -1504,13 +1715,19 @@ def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypa
     monkeypatch.chdir(tmp_path)
     predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
     events_path = str(predecessor.parent / "events.jsonl")
-    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="resume")
+    outcome = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="resume"
+    )
     successor = tmp_path / outcome["successor_path"]
-    successor_prefix = successor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nFirst action.\n\n/pwd\n"
+    successor_prefix = (
+        successor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nFirst action.\n\n/pwd\n"
+    )
     successor.write_text(successor_prefix, encoding="utf-8")
     cli.run_step(session_path=str(successor))
     projected = capsys.readouterr().out
-    first = next(event for event in read_log(events_path) if event.get("content") == "First action.\n\n/pwd")
+    first = next(
+        event for event in read_log(events_path) if event.get("content") == "First action.\n\n/pwd"
+    )
 
     successor.write_text(successor_prefix + "\n## TOAS:USER\n\n/cd other\n", encoding="utf-8")
     (tmp_path / "other").mkdir()
@@ -1532,7 +1749,7 @@ def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypa
     assert str(tmp_path / "other") not in stdout
     assert successor.read_text(encoding="utf-8") == submitted
     assert Path(events_path).read_bytes().startswith(before)
-    tail = read_log(events_path)[len(before.splitlines()):]
+    tail = read_log(events_path)[len(before.splitlines()) :]
     adopted, frontier, request, result = tail
     assert adopted["parent"] == first["id"]
     assert frontier["parent"] == adopted["id"]
@@ -1546,7 +1763,10 @@ def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypa
 
 @pytest.mark.parametrize("same_boundary", [True, False])
 def test_ordinary_step_uses_only_unambiguous_better_prefix(
-    tmp_path, monkeypatch, capsys, same_boundary,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    same_boundary,
 ):
     from toas import cli
     from toas.graph import JournalIntegrityError
@@ -1561,13 +1781,25 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
         [
             {"id": "n1", "parent": "n0", "role": "user", "content": "Returning prefix."},
             {"id": "n2", "parent": "n1", "role": "assistant", "content": "One later branch."},
-            {"id": "n3", "parent": "n0", "role": "user", "content": "Second root." if same_boundary else "Returning prefix."},
-            {"id": "n4", "parent": "n1" if same_boundary else "n3", "role": "assistant", "content": "Another later branch."},
+            {
+                "id": "n3",
+                "parent": "n0",
+                "role": "user",
+                "content": "Second root." if same_boundary else "Returning prefix.",
+            },
+            {
+                "id": "n4",
+                "parent": "n1" if same_boundary else "n3",
+                "role": "assistant",
+                "content": "Another later branch.",
+            },
             {"id": "n5", "parent": "n0", "role": "user", "content": "Incumbent sibling."},
         ],
     )
     if same_boundary:
-        session.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+        session.write_text(
+            "## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8"
+        )
         cli.run_step(session_path=str(session))
         *_, frontier, request, result = read_log(journal)
         assert frontier["content"] == "/pwd"
@@ -1581,7 +1813,9 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
     session.write_text(authored, encoding="utf-8")
     before_journal = journal_path.read_bytes()
 
-    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
+    with pytest.raises(
+        JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"
+    ):
         cli.run_step(session_path=str(session))
 
     assert capsys.readouterr().out == ""
@@ -1591,7 +1825,9 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
 
 
 @pytest.mark.parametrize("step_sibling", [False, True])
-def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypatch, capsys, step_sibling):
+def test_first_successor_step_without_match_uses_virtual_root(
+    tmp_path, monkeypatch, capsys, step_sibling
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
@@ -1600,15 +1836,20 @@ def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypa
     predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
     journal = predecessor.with_name("events.jsonl")
     predecessor.write_text(
-        predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/cd source-dir\n", encoding="utf-8",
+        predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/cd source-dir\n",
+        encoding="utf-8",
     )
     cli.run_step(session_path=str(predecessor))
     assert str(tmp_path / "source-dir") in capsys.readouterr().out
-    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="fresh")
+    outcome = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="fresh"
+    )
     successor = tmp_path / outcome["successor_path"]
     carry = successor.read_text(encoding="utf-8")
     assert carry.rstrip().endswith("/cd source-dir")
-    submitted = carry.rstrip().removesuffix("/cd source-dir").rstrip() + "\n\n## TOAS:USER\n\n/pwd\n"
+    submitted = (
+        carry.rstrip().removesuffix("/cd source-dir").rstrip() + "\n\n## TOAS:USER\n\n/pwd\n"
+    )
     successor.write_text(submitted, encoding="utf-8")
     if step_sibling:
         sibling = predecessor.with_name("sibling.md")
@@ -1622,7 +1863,7 @@ def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypa
     assert f"\n{tmp_path}\n" in capsys.readouterr().out
     assert successor.read_text(encoding="utf-8") == submitted
     assert journal.read_bytes().startswith(before)
-    tail = read_log(str(journal))[len(before.splitlines()):]
+    tail = read_log(str(journal))[len(before.splitlines()) :]
     *turns, request, result = tail
     assert turns[0]["parent"] == "n0"
     assert turns[-1]["content"] == "/pwd"
@@ -1633,7 +1874,9 @@ def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypa
     assert result["related_to"] == request["payload"]["id"]
 
 
-def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, monkeypatch, capsys):
+def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
     from toas.runtime import async_activity_store_impl as drs_impl
     from toas.runtime.async_start_adapter import start_async_step
@@ -1681,12 +1924,16 @@ def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, 
     assert not (tmp_path / "tie-effects.txt").exists()
     assert session.read_text(encoding="utf-8") == authored
     # Async run lifecycle writes run status records, never message or tool records.
-    after_kinds = [event.get("kind") for event in read_log(str(journal))[len(before_journal.splitlines()):]]
+    after_kinds = [
+        event.get("kind") for event in read_log(str(journal))[len(before_journal.splitlines()) :]
+    ]
     assert all(kind == "run" for kind in after_kinds)
 
 
 @pytest.mark.parametrize("with_frontier", [True, False])
-def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_path, monkeypatch, with_frontier):
+def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(
+    tmp_path, monkeypatch, with_frontier
+):
     from toas import cli
     from toas.graph import JournalIntegrityError
 
@@ -1709,14 +1956,18 @@ def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_
     session.write_text(body, encoding="utf-8")
     before_journal = journal.read_bytes()
 
-    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
+    with pytest.raises(
+        JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"
+    ):
         cli.run_step(session_path=str(session))
 
     assert not (tmp_path / "tie-effects.txt").exists()
     assert journal.read_bytes() == before_journal
 
 
-def test_successor_registration_breaks_equal_prefix_tie_without_overriding_content(tmp_path, monkeypatch, capsys):
+def test_successor_registration_breaks_equal_prefix_tie_without_overriding_content(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
     from toas.graph import write_session_successor_record
 
@@ -1746,7 +1997,9 @@ def test_successor_registration_breaks_equal_prefix_tie_without_overriding_conte
 
     # 1. Equal-length prefix tie breaks in favor of registered successor path.
     successor = session_dir / "session-carry.md"
-    successor.write_text("## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    successor.write_text(
+        "## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8"
+    )
     cli.run_step(session_path=str(successor))
     capsys.readouterr()
     *_, frontier, request, _result = read_log(str(journal))
@@ -1755,7 +2008,9 @@ def test_successor_registration_breaks_equal_prefix_tie_without_overriding_conte
 
     # 2. Unregistered copy matches the unique root branch rather than borrowing successor registration.
     copy_path = session_dir / "session-copy.md"
-    copy_path.write_text("## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    copy_path.write_text(
+        "## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8"
+    )
     cli.run_step(session_path=str(copy_path))
     capsys.readouterr()
     *_, frontier_copy, request_copy, _result_copy = read_log(str(journal))
@@ -1801,13 +2056,19 @@ def test_duplicate_sibling_journal_refused_regardless_of_successor_records(tmp_p
     before = journal.read_bytes()
 
     for path in (session_dir / "session.md", session_dir / "session-carry.md"):
-        path.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
-        with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
+        path.write_text(
+            "## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8"
+        )
+        with pytest.raises(
+            JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"
+        ):
             cli.run_step(session_path=str(path))
     assert journal.read_bytes() == before
 
 
-def test_cli_historical_continuation_replays_selected_journal_and_isolates_successors(tmp_path, monkeypatch, capsys):
+def test_cli_historical_continuation_replays_selected_journal_and_isolates_successors(
+    tmp_path, monkeypatch, capsys
+):
     from toas.cli import main
     from toas.graph import write_compaction_projection_record, write_session_successor_record
 
@@ -1816,13 +2077,21 @@ def test_cli_historical_continuation_replays_selected_journal_and_isolates_succe
     source = message_lineage(read_log(events_path))
     parent = source[-1]["id"]
     write_compaction_projection_record(
-        events_path, projection_message_id=parent, source_message_ids=[source[0]["id"]],
-        source_head_id=source[0]["id"], prompt_ref="compaction/handoff_v2",
+        events_path,
+        projection_message_id=parent,
+        source_message_ids=[source[0]["id"]],
+        source_head_id=source[0]["id"],
+        prompt_ref="compaction/handoff_v2",
     )
-    write_config_override_record(events_path, {"shell": {"assistant_timeout_s": 11}}, source_message_id=source[0]["id"])
+    write_config_override_record(
+        events_path, {"shell": {"assistant_timeout_s": 11}}, source_message_id=source[0]["id"]
+    )
     write_session_successor_record(
-        events_path, predecessor_path=".toas/session.md", successor_path=".toas/session-newer.md",
-        continuation_parent_id=parent, seed_prompt_ref="session-start/templates/pragmatic-default_v2",
+        events_path,
+        predecessor_path=".toas/session.md",
+        successor_path=".toas/session-newer.md",
+        continuation_parent_id=parent,
+        seed_prompt_ref="session-start/templates/pragmatic-default_v2",
     )
     write_message_events(events_path, [{"parent": "n0", "role": "user", "content": "Sibling only"}])
     monkeypatch.chdir(tmp_path)
@@ -1861,12 +2130,16 @@ def test_cli_historical_continuation_replays_selected_journal_and_isolates_succe
     assert Path(events_path).read_bytes().startswith(before) and session.read_bytes() == authored
 
     first, other = successors
-    other.write_text(other.read_text() + "\n\n## TOAS:USER\n\n/config set shell.assistant_timeout_s 37\n")
+    other.write_text(
+        other.read_text() + "\n\n## TOAS:USER\n\n/config set shell.assistant_timeout_s 37\n"
+    )
     assert "37" in cli("step", "--session", str(other))
     other_branch = message_lineage(read_log(events_path))
     assert other_branch[-1]["parent"] == second[-1]["id"]
 
-    first.write_text(first.read_text() + "\n\n## TOAS:USER\n\n/config show shell.assistant_timeout_s --sources\n")
+    first.write_text(
+        first.read_text() + "\n\n## TOAS:USER\n\n/config show shell.assistant_timeout_s --sources\n"
+    )
     shown = cli("step", "--session", str(first))
     assert "11" in shown and "37" not in shown
     returned = message_lineage(read_log(events_path))
@@ -1875,12 +2148,15 @@ def test_cli_historical_continuation_replays_selected_journal_and_isolates_succe
     assert other_branch[-1]["id"] not in {event["id"] for event in returned}
 
 
-@pytest.mark.parametrize("case, message", [
-    ("no-record", "exact recorded handoff ID"),
-    ("invalid-source", "inconsistent source lineage"),
-    ("invalid-source-head", "inconsistent source lineage"),
-    ("no-command", "lacks its compaction command"),
-])
+@pytest.mark.parametrize(
+    "case, message",
+    [
+        ("no-record", "exact recorded handoff ID"),
+        ("invalid-source", "inconsistent source lineage"),
+        ("invalid-source-head", "inconsistent source lineage"),
+        ("no-command", "lacks its compaction command"),
+    ],
+)
 def test_historical_continuation_requires_provenance_without_mutation(tmp_path, case, message):
     from toas.graph import write_compaction_projection_record
 
@@ -1895,8 +2171,11 @@ def test_historical_continuation_requires_provenance_without_mutation(tmp_path, 
         ids = ["n999"] if case == "invalid-source" else [nodes[0]["id"]]
         source_head = "n999" if case == "invalid-source-head" else nodes[0]["id"]
         write_compaction_projection_record(
-            events_path, projection_message_id=parent, source_message_ids=ids,
-            source_head_id=source_head, prompt_ref="compaction/handoff_v2",
+            events_path,
+            projection_message_id=parent,
+            source_message_ids=ids,
+            source_head_id=source_head,
+            prompt_ref="compaction/handoff_v2",
         )
     before = Path(events_path).read_bytes()
     with pytest.raises(RuntimeError, match=message):
@@ -1905,13 +2184,21 @@ def test_historical_continuation_requires_provenance_without_mutation(tmp_path, 
     assert not session.with_name("session-refused.md").exists()
 
 
-@pytest.mark.parametrize("mode, frontier_cmd", [
-    ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
-    ("pwd", "/pwd"),
-])
+@pytest.mark.parametrize(
+    "mode, frontier_cmd",
+    [
+        ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
+        ("pwd", "/pwd"),
+    ],
+)
 @pytest.mark.parametrize("sibling_before_first", [False, True])
 def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
-    tmp_path, monkeypatch, capsys, mode, frontier_cmd, sibling_before_first,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    mode,
+    frontier_cmd,
+    sibling_before_first,
 ):
     from toas import cli
 
@@ -1920,7 +2207,9 @@ def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
     predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
     journal = predecessor.with_name("events.jsonl")
     predecessor_bytes = predecessor.read_bytes()
-    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry")
+    outcome = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry"
+    )
     successor = tmp_path / outcome["successor_path"]
     sibling = tmp_path / "sibling.md"
     if sibling_before_first:
@@ -1929,7 +2218,8 @@ def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
         capsys.readouterr()
 
     successor.write_text(
-        successor.read_text(encoding="utf-8") + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
+        successor.read_text(encoding="utf-8")
+        + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
         encoding="utf-8",
     )
     submitted_bytes = successor.read_bytes()
@@ -1938,8 +2228,14 @@ def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
     first_out = capsys.readouterr().out
     assert ("[OK] exec: exit=0" if mode == "shell" else str(tmp_path)) in first_out
     after_first = read_log(str(journal))
-    frontier_turn = [e for e in after_first if "Successor first marker." in (e.get("content") or "")][-1]
-    assert [e.get("parent") for e in after_first if "role" in e and e.get("content", "").startswith("### TOAS ROLE")] == ["n0"]
+    frontier_turn = [
+        e for e in after_first if "Successor first marker." in (e.get("content") or "")
+    ][-1]
+    assert [
+        e.get("parent")
+        for e in after_first
+        if "role" in e and e.get("content", "").startswith("### TOAS ROLE")
+    ] == ["n0"]
 
     sibling.write_text("## TOAS:USER\n\nSibling-between marker.\n\n/pwd\n", encoding="utf-8")
     cli.run_step(session_path=str(sibling))
@@ -1953,28 +2249,64 @@ def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
     assert successor.read_bytes() == submitted_bytes
     after_retry_bytes = journal.read_bytes()
     assert after_retry_bytes.startswith(before_retry)
-    retry_tail = read_log(str(journal))[len(before_retry.splitlines()):]
+    retry_tail = read_log(str(journal))[len(before_retry.splitlines()) :]
     assert all("role" not in record for record in retry_tail)
     if mode == "shell":
-        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == ["ran", "ran"]
-        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "tool_request" and e.get("related_to") == frontier_turn["id"]]
-        ress = [e for e in read_log(str(journal)) if e.get("kind") == "tool_result" and e.get("related_to") == frontier_turn["id"]]
+        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == [
+            "ran",
+            "ran",
+        ]
+        reqs = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "tool_request" and e.get("related_to") == frontier_turn["id"]
+        ]
+        ress = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "tool_result" and e.get("related_to") == frontier_turn["id"]
+        ]
         assert len(reqs) == len(ress) == 2
-        assert all(req["payload"] == [{"tool_name": "shell_script", "args": {"script": "printf 'ran\\n' >> retry-effects.txt"}}] for req in reqs)
+        assert all(
+            req["payload"]
+            == [
+                {
+                    "tool_name": "shell_script",
+                    "args": {"script": "printf 'ran\\n' >> retry-effects.txt"},
+                }
+            ]
+            for req in reqs
+        )
     else:
-        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]]
+        reqs = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]
+        ]
         assert len(reqs) == 2
         assert reqs[1]["payload"]["target_head_id"] == frontier_turn["id"]
-        ress = [e for e in read_log(str(journal)) if e.get("kind") == "command_result" and e.get("related_to") in {r["payload"]["id"] for r in reqs}]
+        ress = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "command_result"
+            and e.get("related_to") in {r["payload"]["id"] for r in reqs}
+        ]
         assert len(ress) == 2
 
 
-@pytest.mark.parametrize("mode, frontier_cmd", [
-    ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
-    ("pwd", "/pwd"),
-])
+@pytest.mark.parametrize(
+    "mode, frontier_cmd",
+    [
+        ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
+        ("pwd", "/pwd"),
+    ],
+)
 def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontier(
-    tmp_path, monkeypatch, capsys, mode, frontier_cmd,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    mode,
+    frontier_cmd,
 ):
     from toas import cli
     from toas.graph import write_compaction_projection_record
@@ -1986,8 +2318,11 @@ def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontie
     source = message_lineage(read_log(str(journal)))
     handoff_id = source[-1]["id"]
     write_compaction_projection_record(
-        str(journal), projection_message_id=handoff_id, source_message_ids=[source[0]["id"]],
-        source_head_id=source[0]["id"], prompt_ref="compaction/handoff_v2",
+        str(journal),
+        projection_message_id=handoff_id,
+        source_message_ids=[source[0]["id"]],
+        source_head_id=source[0]["id"],
+        prompt_ref="compaction/handoff_v2",
     )
     predecessor_bytes = predecessor.read_bytes()
     outcome = continue_session(workdir=tmp_path, handoff_id=handoff_id, accepted_name="carry")
@@ -1999,7 +2334,8 @@ def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontie
     capsys.readouterr()
 
     successor.write_text(
-        successor.read_text(encoding="utf-8") + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
+        successor.read_text(encoding="utf-8")
+        + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
         encoding="utf-8",
     )
     submitted_bytes = successor.read_bytes()
@@ -2022,27 +2358,50 @@ def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontie
     assert successor.read_bytes() == submitted_bytes
     after_retry_bytes = journal.read_bytes()
     assert after_retry_bytes.startswith(before_retry)
-    retry_tail = read_log(str(journal))[len(before_retry.splitlines()):]
+    retry_tail = read_log(str(journal))[len(before_retry.splitlines()) :]
     assert all("role" not in record for record in retry_tail)
 
     if mode == "shell":
-        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == ["ran", "ran"]
+        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == [
+            "ran",
+            "ran",
+        ]
         reqs = [e for e in read_log(str(journal)) if e.get("kind") == "tool_request"]
         ress = [e for e in read_log(str(journal)) if e.get("kind") == "tool_result"]
         assert [r["related_to"] for r in reqs] == [frontier_turn["id"], frontier_turn["id"]]
         assert [r["related_to"] for r in ress] == [frontier_turn["id"], frontier_turn["id"]]
-        assert all(req["payload"] == [{"tool_name": "shell_script", "args": {"script": "printf 'ran\\n' >> retry-effects.txt"}}] for req in reqs)
+        assert all(
+            req["payload"]
+            == [
+                {
+                    "tool_name": "shell_script",
+                    "args": {"script": "printf 'ran\\n' >> retry-effects.txt"},
+                }
+            ]
+            for req in reqs
+        )
     else:
-        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]]
+        reqs = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]
+        ]
         assert len(reqs) == 2
         assert reqs[1]["payload"]["target_head_id"] == frontier_turn["id"]
-        ress = [e for e in read_log(str(journal)) if e.get("kind") == "command_result" and e.get("related_to") in {r["payload"]["id"] for r in reqs}]
+        ress = [
+            e
+            for e in read_log(str(journal))
+            if e.get("kind") == "command_result"
+            and e.get("related_to") in {r["payload"]["id"] for r in reqs}
+        ]
         assert len(ress) == 2
         assert not any(e.get("kind") == "tool_request" for e in retry_tail)
 
 
 def test_continuation_policy_skips_models_refresh_dump_and_round_trips_endpoint_model(
-    tmp_path, monkeypatch, capsys,
+    tmp_path,
+    monkeypatch,
+    capsys,
 ):
     from toas import cli, llm_harness
     from toas.config import apply_overrides, config_from_discovered_paths
@@ -2056,13 +2415,13 @@ def test_continuation_policy_skips_models_refresh_dump_and_round_trips_endpoint_
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     (tmp_path / "toas.toml").write_text(
-        '[[llm.endpoints]]\n'
+        "[[llm.endpoints]]\n"
         'id = "gw"\n'
         'base_url = "https://gw.example/v1"\n'
-        '[llm.endpoints.generation]\n'
+        "[llm.endpoints.generation]\n"
         'effort = "high"\n'
-        '[llm.endpoints.rate_limit]\n'
-        'min_interval_s = 1.5\n',
+        "[llm.endpoints.rate_limit]\n"
+        "min_interval_s = 1.5\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(
@@ -2075,16 +2434,22 @@ def test_continuation_policy_skips_models_refresh_dump_and_round_trips_endpoint_
     predecessor.parent.mkdir()
     predecessor.write_text("## TOAS:USER\n\n/models refresh gw\n", encoding="utf-8")
     cli.run_step(session_path=str(predecessor))
-    predecessor.write_text(predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/model select gw alpha\n", encoding="utf-8")
+    predecessor.write_text(
+        predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/model select gw alpha\n",
+        encoding="utf-8",
+    )
     cli.run_step(session_path=str(predecessor))
     handoff = _handoff(files="", commands="")
     predecessor.write_text(
-        predecessor.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
+        predecessor.read_text(encoding="utf-8")
+        + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
     )
     capsys.readouterr()
 
-    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="refresh-roll")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="refresh-roll"
+    )
     successor = tmp_path / result["successor_path"]
     staged = successor.read_text(encoding="utf-8")
     assert "/config set llm.endpoints" not in staged
@@ -2109,7 +2474,9 @@ def test_continuation_policy_skips_models_refresh_dump_and_round_trips_endpoint_
 
 
 def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
-    tmp_path, monkeypatch, capsys,
+    tmp_path,
+    monkeypatch,
+    capsys,
 ):
     from toas import cli
     from toas.config import apply_overrides, config_from_discovered_paths
@@ -2123,16 +2490,16 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     (tmp_path / "toas.toml").write_text(
-        '[[llm.endpoints]]\n'
+        "[[llm.endpoints]]\n"
         'id = "old_ep"\n'
         'base_url = "http://127.0.0.1:7000/v1"\n\n'
-        '[[llm.endpoints]]\n'
+        "[[llm.endpoints]]\n"
         'id = "mod_ep"\n'
         'base_url = "http://127.0.0.1:7001/v1"\n'
-        '[llm.endpoints.rate_limit]\n'
-        'requests_per_minute = 30\n'
+        "[llm.endpoints.rate_limit]\n"
+        "requests_per_minute = 30\n"
         '[[llm.endpoints]]\nid = "readd"\nbase_url = "http://127.0.0.1:7002/v1"\n'
-        '[llm.endpoints.generation]\nmax_tokens = 200\n',
+        "[llm.endpoints.generation]\nmax_tokens = 200\n",
         encoding="utf-8",
     )
 
@@ -2160,15 +2527,22 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
 
     handoff = _handoff(files="", commands="")
     predecessor.write_text(
-        predecessor.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
+        predecessor.read_text(encoding="utf-8")
+        + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
     )
-    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="endpoint-roll")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="endpoint-roll"
+    )
     successor = tmp_path / result["successor_path"]
     staged = successor.read_text(encoding="utf-8")
     assert "/config set llm.endpoints" not in staged
-    assert staged.index("/config endpoint add live_ep http://127.0.0.1:9999/v1") < staged.index("/model select live_ep my-model")
-    assert staged.index("/config set shell.assistant_timeout_s 19") < staged.index("/model select live_ep my-model")
+    assert staged.index("/config endpoint add live_ep http://127.0.0.1:9999/v1") < staged.index(
+        "/model select live_ep my-model"
+    )
+    assert staged.index("/config set shell.assistant_timeout_s 19") < staged.index(
+        "/model select live_ep my-model"
+    )
 
     cli.run_step(session_path=str(successor))
     assert "[ERROR]" not in capsys.readouterr().out
@@ -2201,7 +2575,9 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
     assert (selected.endpoint, selected.model) == ("live_ep", "my-model")
 
 
-def test_policy_overlay_config_set_policy_update_visible_to_following_command(tmp_path, monkeypatch, capsys):
+def test_policy_overlay_config_set_policy_update_visible_to_following_command(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
@@ -2221,7 +2597,11 @@ def test_policy_overlay_config_set_policy_update_visible_to_following_command(tm
 @pytest.mark.parametrize("historical", [False, True])
 @pytest.mark.parametrize("edit_overlay", [False, True])
 def test_workspace_scope_carries_selected_handoff_and_remains_editable(
-    tmp_path, monkeypatch, capsys, historical, edit_overlay,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    historical,
+    edit_overlay,
 ):
     from toas import cli
     from toas.graph import active_compaction_projection, active_workspace_scope
@@ -2252,13 +2632,16 @@ def test_workspace_scope_carries_selected_handoff_and_remains_editable(
         predecessor.write_text(authored, encoding="utf-8")
 
     for command in (
-        f'/workspace add "{granted}"', f'/workspace add "{removed}"',
-        f'/workspace remove "{removed}"', f'/workspace remove "{workdir}"',
+        f'/workspace add "{granted}"',
+        f'/workspace add "{removed}"',
+        f'/workspace remove "{removed}"',
+        f'/workspace remove "{workdir}"',
     ):
         do(command)
     handoff = _handoff(files="", commands="")
     # Use the actual compaction projection writer; no endpoint is needed for this fixture.
     from toas.graph import write_compaction_projection_record
+
     authored += f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n"
     predecessor.write_text(authored, encoding="utf-8")
     cli.run_step(session_path=str(predecessor))
@@ -2266,18 +2649,26 @@ def test_workspace_scope_carries_selected_handoff_and_remains_editable(
     lineage = message_lineage(read_log(str(journal)))
     handoff_id = lineage[-1]["id"]
     write_compaction_projection_record(
-        str(journal), projection_message_id=handoff_id, source_message_ids=[lineage[0]["id"]],
-        source_head_id=lineage[0]["id"], prompt_ref="compaction/handoff_v2",
+        str(journal),
+        projection_message_id=handoff_id,
+        source_message_ids=[lineage[0]["id"]],
+        source_head_id=lineage[0]["id"],
+        prompt_ref="compaction/handoff_v2",
     )
     assert active_compaction_projection(read_log(str(journal)), head_id=handoff_id)
-    assert active_workspace_scope(read_log(str(journal)), head_id=handoff_id) == ("strict", [str(granted.resolve())])
+    assert active_workspace_scope(read_log(str(journal)), head_id=handoff_id) == (
+        "strict",
+        [str(granted.resolve())],
+    )
     before = predecessor.read_bytes()
     if historical:
         # A later operator grant on the old surface must not widen the selected historical handoff.
         do(f'/workspace add "{subsequent}"')
     prefix = journal.read_bytes()
     outcome = continue_session(
-        workdir=workdir, accepted_name="scope", handoff_id=handoff_id if historical else None,
+        workdir=workdir,
+        accepted_name="scope",
+        handoff_id=handoff_id if historical else None,
     )
     successor = workdir / outcome["successor_path"]
     staged = successor.read_text(encoding="utf-8")
@@ -2311,7 +2702,9 @@ def test_workspace_scope_carries_selected_handoff_and_remains_editable(
 
 
 def test_compaction_captures_effective_unbounded_workspace_and_successor_can_reset_it(
-    tmp_path, monkeypatch, capsys,
+    tmp_path,
+    monkeypatch,
+    capsys,
 ):
     from toas import cli_session_commands
     from toas.graph import active_compaction_projection
@@ -2333,16 +2726,21 @@ def test_compaction_captures_effective_unbounded_workspace_and_successor_can_res
 
     def compact(path):
         result = cli_session_commands.run_step(
-            session_path=str(path), generate_override=lambda _messages: {"role": "assistant", "content": handoff},
+            session_path=str(path),
+            generate_override=lambda _messages: {"role": "assistant", "content": handoff},
         )
         capsys.readouterr()
         assert result.rendered_text and handoff in result.rendered_text
         with path.open("a", encoding="utf-8") as stream:
             stream.write("\n" + result.rendered_text)
-        return active_compaction_projection(read_log(str(journal)))["payload"]["projection_message_id"]
+        return active_compaction_projection(read_log(str(journal)))["payload"][
+            "projection_message_id"
+        ]
 
     handoff_id = compact(predecessor)
-    outcome = continue_session(workdir=workdir, handoff_id=handoff_id, accepted_name="unbounded", exclude_tail=True)
+    outcome = continue_session(
+        workdir=workdir, handoff_id=handoff_id, accepted_name="unbounded", exclude_tail=True
+    )
     successor = workdir / outcome["successor_path"]
     staged = successor.read_text(encoding="utf-8")
     assert "/workspace reset\n/workspace mode unbounded" in staged
@@ -2351,7 +2749,10 @@ def test_compaction_captures_effective_unbounded_workspace_and_successor_can_res
     cli_session_commands.run_step(session_path=str(successor))
     assert "[ERROR]" not in capsys.readouterr().out
 
-    successor.write_text(staged.replace("/workspace mode unbounded", "") + "\n## TOAS:USER\n\n/compact\n", encoding="utf-8")
+    successor.write_text(
+        staged.replace("/workspace mode unbounded", "") + "\n## TOAS:USER\n\n/compact\n",
+        encoding="utf-8",
+    )
     later_handoff = compact(successor)
     result = continue_session(workdir=workdir, handoff_id=later_handoff, accepted_name="strict")
     strict_successor = workdir / result["successor_path"]
@@ -2362,7 +2763,9 @@ def test_compaction_captures_effective_unbounded_workspace_and_successor_can_res
     assert "cwd outside allowed workspace roots" in capsys.readouterr().out
 
 
-def test_continue_session_refuses_workspace_path_that_cannot_be_one_declaration(tmp_path, monkeypatch):
+def test_continue_session_refuses_workspace_path_that_cannot_be_one_declaration(
+    tmp_path, monkeypatch
+):
     from toas.graph import write_workspace_scope_record
 
     monkeypatch.chdir(tmp_path)
@@ -2370,7 +2773,10 @@ def test_continue_session_refuses_workspace_path_that_cannot_be_one_declaration(
     journal = predecessor.with_name("events.jsonl")
     handoff_id = message_lineage(read_log(str(journal)))[-1]["id"]
     write_workspace_scope_record(
-        str(journal), mode="strict", roots=[str(tmp_path / "a\n/workspace mode unbounded")], source_message_id=handoff_id,
+        str(journal),
+        mode="strict",
+        roots=[str(tmp_path / "a\n/workspace mode unbounded")],
+        source_message_id=handoff_id,
     )
     before = journal.read_bytes()
     with pytest.raises(RuntimeError, match="workspace root contains a line break"):
@@ -2379,7 +2785,9 @@ def test_continue_session_refuses_workspace_path_that_cannot_be_one_declaration(
     assert not predecessor.with_name("session-invalid.md").exists()
 
 
-def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(tmp_path, monkeypatch, capsys):
+def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli_session_commands
 
     workdir = tmp_path / "work"
@@ -2398,14 +2806,19 @@ def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(
     predecessor.parent.mkdir()
     handoff = _handoff(files="", commands="")
     for command in (
-        f'/workspace add "{external}"', f'/workspace remove "{workdir}"',
-        f'/cd "{external}"', '/workspace add child', '/compact',
-        f'/workspace add "{later}"', f'/workspace remove "{external_child}"',
+        f'/workspace add "{external}"',
+        f'/workspace remove "{workdir}"',
+        f'/cd "{external}"',
+        "/workspace add child",
+        "/compact",
+        f'/workspace add "{later}"',
+        f'/workspace remove "{external_child}"',
     ):
         with predecessor.open("a", encoding="utf-8") as stream:
             stream.write(f"\n## TOAS:USER\n\n{command}\n")
         result = cli_session_commands.run_step(
-            session_path=str(predecessor), generate_override=lambda _messages: {"role": "assistant", "content": handoff},
+            session_path=str(predecessor),
+            generate_override=lambda _messages: {"role": "assistant", "content": handoff},
         )
         capsys.readouterr()
         assert result.rendered_text and "[ERROR]" not in result.rendered_text
@@ -2424,4 +2837,7 @@ def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(
             stream.write(f'\n## TOAS:USER\n\n/cd "{target}"\n')
         result = cli_session_commands.run_step(session_path=str(successor))
         capsys.readouterr()
-        assert result.rendered_text and ("cwd outside allowed workspace roots" in result.rendered_text) is denied
+        assert (
+            result.rendered_text
+            and ("cwd outside allowed workspace roots" in result.rendered_text) is denied
+        )

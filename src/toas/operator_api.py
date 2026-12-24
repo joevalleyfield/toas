@@ -74,11 +74,14 @@ _GRAPH_FULL_RENDER_NODE_LIMIT = 5000
 
 class StepError(str):
     """Structured error signal emitted by a step cycle (string-compatible)."""
+
     kind: str
     recoverable: bool
     error_class: str | None
 
-    def __new__(cls, message: str, *, kind: str, recoverable: bool = False, error_class: str | None = None) -> StepError:
+    def __new__(
+        cls, message: str, *, kind: str, recoverable: bool = False, error_class: str | None = None
+    ) -> StepError:
         obj = super().__new__(cls, message)
         obj.kind, obj.recoverable, obj.error_class = kind, recoverable, error_class
         return obj
@@ -87,6 +90,7 @@ class StepError(str):
 @dataclass(frozen=True)
 class StepOutcome:
     """Structured operator-API outcome for one step cycle."""
+
     completed: bool = True
     quiescent: bool = True
     has_executable_content: bool = False
@@ -100,7 +104,10 @@ class StepOutcome:
 
 
 def publish_command_decision(
-    *, events_path: str | Path, decision_id: str, transport: DecisionTransport,
+    *,
+    events_path: str | Path,
+    decision_id: str,
+    transport: DecisionTransport,
 ) -> DecisionMessage:
     """Publish or retry delivery of a recorded direct-shell block."""
     for record in read_logical_history(str(events_path)):
@@ -111,7 +118,14 @@ def publish_command_decision(
         if metadata.get("execution_id") != decision_id or operation is None:
             continue
         payload = record.get("payload", {})
-        context = "".join(f"\n{label}: {json.dumps(payload[key])}" for key, label in (("grant_denial_cwd", "Working directory at denial"), ("grant_denial_executable", "Executable at denial")) if payload.get(key) is not None)
+        context = "".join(
+            f"\n{label}: {json.dumps(payload[key])}"
+            for key, label in (
+                ("grant_denial_cwd", "Working directory at denial"),
+                ("grant_denial_executable", "Executable at denial"),
+            )
+            if payload.get(key) is not None
+        )
         message = DecisionMessage(
             id=decision_id,
             subject="Executable grant decision",
@@ -237,8 +251,12 @@ def step_once(
         if not resolved.offline:
             raise
         return StepOutcome(
-            completed=False, quiescent=False, stop_reason="generation_error",
-            error=StepError(str(exc), kind="generation_error", error_class=getattr(exc, "error_class", None)),
+            completed=False,
+            quiescent=False,
+            stop_reason="generation_error",
+            error=StepError(
+                str(exc), kind="generation_error", error_class=getattr(exc, "error_class", None)
+            ),
         )
     if isinstance(result, StepOutcome):
         return result
@@ -263,7 +281,9 @@ def step_bounded(
     last_outcome = StepOutcome(completed=True, quiescent=True, turns_executed=0)
 
     if max_turns is None and is_cancelled is None:
-        return step_once(options=replace(resolved, command_error_feedback=None), run_step_fn=run_step_fn)
+        return step_once(
+            options=replace(resolved, command_error_feedback=None), run_step_fn=run_step_fn
+        )
 
     current_session_text = resolved.target.session_text
     rendered_parts: list[str] = []
@@ -291,7 +311,9 @@ def step_bounded(
             ),
             max_turns=1,
             command_error_feedback=bounded_turn_feedback(
-                offline=resolved.offline, turns_executed=turns_executed, effective_limit=effective_limit,
+                offline=resolved.offline,
+                turns_executed=turns_executed,
+                effective_limit=effective_limit,
             ),
         )
         outcome = step_once(options=turn_options, run_step_fn=run_step_fn)
@@ -304,14 +326,21 @@ def step_bounded(
 
         if not outcome.completed or outcome.error is not None:
             return StepOutcome(
-                completed=False, quiescent=outcome.quiescent, has_executable_content=outcome.has_executable_content,
+                completed=False,
+                quiescent=outcome.quiescent,
+                has_executable_content=outcome.has_executable_content,
                 stop_reason=(
-                    "blocked" if outcome.grant_denial is not None
-                    else outcome.stop_reason if outcome.stop_reason == "generation_error"
+                    "blocked"
+                    if outcome.grant_denial is not None
+                    else outcome.stop_reason
+                    if outcome.stop_reason == "generation_error"
                     else "error"
                 ),
-                turns_executed=turns_executed, error=outcome.error, rendered_text="".join(rendered_parts),
-                transcript=current_session_text, grant_denial=outcome.grant_denial,
+                turns_executed=turns_executed,
+                error=outcome.error,
+                rendered_text="".join(rendered_parts),
+                transcript=current_session_text,
+                grant_denial=outcome.grant_denial,
                 command_decision_id=outcome.command_decision_id,
             )
 
@@ -432,8 +461,12 @@ def transcript_text(
         if head_id is None:
             raise SystemExit("transcript --attempt requires an explicit state anchor")
         if record or any(value is not None for value in (snapshots, diffs, projection)):
-            raise SystemExit("transcript --attempt cannot be combined with projection options or --record")
-        return TranscriptOutcome(text=recover_state_batch_attempt(events_path, source_tokens, head_id, attempt))
+            raise SystemExit(
+                "transcript --attempt cannot be combined with projection options or --record"
+            )
+        return TranscriptOutcome(
+            text=recover_state_batch_attempt(events_path, source_tokens, head_id, attempt)
+        )
     events, selected = _projection_events_and_head(
         events_path,
         source_tokens=source_tokens,
@@ -469,12 +502,20 @@ def _lineage_branch_config(events: list[dict], *, workdir: Path, head_id: str | 
     working = message_lineage(events, head_id=head_id)
     ids = {str(m["id"]) for m in working if isinstance(m.get("id"), str)} or None
     overrides = active_config_overrides(events, head_id=head_id, lineage_ids=ids)
-    return working, overrides, apply_overrides(config_from_discovered_paths(workdir=workdir), overrides)
+    return (
+        working,
+        overrides,
+        apply_overrides(config_from_discovered_paths(workdir=workdir), overrides),
+    )
 
 
-def _active_channel_input_turns(events: list[dict], *, workdir: Path, head_id: str | None = None) -> list[dict] | None:
+def _active_channel_input_turns(
+    events: list[dict], *, workdir: Path, head_id: str | None = None
+) -> list[dict] | None:
     try:
-        text = (workdir / _resolve_session_path(events, workdir=workdir)).read_text(encoding="utf-8")
+        text = (workdir / _resolve_session_path(events, workdir=workdir)).read_text(
+            encoding="utf-8"
+        )
     except FileNotFoundError:
         return None
     try:
@@ -487,55 +528,91 @@ def _active_channel_input_turns(events: list[dict], *, workdir: Path, head_id: s
         return None
     working, _, config = _lineage_branch_config(events, workdir=workdir, head_id=head_id)
     effective = resolve_branch_native_lane(config, working=working, events=events)
-    return build_channel_projection(document, channel, tool_lane=effective.capability_advertisement.lane).request_turns
+    return build_channel_projection(
+        document, channel, tool_lane=effective.capability_advertisement.lane
+    ).request_turns
 
 
 def llm_input_messages(
-    *, events_path: Path, head_id: str | None = None, source_tokens: list[str] | None = None,
-    envelope: bool = False, inspect_active_channel: bool = False,
+    *,
+    events_path: Path,
+    head_id: str | None = None,
+    source_tokens: list[str] | None = None,
+    envelope: bool = False,
+    inspect_active_channel: bool = False,
 ) -> LLMInputOutcome:
-    events, selected = _projection_events_and_head(events_path, source_tokens=source_tokens, head_id=head_id)
-    workdir = events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
+    events, selected = _projection_events_and_head(
+        events_path, source_tokens=source_tokens, head_id=head_id
+    )
+    workdir = (
+        events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
+    )
     if inspect_active_channel and head_id is None and source_tokens is None:
-        if (channel_turns := _active_channel_input_turns(events, workdir=workdir, head_id=selected)) is not None:
+        if (
+            channel_turns := _active_channel_input_turns(events, workdir=workdir, head_id=selected)
+        ) is not None:
             if not envelope:
                 return LLMInputOutcome(messages=project_llm_input_from_messages(channel_turns))
-            packet = build_context_packet(working=channel_turns, project_messages_fn=project_llm_input_from_messages)
+            packet = build_context_packet(
+                working=channel_turns, project_messages_fn=project_llm_input_from_messages
+            )
             return LLMInputOutcome(messages=shape_messages_for_packet(packet))
     if not envelope:
         return LLMInputOutcome(messages=project_llm_input(events, head_id=selected))
     # Envelope view mirrors live generation: core projection plus packet shaping.
     # Transport re-rendering (e.g. single_user_blob) is not a message-content
     # change and is intentionally not reflected here.
-    working, session_overrides, config = _lineage_branch_config(events, workdir=workdir, head_id=selected)
-    base_settings, settings_sources = settings_for_runtime(config, session_overrides=session_overrides)
-    return LLMInputOutcome(messages=project_model_input_envelope(
-        working=working, events=events, operator_config=config, base_settings=base_settings,
-        settings_sources=settings_sources, project_messages=project_llm_input_from_messages,
-    ))
+    working, session_overrides, config = _lineage_branch_config(
+        events, workdir=workdir, head_id=selected
+    )
+    base_settings, settings_sources = settings_for_runtime(
+        config, session_overrides=session_overrides
+    )
+    return LLMInputOutcome(
+        messages=project_model_input_envelope(
+            working=working,
+            events=events,
+            operator_config=config,
+            base_settings=base_settings,
+            settings_sources=settings_sources,
+            project_messages=project_llm_input_from_messages,
+        )
+    )
 
 
-def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraints: list[str] | None = None) -> PromptOutcome:
+def prompt_text(
+    *, events_path: Path, ref: str, mode: str = "direct", constraints: list[str] | None = None
+) -> PromptOutcome:
     events = read_log(str(events_path))
     file_config = config_from_discovered_paths(workdir=Path.cwd())
     session_overrides = active_config_overrides(events)
     operator_config = apply_overrides(file_config, session_overrides)
     policy = generation_policy_from_config(operator_config)
     prompt_mode = mode or operator_config.prompt.mode
-    prompt_constraints = constraints if constraints is not None else list(operator_config.prompt.constraints)
+    prompt_constraints = (
+        constraints if constraints is not None else list(operator_config.prompt.constraints)
+    )
     working = message_lineage(events)
     head_id = working[-1]["id"] if working else None
     policy_events = transcript_shell_policy_events(working, events)
-    shell_allowed_commands = PolicyResolver().resolve_shell_grants(
-        operator_config, policy_events, head_id=head_id,
-    ).effective
+    shell_allowed_commands = (
+        PolicyResolver()
+        .resolve_shell_grants(
+            operator_config,
+            policy_events,
+            head_id=head_id,
+        )
+        .effective
+    )
     return PromptOutcome(
         text=load_prompt_ref(
             ref,
             mode=prompt_mode,
             constraints=prompt_constraints,
             options=PromptRenderOptions.from_config(
-                operator_config, working=working, events=events,
+                operator_config,
+                working=working,
+                events=events,
                 policy=policy,
                 shell_allowed_commands=shell_allowed_commands,
             ),
@@ -619,19 +696,27 @@ def skill_text(*, name: str, workspace_root: Path | None = None) -> SkillOutcome
     desc = f"Description: {skill.description}" if skill.description else "Description: (none)"
     scope = f"Scope: {skill.scope}"
     source = f"Source: {skill.path}"
-    aliases = f"Aliases: {', '.join('/' + a for a in skill.aliases)}" if skill.aliases else "Aliases: (none)"
-    scripts_lines = ["Scripts:"] + [f"- {p}" for p in skill.scripts] if skill.scripts else ["Scripts: (none)"]
-    full_text = "\n".join([
-        header,
-        desc,
-        scope,
-        source,
-        aliases,
-        *scripts_lines,
-        "",
-        "--- Instructions ---",
-        skill.content,
-    ])
+    aliases = (
+        f"Aliases: {', '.join('/' + a for a in skill.aliases)}"
+        if skill.aliases
+        else "Aliases: (none)"
+    )
+    scripts_lines = (
+        ["Scripts:"] + [f"- {p}" for p in skill.scripts] if skill.scripts else ["Scripts: (none)"]
+    )
+    full_text = "\n".join(
+        [
+            header,
+            desc,
+            scope,
+            source,
+            aliases,
+            *scripts_lines,
+            "",
+            "--- Instructions ---",
+            skill.content,
+        ]
+    )
     return SkillOutcome(
         name=skill.name,
         description=skill.description,
@@ -673,7 +758,9 @@ def skills_list_lines(
     items: list[dict[str, Any]] = []
 
     if not records:
-        msg = f"No skills matched filter: '{filter_text}'" if filter_text else "No skills discovered."
+        msg = (
+            f"No skills matched filter: '{filter_text}'" if filter_text else "No skills discovered."
+        )
         return SkillsListOutcome(skills=(), lines=(msg,))
 
     file_config = config_from_discovered_paths(workdir=ws)
@@ -703,16 +790,18 @@ def skills_list_lines(
         line4 = f"  status: {status_str}"
         lines.extend([line1, line2, line3, line4])
 
-        items.append({
-            "name": rec.skill.name,
-            "scope": rec.skill.scope,
-            "aliases": rec.skill.aliases,
-            "source": str(rec.skill.path),
-            "description": rec.skill.description,
-            "status": status_str,
-            "is_active": rec.is_active,
-            "is_advertised": is_advertised,
-        })
+        items.append(
+            {
+                "name": rec.skill.name,
+                "scope": rec.skill.scope,
+                "aliases": rec.skill.aliases,
+                "source": str(rec.skill.path),
+                "description": rec.skill.description,
+                "status": status_str,
+                "is_active": rec.is_active,
+                "is_advertised": is_advertised,
+            }
+        )
 
     lines.append(SKILL_ADVERTISEMENT_LEGEND)
     return SkillsListOutcome(skills=tuple(items), lines=tuple(lines))
@@ -730,9 +819,7 @@ def graph_text(
 ) -> GraphOutcome:
     _ensure_graph_source_integrity(events_path, source_tokens)
     selected_sources = selected_history_sources(str(events_path), source_tokens)
-    graph = graph_from_message_events(
-        _graph_message_events_for_selected_sources(selected_sources)
-    )
+    graph = graph_from_message_events(_graph_message_events_for_selected_sources(selected_sources))
     neighborhood_lines: list[str] = []
     if anchor_id is not None:
         resolved_before = 1 if before is None else before
@@ -836,14 +923,18 @@ def _graph_neighborhood_anchor_ids(
     if not matches:
         return [anchor_id]
     if len(matches) > 1:
-        raise SystemExit(f"graph neighborhood anchor is ambiguous across stitched aliases: {anchor_id}")
+        raise SystemExit(
+            f"graph neighborhood anchor is ambiguous across stitched aliases: {anchor_id}"
+        )
     return matches[0]
 
 
 def _graph_neighborhood(graph: Graph, *, anchor_ids: list[str], before: int, after: int) -> Graph:
     nodes_by_id = {node.id: node for node in graph.ordered_nodes}
     anchors = [nodes_by_id.get(anchor_id) for anchor_id in anchor_ids]
-    missing = [anchor_id for anchor_id, anchor in zip(anchor_ids, anchors, strict=True) if anchor is None]
+    missing = [
+        anchor_id for anchor_id, anchor in zip(anchor_ids, anchors, strict=True) if anchor is None
+    ]
     if missing:
         raise SystemExit(f"graph neighborhood anchor not found: {', '.join(missing)}")
     resolved_anchors = [anchor for anchor in anchors if anchor is not None]
@@ -943,7 +1034,9 @@ def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> Reas
         if not matches:
             raise ValueError(f"no message matches {message_ref!r}")
         if len(matches) > 1:
-            raise ValueError(f"ambiguous message reference {message_ref!r}: {', '.join(matches[:5])}")
+            raise ValueError(
+                f"ambiguous message reference {message_ref!r}: {', '.join(matches[:5])}"
+            )
         selected_id = matches[0]
     else:
         if not calls_by_id:
@@ -958,17 +1051,30 @@ def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> Reas
     response = raw_response if isinstance(raw_response, dict) else {}
     raw_reasoning = response.get("reasoning_content")
     reasoning_content = raw_reasoning if isinstance(raw_reasoning, str) and raw_reasoning else None
-    has_reasoning = bool(payload.get("response_has_reasoning_content")) or reasoning_content is not None
+    has_reasoning = (
+        bool(payload.get("response_has_reasoning_content")) or reasoning_content is not None
+    )
     raw_origin = payload.get("response_content_origin")
     content_origin = raw_origin if isinstance(raw_origin, str) and raw_origin else None
     raw_model = payload.get("response_model") or payload.get("requested_model")
     model = raw_model if isinstance(raw_model, str) and raw_model else None
 
-    header_parts = [short_id, *([f"model={model}"] if model else ()), *([f"origin={content_origin}"] if content_origin else ())]
-    body = _reasoning_body(reasoning_content=reasoning_content, response=response, has_reasoning=has_reasoning)
+    header_parts = [
+        short_id,
+        *([f"model={model}"] if model else ()),
+        *([f"origin={content_origin}"] if content_origin else ()),
+    ]
+    body = _reasoning_body(
+        reasoning_content=reasoning_content, response=response, has_reasoning=has_reasoning
+    )
     return ReasoningOutcome(
-        message_id=selected_id, short_id=short_id, text=f"# Reasoning [{' '.join(header_parts)}]\n\n{body}",
-        reasoning_content=reasoning_content, has_reasoning=has_reasoning, content_origin=content_origin, model=model,
+        message_id=selected_id,
+        short_id=short_id,
+        text=f"# Reasoning [{' '.join(header_parts)}]\n\n{body}",
+        reasoning_content=reasoning_content,
+        has_reasoning=has_reasoning,
+        content_origin=content_origin,
+        model=model,
     )
 
 
@@ -990,8 +1096,12 @@ def surface_lines(*, events_path: Path) -> SurfaceLinesOutcome:
     return SurfaceLinesOutcome(lines=lines)
 
 
-def bind_surface(*, events_path: Path, surface_id: str, transcript_path: str, reason: str | None = None) -> SurfaceCommandOutcome:
-    write_surface_bind_record(str(events_path), surface_id=surface_id, transcript_path=transcript_path, reason=reason)
+def bind_surface(
+    *, events_path: Path, surface_id: str, transcript_path: str, reason: str | None = None
+) -> SurfaceCommandOutcome:
+    write_surface_bind_record(
+        str(events_path), surface_id=surface_id, transcript_path=transcript_path, reason=reason
+    )
     return SurfaceCommandOutcome(message=f"bound surface {surface_id} -> {transcript_path}")
 
 
@@ -1023,7 +1133,9 @@ def rebind_surface(
         reason=reason,
         override=True,
     )
-    return SurfaceCommandOutcome(message=f"rebound surface {surface_id} from {from_head_id} to {to_head_id}")
+    return SurfaceCommandOutcome(
+        message=f"rebound surface {surface_id} from {from_head_id} to {to_head_id}"
+    )
 
 
 def diff_lines(*, events_path: Path, head_a: str, head_b: str, full: bool = False) -> DiffOutcome:
@@ -1046,7 +1158,9 @@ def diff_lines(*, events_path: Path, head_a: str, head_b: str, full: bool = Fals
     return DiffOutcome(lines=lines)
 
 
-def ancestry_lines(*, events_path: Path, message_id: str, depth: int | None = None, full: bool = False) -> AncestryOutcome:
+def ancestry_lines(
+    *, events_path: Path, message_id: str, depth: int | None = None, full: bool = False
+) -> AncestryOutcome:
     events = read_log(str(events_path))
     lineage = message_lineage(events, head_id=message_id)
     if not lineage:
@@ -1069,7 +1183,9 @@ def index_rebuild_message(*, events_path: Path) -> IndexRebuildOutcome:
         target = index_paths[0]
     else:
         target = f"{len(index_paths)} index files"
-    return IndexRebuildOutcome(message=f"rebuilt {target} ({message_count} message event(s) indexed)")
+    return IndexRebuildOutcome(
+        message=f"rebuilt {target} ({message_count} message event(s) indexed)"
+    )
 
 
 def _empty_lineage_stats() -> dict:
@@ -1132,7 +1248,9 @@ def _extend_lineage_stats(parent_stats: dict, event: dict, parent_event: dict | 
 
 def _lineage_stats(lineage: list[dict]) -> dict:
     depth = len(lineage)
-    turns = sum(1 for i in range(1, len(lineage)) if lineage[i].get("role") != lineage[i - 1].get("role"))
+    turns = sum(
+        1 for i in range(1, len(lineage)) if lineage[i].get("role") != lineage[i - 1].get("role")
+    )
     counts: dict[str, int] = {}
     for event in lineage:
         prov = event.get("provenance")
@@ -1142,7 +1260,13 @@ def _lineage_stats(lineage: list[dict]) -> dict:
     return {"depth": depth, "turns": turns, "provenance": counts}
 
 
-_PROV_SHORT = {"llm_generated": "G", "user_authored": "U", "user_correction": "C", "adopted": "A", "?": "?"}
+_PROV_SHORT = {
+    "llm_generated": "G",
+    "user_authored": "U",
+    "user_correction": "C",
+    "adopted": "A",
+    "?": "?",
+}
 
 
 def _prov_summary(counts: dict[str, int]) -> str:

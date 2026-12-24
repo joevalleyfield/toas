@@ -58,7 +58,9 @@ def test_analyze_chat_response_checks_json_and_yaml_expectations():
     }
     yaml_body = {
         "model": "local-model",
-        "choices": [{"finish_reason": "stop", "message": {"content": "```yaml\n- tool_name: echo\n```"}}],
+        "choices": [
+            {"finish_reason": "stop", "message": {"content": "```yaml\n- tool_name: echo\n```"}}
+        ],
     }
 
     json_report = analyze_chat_response(json_body, expect_json=True)
@@ -72,7 +74,9 @@ def test_analyze_chat_response_checks_json_and_yaml_expectations():
 def test_analyze_chat_response_tracks_structure_and_provider_marker():
     body = {
         "model": "local-model",
-        "choices": [{"finish_reason": "stop", "message": {"content": 'TOOL_CALL: {"name":"echo"}'}}],
+        "choices": [
+            {"finish_reason": "stop", "message": {"content": 'TOOL_CALL: {"name":"echo"}'}}
+        ],
     }
 
     report = analyze_chat_response(body, provider_marker=PROVIDER_PROTOCOL_MARKER)
@@ -152,7 +156,12 @@ def test_run_harness_protocol_set_includes_hostile_system_probes(monkeypatch):
     import toas.llm_harness as harness
 
     def fake_request_json(_url, *, payload=None, timeout_s=15):
-        return {"model": "local-model", "choices": [{"finish_reason": "stop", "message": {"content": "```yaml\nok: true\n```"}}]}
+        return {
+            "model": "local-model",
+            "choices": [
+                {"finish_reason": "stop", "message": {"content": "```yaml\nok: true\n```"}}
+            ],
+        }
 
     monkeypatch.setattr(harness, "_request_json", fake_request_json)
 
@@ -161,7 +170,10 @@ def test_run_harness_protocol_set_includes_hostile_system_probes(monkeypatch):
     assert "scenarios" not in report
     assert report["protocol_collision"]["hostile_system"] == HOSTILE_TOOL_SYSTEM
     assert "yaml_tool_call_word" in report["protocol_collision"]["scenarios"]
-    assert report["protocol_collision"]["scenarios"]["yaml_tool_call_word"]["thinking_disabled"] is True
+    assert (
+        report["protocol_collision"]["scenarios"]["yaml_tool_call_word"]["thinking_disabled"]
+        is True
+    )
     assert "taxonomy" in report
     assert "provider_collision" in report["taxonomy"]["packs"]
 
@@ -189,7 +201,11 @@ def test_main_can_write_report_to_output_file(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         harness,
         "run_harness",
-        lambda settings, timeout_s=15, scenario_set="all": {"ok": True, "timeout_s": timeout_s, "scenario_set": scenario_set},
+        lambda settings, timeout_s=15, scenario_set="all": {
+            "ok": True,
+            "timeout_s": timeout_s,
+            "scenario_set": scenario_set,
+        },
     )
     monkeypatch.setattr(
         harness.Settings,
@@ -197,7 +213,18 @@ def test_main_can_write_report_to_output_file(monkeypatch, tmp_path, capsys):
         classmethod(lambda cls: Settings()),
     )
     out = tmp_path / "report.json"
-    monkeypatch.setattr("sys.argv", ["toas-llm-harness", "--timeout-s", "9", "--scenario-set", "protocol", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "toas-llm-harness",
+            "--timeout-s",
+            "9",
+            "--scenario-set",
+            "protocol",
+            "--output",
+            str(out),
+        ],
+    )
 
     main()
 
@@ -252,7 +279,13 @@ def test_main_applies_model_or_key_override_without_base_url(monkeypatch, capsys
         return {"ok": True}
 
     monkeypatch.setattr(harness, "run_harness", fake_run)
-    monkeypatch.setattr(harness.Settings, "from_env", classmethod(lambda cls: Settings(llm_base_url="http://x/v1", llm_api_key="k0", llm_model="m0")))
+    monkeypatch.setattr(
+        harness.Settings,
+        "from_env",
+        classmethod(
+            lambda cls: Settings(llm_base_url="http://x/v1", llm_api_key="k0", llm_model="m0")
+        ),
+    )
     monkeypatch.setattr("sys.argv", ["toas-llm-harness", "--model", "m2"])
     main()
     _ = capsys.readouterr()
@@ -262,8 +295,10 @@ def test_main_applies_model_or_key_override_without_base_url(monkeypatch, capsys
 
 def test_run_harness_all_scenario_set(monkeypatch):
     import toas.llm_harness as harness
+
     def fake_request_json(_url, *, payload=None, timeout_s=15):
         return {"choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]}
+
     monkeypatch.setattr(harness, "_request_json", fake_request_json)
     report = run_harness(Settings(), timeout_s=5, scenario_set="all")
     assert "scenarios" in report
@@ -281,6 +316,7 @@ def test_request_json_with_payload_and_get(monkeypatch):
     mock_resp.__enter__.return_value = mock_resp
 
     seen_reqs = []
+
     def fake_urlopen(req, timeout=15):
         seen_reqs.append(req)
         return mock_resp
@@ -321,32 +357,45 @@ def test_evaluate_expectations_role_contract_clear():
 
 def test_fetch_models_gemini_rest(monkeypatch):
     from toas.llm_harness import fetch_models
-    
+
     seen_urls = []
-    
+
     def fake_request_json(url, *, timeout_s=15):
         seen_urls.append(url)
         return {"models": [{"name": "gemini-1.5"}]}
-        
+
     monkeypatch.setattr("toas.llm_harness._request_json", fake_request_json)
-    
+
     # 1. Base URL with /v1, real API key
-    settings = Settings(llm_provider="gemini-rest", llm_api_key="my-key", llm_base_url="https://generativelanguage.googleapis.com/v1")
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_api_key="my-key",
+        llm_base_url="https://generativelanguage.googleapis.com/v1",
+    )
     res = fetch_models(settings)
     assert res == {"models": [{"name": "gemini-1.5"}]}
     assert seen_urls[-1] == "https://generativelanguage.googleapis.com/v1beta/models?key=my-key"
-    
+
     # 2. Base URL with /v1beta, no API key
-    settings = Settings(llm_provider="gemini-rest", llm_api_key="not-needed", llm_base_url="https://generativelanguage.googleapis.com/v1beta")
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_api_key="not-needed",
+        llm_base_url="https://generativelanguage.googleapis.com/v1beta",
+    )
     fetch_models(settings)
     # 3. Base URL is default localhost
-    settings = Settings(llm_provider="gemini-rest", llm_api_key="not-needed", llm_base_url="http://localhost:8080/v1")
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_api_key="not-needed",
+        llm_base_url="http://localhost:8080/v1",
+    )
     fetch_models(settings)
     assert seen_urls[-1] == "https://generativelanguage.googleapis.com/v1beta/models"
 
     # 4. Check failure handling
     def failing_request_json(url, *, timeout_s=15):
         raise RuntimeError("failed to fetch")
+
     monkeypatch.setattr("toas.llm_harness._request_json", failing_request_json)
     res_err = fetch_models(settings)
     assert "error" in res_err
@@ -392,7 +441,10 @@ def test_fetch_models_gemini_preserves_http_error_body(monkeypatch):
         def read(self):
             return b'{"error":"bad key"}'
 
-    monkeypatch.setattr("toas.llm_harness._request_json", lambda *_args, **_kwargs: (_ for _ in ()).throw(HttpFailure("401")))
+    monkeypatch.setattr(
+        "toas.llm_harness._request_json",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(HttpFailure("401")),
+    )
     result = fetch_models(Settings(llm_provider="gemini-rest"), include_raw=True)
     assert result["error"] == "401"
     assert result["_raw_response"] == '{"error":"bad key"}'
@@ -405,7 +457,10 @@ def test_fetch_models_openai_preserves_http_error_body(monkeypatch):
         def read(self):
             return b'{"error":"server busy"}'
 
-    monkeypatch.setattr("toas.llm_harness._request_json", lambda *_args, **_kwargs: (_ for _ in ()).throw(HttpFailure("503")))
+    monkeypatch.setattr(
+        "toas.llm_harness._request_json",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(HttpFailure("503")),
+    )
     result = fetch_models(Settings(), include_raw=True)
     assert result["error"] == "503"
     assert result["_raw_response"] == '{"error":"server busy"}'
@@ -417,7 +472,9 @@ def test_fetch_models_openai_auth_header(monkeypatch):
     seen_calls = []
 
     def fake_request_json(url, *, headers=None, timeout_s=15, include_raw=False):
-        seen_calls.append({"url": url, "headers": headers, "timeout_s": timeout_s, "include_raw": include_raw})
+        seen_calls.append(
+            {"url": url, "headers": headers, "timeout_s": timeout_s, "include_raw": include_raw}
+        )
         payload = {"data": [{"id": "model-abc"}]}
         return (payload, '{"data":[{"id":"model-abc"}]}') if include_raw else payload
 
@@ -445,4 +502,3 @@ def test_fetch_models_openai_auth_header(monkeypatch):
     settings_empty_auth = Settings(llm_base_url="http://remote-ai/v1", llm_api_key="")
     fetch_models(settings_empty_auth)
     assert seen_calls[-1]["headers"] is None
-

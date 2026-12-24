@@ -12,14 +12,16 @@ def test_spill_json_command_exports_only_fixed_aggregate_fields(tmp_path):
         "schema": "spill_observation.v0",
         "result_id": "result-sensitive-id",
         "coverage": "complete",
-        "outputs": [{
-            "observation_id": "observation-sensitive-id",
-            "tool_name": "shell",
-            "original_lines": 45,
-            "original_bytes": 9000,
-            "spilled": True,
-            "block_id": "ib_sensitiveid",
-        }],
+        "outputs": [
+            {
+                "observation_id": "observation-sensitive-id",
+                "tool_name": "shell",
+                "original_lines": 45,
+                "original_bytes": 9000,
+                "spilled": True,
+                "block_id": "ib_sensitiveid",
+            }
+        ],
     }
     event = {
         "kind": "tool_result",
@@ -40,16 +42,46 @@ def test_spill_json_command_exports_only_fixed_aggregate_fields(tmp_path):
     report = json.loads(output[0])
     assert set(report) == {"schema", "coverage", "tools", "rereads"}
     assert report["schema"] == "spill_telemetry.v0"
-    assert set(report["coverage"]) == {"result_records", "observed_result_records", "unobserved_result_records"}
+    assert set(report["coverage"]) == {
+        "result_records",
+        "observed_result_records",
+        "unobserved_result_records",
+    }
     assert set(report["tools"]) == {
-        "activate_skill", "apply_patch", "capability_help", "capture_task_thread", "code_survey", "echo",
-        "echo_block", "exec", "find", "get_structure", "interpreter_script", "powershell_script", "procedure", "python_script",
-        "read_file", "replace_block", "replace_range", "search", "shell", "shell_script", "skill", "write_file", "other",
+        "activate_skill",
+        "apply_patch",
+        "capability_help",
+        "capture_task_thread",
+        "code_survey",
+        "echo",
+        "echo_block",
+        "exec",
+        "find",
+        "get_structure",
+        "interpreter_script",
+        "powershell_script",
+        "procedure",
+        "python_script",
+        "read_file",
+        "replace_block",
+        "replace_range",
+        "search",
+        "shell",
+        "shell_script",
+        "skill",
+        "write_file",
+        "other",
     }
     exported = output[0]
     for private_value in (
-        "OUTPUT_SECRET", "COMMAND_SECRET", "result-sensitive-id", "observation-sensitive-id",
-        "ib_sensitiveid", "transcript-sensitive-id", "private-workspace", str(events),
+        "OUTPUT_SECRET",
+        "COMMAND_SECRET",
+        "result-sensitive-id",
+        "observation-sensitive-id",
+        "ib_sensitiveid",
+        "transcript-sensitive-id",
+        "private-workspace",
+        str(events),
     ):
         assert private_value not in exported
 

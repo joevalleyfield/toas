@@ -1,4 +1,5 @@
 """Loaders and source helpers for packaged baseline configuration assets."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
@@ -51,7 +52,9 @@ def load_provider_profiles() -> dict[str, ProviderProfile]:
     """Load and validate packaged opt-in provider wire profiles."""
     from .runtime.continuation_affinity import parse_continuation_carriers
 
-    raw_doc = tomllib.loads(load_packaged_asset("config", "provider_profiles", suffix=".toml").content)
+    raw_doc = tomllib.loads(
+        load_packaged_asset("config", "provider_profiles", suffix=".toml").content
+    )
     profiles: dict[str, ProviderProfile] = {}
     for name, raw in raw_doc["profiles"].items():
         carriers = parse_continuation_carriers(
@@ -67,7 +70,9 @@ def load_provider_profiles() -> dict[str, ProviderProfile]:
             name=name,
             provider=str(raw.get("provider", "")).strip().lower(),
             continuation_carriers=carriers,
-            user_agent=validate_user_agent(raw.get("user_agent"), scope=f"provider_profiles.{name}.user_agent"),
+            user_agent=validate_user_agent(
+                raw.get("user_agent"), scope=f"provider_profiles.{name}.user_agent"
+            ),
             generation=generation,
             notes=str(raw.get("notes", "")).strip(),
         )
@@ -107,7 +112,10 @@ def _drop_stale_profile_defaults(
 ) -> None:
     for old_id, old_name in config.llm.wire.endpoint_profiles.items():
         old_profile = profiles[old_name]
-        if old_profile.continuation_carriers and base_carriers.get(old_id) == old_profile.continuation_carriers:
+        if (
+            old_profile.continuation_carriers
+            and base_carriers.get(old_id) == old_profile.continuation_carriers
+        ):
             base_carriers.pop(old_id, None)
         if old_profile.user_agent and base_user_agents.get(old_id) == old_profile.user_agent:
             base_user_agents.pop(old_id, None)
@@ -137,13 +145,16 @@ def apply_provider_profiles_to_llm(
         raw_ep = raw_by_id.get(endpoint.id, {})
         if "user_agent" in raw_ep:
             base_user_agents[endpoint.id] = validate_user_agent(
-                raw_ep["user_agent"], scope=f"llm.endpoints.{endpoint.id}.user_agent",
+                raw_ep["user_agent"],
+                scope=f"llm.endpoints.{endpoint.id}.user_agent",
             )
         raw_profile = str(raw_ep.get("profile", "")).strip().lower()
         if not raw_profile:
             updated_endpoints.append(endpoint)
             continue
-        profile = resolve_provider_profile(raw_profile, scope=f"llm.endpoints.{endpoint.id}.profile")
+        profile = resolve_provider_profile(
+            raw_profile, scope=f"llm.endpoints.{endpoint.id}.profile"
+        )
         endpoint_profiles[endpoint.id] = profile.name
         updated_endpoints.append(_apply_profile_to_endpoint(endpoint, profile))
         if profile.continuation_carriers:
@@ -183,9 +194,13 @@ def flatten_provider_profile_fields(config: Any) -> dict[str, object]:
         if profile.provider:
             out[f"llm.endpoints.{endpoint_id}.provider"] = endpoint.provider
         for gen_field in profile.generation:
-            out[f"llm.endpoints.{endpoint_id}.generation.{gen_field}"] = getattr(endpoint.generation, gen_field)
+            out[f"llm.endpoints.{endpoint_id}.generation.{gen_field}"] = getattr(
+                endpoint.generation, gen_field
+            )
         if profile.continuation_carriers and endpoint_id in config.llm.continuation.carriers:
-            out[f"llm.wire.continuation.carriers.{endpoint_id}"] = config.llm.continuation.carriers[endpoint_id]
+            out[f"llm.wire.continuation.carriers.{endpoint_id}"] = config.llm.continuation.carriers[
+                endpoint_id
+            ]
         if profile.user_agent and endpoint_id in config.llm.wire.user_agents:
             out[f"llm.wire.user_agents.{endpoint_id}"] = config.llm.wire.user_agents[endpoint_id]
     return out
@@ -198,7 +213,10 @@ def _raw_endpoint_and_source(
     session_overrides: dict[str, Any],
     file_key_sources: dict[str, str] | None,
 ) -> tuple[dict[str, Any], str]:
-    for container, fallback_src in ((session_overrides, "session_override"), (file_nested, "config_file")):
+    for container, fallback_src in (
+        (session_overrides, "session_override"),
+        (file_nested, "config_file"),
+    ):
         llm_dict = container.get("llm")
         if not isinstance(llm_dict, dict):
             continue
@@ -208,14 +226,21 @@ def _raw_endpoint_and_source(
             if isinstance(item, dict) and item.get("profile"):
                 source = fallback_src
                 if fallback_src == "config_file":
-                    source = (file_key_sources or {}).get(f"llm.endpoints.{endpoint_id}.profile", (file_key_sources or {}).get("llm.endpoints", fallback_src))
+                    source = (file_key_sources or {}).get(
+                        f"llm.endpoints.{endpoint_id}.profile",
+                        (file_key_sources or {}).get("llm.endpoints", fallback_src),
+                    )
                 return item, source
         if not isinstance(raw_eps, (list, tuple)):
             continue
         for item in raw_eps:
             if isinstance(item, dict) and str(item.get("id", "")).strip() == endpoint_id:
                 src = fallback_src
-                if fallback_src == "config_file" and file_key_sources and "llm.endpoints" in file_key_sources:
+                if (
+                    fallback_src == "config_file"
+                    and file_key_sources
+                    and "llm.endpoints" in file_key_sources
+                ):
                     src = file_key_sources["llm.endpoints"]
                 return item, src
     return {}, "config_file"
@@ -255,18 +280,23 @@ def _endpoint_profile_sources(
     out = {f"llm.endpoints.{endpoint_id}.profile": ep_src}
     section_tags: dict[str, str] = {}
     if profile.provider:
-        out[f"llm.endpoints.{endpoint_id}.provider"] = (
-            _explicit_wire_key_source(f"llm.endpoints.{endpoint_id}.provider", source_inputs=source_inputs) or (ep_src if str(raw_ep.get("provider", "")).strip() else profile_src)
-        )
-    raw_gen: dict[str, Any] = raw_ep["generation"] if isinstance(raw_ep.get("generation"), dict) else {}
+        out[f"llm.endpoints.{endpoint_id}.provider"] = _explicit_wire_key_source(
+            f"llm.endpoints.{endpoint_id}.provider", source_inputs=source_inputs
+        ) or (ep_src if str(raw_ep.get("provider", "")).strip() else profile_src)
+    raw_gen: dict[str, Any] = (
+        raw_ep["generation"] if isinstance(raw_ep.get("generation"), dict) else {}
+    )
     for gen_field in profile.generation:
-        out[f"llm.endpoints.{endpoint_id}.generation.{gen_field}"] = (
-            _explicit_wire_key_source(f"llm.endpoints.{endpoint_id}.generation.{gen_field}", source_inputs=source_inputs) or (ep_src if raw_gen.get(gen_field) is not None else profile_src)
-        )
+        out[f"llm.endpoints.{endpoint_id}.generation.{gen_field}"] = _explicit_wire_key_source(
+            f"llm.endpoints.{endpoint_id}.generation.{gen_field}", source_inputs=source_inputs
+        ) or (ep_src if raw_gen.get(gen_field) is not None else profile_src)
     for section_key, has_field, inline_override in (
         (
             "llm.wire.continuation.carriers",
-            bool(profile.continuation_carriers and endpoint_id in operator_config.llm.continuation.carriers),
+            bool(
+                profile.continuation_carriers
+                and endpoint_id in operator_config.llm.continuation.carriers
+            ),
             False,
         ),
         (
@@ -277,9 +307,9 @@ def _endpoint_profile_sources(
     ):
         if not has_field:
             continue
-        explicit_src = _explicit_wire_key_source(f"{section_key}.{endpoint_id}", source_inputs=source_inputs) or (
-            ep_src if inline_override else None
-        )
+        explicit_src = _explicit_wire_key_source(
+            f"{section_key}.{endpoint_id}", source_inputs=source_inputs
+        ) or (ep_src if inline_override else None)
         out[f"{section_key}.{endpoint_id}"] = explicit_src or profile_src
         if explicit_src is None:
             section_tags[section_key] = profile_src
@@ -308,7 +338,10 @@ def apply_provider_profile_sources(
     section_tags: dict[str, list[str]] = {}
     for endpoint_id, profile_name in operator_config.llm.wire.endpoint_profiles.items():
         ep_sources, ep_tags = _endpoint_profile_sources(
-            endpoint_id, profiles[profile_name], operator_config=operator_config, source_inputs=source_inputs,
+            endpoint_id,
+            profiles[profile_name],
+            operator_config=operator_config,
+            source_inputs=source_inputs,
         )
         sources.update(ep_sources)
         for key, tag in ep_tags.items():

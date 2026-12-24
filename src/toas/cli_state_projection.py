@@ -27,7 +27,9 @@ def render_inferred_state(parsed_turn: dict, infer_payload: dict[str, Any]) -> s
     prior_handle = parsed_turn.get("handle") or str(prior_state_number)
     ref_handle = (
         prior_handle
-        if prior_handle and not prior_handle.isdigit() and not prior_handle.upper().startswith("STATE/")
+        if prior_handle
+        and not prior_handle.isdigit()
+        and not prior_handle.upper().startswith("STATE/")
         else f"STATE/{prior_state_number}"
     )
     return render_state_turn(
@@ -38,7 +40,9 @@ def render_inferred_state(parsed_turn: dict, infer_payload: dict[str, Any]) -> s
         pending_tools=infer_payload.get("tool_calls") or None,
         continue_on_error=infer_payload.get("continue_on_error"),
         state_number=prior_state_number + 1,
-        outcome=infer_payload.get("outcome") if infer_payload.get("outcome") == "complete" else None,
+        outcome=infer_payload.get("outcome")
+        if infer_payload.get("outcome") == "complete"
+        else None,
         report=infer_payload.get("report"),
     )
 
@@ -69,16 +73,24 @@ def emit_state_error(transcript: str, exc: ValueError, callbacks: StreamCallback
     diagnostic = f"[ERROR] {exc}"
     if isinstance(exc, StateResponseError) and exc.response_content:
         rejected = render_fenced_output(
-            content=exc.response_content, kind="rejected_response", source="model.state",
+            content=exc.response_content,
+            kind="rejected_response",
+            source="model.state",
         )
         diagnostic += f"\n\nRejected model response\n\n{rejected}"
         if callbacks.on_projection_nodes is not None:
-            callbacks.on_projection_nodes([{
-                "role": "user",
-                "content": f"### RESULT\n\n{diagnostic}",
-                "projection_replaces_answer": True,
-            }])
-    emit_projection_chunk(transcript, f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}", callbacks.on_projection_delta)
+            callbacks.on_projection_nodes(
+                [
+                    {
+                        "role": "user",
+                        "content": f"### RESULT\n\n{diagnostic}",
+                        "projection_replaces_answer": True,
+                    }
+                ]
+            )
+    emit_projection_chunk(
+        transcript, f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}", callbacks.on_projection_delta
+    )
 
 
 def emit_inferred_state(
@@ -95,10 +107,15 @@ def emit_inferred_state(
         projected_turns[-1]["projection_replaces_answer"] = True
         callbacks.on_projection_nodes(projected_turns)
     output_chunk, updated_transcript = emit_projection_chunk(
-        transcript, rendered, callbacks.on_projection_delta, trailing_newline=False,
+        transcript,
+        rendered,
+        callbacks.on_projection_delta,
+        trailing_newline=False,
     )
     has_executable = bool(result.get("tool_calls"))
-    quiescent = not has_executable and (result.get("outcome") == "complete" or result.get("status") == "completed")
+    quiescent = not has_executable and (
+        result.get("outcome") == "complete" or result.get("status") == "completed"
+    )
     return StepOutcome(
         completed=True,
         quiescent=quiescent,
@@ -120,7 +137,9 @@ def emit_batch_or_terminal(
     if approval_grants:
         receipt = make_result_node(
             f"[OK] Added session shell grants: {json.dumps(approval_grants)}",
-            origin_role="control", origin_kind="slash_command", transcript_inert=False,
+            origin_role="control",
+            origin_kind="slash_command",
+            transcript_inert=False,
         )
         approval_receipt = render_transcript_blocks([receipt]).rstrip()
         if callbacks.on_projection_nodes is not None:
@@ -133,19 +152,25 @@ def emit_batch_or_terminal(
         rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + msg
     else:
         outcomes = result["outcomes"]
-        result_nodes = state_batch_result_nodes(result["transition_id"], outcomes) if outcomes else []
+        result_nodes = (
+            state_batch_result_nodes(result["transition_id"], outcomes) if outcomes else []
+        )
         if result_nodes:
             rendered_results = render_transcript_blocks(result_nodes).strip()
             if callbacks.on_projection_nodes is not None:
                 callbacks.on_projection_nodes(result_nodes)
         else:
-            outcome_line = f"[{result.get('status', 'completed').upper()}] batch execution completed"
+            outcome_line = (
+                f"[{result.get('status', 'completed').upper()}] batch execution completed"
+            )
             rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + outcome_line
 
     if approval_receipt:
         rendered_results = approval_receipt + "\n\n" + rendered_results
     output_chunk, updated_transcript = emit_projection_chunk(
-        transcript, rendered_results, callbacks.on_projection_delta,
+        transcript,
+        rendered_results,
+        callbacks.on_projection_delta,
     )
     is_terminal = result.get("phase") == "terminal" or result.get("status") == "completed"
     return StepOutcome(

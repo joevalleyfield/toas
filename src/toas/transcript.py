@@ -4,9 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 _MAIN_ROLES = "SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF"
-_TRANSCRIPT_ROLE_MARKER_RE = re.compile(
-    rf"^## TOAS:({_MAIN_ROLES})(?:/([^ \t]+))?(?:[ \t]+(.*))?$"
-)
+_TRANSCRIPT_ROLE_MARKER_RE = re.compile(rf"^## TOAS:({_MAIN_ROLES})(?:/([^ \t]+))?(?:[ \t]+(.*))?$")
 _INNER_ROLE_MARKER_RE = re.compile(r"^### TOAS:(USER|ASSISTANT)(?:[ \t]+(.*))?$")
 _MARKER_PREFIX = "## TOAS:"
 _INNER_MARKER_PREFIX = "### TOAS:"
@@ -30,7 +28,10 @@ STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
 def transcript_directive_matches(
-    content: str, pattern: re.Pattern[str], *, include_fence_openings: bool = False,
+    content: str,
+    pattern: re.Pattern[str],
+    *,
+    include_fence_openings: bool = False,
 ) -> Iterator[tuple[int, re.Match[str]]]:
     """Match authored lines outside fenced/inert regions, optionally including fence openings."""
     from .shell_intent import _INERT_END, _INERT_START
@@ -86,7 +87,9 @@ class TranscriptDocument:
 
     def require_closed_channels(self) -> None:
         if self.active_channel is not None:
-            raise ValueError("active transcript channel requires channel-aware handling; close it with '## /TOAS:CHANNEL'")
+            raise ValueError(
+                "active transcript channel requires channel-aware handling; close it with '## /TOAS:CHANNEL'"
+            )
 
     @property
     def active_channel(self) -> TranscriptChannel | None:
@@ -136,9 +139,13 @@ def _render_turn(message: dict, separator: str, *, inner: bool = False) -> str:
 
 
 def _render_channel(channel: TranscriptChannel, separator: str) -> str:
-    header = " ".join([_CHANNEL_START, channel.kind, *(
-        f"{key}={value}" for key, value in channel.attributes.items()
-    )])
+    header = " ".join(
+        [
+            _CHANNEL_START,
+            channel.kind,
+            *(f"{key}={value}" for key, value in channel.attributes.items()),
+        ]
+    )
     parts = [header]
     if channel.preamble:
         parts.append(escape_transcript_content(channel.preamble))
@@ -191,7 +198,9 @@ class _TurnBuffer:
             return
 
         telemetry_comment = None
-        telemetry_index = next((i for i, line in enumerate(self.lines) if line.strip()), len(self.lines))
+        telemetry_index = next(
+            (i for i, line in enumerate(self.lines) if line.strip()), len(self.lines)
+        )
         if telemetry_index < len(self.lines):
             first_line = self.lines[telemetry_index].strip()
             if first_line.startswith("<!-- toas:") and first_line.endswith("-->"):
@@ -204,8 +213,12 @@ class _TurnBuffer:
             leading_lines = raw_body.count("\n", 0, len(raw_body) - len(raw_body.lstrip()))
             body_lines = body.count("\n") + 1 if body else 0
             for channel in self.channels:
-                removed_telemetry = telemetry_comment is not None and telemetry_index < channel.body_line
-                channel.body_line = min(body_lines, max(0, channel.body_line - removed_telemetry - leading_lines))
+                removed_telemetry = (
+                    telemetry_comment is not None and telemetry_index < channel.body_line
+                )
+                channel.body_line = min(
+                    body_lines, max(0, channel.body_line - removed_telemetry - leading_lines)
+                )
 
         msg = {"role": self.role, "content": unescape_transcript_content(body)}
         if self.marker:
@@ -224,15 +237,19 @@ class _TurnBuffer:
         turns.append(msg)
 
 
-def _open_channel(line: str, line_number: int, main_turn_index: int | None, body_line: int) -> TranscriptChannel:
-    kind, *fields = line[len(_CHANNEL_START):].split() or [""]
+def _open_channel(
+    line: str, line_number: int, main_turn_index: int | None, body_line: int
+) -> TranscriptChannel:
+    kind, *fields = line[len(_CHANNEL_START) :].split() or [""]
     if not _CHANNEL_NAME_RE.fullmatch(kind):
         raise TranscriptChannelError(f"invalid channel kind at line {line_number}: {kind!r}")
     attributes = {}
     for token in fields:
         key, _, value = token.partition("=")
         if not _CHANNEL_NAME_RE.fullmatch(key) or not value or key in attributes:
-            raise TranscriptChannelError(f"invalid channel attribute at line {line_number}: {token!r}")
+            raise TranscriptChannelError(
+                f"invalid channel attribute at line {line_number}: {token!r}"
+            )
         attributes[key] = value
     return TranscriptChannel(kind, attributes, main_turn_index, body_line)
 
@@ -285,7 +302,9 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         outer_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
         channel_start = _CHANNEL_START_RE.fullmatch(line)
         if channel is not None and (outer_match or channel_start):
-            raise TranscriptChannelError(f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}")
+            raise TranscriptChannelError(
+                f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}"
+            )
         if outer_match:
             main.finish(messages)
             role_name, _, stamp = outer_match.groups()
@@ -299,7 +318,9 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             frontier_source_lines = [line_number - 1]
             continue
         if channel_start:
-            channel = _open_channel(line, line_number, len(messages) if main.role else None, len(main.lines))
+            channel = _open_channel(
+                line, line_number, len(messages) if main.role else None, len(main.lines)
+            )
             channel_start_line = line_number
             channels.append(channel)
             if main.role:
@@ -308,7 +329,9 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             continue
         if _CHANNEL_END_RE.fullmatch(line):
             if channel is None or line.rstrip() != _CHANNEL_END:
-                raise TranscriptChannelError(f"invalid channel closer at line {line_number}: {line!r}")
+                raise TranscriptChannelError(
+                    f"invalid channel closer at line {line_number}: {line!r}"
+                )
             finish_inner()
             channel.closed = True
             channel = None
@@ -316,7 +339,9 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         if line.startswith(_INNER_MARKER_PREFIX):
             inner_match = _INNER_ROLE_MARKER_RE.fullmatch(line)
             if channel is None or inner_match is None:
-                raise TranscriptChannelError(f"invalid channel turn at line {line_number}: {line!r}")
+                raise TranscriptChannelError(
+                    f"invalid channel turn at line {line_number}: {line!r}"
+                )
             finish_inner()
             role_name, stamp = inner_match.groups()
             canonical = f"{_INNER_MARKER_PREFIX}{role_name}"
@@ -324,9 +349,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             continue
         if line.startswith(_MARKER_PREFIX):
             error = TranscriptChannelError if channel is not None else ValueError
-            raise error(
-                f"invalid transcript marker at line {line_number}: {line!r}"
-            )
+            raise error(f"invalid transcript marker at line {line_number}: {line!r}")
 
         fence_match = _CODE_FENCE_OPEN_RE.fullmatch(line)
         if fence_match:
@@ -343,7 +366,9 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
     if channel is not None:
         finish_inner()
     main.finish(messages)
-    return TranscriptDocument(messages, channels, extract_transcript_title(text), frontier_source_lines)
+    return TranscriptDocument(
+        messages, channels, extract_transcript_title(text), frontier_source_lines
+    )
 
 
 def parse_transcript(text: str) -> list[dict]:
@@ -353,10 +378,7 @@ def parse_transcript(text: str) -> list[dict]:
 
 
 def _eq(a, b):
-    return (
-        a["role"] == b["role"]
-        and a["content"].strip() == b["content"].strip()
-    )
+    return a["role"] == b["role"] and a["content"].strip() == b["content"].strip()
 
 
 def _lcp(a, b):
@@ -383,4 +405,3 @@ def _normalize_anchor_index(anchor_index: int | None, nodes: list[dict], log: li
     if anchor_index < 0 or anchor_index > len(nodes) or anchor_index > len(log):
         raise ValueError(f"anchor index out of range: {anchor_index}")
     return anchor_index
-

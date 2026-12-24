@@ -10,15 +10,17 @@ from .graph_index_edges import index_path_for, rebuild_index
 from .graph_journal_lock_edges import journal_write_lock
 
 BYTES_PER_CONTEXT_TOKEN = 16
-CARRYOVER_RECORD_KINDS = frozenset({
-    "policy_override",
-    "config_override",
-    "config_load_resolution",
-    "command_context",
-    "workspace_scope",
-    "state_snapshot",
-    "claim_delta",
-})
+CARRYOVER_RECORD_KINDS = frozenset(
+    {
+        "policy_override",
+        "config_override",
+        "config_load_resolution",
+        "command_context",
+        "workspace_scope",
+        "state_snapshot",
+        "claim_delta",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,12 @@ def completed_round_trip_tokens(events: list[dict]) -> int | None:
             continue
         prompt = usage.get("prompt_tokens")
         completion = usage.get("completion_tokens")
-        if isinstance(prompt, int) and prompt >= 0 and isinstance(completion, int) and completion >= 0:
+        if (
+            isinstance(prompt, int)
+            and prompt >= 0
+            and isinstance(completion, int)
+            and completion >= 0
+        ):
             return prompt + completion
         total = usage.get("total_tokens")
         if isinstance(total, int) and total >= 0:
@@ -109,15 +116,23 @@ def branch_carryover_records(events: list[dict], *, head_id: str) -> list[dict]:
             continue
         if event.get("kind") not in CARRYOVER_RECORD_KINDS:
             continue
-        anchor = event.get("related_to") or event.get("source_message_id") or event.get("message_id")
+        anchor = (
+            event.get("related_to") or event.get("source_message_id") or event.get("message_id")
+        )
         if anchor is None or anchor in lineage_ids:
             carried.append(event)
     return carried
 
 
-def effective_hot_log_limit_bytes(configured_limit_bytes: int | None, events: list[dict]) -> int | None:
+def effective_hot_log_limit_bytes(
+    configured_limit_bytes: int | None, events: list[dict]
+) -> int | None:
     """Raise, but never persist, the soft limit for the active round trip."""
-    configured = configured_limit_bytes if isinstance(configured_limit_bytes, int) and configured_limit_bytes > 0 else None
+    configured = (
+        configured_limit_bytes
+        if isinstance(configured_limit_bytes, int) and configured_limit_bytes > 0
+        else None
+    )
     carryover = rollover_carryover_bytes(events)
     if configured is not None and carryover > 0:
         configured += carryover
@@ -141,12 +156,16 @@ def _sealed_segment_paths(hot_path: Path) -> list[tuple[int, Path]]:
             continue
         ordinal = int(match.group(1))
         if ordinal in ordinals:
-            raise ValueError(f"invalid segment layout for {hot_path}: duplicate sealed segment ordinal {ordinal:06d}")
+            raise ValueError(
+                f"invalid segment layout for {hot_path}: duplicate sealed segment ordinal {ordinal:06d}"
+            )
         ordinals[ordinal] = entry
     ordered = sorted(ordinals.items())
     for expected, (ordinal, _path) in enumerate(ordered, start=1):
         if ordinal != expected:
-            raise ValueError(f"invalid segment layout for {hot_path}: missing sealed segment ordinal {expected:06d}")
+            raise ValueError(
+                f"invalid segment layout for {hot_path}: missing sealed segment ordinal {expected:06d}"
+            )
     return ordered
 
 

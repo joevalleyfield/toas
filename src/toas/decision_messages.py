@@ -1,4 +1,5 @@
 """Request a human decision without coupling its delivery to execution."""
+
 from __future__ import annotations
 
 import json
@@ -35,7 +36,9 @@ class ExecutableDecisionTransport:
         self.executable = executable
 
     def publish(self, message: DecisionMessage) -> None:
-        self._run(["publish", "--state-dir", str(self.directory)], stdin=json.dumps(asdict(message)))
+        self._run(
+            ["publish", "--state-dir", str(self.directory)], stdin=json.dumps(asdict(message))
+        )
 
     def poll(self, message_id: str) -> str | None:
         output = self._run(["poll", "--state-dir", str(self.directory), "--id", message_id])
@@ -53,8 +56,13 @@ class ExecutableDecisionTransport:
     def _run(self, args: list[str], *, stdin: str = "") -> str:
         try:
             result = subprocess.run(
-                [self.executable, *args], input=stdin, capture_output=True,
-                text=True, encoding="utf-8", timeout=30, check=False,
+                [self.executable, *args],
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=30,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f"messaging {args[0]} failed: {exc}") from exc
@@ -105,7 +113,9 @@ class LocalDecisionInbox:
         content = json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         self.directory.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=self.directory) as staging_directory:
-            with NamedTemporaryFile(dir=staging_directory, mode="w", encoding="utf-8", delete=False) as staged:
+            with NamedTemporaryFile(
+                dir=staging_directory, mode="w", encoding="utf-8", delete=False
+            ) as staged:
                 staged.write(content)
             try:
                 # Readers see a complete document, and competing writers cannot replace it.

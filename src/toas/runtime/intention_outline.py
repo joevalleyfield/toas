@@ -81,7 +81,11 @@ class _TurnSpan:
 
     @property
     def handle_span(self) -> str:
-        return self.start_handle if self.start_handle == self.end_handle else f"{self.start_handle}\u2013{self.end_handle}"
+        return (
+            self.start_handle
+            if self.start_handle == self.end_handle
+            else f"{self.start_handle}\u2013{self.end_handle}"
+        )
 
 
 @dataclass
@@ -104,7 +108,12 @@ def _scan_turn_header_lines(text: str) -> list[int]:
     for line_number, line in enumerate(text.splitlines(), start=1):
         if active_fence is not None:
             close_match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if close_match and close_match["indent"] == active_fence[0] and close_match["fence"][0] == active_fence[1][0] and len(close_match["fence"]) >= len(active_fence[1]):
+            if (
+                close_match
+                and close_match["indent"] == active_fence[0]
+                and close_match["fence"][0] == active_fence[1][0]
+                and len(close_match["fence"]) >= len(active_fence[1])
+            ):
                 active_fence = None
             continue
         if in_thinking:
@@ -152,7 +161,9 @@ def _parse_bullet_tree(lines: list[str]) -> tuple[TailNode, ...] | None:
         stack.append(entry)
 
     def _freeze(entry: tuple[int, str, list]) -> TailNode:
-        return TailNode(text=entry[1], indent=entry[0], children=tuple(_freeze(c) for c in entry[2]))
+        return TailNode(
+            text=entry[1], indent=entry[0], children=tuple(_freeze(c) for c in entry[2])
+        )
 
     return tuple(_freeze(r) for r in roots)
 
@@ -171,7 +182,9 @@ def _is_inert_prose_fence(fence: MarkdownFence) -> bool:
 
 def _is_tool_fence(fence: MarkdownFence) -> bool:
     tokens = [tok.lower() for tok in fence.info_tokens]
-    return bool(tokens) and (tokens[0] in _TOOL_FENCE_HEADS or any(tok in _EXEC_FENCE_TOKENS for tok in tokens))
+    return bool(tokens) and (
+        tokens[0] in _TOOL_FENCE_HEADS or any(tok in _EXEC_FENCE_TOKENS for tok in tokens)
+    )
 
 
 def _trailing_fences(text: str, fences: list[MarkdownFence]) -> list[MarkdownFence]:
@@ -306,7 +319,9 @@ def _build_fallback_items(
         role = str(msg.get("role", "unknown")).upper()
         summary = _first_summary_line(str(msg.get("content", "")))
         start_line = header_lines[index - 1]
-        end_line = max(start_line, header_lines[index] - 1 if index < len(header_lines) else total_lines)
+        end_line = max(
+            start_line, header_lines[index] - 1 if index < len(header_lines) else total_lines
+        )
         label = f"{role}: {summary}"
         items.append(
             {
@@ -378,10 +393,14 @@ def _collect_focus_roots(
         tentative_tails += ext.status == "tentative"
         handle = _turn_handle(msg, index)
         start_line = header_lines[index - 1]
-        end_line = max(start_line, header_lines[index] - 1 if index < len(header_lines) else total_lines)
+        end_line = max(
+            start_line, header_lines[index] - 1 if index < len(header_lines) else total_lines
+        )
         span = _TurnSpan(index, index, handle, handle, start_line, end_line)
         for path in ext.paths():
-            _insert_focus_path(roots, path[:max_depth] if max_depth is not None else path, ext.status, span)
+            _insert_focus_path(
+                roots, path[:max_depth] if max_depth is not None else path, ext.status, span
+            )
     return roots, observed_tails, tentative_tails
 
 
@@ -400,7 +419,9 @@ def build_transcript_outline(
         items = _build_fallback_items(turns, header_lines, total_lines)
         mode, observed_tails, tentative_tails = "turns", 0, 0
     else:
-        roots, observed_tails, tentative_tails = _collect_focus_roots(turns, header_lines, total_lines, max_depth)
+        roots, observed_tails, tentative_tails = _collect_focus_roots(
+            turns, header_lines, total_lines, max_depth
+        )
         if roots:
             items = []
             _flatten_nodes(roots, items)
@@ -416,7 +437,9 @@ def build_transcript_outline(
         "observed_tails": observed_tails,
         "tentative_tails": tentative_tails,
         "items": items,
-        "text": "\n".join(str(item["display_line"]) for item in items) if items else "outline: no messages",
+        "text": "\n".join(str(item["display_line"]) for item in items)
+        if items
+        else "outline: no messages",
     }
 
 
@@ -426,7 +449,9 @@ def _parse_depth_value(raw: str) -> int | None:
     try:
         value = int(raw)
     except ValueError as exc:
-        raise ValueError(f"invalid --depth value: {raw!r} (expected positive integer or 'all')") from exc
+        raise ValueError(
+            f"invalid --depth value: {raw!r} (expected positive integer or 'all')"
+        ) from exc
     if value < 1:
         raise ValueError(f"invalid --depth value: {raw!r} (expected positive integer or 'all')")
     return value
@@ -450,14 +475,18 @@ def parse_outline_argv(args: list[str]) -> tuple[str | None, bool, int | None, b
             turns_mode = True
         elif tok == "--depth":
             if i + 1 >= len(args):
-                raise ValueError("usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]")
+                raise ValueError(
+                    "usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]"
+                )
             i += 1
             max_depth = _parse_depth_value(args[i])
         elif tok.startswith("-"):
             raise ValueError(f"unknown outline option: {tok}")
         else:
             if path is not None:
-                raise ValueError("usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]")
+                raise ValueError(
+                    "usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]"
+                )
             path = tok
         i += 1
     if use_stdin and path is not None:

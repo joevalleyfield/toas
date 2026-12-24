@@ -89,7 +89,12 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
     config = OperatorConfig()
-    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    gen_ctx_patch = lambda **_kwargs: (
+        config,
+        {},
+        SimpleNamespace(generate_state_packet=generate),
+        {},
+    )
     monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
@@ -122,7 +127,12 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         m.setattr(
             cli_state_step,
             "resolve_state_input_turns",
-            lambda **kwargs: (kwargs["files"].normalized_transcript, kwargs["input_turns"], [], True),
+            lambda **kwargs: (
+                kwargs["files"].normalized_transcript,
+                kwargs["input_turns"],
+                [],
+                True,
+            ),
         )
         cli_session_commands.run_step(session_path=str(session))
         capsys.readouterr()
@@ -235,7 +245,12 @@ def test_state_step_cli_truncated_tool_result_in_transcript_takes_precedence(
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
     config = OperatorConfig()
-    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    gen_ctx_patch = lambda **_kwargs: (
+        config,
+        {},
+        SimpleNamespace(generate_state_packet=generate),
+        {},
+    )
     monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
@@ -422,9 +437,7 @@ def test_user_turn_after_state_is_inferred_directly_when_frontier_is_non_executa
     assert packets[0]["observation"]["user_inputs"] == [{"content": "Read the project manifest."}]
 
 
-def test_latest_control_intent_uses_normal_frontier_and_embeds_result(
-    monkeypatch, tmp_path
-):
+def test_latest_control_intent_uses_normal_frontier_and_embeds_result(monkeypatch, tmp_path):
     from toas.runtime import step_runtime
     from toas.transcript import parse_transcript
 
@@ -531,7 +544,12 @@ def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch,
     monkeypatch.setattr(
         cli_state_input,
         "resolve_runtime_generation_context",
-        lambda **_kwargs: (OperatorConfig(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
+        lambda **_kwargs: (
+            OperatorConfig(),
+            {},
+            SimpleNamespace(generate=lambda _messages: None),
+            {},
+        ),
     )
 
     updated, resolved_input_turns, _events, intent_resolved = (
@@ -758,7 +776,12 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
         }
 
     config = OperatorConfig()
-    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    gen_ctx_patch = lambda **_kwargs: (
+        config,
+        {},
+        SimpleNamespace(generate_state_packet=generate),
+        {},
+    )
     monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
@@ -1227,7 +1250,9 @@ def test_state_input_resolution_no_inputs_and_callable_without_results(monkeypat
     events = tmp_path / "events.jsonl"
     events.touch()
     deps = SimpleNamespace(step_fn=lambda *_args, **_kwargs: ([], []))
-    files = StateSessionFiles(events, tmp_path / "session.md", "## TOAS:STATE/1\n\nstate: {}\n", "\n")
+    files = StateSessionFiles(
+        events, tmp_path / "session.md", "## TOAS:STATE/1\n\nstate: {}\n", "\n"
+    )
     empty = cli_state_input.resolve_state_input_turns(
         deps=deps,
         files=files,
@@ -1386,7 +1411,9 @@ def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, c
         ("## TOAS:USER\n\n/unknown-preview-command\n", {"preview": True}),
     ],
 )
-def test_ordinary_preview_skips_pending_actions(monkeypatch, tmp_path, capsys, frontier, preview_options):
+def test_ordinary_preview_skips_pending_actions(
+    monkeypatch, tmp_path, capsys, frontier, preview_options
+):
     monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     session.write_text(frontier, encoding="utf-8")
@@ -1418,7 +1445,10 @@ def test_ordinary_preview_preserves_generation_for_compact(monkeypatch, tmp_path
         return {"role": "assistant", "content": "previewed handoff"}
 
     cli_session_commands.run_step(
-        session_path=str(session), preview=True, preview_response=True, generate_override=generate,
+        session_path=str(session),
+        preview=True,
+        preview_response=True,
+        generate_override=generate,
     )
 
     out = capsys.readouterr().out
@@ -1470,7 +1500,11 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
             events=[],
             preview=PreviewOptions(preview=True),
         ),
-        StateTurnHints(turns=turns, state_index=0, parsed_turn={"turn_type": "state", "state": {}, "observation": None}),
+        StateTurnHints(
+            turns=turns,
+            state_index=0,
+            parsed_turn={"turn_type": "state", "state": {}, "observation": None},
+        ),
     )
     assert '"phase": "resolve_user_intent"' in capsys.readouterr().out
 
@@ -1486,8 +1520,7 @@ def test_only_active_state_user_turn_can_select_run(monkeypatch, tmp_path, capsy
     original = (
         "## TOAS:STATE/1\n\nstate: {goal: replay}\npending_tools:\n"
         '- tool_name: shell\n  args: {command: "echo probe >> counter.txt"}\n'
-        "\n## TOAS:USER\n\n/shell add set\n"
-        + declaration + "\n/run\n"
+        "\n## TOAS:USER\n\n/shell add set\n" + declaration + "\n/run\n"
     )
     session.write_text(original)
     cli_session_commands.run_step(session_path=str(session))
@@ -1527,20 +1560,25 @@ def test_only_active_state_user_turn_can_select_run(monkeypatch, tmp_path, capsy
     assert after.startswith(prior_journal)
     requests = [
         row["payload"]["command"]
-        for line in after[len(prior_journal):].splitlines()
+        for line in after[len(prior_journal) :].splitlines()
         if (row := json.loads(line)).get("kind") == "command_request"
     ]
     assert requests == (["run"] if runs else [])
 
 
 def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
-    monkeypatch, tmp_path, capsys, python_command,
+    monkeypatch,
+    tmp_path,
+    capsys,
+    python_command,
 ):
     monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     events_path = tmp_path / ".toas" / "events.jsonl"
     ignored = python_command("raise RuntimeError('fenced command must stay inert')")
-    command = python_command("from pathlib import Path; Path('ran').write_text('once'); print('tail-ran')")
+    command = python_command(
+        "from pathlib import Path; Path('ran').write_text('once'); print('tail-ran')"
+    )
     state = "## TOAS:STATE/3\n\nstate: {goal: inspect}\n"
     turn_body = (
         "### RESULT\n\n[OK] shell_script\n"
@@ -1564,7 +1602,9 @@ def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
     assert (tmp_path / "ran").read_text() == "once"
     assert session.read_text() == transcript
     records = read_log(str(events_path))
-    assert any(row.get("role") == "user" and row.get("content") == turn_body.strip() for row in records)
+    assert any(
+        row.get("role") == "user" and row.get("content") == turn_body.strip() for row in records
+    )
     assert sum(row.get("kind") == "tool_result" for row in records) == 1
 
     session.write_text(transcript + output)
@@ -1576,7 +1616,9 @@ def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
     assert sum(row.get("kind") == "tool_result" for row in read_log(str(events_path))) == 1
 
 
-def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch, tmp_path, capsys, python_command):
+def test_state_user_command_durable_lineage_and_subsequent_inference(
+    monkeypatch, tmp_path, capsys, python_command
+):
     shell_command = python_command("print('active-feature')")
     import os
     from unittest.mock import patch
@@ -1689,9 +1731,14 @@ def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch
         os.chdir(old_cwd)
 
 
-def test_state_turn_pending_tools_execute_at_frontier(monkeypatch, tmp_path, capsys, python_command):
+def test_state_turn_pending_tools_execute_at_frontier(
+    monkeypatch, tmp_path, capsys, python_command
+):
     shell_command = python_command("print('frontier-tool-executed')")
-    monkeypatch.setattr("toas.step.resolve_effective_shell_allowed", lambda *_args: ("glob:" + sys.executable.replace("\\", "/"),))
+    monkeypatch.setattr(
+        "toas.step.resolve_effective_shell_allowed",
+        lambda *_args: ("glob:" + sys.executable.replace("\\", "/"),),
+    )
     session = tmp_path / "session.md"
     events_path = tmp_path / ".toas" / "events.jsonl"
     session.write_text(
@@ -1788,7 +1835,10 @@ def test_state_turn_tools_outside_frontier_do_not_execute(monkeypatch, tmp_path,
 
 def test_state_turn_run_command_parity(monkeypatch, tmp_path, capsys, python_command):
     shell_command = python_command("print('run-parity-success')")
-    monkeypatch.setattr("toas.step.resolve_effective_shell_allowed", lambda *_args: ("glob:" + sys.executable.replace("\\", "/"),))
+    monkeypatch.setattr(
+        "toas.step.resolve_effective_shell_allowed",
+        lambda *_args: ("glob:" + sys.executable.replace("\\", "/"),),
+    )
     session = tmp_path / "session.md"
     session.write_text(
         "## TOAS:STATE/1\n\n"
@@ -1978,7 +2028,9 @@ def test_state_proposal_overtake_and_cancellation(monkeypatch, tmp_path, capsys)
     assert len(cancelled_records) == 1
 
 
-def test_state_intermediate_user_turn_edit_branches_dag(monkeypatch, tmp_path, capsys, python_command):
+def test_state_intermediate_user_turn_edit_branches_dag(
+    monkeypatch, tmp_path, capsys, python_command
+):
     shell_command = python_command("print('turn-A')")
     second_shell_command = python_command("print('turn-B')")
     session = tmp_path / "session.md"
@@ -2102,7 +2154,11 @@ def test_state_infer_from_parses_directive_and_projects_sequence(monkeypatch, tm
     class MockRunner:
         def generate_state_packet(self, packet):
             captured_packet.update(packet)
-            return {"content": json.dumps({"state_patch": {"step": 3, "rethought": True}, "tool_calls": []})}
+            return {
+                "content": json.dumps(
+                    {"state_patch": {"step": 3, "rethought": True}, "tool_calls": []}
+                )
+            }
 
     with patch.object(
         cli_state_step,
@@ -2160,7 +2216,12 @@ def test_state_infer_from_pretty_preview_request_preserves_sequence(monkeypatch,
         "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
-        cli.run_step(session_path=str(session), preview_request=True, preview_request_pretty=True, infer_from="1")
+        cli.run_step(
+            session_path=str(session),
+            preview_request=True,
+            preview_request_pretty=True,
+            infer_from="1",
+        )
         preview_out = capsys.readouterr().out
         preview_req = json.loads(preview_out)
         req_messages = preview_req["request_messages"]
@@ -2270,8 +2331,7 @@ def test_state_infer_from_overtakes_earlier_pending_proposal(monkeypatch, tmp_pa
 def test_state_infer_from_invalid_label_raises_error(monkeypatch, tmp_path):
     session = tmp_path / "session.md"
     session.write_text(
-        "## TOAS:STATE/1\n\nstate:\n  step: 1\n\n"
-        "## TOAS:USER\n\n/infer-from STATE/99\n"
+        "## TOAS:STATE/1\n\nstate:\n  step: 1\n\n## TOAS:USER\n\n/infer-from STATE/99\n"
     )
     monkeypatch.chdir(tmp_path)
     from toas import cli
@@ -2286,7 +2346,9 @@ def test_state_infer_from_rejected_on_non_state_transcript(monkeypatch, tmp_path
     monkeypatch.chdir(tmp_path)
     from toas import cli_session_commands
 
-    with pytest.raises(ValueError, match="--infer-from is only supported in state-oriented transcripts"):
+    with pytest.raises(
+        ValueError, match="--infer-from is only supported in state-oriented transcripts"
+    ):
         cli_session_commands.run_step(session_path=str(session), infer_from="STATE/1")
 
 
@@ -2361,9 +2423,7 @@ def test_step_state_and_alias_forwards_streaming_callbacks(tmp_path):
             kwargs["on_delta"]('{"state_patch": {"done": true}, "tool_calls": []}')
         if "on_prompt_progress" in kwargs and kwargs["on_prompt_progress"]:
             kwargs["on_prompt_progress"]({"tokens": 10})
-        return {
-            "content": '{"state_patch": {"done": true}, "tool_calls": []}'
-        }
+        return {"content": '{"state_patch": {"done": true}, "tool_calls": []}'}
 
     deltas = []
     reasoning = []
@@ -2458,7 +2518,9 @@ def test_generation_runner_generate_state_packet_streaming_callbacks(monkeypatch
 
     monkeypatch.setattr(GenerationRunner, "prepare_state_request", fake_prepare)
     monkeypatch.setattr(GenerationRunner, "execute_with_retry", lambda _self, _plan: "res")
-    monkeypatch.setattr(GenerationRunner, "build_artifacts", lambda _self, _plan, _res: {"content": "{}"})
+    monkeypatch.setattr(
+        GenerationRunner, "build_artifacts", lambda _self, _plan, _res: {"content": "{}"}
+    )
 
     custom_delta = lambda _s: "custom"
     custom_reasoning = lambda _s: "thought"
@@ -2482,7 +2544,9 @@ def test_generation_runner_generate_state_packet_streaming_callbacks(monkeypatch
 
 def test_run_step_state_mode_streams_and_replaces_with_canonical_turn(monkeypatch, tmp_path):
     session = tmp_path / "session.md"
-    session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: inspect\n\nobservation:\n  kind: start\n")
+    session.write_text(
+        "## TOAS:STATE/1\n\nstate:\n  goal: inspect\n\nobservation:\n  kind: start\n"
+    )
     events_path = tmp_path / "events.jsonl"
     events_path.touch()
 
@@ -2526,9 +2590,7 @@ def test_run_step_state_mode_streams_and_replaces_with_canonical_turn(monkeypatc
             cb_reasoning("pondering state...")
         if cb_delta:
             cb_delta('{"state_patch": {"inspected": true}, "tool_calls": []}')
-        return {
-            "content": '{"state_patch": {"inspected": true}, "tool_calls": []}'
-        }
+        return {"content": '{"state_patch": {"inspected": true}, "tool_calls": []}'}
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     generation_runner = SimpleNamespace(
@@ -2581,13 +2643,17 @@ def test_run_step_state_mode_streams_and_replaces_with_canonical_turn(monkeypatc
 
     # 3. Canonical state turn was delivered to projection delta
     assert len(projection_deltas) == 1
-    assert "## TOAS:STATE [[2]]" in projection_deltas[0] or "## TOAS:STATE/2" in projection_deltas[0]
+    assert (
+        "## TOAS:STATE [[2]]" in projection_deltas[0] or "## TOAS:STATE/2" in projection_deltas[0]
+    )
     assert "inspected: true" in projection_deltas[0]
 
 
 def test_run_step_state_mode_generate_override_and_preview_response(monkeypatch, tmp_path, capsys):
     session = tmp_path / "session.md"
-    session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: inspect\n\nobservation:\n  kind: start\n")
+    session.write_text(
+        "## TOAS:STATE/1\n\nstate:\n  goal: inspect\n\nobservation:\n  kind: start\n"
+    )
     events_path = tmp_path / "events.jsonl"
     events_path.touch()
 
@@ -2714,7 +2780,10 @@ def test_run_step_state_mode_invalid_response_projects_diagnostic_and_preserves_
 
     # 2. Validation diagnostic replaced transient draft via projection delta
     assert len(projection_deltas) == 1
-    assert "## TOAS:USER\n\n### RESULT\n\n[ERROR] invalid state-step JSON response:" in projection_deltas[0]
+    assert (
+        "## TOAS:USER\n\n### RESULT\n\n[ERROR] invalid state-step JSON response:"
+        in projection_deltas[0]
+    )
 
     # 3. Durable state logged the failure without advancing state
     events = read_log(str(events_path))
@@ -2769,7 +2838,10 @@ def test_run_step_state_mode_invalid_response_prints_diagnostic_when_no_projecti
         )
 
     out = capsys.readouterr().out
-    assert "## TOAS:USER\n\n### RESULT\n\n[ERROR] state-step model response must contain JSON text" in out
+    assert (
+        "## TOAS:USER\n\n### RESULT\n\n[ERROR] state-step model response must contain JSON text"
+        in out
+    )
 
 
 def test_generation_runner_state_packet_fires_on_llm_completion(tmp_path):
@@ -2874,7 +2946,9 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
     )
     runner.prepare_request = lambda _working: SimpleNamespace(messages=[])
     runner.build_artifacts = lambda _plan, result: result.node
-    tool_calls = [{"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hi"}'}}]
+    tool_calls = [
+        {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hi"}'}}
+    ]
 
     runner.execute_with_retry = lambda _plan: SimpleNamespace(
         node={"content": "", "response": {"tool_calls": tool_calls, "content_origin": "answer"}},
@@ -2882,10 +2956,15 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
         max_attempts=1,
     )
     runner.generate([])
-    assert completions[0].content.startswith("[READY] native tool calls: 1 request(s) staged for the next step.")
+    assert completions[0].content.startswith(
+        "[READY] native tool calls: 1 request(s) staged for the next step."
+    )
 
     runner.execute_with_retry = lambda _plan: SimpleNamespace(
-        node={"content": "Preamble.", "response": {"tool_calls": tool_calls, "content_origin": "answer"}},
+        node={
+            "content": "Preamble.",
+            "response": {"tool_calls": tool_calls, "content_origin": "answer"},
+        },
         attempt=1,
         max_attempts=1,
     )
@@ -2893,7 +2972,9 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
     assert completions[1].content == "Preamble."
 
 
-def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_response_content(tmp_path):
+def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_response_content(
+    tmp_path,
+):
     from types import SimpleNamespace
 
     from toas.config import OperatorConfig
@@ -2916,8 +2997,15 @@ def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_respon
             llm_trace="minimal",
             llm_model="test-model",
         ),
-        settings_sources={"transport": "default", "model": "default", "endpoint": "default", "api_key": "default"},
-        policy=SimpleNamespace(backend_profile=None, model="test-model", attempts=1, retry_delay_s=0, max_tokens=100),
+        settings_sources={
+            "transport": "default",
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+        },
+        policy=SimpleNamespace(
+            backend_profile=None, model="test-model", attempts=1, retry_delay_s=0, max_tokens=100
+        ),
         events_path=events_file,
         stream_state={},
     )
@@ -2955,7 +3043,6 @@ def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_respon
     assert "replacement_block: |2\n      def bar():\n          return 1" in res["content"]
     # _llm_call preserves raw unadulterated response_content for forensic audit
     assert res["_llm_call"]["response_content"] == raw_yaml_turn
-
 
 
 def test_state_step_infers_turn_referencing_named_handle(tmp_path, monkeypatch):
@@ -3019,7 +3106,9 @@ def test_state_pending_transition_from_earlier_turn_does_not_execute_on_reseeded
                 "transition_id": "st_earlier",
                 "source": "model",
                 "status": "pending",
-                "tool_calls": [{"tool_name": "shell", "args": {"command": "echo ghost-tool-executed"}}],
+                "tool_calls": [
+                    {"tool_name": "shell", "args": {"command": "echo ghost-tool-executed"}}
+                ],
                 "message_id": "n17",
             },
         ],
@@ -3029,7 +3118,12 @@ def test_state_pending_transition_from_earlier_turn_does_not_execute_on_reseeded
     append_nodes(
         str(events_path),
         [
-            {"id": "n17", "parent": "n0", "role": "state", "content": "state:\n  goal: earlier goal"},
+            {
+                "id": "n17",
+                "parent": "n0",
+                "role": "state",
+                "content": "state:\n  goal: earlier goal",
+            },
             {"id": "n18", "parent": "n17", "role": "user", "content": "/prompt state"},
         ],
     )
@@ -3100,7 +3194,9 @@ def test_state_pending_transition_cancelled_when_pending_tools_deleted_by_operat
                 "kind": "state_transition",
                 "transition_id": "st1",
                 "status": "pending",
-                "tool_calls": [{"tool_name": "shell", "args": {"command": "echo ghost-tool-deleted"}}],
+                "tool_calls": [
+                    {"tool_name": "shell", "args": {"command": "echo ghost-tool-deleted"}}
+                ],
                 "message_id": "m1",
             },
         ],
@@ -3173,10 +3269,7 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
     events_path = tmp_path / ".toas" / "events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
     session.write_text(
-        "## TOAS:STATE/1\n\n"
-        "state:\n  goal: List tasks\n\n"
-        "## TOAS:USER\n\n"
-        "Please list the tasks.\n"
+        "## TOAS:STATE/1\n\nstate:\n  goal: List tasks\n\n## TOAS:USER\n\nPlease list the tasks.\n"
     )
     monkeypatch.chdir(tmp_path)
     from toas import cli
@@ -3184,12 +3277,14 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
     class MockRunner:
         def generate_state_packet(self, packet):
             return {
-                "content": json.dumps({
-                    "state_patch": {"progress": ["enumerated"]},
-                    "tool_calls": [],
-                    "outcome": "complete",
-                    "report": "Found 46 tasks in repository.",
-                })
+                "content": json.dumps(
+                    {
+                        "state_patch": {"progress": ["enumerated"]},
+                        "tool_calls": [],
+                        "outcome": "complete",
+                        "report": "Found 46 tasks in repository.",
+                    }
+                )
             }
 
     with patch.object(
@@ -3219,7 +3314,10 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
 
 @pytest.mark.parametrize("failure_index", [0, 1, 2])
 def test_state_batch_projection_keeps_operation_identity_after_result_edits(
-    monkeypatch, tmp_path, capsys, failure_index,
+    monkeypatch,
+    tmp_path,
+    capsys,
+    failure_index,
 ):
     monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
@@ -3302,35 +3400,46 @@ def test_state_batch_projection_keeps_operation_identity_after_result_edits(
     )
     successor = capsys.readouterr().out
     assert packets[0]["observation"] == observation
-    appended = events.read_bytes()[len(journal_before_inference):]
-    assert not any(json.loads(line).get("kind") == "state_tool_result" for line in appended.splitlines())
+    appended = events.read_bytes()[len(journal_before_inference) :]
+    assert not any(
+        json.loads(line).get("kind") == "state_tool_result" for line in appended.splitlines()
+    )
 
     expired = preview(adopted + "\n" + successor + "\n" + sections[east_index])
     assert expired["tool_outcomes"] == []
     assert len(expired["user_results"]) == 1
 
-    empty_west = f'## TOAS:USER\n\n{projected[west_index]["result_marker"]}\n'
+    empty_west = f"## TOAS:USER\n\n{projected[west_index]['result_marker']}\n"
     empty = preview(transcript + "\n" + empty_west)
     assert empty["tool_outcomes"] == []
 
     rows = [json.loads(line) for line in prefix.splitlines()]
     anchor = next(row["id"] for row in rows if row.get("role") == "state")
-    append_state_step_records(str(events), [
-        {
-            "kind": "state_transition", "status": "completed",
-            "transition_id": "legacy", "message_id": anchor,
-        },
-        {
-            "kind": "state_tool_result", "status": "completed",
-            "transition_id": "legacy", "index": 0,
-        },
-    ])
+    append_state_step_records(
+        str(events),
+        [
+            {
+                "kind": "state_transition",
+                "status": "completed",
+                "transition_id": "legacy",
+                "message_id": anchor,
+            },
+            {
+                "kind": "state_tool_result",
+                "status": "completed",
+                "transition_id": "legacy",
+                "index": 0,
+            },
+        ],
+    )
     legacy = preview(transcript + "\n" + authored)
     assert legacy["tool_outcomes"] == []
     assert legacy["user_results"] == ["Authored note"]
 
 
-def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(monkeypatch, tmp_path, capsys):
+def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(
+    monkeypatch, tmp_path, capsys
+):
     from toas import cli
     from toas.graph import project_llm_input
     from toas.runtime.session_step_edges import redact_secret_lines
@@ -3377,7 +3486,9 @@ def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(monk
     assert "Channel-only answer that must stay out of llm-input." not in llm_text
 
 
-def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(monkeypatch, tmp_path, capsys):
+def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(
+    monkeypatch, tmp_path, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
@@ -3470,7 +3581,9 @@ def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatc
             target="qwen38",
             endpoints=(
                 EndpointCatalogEntry(id="local", base_url="http://localhost:8080/v1"),
-                EndpointCatalogEntry(id="qwen4", base_url="http://localhost:8081/v1", default_model="qwen4-35b-a3b"),
+                EndpointCatalogEntry(
+                    id="qwen4", base_url="http://localhost:8081/v1", default_model="qwen4-35b-a3b"
+                ),
             ),
             targets=(
                 TargetCatalogEntry(id="qwen38", endpoint="local", model="Qwen3.8"),
@@ -3482,13 +3595,23 @@ def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatc
         deps=cli_session_commands._build_step_cli_deps(),
         operator_config=config,
         base_settings=Settings(),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=generation_policy_from_config(config),
         events_path=events_path,
         stream_state={},
         state_lineage=[
             {"id": "n1", "parent": "n0", "role": "user", "content": "/model select qwen4"},
-            {"id": "n2", "parent": "n1", "role": "user", "content": "Model selection: target=qwen4"},
+            {
+                "id": "n2",
+                "parent": "n1",
+                "role": "user",
+                "content": "Model selection: target=qwen4",
+            },
             {"id": "n3", "parent": "n2", "role": "state", "content": "state: {goal: test}"},
         ],
     )
@@ -3497,17 +3620,10 @@ def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatc
     assert invocation.selected_settings.llm_base_url == "http://localhost:8081/v1"
 
 
-
-
-
-
-
-
-
-
-
 def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
-    monkeypatch, tmp_path, capsys,
+    monkeypatch,
+    tmp_path,
+    capsys,
 ):
     from toas import cli
 
@@ -3528,7 +3644,10 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
         cli_state_step,
         "resolve_runtime_generation_context",
         lambda **_kwargs: (
-            OperatorConfig(), {}, SimpleNamespace(generate_state_packet=generate), {},
+            OperatorConfig(),
+            {},
+            SimpleNamespace(generate_state_packet=generate),
+            {},
         ),
     )
 
@@ -3561,7 +3680,9 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
         assert "ref: STATE/1" in state["content"]
         assert transition["state_before"] == {"goal": "verify"}
         snapshot = next(
-            row for row in rows if row.get("kind") == "state_snapshot"
+            row
+            for row in rows
+            if row.get("kind") == "state_snapshot"
             and row["transition_id"] == transition["transition_id"]
         )
         assert snapshot["message_id"] == state["id"]
@@ -3577,7 +3698,10 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
     assert edited_state["id"] != state["id"]
     assert len(edited_messages) == len(messages) + 3
 
-    for text, output, branch in ((adopted, successor, state), (edited, edited_output, edited_state)):
+    for text, output, branch in (
+        (adopted, successor, state),
+        (edited, edited_output, edited_state),
+    ):
         continuation, rows = step(text + "\n" + output)
         assert "## TOAS:STATE/3" in continuation
         new_state = [row for row in rows if row.get("role") == "state"][-1]
@@ -3596,7 +3720,10 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
     ],
 )
 def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_packet(
-    monkeypatch, tmp_path, capsys, expected_statuses,
+    monkeypatch,
+    tmp_path,
+    capsys,
+    expected_statuses,
 ):
     monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
@@ -3610,13 +3737,15 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
         token = f"PAYLOAD_TOKEN_{idx}"
         if status == "completed":
             (tmp_path / filename).write_text(f"{token}\n", encoding="utf-8", newline="\n")
-        specs.append({
-            "index": idx,
-            "status": status,
-            "path": filename,
-            "label": f"slot_{idx}",
-            "token": token,
-        })
+        specs.append(
+            {
+                "index": idx,
+                "status": status,
+                "path": filename,
+                "label": f"slot_{idx}",
+                "token": token,
+            }
+        )
 
     initial = (
         "## TOAS:STATE/1\n\n"
@@ -3630,25 +3759,31 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
     session.write_text(initial, encoding="utf-8", newline="\n")
 
     captured_packets = []
-    batch_proposal = json.dumps({
-        "state_patch": {"progress": ["reading three slots"]},
-        "continue_on_error": True,
-        "tool_calls": [
-            {"tool_name": "read_file", "args": {"path": spec["path"]}, "label": spec["label"]}
-            for spec in specs
-        ],
-    })
-    final_proposal = json.dumps({
-        "state_patch": {"progress": ["done"]},
-        "tool_calls": [],
-        "outcome": "complete",
-        "report": "Compared available reports.",
-    })
+    batch_proposal = json.dumps(
+        {
+            "state_patch": {"progress": ["reading three slots"]},
+            "continue_on_error": True,
+            "tool_calls": [
+                {"tool_name": "read_file", "args": {"path": spec["path"]}, "label": spec["label"]}
+                for spec in specs
+            ],
+        }
+    )
+    final_proposal = json.dumps(
+        {
+            "state_patch": {"progress": ["done"]},
+            "tool_calls": [],
+            "outcome": "complete",
+            "report": "Compared available reports.",
+        }
+    )
 
     # Step 1: infer STATE/2 containing the 3-operation mixed batch.
     cli_session_commands.run_step(
         session_path=str(session),
-        generate_override=lambda packet: captured_packets.append(packet) or {"content": batch_proposal},
+        generate_override=lambda packet: (
+            captured_packets.append(packet) or {"content": batch_proposal}
+        ),
     )
     step1_out = capsys.readouterr().out
     assert "## TOAS:STATE/2" in step1_out
@@ -3669,7 +3804,7 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
 
     for spec, block, jrow in zip(specs, stdout_blocks, journal_results, strict=True):
         idx = spec["index"]
-        expected_tag = f'state_result={jrow["transition_id"]}/{jrow["operation_id"]}/{idx}/0'
+        expected_tag = f"state_result={jrow['transition_id']}/{jrow['operation_id']}/{idx}/0"
         assert expected_tag in block
         if spec["status"] == "failed":
             assert f"[FAILED] tool {idx} (read_file):" in block
@@ -3693,7 +3828,9 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
     session.write_text(adopted, encoding="utf-8", newline="\n")
     cli_session_commands.run_step(
         session_path=str(session),
-        generate_override=lambda packet: captured_packets.append(packet) or {"content": final_proposal},
+        generate_override=lambda packet: (
+            captured_packets.append(packet) or {"content": final_proposal}
+        ),
     )
     _ = capsys.readouterr().out
     assert len(captured_packets) == 2
@@ -3721,7 +3858,10 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
         else:
             assert "error" not in outcome
             assert outcome["captured_artifact"]["label"] == spec["label"]
-            assert outcome["captured_artifact"]["descriptor"]["id"] == jrow["captured_artifact"]["descriptor"]["id"]
+            assert (
+                outcome["captured_artifact"]["descriptor"]["id"]
+                == jrow["captured_artifact"]["descriptor"]["id"]
+            )
             assert spec["token"] in content
             assert "[FAILED]" not in content
             for other in specs:
@@ -3729,7 +3869,9 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
                     assert other["token"] not in content
 
 
-def test_state_step_input_turn_honors_route_coupled_native_lane_error_guidance(tmp_path, monkeypatch, capsys):
+def test_state_step_input_turn_honors_route_coupled_native_lane_error_guidance(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli_session_commands
 
     monkeypatch.chdir(tmp_path)
@@ -3737,16 +3879,16 @@ def test_state_step_input_turn_honors_route_coupled_native_lane_error_guidance(t
     events_dir.mkdir()
     (events_dir / "events.jsonl").touch()
     (events_dir / "config.toml").write_text(
-        '[llm]\n'
+        "[llm]\n"
         'target = "native_state"\n'
-        '[llm.endpoints.local]\n'
+        "[llm.endpoints.local]\n"
         'base_url = "http://127.0.0.1:8080/v1"\n'
         'provider = "openai"\n'
         'models = ["qwen-state"]\n'
-        '[llm.targets.native_state]\n'
+        "[llm.targets.native_state]\n"
         'endpoint = "local"\n'
         'model = "qwen-state"\n'
-        '[llm.wire.native_lanes.targets.native_state]\n'
+        "[llm.wire.native_lanes.targets.native_state]\n"
         'lane = "native"\n'
         'native_tools = ["read_file"]\n',
         encoding="utf-8",

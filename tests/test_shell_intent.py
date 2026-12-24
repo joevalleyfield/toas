@@ -30,9 +30,9 @@ def test_extract_loose_command_multiline_yaml_preserves_shape():
 
 
 def test_extract_loose_command_recovery_from_unparseable_yaml():
-    content = "```yaml\ncommand: echo '{\"method\": \"status\", \"params\": {}}' | head -1\n```"
+    content = '```yaml\ncommand: echo \'{"method": "status", "params": {}}\' | head -1\n```'
     command, recovered = extract_loose_command(content)
-    assert command == "echo '{\"method\": \"status\", \"params\": {}}' | head -1"
+    assert command == 'echo \'{"method": "status", "params": {}}\' | head -1'
     assert recovered is True
 
 
@@ -48,7 +48,10 @@ def test_extract_user_tail_shell_command_reads_only_trailing_dollar_line():
 
 def test_extract_user_tail_shell_command_preserves_multiline_quoted_payload():
     content = '## TOAS:USER\n\n$ jj commit -m"subject\n\n- bullet one\n- bullet two"\n'
-    assert extract_user_tail_shell_command(content) == 'jj commit -m"subject\n\n- bullet one\n- bullet two"'
+    assert (
+        extract_user_tail_shell_command(content)
+        == 'jj commit -m"subject\n\n- bullet one\n- bullet two"'
+    )
 
 
 def test_extract_user_tail_shell_command_supports_backslash_continuation():
@@ -77,8 +80,16 @@ def test_shell_argv_from_command_handles_invalid_shell_quoting():
 
 
 def test_shell_argv_from_command_strips_unquoted_shell_comments():
-    assert shell_argv_from_command("cat AGENTS.md  # 10 lines, 50 words, 300 bytes") == ["cat", "AGENTS.md"]
-    assert shell_argv_from_command('rg -n "def " foo.py # 20 lines') == ["rg", "-n", "def ", "foo.py"]
+    assert shell_argv_from_command("cat AGENTS.md  # 10 lines, 50 words, 300 bytes") == [
+        "cat",
+        "AGENTS.md",
+    ]
+    assert shell_argv_from_command('rg -n "def " foo.py # 20 lines') == [
+        "rg",
+        "-n",
+        "def ",
+        "foo.py",
+    ]
     assert shell_argv_from_command("echo foo#bar # trailing") == ["echo", "foo#bar"]
     assert shell_argv_from_command('echo "a # b" # trailing') == ["echo", "a # b"]
     assert shell_argv_from_command(r'echo "a\"b" # trailing') == ["echo", 'a"b']
@@ -94,8 +105,13 @@ def test_extract_user_shell_command_handles_quotes_in_trailing_comments():
     )
 
     content = "$ cat AGENTS.md  # check if it's needed \\"
-    assert extract_user_tail_shell_command_with_status(content) == ("cat AGENTS.md  # check if it's needed \\", True)
-    assert extract_user_shell_command_spans(content) == [("cat AGENTS.md  # check if it's needed \\", True, 0)]
+    assert extract_user_tail_shell_command_with_status(content) == (
+        "cat AGENTS.md  # check if it's needed \\",
+        True,
+    )
+    assert extract_user_shell_command_spans(content) == [
+        ("cat AGENTS.md  # check if it's needed \\", True, 0)
+    ]
 
 
 def test_extract_loose_command_handles_missing_yaml_and_cmd_recovery():
@@ -108,16 +124,16 @@ def test_extract_loose_command_handles_missing_yaml_and_cmd_recovery():
     assert command == "echo one | head -1"
     assert recovered is False
 
-    malformed = "```yaml\ncmd: echo '{\"method\": \"status\"}' | head -1\n```"
+    malformed = '```yaml\ncmd: echo \'{"method": "status"}\' | head -1\n```'
     command, recovered = extract_loose_command(malformed)
-    assert command == "echo '{\"method\": \"status\"}' | head -1"
+    assert command == 'echo \'{"method": "status"}\' | head -1'
     assert recovered is True
 
     malformed_with_blank = (
-        "```yaml\n\ncmd: echo '{\"method\": \"status\", \"params\": {}}' | head -1\n```"
+        '```yaml\n\ncmd: echo \'{"method": "status", "params": {}}\' | head -1\n```'
     )
     command, recovered = extract_loose_command(malformed_with_blank)
-    assert command == "echo '{\"method\": \"status\", \"params\": {}}' | head -1"
+    assert command == 'echo \'{"method": "status", "params": {}}\' | head -1'
     assert recovered is True
 
 
@@ -127,7 +143,10 @@ def test_extract_user_tail_and_structured_shell_command_edge_cases():
     assert extract_user_shell_command_spans("") == []
 
     assert extract_user_structured_shell_command("```yaml\ncommand: 123\n```") is None
-    assert extract_user_structured_shell_command("```yaml\ncommand: |\n  echo one\n  echo two\n```") == "echo one\necho two"
+    assert (
+        extract_user_structured_shell_command("```yaml\ncommand: |\n  echo one\n  echo two\n```")
+        == "echo one\necho two"
+    )
 
 
 def test_extract_user_tail_shell_command_does_not_start_from_non_prompt_continuation_line():
@@ -136,7 +155,7 @@ def test_extract_user_tail_shell_command_does_not_start_from_non_prompt_continua
 
 
 def test_extract_user_shell_command_spans_skips_blank_prompt_and_tracks_positions():
-    content = "intro\n$   \n$ echo one\n/help\n$ echo \"two\nthree\"\n"
+    content = 'intro\n$   \n$ echo one\n/help\n$ echo "two\nthree"\n'
     assert extract_user_shell_command_spans(content) == [
         ("echo one", True, len("intro\n$   \n")),
         ('echo "two\nthree"', True, len("intro\n$   \n$ echo one\n/help\n")),
@@ -144,12 +163,16 @@ def test_extract_user_shell_command_spans_skips_blank_prompt_and_tracks_position
 
 
 def test_extract_user_shell_command_spans_positions_follow_original_result_text():
-    result = "```text toas-output kind=result source=tool.python_script potency=inert\n" + "x\n" + "```\n"
-    content = "## TOAS:USER\n\n## RESULT\n\n" + result + "\n$ find . -name \"README.md\"\n"
+    result = (
+        "```text toas-output kind=result source=tool.python_script potency=inert\n"
+        + "x\n"
+        + "```\n"
+    )
+    content = "## TOAS:USER\n\n## RESULT\n\n" + result + '\n$ find . -name "README.md"\n'
 
     spans = extract_user_shell_command_spans(content)
 
-    assert spans == [("find . -name \"README.md\"", True, content.index("$ find"))]
+    assert spans == [('find . -name "README.md"', True, content.index("$ find"))]
 
 
 def test_scan_shell_line_tracks_quote_escape_transitions():
@@ -222,13 +245,7 @@ def test_extract_loose_command_recovery_skips_blank_lines_and_extract_yaml_tail_
 
 
 def test_strip_inert_regions_and_extractors_ignore_inert_content():
-    content = (
-        "[[inert]]\n"
-        "$ pwd\n"
-        "```yaml\ncommand: echo hidden\n```\n"
-        "[[/inert]]\n"
-        "$ echo visible\n"
-    )
+    content = "[[inert]]\n$ pwd\n```yaml\ncommand: echo hidden\n```\n[[/inert]]\n$ echo visible\n"
     stripped = strip_inert_regions(content)
     assert "$ pwd" not in stripped
     assert "hidden" not in stripped
@@ -237,14 +254,7 @@ def test_strip_inert_regions_and_extractors_ignore_inert_content():
 
 
 def test_strip_inert_regions_supports_markdown_inert_fence():
-    content = (
-        "```inert\n"
-        "/help\n"
-        "$ pwd\n"
-        "```yaml\ncommand: echo hidden\n```\n"
-        "```\n"
-        "$ echo visible\n"
-    )
+    content = "```inert\n/help\n$ pwd\n```yaml\ncommand: echo hidden\n```\n```\n$ echo visible\n"
     stripped = strip_inert_regions(content)
     assert "/help" not in stripped
     assert "$ pwd" not in stripped
@@ -254,16 +264,7 @@ def test_strip_inert_regions_supports_markdown_inert_fence():
 
 
 def test_strip_inert_regions_supports_nested_same_tick_fence_inside_inert_fence():
-    content = (
-        "```inert\n"
-        "/help\n"
-        "```yaml\n"
-        "- operation: echo\n"
-        "```\n"
-        "$ pwd\n"
-        "```\n"
-        "$ echo visible\n"
-    )
+    content = "```inert\n/help\n```yaml\n- operation: echo\n```\n$ pwd\n```\n$ echo visible\n"
     stripped = strip_inert_regions(content)
     assert "/help" not in stripped
     assert "- operation: echo" not in stripped
@@ -273,13 +274,7 @@ def test_strip_inert_regions_supports_nested_same_tick_fence_inside_inert_fence(
 
 
 def test_strip_inert_regions_supports_inert_alias_info_string():
-    content = (
-        "```text (inert response)\n"
-        "/help\n"
-        "$ pwd\n"
-        "```\n"
-        "$ echo visible\n"
-    )
+    content = "```text (inert response)\n/help\n$ pwd\n```\n$ echo visible\n"
     stripped = strip_inert_regions(content)
     assert "/help" not in stripped
     assert "$ pwd" not in stripped
@@ -297,21 +292,12 @@ def test_has_turn_header_inert_directive_first_non_empty_line_only():
 
 def test_strip_inert_regions_supports_toas_output_and_potency_active():
     # 1. toas-output block is stripped by default
-    content1 = (
-        "```text toas-output kind=stdout source=tool.shell\n"
-        "$ pwd\n"
-        "```\n"
-        "$ echo visible\n"
-    )
+    content1 = "```text toas-output kind=stdout source=tool.shell\n$ pwd\n```\n$ echo visible\n"
     assert "$ pwd" not in strip_inert_regions(content1)
     assert "$ echo visible" in strip_inert_regions(content1)
 
     # 2. toas-output with potency=active is NOT stripped
-    content2 = (
-        "```text toas-output kind=stdout source=tool.shell potency=active\n"
-        "$ pwd\n"
-        "```\n"
-    )
+    content2 = "```text toas-output kind=stdout source=tool.shell potency=active\n$ pwd\n```\n"
     assert "$ pwd" in strip_inert_regions(content2)
 
     # 3. Nested code fences with different backticks length inside an inert fence

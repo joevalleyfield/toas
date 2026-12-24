@@ -33,7 +33,9 @@ def _run_history_help(repo: Path, command: str, capsys) -> str:
 @when("the operator opens history help")
 def when_open_history_help(history_help_state: dict, capsys) -> None:
     for command in ("/help history", "/help cli", "/help"):
-        history_help_state["outputs"][command] = _run_history_help(history_help_state["repo"], command, capsys)
+        history_help_state["outputs"][command] = _run_history_help(
+            history_help_state["repo"], command, capsys
+        )
 
 
 @then("history help should distinguish the durable-state projections")

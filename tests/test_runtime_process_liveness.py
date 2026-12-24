@@ -15,7 +15,9 @@ def test_windows_probe_uses_query_and_never_sends_a_signal(monkeypatch):
     monkeypatch.setattr(process_liveness.sys, "platform", "win32")
     seen = []
     monkeypatch.setattr(process_liveness.os, "kill", lambda *_: pytest.fail("destructive probe"))
-    monkeypatch.setattr(process_liveness, "is_pid_running", lambda pid, **kw: seen.append((pid, kw)) or True)
+    monkeypatch.setattr(
+        process_liveness, "is_pid_running", lambda pid, **kw: seen.append((pid, kw)) or True
+    )
     process_liveness.probe_process(123)
     assert seen == [(123, {"os_name": "nt"})]
     monkeypatch.setattr(process_liveness, "is_pid_running", lambda *a, **kw: False)
@@ -30,8 +32,10 @@ def test_posix_probe_preserves_permission_and_missing_errors(monkeypatch):
     process_liveness.probe_process(123)
     assert seen == [(123, 0)]
     for error in (PermissionError, ProcessLookupError):
+
         def fail(*_, error=error):
             raise error("probe")
+
         monkeypatch.setattr(process_liveness.os, "kill", fail)
         with pytest.raises(error):
             process_liveness.probe_process(123)

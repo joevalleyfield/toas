@@ -68,7 +68,9 @@ def run_interactive_head_to_head(*, vim_bin: str) -> dict[str, object]:
 
         # Interactive path with PTY capture.
         t0 = time.time()
-        child = pexpect.spawn(vim_bin, ["-Nu", "NONE", "-n", "-i", "NONE"], encoding="utf-8", timeout=10)
+        child = pexpect.spawn(
+            vim_bin, ["-Nu", "NONE", "-n", "-i", "NONE"], encoding="utf-8", timeout=10
+        )
         child.send(":set nocompatible hidden noswapfile shortmess+=I\r")
         child.send(":file phase4-head2head.txt\r")
         child.send("iABC")

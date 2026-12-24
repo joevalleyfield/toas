@@ -96,7 +96,9 @@ def test_best_equal_length_region_explicit_end_fallback_path(monkeypatch):
     assert out["start"] == 5999
 
 
-def test_replace_block_mismatch_diagnostics_renders_full_diff_without_spilling(tmp_path, monkeypatch):
+def test_replace_block_mismatch_diagnostics_renders_full_diff_without_spilling(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     from toas.tools_cluster.rendering import shape_result_content
 
@@ -135,7 +137,9 @@ def test_replace_block_mismatch_diagnostics_bounds_large_overlap(tmp_path, monke
 
     diag = replace_block_mismatch_diagnostics(content, search_block)
     assert "file context near overlap:" in diag
-    context_line = next(line for line in diag.splitlines() if line.startswith("file context near overlap:"))
+    context_line = next(
+        line for line in diag.splitlines() if line.startswith("file context near overlap:")
+    )
     assert len(context_line) < 200
 
     rendered = shape_result_content(

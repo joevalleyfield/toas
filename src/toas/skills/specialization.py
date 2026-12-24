@@ -1,4 +1,5 @@
 """Skill specialization and prompt-to-script distillation pipeline."""
+
 from __future__ import annotations
 
 import os
@@ -77,10 +78,17 @@ def inspect_tasks_conventions(workspace_root: Path) -> dict[str, Any]:
     has_yymmdd = "YYMMDD" in readme_text or "YYMMDD" in readme_text.upper()
     existing_files: list[str] = []
     if target_tasks_dir.is_dir():
-        existing_files = [f.name for f in target_tasks_dir.iterdir() if f.is_file() and f.name.endswith(".md")]
+        existing_files = [
+            f.name for f in target_tasks_dir.iterdir() if f.is_file() and f.name.endswith(".md")
+        ]
 
-    has_date_files = any(len(name) > 6 and name[:6].isdigit() and name[6] == "-" for name in existing_files)
-    has_numeric_files = any(name.split("-", 1)[0].isdigit() and len(name.split("-", 1)[0]) < 6 for name in existing_files)
+    has_date_files = any(
+        len(name) > 6 and name[:6].isdigit() and name[6] == "-" for name in existing_files
+    )
+    has_numeric_files = any(
+        name.split("-", 1)[0].isdigit() and len(name.split("-", 1)[0]) < 6
+        for name in existing_files
+    )
 
     if has_yymmdd or has_date_files or not has_numeric_files:
         scheme = "date"
@@ -353,7 +361,9 @@ def specialize_skill(
             except OSError as exc:
                 raise SpecializationError(f"Cannot read companion script: {exc}") from exc
         else:
-            raise SpecializationError(f"Skill '{canonical_name}' does not provide a distillable companion script template.")
+            raise SpecializationError(
+                f"Skill '{canonical_name}' does not provide a distillable companion script template."
+            )
 
     # Staging directory for verification before writing to workspace
     with tempfile.TemporaryDirectory(prefix="toas-specialize-") as tmp_dir:

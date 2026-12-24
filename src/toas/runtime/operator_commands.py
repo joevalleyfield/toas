@@ -45,9 +45,9 @@ def execute_operator_command(
     )
 
     registry = get_default_operator_command_registry()
-    out = registry.dispatch(command, args, context=context, step_mod=step_mod) or handle_skills_commands(
-        command, args, step_mod=step_mod, context=context
-    )
+    out = registry.dispatch(
+        command, args, context=context, step_mod=step_mod
+    ) or handle_skills_commands(command, args, step_mod=step_mod, context=context)
     if out is not None:
         return out
     raise ValueError(f"unknown command: /{command}")

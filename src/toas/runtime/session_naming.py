@@ -9,7 +9,10 @@ def handoff_section(content: str, heading: str) -> list[str]:
     heading_re = re.compile(rf"^#{{2,4}}\s+{re.escape(target_title)}$")
     lines = content.splitlines()
     try:
-        start = next(index for index, line in enumerate(lines) if heading_re.fullmatch(line.strip())) + 1
+        start = (
+            next(index for index, line in enumerate(lines) if heading_re.fullmatch(line.strip()))
+            + 1
+        )
     except StopIteration:
         return []
     out: list[str] = []

@@ -14,7 +14,9 @@ def _vim_quote(path: Path) -> str:
     return path.as_posix().replace("'", "''")
 
 
-def _run_vim_scenario(*, scenario: str, session_text: str, vim_body: list[str], vim_bin: str, timeout_s: float) -> dict[str, object]:
+def _run_vim_scenario(
+    *, scenario: str, session_text: str, vim_body: list[str], vim_bin: str, timeout_s: float
+) -> dict[str, object]:
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix=f"toas-vim-tl-{scenario}-") as td:
         tdp = Path(td)
@@ -67,7 +69,11 @@ def _run_vim_scenario(*, scenario: str, session_text: str, vim_body: list[str], 
         child.expect(EOF)
         child.close()
         if not out.exists():
-            return {"ok": False, "scenario": scenario, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
+            return {
+                "ok": False,
+                "scenario": scenario,
+                "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+            }
         result = json.loads(out.read_text(encoding="utf-8").strip())
         return {"ok": child.exitstatus == 0, "scenario": scenario, "result": result}
 
@@ -175,7 +181,10 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 
 
 def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
-    results = {name: run_scenario(name, vim_bin, timeout_s) for name in ("double", "remove_and_cancel", "already_timed_out", "unlimited")}
+    results = {
+        name: run_scenario(name, vim_bin, timeout_s)
+        for name in ("double", "remove_and_cancel", "already_timed_out", "unlimited")
+    }
     ok = all(bool(item.get("ok")) for item in results.values())
     return {"ok": ok, **results}
 
@@ -184,9 +193,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vim-bin", default="vim")
     ap.add_argument("--timeout-s", type=float, default=25.0)
-    ap.add_argument("--scenario", choices=("all", "double", "remove_and_cancel", "already_timed_out", "unlimited"), default="all")
+    ap.add_argument(
+        "--scenario",
+        choices=("all", "double", "remove_and_cancel", "already_timed_out", "unlimited"),
+        default="all",
+    )
     ns = ap.parse_args()
-    out = run(ns.vim_bin, ns.timeout_s) if ns.scenario == "all" else run_scenario(ns.scenario, ns.vim_bin, ns.timeout_s)
+    out = (
+        run(ns.vim_bin, ns.timeout_s)
+        if ns.scenario == "all"
+        else run_scenario(ns.scenario, ns.vim_bin, ns.timeout_s)
+    )
     print(json.dumps(out, sort_keys=True))
     return 0 if out["ok"] else 1
 

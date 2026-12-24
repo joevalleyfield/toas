@@ -112,7 +112,10 @@ def _select_best_lineage(
 
     for head_id in candidates:
         lineage = message_lineage(events, head_id=head_id)
-        log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
+        log = [
+            {"role": event["role"], "content": event["content"], "id": event.get("id")}
+            for event in lineage
+        ]
         lcp = _lcp(transcript_turns, log)
         if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
             best_head = head_id
@@ -132,7 +135,9 @@ def reconcile_state_lineage(
     """Reconcile parsed transcript turns against heads and message lineage."""
     best_head, effective_lcp, best_lineage = _select_best_lineage(events, transcript_turns)
     if effective_lcp == 0 and 0 <= state_index < len(transcript_turns):
-        anchor_ref, is_explicit_anchor = _extract_explicit_state_anchor(transcript_turns[state_index])
+        anchor_ref, is_explicit_anchor = _extract_explicit_state_anchor(
+            transcript_turns[state_index]
+        )
         if anchor_ref is not None:
             anchored = _resolve_explicit_anchor_lineage(
                 events=events,
@@ -200,24 +205,33 @@ def materialize_state_turns(
 
 
 def ensure_initial_state_snapshot(
-    events_path: Path, parsed_turn: dict[str, Any], message_id: str | None,
+    events_path: Path,
+    parsed_turn: dict[str, Any],
+    message_id: str | None,
 ) -> None:
     if parsed_turn.get("state_number", 1) != 1 or not message_id:
         return
     state = parsed_turn["state"]
-    snapshots = [row for row in _state_step_records(str(events_path)) if row.get("kind") == "state_snapshot"]
+    snapshots = [
+        row for row in _state_step_records(str(events_path)) if row.get("kind") == "state_snapshot"
+    ]
     if any(
         row.get("message_id") == message_id
         or (row.get("message_id") is None and row.get("state") == state)
         for row in snapshots
     ):
         return
-    append_state_step_records(str(events_path), [{
-        "kind": "state_snapshot",
-        "transition_id": f"seed_{message_id}",
-        "state": state,
-        "message_id": message_id,
-    }])
+    append_state_step_records(
+        str(events_path),
+        [
+            {
+                "kind": "state_snapshot",
+                "transition_id": f"seed_{message_id}",
+                "state": state,
+                "message_id": message_id,
+            }
+        ],
+    )
 
 
 def _find_existing_handoff(events: list[dict[str, Any]], parent: str | None) -> str | None:
@@ -280,7 +294,9 @@ def close_state_episode(
     with nullcontext() if preview else journal_write_lock(events_path):
         events = read_log(str(events_path))
         alignment = reconcile_state_lineage(
-            events=events, transcript_turns=turns, state_index=len(turns) - 1,
+            events=events,
+            transcript_turns=turns,
+            state_index=len(turns) - 1,
         )
         remaining = alignment.unmaterialized_turns
         parent = alignment.parent_id
@@ -314,11 +330,14 @@ def close_state_episode(
         materialize_state_turns(
             events_path=events_path,
             parent_id=parent,
-            unmaterialized_turns=[*remaining, {
-                "role": "assistant",
-                "content": handoff,
-                "metadata": {"state_episode_handoff": True},
-            }],
+            unmaterialized_turns=[
+                *remaining,
+                {
+                    "role": "assistant",
+                    "content": handoff,
+                    "metadata": {"state_episode_handoff": True},
+                },
+            ],
         )
         return handoff
 
@@ -330,21 +349,36 @@ def find_lineage_state_snapshot(
     lineage: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Find the state snapshot corresponding to the active lineage branch, falling back to latest."""
-    all_events = events if events is not None else (read_log(str(events_path)) if events_path else [])
-    records = _state_step_records(str(events_path)) if events_path and Path(events_path).exists() else [
-        e for e in all_events if e.get("kind") in {
-            "state_transition", "state_diff", "state_snapshot", "state_observation",
-            "state_tool_request", "state_tool_result",
-            "state_projection_selection", "state_key_designation",
-        }
-    ]
+    all_events = (
+        events if events is not None else (read_log(str(events_path)) if events_path else [])
+    )
+    records = (
+        _state_step_records(str(events_path))
+        if events_path and Path(events_path).exists()
+        else [
+            e
+            for e in all_events
+            if e.get("kind")
+            in {
+                "state_transition",
+                "state_diff",
+                "state_snapshot",
+                "state_observation",
+                "state_tool_request",
+                "state_tool_result",
+                "state_projection_selection",
+                "state_key_designation",
+            }
+        ]
+    )
     snapshots = [r for r in records if r.get("kind") == "state_snapshot"]
     if not snapshots:
         return None
 
     if lineage:
         lineage_msg_ids = [
-            msg["id"] for msg in lineage
+            msg["id"]
+            for msg in lineage
             if isinstance(msg, dict) and msg.get("role") in {"state", "state-diff"} and "id" in msg
         ]
         for msg_id in reversed(lineage_msg_ids):

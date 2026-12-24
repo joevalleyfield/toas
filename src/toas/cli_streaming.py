@@ -27,7 +27,9 @@ def _discard_tool_stream(_kind: str, _payload: dict) -> None:
 @contextmanager
 def cli_tool_progress():
     """Present only the consequence when CLI stdout is captured."""
-    emitter = current_tool_stream_emitter() or (None if sys.stdout.isatty() else _discard_tool_stream)
+    emitter = current_tool_stream_emitter() or (
+        None if sys.stdout.isatty() else _discard_tool_stream
+    )
     with tool_stream_emitter(emitter):
         yield
 

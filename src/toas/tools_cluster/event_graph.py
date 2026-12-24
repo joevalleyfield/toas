@@ -174,7 +174,9 @@ def _compute_depths(children_map: dict[Node, list[Node]]) -> dict[Node, int]:
 
 
 def _heir(
-    children: list[Node], children_map: dict[Node, list[Node]], depth_memo: dict[Node, int] | None = None
+    children: list[Node],
+    children_map: dict[Node, list[Node]],
+    depth_memo: dict[Node, int] | None = None,
 ) -> Node | None:
     if not children:
         return None
@@ -247,9 +249,7 @@ def _consequence_order(root: Node, children_map: dict[Node, list[Node]]) -> list
     while stack:
         node = stack.pop()
         order.append(node)
-        kids = sorted(
-            children_map.get(node, []), key=lambda child: depth_memo.get(child, 0)
-        )
+        kids = sorted(children_map.get(node, []), key=lambda child: depth_memo.get(child, 0))
         stack.extend(reversed(kids))
     return order
 
@@ -273,7 +273,9 @@ def _compute_last_rows(
     last_rows = {node: rows[node] for node in nodes}
     for node in reversed(nodes):
         children = [child for child in children_map.get(node, []) if child in rows]
-        same_lane_children = [child for child in children if lane_of.get(child) == lane_of.get(node)]
+        same_lane_children = [
+            child for child in children if lane_of.get(child) == lane_of.get(node)
+        ]
         relevant_children = same_lane_children or children
         if relevant_children:
             last_rows[node] = max(rows[node], *(last_rows[child] for child in relevant_children))
@@ -432,9 +434,7 @@ def _sorted_children_for_consequence(
     stack = [root]
     while stack:
         node = stack.pop()
-        kids = sorted(
-            children_map.get(node, []), key=lambda child: depth_memo.get(child, 0)
-        )
+        kids = sorted(children_map.get(node, []), key=lambda child: depth_memo.get(child, 0))
         sorted_map[node] = kids
         stack.extend(reversed(kids))
     return sorted_map
@@ -484,11 +484,7 @@ def _render_temporal_root(projection: TemporalProjection, root: Node) -> str:
             if (lane_of[next_node] == lane_of[node] and next_parent == node) or (
                 lane_of[next_node] != lane_of[node] and not next_has_connector
             ):
-                lines.append(
-                    _render_gutter(
-                        _active_lanes(active_by_row, row + 1), width
-                    )
-                )
+                lines.append(_render_gutter(_active_lanes(active_by_row, row + 1), width))
     return "\n".join(line for line in lines if line)
 
 
@@ -535,11 +531,7 @@ def _render_consequence_root(projection: ConsequenceProjection, root: Node) -> s
             if (lane_of[next_node] == lane_of[node] and graph.parent(next_node) == node) or (
                 lane_of[next_node] < lane_of[node] and rows[next_node] <= last_rows[root]
             ):
-                lines.append(
-                    _render_gutter(
-                        _active_lanes(active_by_row, row + 1), width
-                    )
-                )
+                lines.append(_render_gutter(_active_lanes(active_by_row, row + 1), width))
     return "\n".join(line for line in lines if line)
 
 

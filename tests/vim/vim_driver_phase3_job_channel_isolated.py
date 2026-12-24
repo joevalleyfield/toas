@@ -25,7 +25,11 @@ def run_isolated(*, vim_bin: str, timeout_s: float) -> dict[str, object]:
                     "set hidden",
                     "set noswapfile",
                     "function! g:RunIsolated() abort",
-                    "  let l:job = job_start(['" + Path(sys.executable).as_posix().replace("'", "''") + "', '" + probe.as_posix().replace("'", "''") + "'], {'in_io':'pipe','out_io':'pipe','err_io':'pipe'})",
+                    "  let l:job = job_start(['"
+                    + Path(sys.executable).as_posix().replace("'", "''")
+                    + "', '"
+                    + probe.as_posix().replace("'", "''")
+                    + "'], {'in_io':'pipe','out_io':'pipe','err_io':'pipe'})",
                     "  let l:ch = job_getchannel(l:job)",
                     "  call ch_setoptions(l:ch, {'mode': 'raw'})",
                     "  let l:job_status = job_status(l:job)",
@@ -38,7 +42,7 @@ def run_isolated(*, vim_bin: str, timeout_s: float) -> dict[str, object]:
                     "  let l:obj = {}",
                     "  if l:job_status ==# 'run'",
                     "    try",
-                    "      call ch_sendraw(l:ch, json_encode(l:req).\"\\n\")",
+                    '      call ch_sendraw(l:ch, json_encode(l:req)."\\n")',
                     "      let l:send_ok = v:true",
                     "    catch",
                     "      let l:err = v:exception",
@@ -55,10 +59,10 @@ def run_isolated(*, vim_bin: str, timeout_s: float) -> dict[str, object]:
                     "      endtry",
                     "      if type(l:chunk) == type('') && l:chunk !=# ''",
                     "        let l:raw .= l:chunk",
-                    "        let l:norm = substitute(l:raw, \"\\x00\", \"\", 'g')",
-                    "        if stridx(l:norm, \"\\n\") >= 0",
+                    '        let l:norm = substitute(l:raw, "\\x00", "", \'g\')',
+                    '        if stridx(l:norm, "\\n") >= 0',
                     "          let l:line = ''",
-                    "          for l:part in split(l:norm, \"\\n\")",
+                    '          for l:part in split(l:norm, "\\n")',
                     "            if l:part !=# ''",
                     "              let l:line = l:part",
                     "              break",
@@ -95,7 +99,9 @@ def run_isolated(*, vim_bin: str, timeout_s: float) -> dict[str, object]:
                     "        \\ 'err': l:err,",
                     "        \\ 'stderr': l:stderr_chunk,",
                     "        \\ }",
-                    "  call writefile([json_encode(l:result)], '" + out_path.as_posix().replace("'", "''") + "')",
+                    "  call writefile([json_encode(l:result)], '"
+                    + out_path.as_posix().replace("'", "''")
+                    + "')",
                     "endfunction",
                     "call g:RunIsolated()",
                     "qa!",
@@ -104,13 +110,24 @@ def run_isolated(*, vim_bin: str, timeout_s: float) -> dict[str, object]:
             + "\n",
             encoding="utf-8",
         )
-        child = spawn(vim_bin, ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script_path.as_posix()], encoding="utf-8", timeout=timeout_s)
+        child = spawn(
+            vim_bin,
+            ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script_path.as_posix()],
+            encoding="utf-8",
+            timeout=timeout_s,
+        )
         child.expect(EOF)
         child.close()
         rc = child.exitstatus if child.exitstatus is not None else -1
         elapsed_ms = int((time.time() - t0) * 1000)
         if not out_path.exists():
-            return {"ok": False, "rc": rc, "elapsed_ms": elapsed_ms, "result": None, "stdout_tail": child.before[-1000:] if isinstance(child.before, str) else ""}
+            return {
+                "ok": False,
+                "rc": rc,
+                "elapsed_ms": elapsed_ms,
+                "result": None,
+                "stdout_tail": child.before[-1000:] if isinstance(child.before, str) else "",
+            }
         result = json.loads(out_path.read_text(encoding="utf-8").strip())
         obj = result.get("obj")
         obj_dict = obj if isinstance(obj, dict) else {}

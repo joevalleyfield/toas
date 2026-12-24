@@ -5,7 +5,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-MINT_SCRIPT = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "record-task" / "scripts" / "mint_task.py"
+MINT_SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / ".agents"
+    / "skills"
+    / "record-task"
+    / "scripts"
+    / "mint_task.py"
+)
 
 
 def test_mint_task_normalizes_keywords_lifecycle_relationships_and_sync(tmp_path: Path) -> None:

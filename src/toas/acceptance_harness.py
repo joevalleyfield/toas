@@ -54,7 +54,9 @@ def load_backend_config_with_overrides(
     cfg = load_backend_config()
     resolved_mode = mode if mode is not None else cfg.mode
     resolved_live_from_step = live_from_step if live_from_step is not None else cfg.live_from_step
-    resolved_live_from_label = live_from_label if live_from_label is not None else cfg.live_from_label
+    resolved_live_from_label = (
+        live_from_label if live_from_label is not None else cfg.live_from_label
+    )
     resolved_write_live_captures = (
         write_live_captures if write_live_captures is not None else cfg.write_live_captures
     )

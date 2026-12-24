@@ -55,7 +55,9 @@ def redact_secret_lines(text: str) -> str:
     )
 
 
-def _selected_plan_payload(*, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig) -> list[dict] | dict | None:
+def _selected_plan_payload(
+    *, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig
+) -> list[dict] | dict | None:
     candidates = select_user_intent_candidates(
         content=content,
         plan=fallback_plan,
@@ -74,7 +76,9 @@ def _selected_plan_payload(*, content: str, fallback_plan: list[dict] | None, op
     return {"plans": [{"requests": plan} for plan in plans]}
 
 
-def _selected_plan_toolset(*, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig) -> str | None:
+def _selected_plan_toolset(
+    *, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig
+) -> str | None:
     candidates = select_user_intent_candidates(
         content=content,
         plan=fallback_plan,
@@ -85,7 +89,9 @@ def _selected_plan_toolset(*, content: str, fallback_plan: list[dict] | None, op
         include_plan_candidates=True,
         include_shell_candidates=False,
     )
-    toolsets = {candidate.get("toolset") for candidate in candidates if candidate.get("kind") == "plan"}
+    toolsets = {
+        candidate.get("toolset") for candidate in candidates if candidate.get("kind") == "plan"
+    }
     return next(iter(toolsets)) if len(toolsets) == 1 else None
 
 
@@ -118,19 +124,22 @@ def split_append_nodes(
         else node
         for node in message_nodes
     ]
-    persisted_message_nodes = [node for node in message_nodes if not is_transient_projection_node(node)]
+    persisted_message_nodes = [
+        node for node in message_nodes if not is_transient_projection_node(node)
+    ]
     result_nodes = [node for node in append_set if node["role"] == "result"]
     return message_nodes, persisted_message_nodes, result_nodes
 
 
-def persist_messages_and_llm_calls(events_path: Path, persisted_message_nodes: list[dict]) -> list[dict]:
+def persist_messages_and_llm_calls(
+    events_path: Path, persisted_message_nodes: list[dict]
+) -> list[dict]:
     materialized = write_message_events(str(events_path), persisted_message_nodes)
     for orig_node, mat_node in zip(persisted_message_nodes, materialized, strict=False):
         llm_call_data = orig_node.get("_llm_call")
         if llm_call_data is not None:
             write_llm_call_record(str(events_path), message_id=mat_node["id"], **llm_call_data)
     return materialized
-
 
 
 def _write_command_records(
@@ -147,7 +156,11 @@ def _write_command_records(
     if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
         args = [*args[:3], "[REDACTED]"]
     request = write_command_request_record(
-        str(events_path), command=command, args=args, related_to=source_message_id, target_head_id=head_id,
+        str(events_path),
+        command=command,
+        args=args,
+        related_to=source_message_id,
+        target_head_id=head_id,
         policy_overlay=policy_overlay,
     )
     tool_requests_written: set[str] = set()
@@ -155,7 +168,8 @@ def _write_command_records(
         write_command_result_record(
             str(events_path),
             request_id=request["payload"]["id"],
-            ok=not str(node["content"]).startswith("[ERROR]") and (node.get("payload") or {}).get("ok") is not False,
+            ok=not str(node["content"]).startswith("[ERROR]")
+            and (node.get("payload") or {}).get("ok") is not False,
             content=node["content"],
             context_update=node.get("context_update"),
             workspace_update=node.get("workspace_update"),
@@ -198,12 +212,18 @@ def _write_ordered_intent_records(
         if kind == "operator":
             command, args = intent["value"]
             _write_command_records(
-                events_path=events_path, command=command, args=args, source_message_id=source_message_id,
-                head_id=head_id, result_nodes=results, lineage=lineage, policy_overlay=intent.get("policy_overlay", False),
+                events_path=events_path,
+                command=command,
+                args=args,
+                source_message_id=source_message_id,
+                head_id=head_id,
+                result_nodes=results,
+                lineage=lineage,
+                policy_overlay=intent.get("policy_overlay", False),
             )
             continue
         if kind == "plan":
-            plan = intent["value"][:len(results)]
+            plan = intent["value"][: len(results)]
             toolset = intent.get("toolset")
         elif kind == "shell":
             plan = [{"tool_name": "shell_script", "args": intent["value"]}]
@@ -212,12 +232,15 @@ def _write_ordered_intent_records(
             plan = {"unsupported_exec": intent["value"]}
             toolset = None
         write_tool_request_record(
-            str(events_path), message_id=source_message_id, plan=plan,
+            str(events_path),
+            message_id=source_message_id,
+            plan=plan,
             metadata={"toolset": toolset} if toolset is not None else None,
         )
         for result in results:
             write_tool_result_record(
-                str(events_path), message_id=source_message_id,
+                str(events_path),
+                message_id=source_message_id,
                 payload=result.get("payload", {"content": result["content"]}),
                 spill_telemetry=result.get("_spill_telemetry"),
             )
@@ -241,8 +264,11 @@ def stitch_frontier_records(
         frontier = materialized[-1]
     if any("_executed_intent" in node for node in result_nodes):
         _write_ordered_intent_records(
-            events_path=events_path, result_nodes=result_nodes, source_message_id=frontier["id"],
-            head_id=head_id, lineage=lineage,
+            events_path=events_path,
+            result_nodes=result_nodes,
+            source_message_id=frontier["id"],
+            head_id=head_id,
+            lineage=lineage,
         )
         return synthetic_stdout_prefix
     provenance = frontier.get("provenance")
@@ -252,9 +278,14 @@ def stitch_frontier_records(
                 candidate["content"],
                 yaml_position=operator_config.extraction.yaml_position,
             ) or extract_user_shell_plan(candidate["content"])
-            if _selected_plan_payload(
-                content=candidate["content"], fallback_plan=candidate_plan, operator_config=operator_config,
-            ) is not None:
+            if (
+                _selected_plan_payload(
+                    content=candidate["content"],
+                    fallback_plan=candidate_plan,
+                    operator_config=operator_config,
+                )
+                is not None
+            ):
                 frontier = candidate
                 break
     plan = extract_plan(
@@ -262,11 +293,18 @@ def stitch_frontier_records(
         yaml_position=operator_config.extraction.yaml_position,
     ) or extract_user_shell_plan(frontier["content"])
     operator = extract_operator_command_tail(frontier["content"])
-    if result_nodes and (persisted_plan := _selected_plan_payload(
-        content=frontier["content"],
-        fallback_plan=plan,
-        operator_config=operator_config,
-    ) or plan) is not None:
+    if (
+        result_nodes
+        and (
+            persisted_plan := _selected_plan_payload(
+                content=frontier["content"],
+                fallback_plan=plan,
+                operator_config=operator_config,
+            )
+            or plan
+        )
+        is not None
+    ):
         toolset = _selected_plan_toolset(
             content=frontier["content"],
             fallback_plan=plan,
@@ -280,7 +318,10 @@ def stitch_frontier_records(
             execution_id = uuid4().hex
             metadata["execution_id"] = execution_id
         write_tool_request_record(
-            str(events_path), message_id=frontier["id"], plan=persisted_plan, metadata=metadata or None
+            str(events_path),
+            message_id=frontier["id"],
+            plan=persisted_plan,
+            metadata=metadata or None,
         )
         for operation_index, node in enumerate(result_nodes):
             occurrence = {}
@@ -293,7 +334,9 @@ def stitch_frontier_records(
             # Keep the block on the denial record so a process cannot leave a
             # persisted denial without its decision identity.
             payload = node.get("payload", {"content": node["content"]})
-            if (operation := recorded_command_decision(persisted_plan, payload.get("grant_denial"))) is not None:
+            if (
+                operation := recorded_command_decision(persisted_plan, payload.get("grant_denial"))
+            ) is not None:
                 occurrence["command_decision"] = operation
                 node["_command_decision_id"] = execution_id
             write_tool_result_record(
@@ -308,8 +351,13 @@ def stitch_frontier_records(
         return synthetic_stdout_prefix
     command, args = operator
     _write_command_records(
-        events_path=events_path, command=command, args=args, source_message_id=frontier["id"],
-        head_id=head_id, result_nodes=result_nodes, lineage=lineage,
+        events_path=events_path,
+        command=command,
+        args=args,
+        source_message_id=frontier["id"],
+        head_id=head_id,
+        result_nodes=result_nodes,
+        lineage=lineage,
     )
     return synthetic_stdout_prefix
 
@@ -328,9 +376,13 @@ def apply_result_side_effects(
     apply_newline_style,
 ) -> None:
     result_nodes = [
-        node for node in result_nodes
+        node
+        for node in result_nodes
         if "_executed_intent" not in node
-        or not (str(node["content"]).startswith("[ERROR]") or (node.get("payload") or {}).get("ok") is False)
+        or not (
+            str(node["content"]).startswith("[ERROR]")
+            or (node.get("payload") or {}).get("ok") is False
+        )
     ]
     _apply_queue_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_lens_updates(events_path=events_path, result_nodes=result_nodes)
@@ -352,8 +404,12 @@ def apply_result_side_effects(
         source_message_id=source_message_id,
     )
     for node in result_nodes:
-        _apply_config_updates(events_path=events_path, result_nodes=[node], source_message_id=source_message_id)
-        _apply_policy_updates(events_path=events_path, result_nodes=[node], source_message_id=source_message_id)
+        _apply_config_updates(
+            events_path=events_path, result_nodes=[node], source_message_id=source_message_id
+        )
+        _apply_policy_updates(
+            events_path=events_path, result_nodes=[node], source_message_id=source_message_id
+        )
     _apply_visible_prompt_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_compaction_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_concept_graph_updates(events_path=events_path, result_nodes=result_nodes)
@@ -383,7 +439,9 @@ def _apply_compaction_updates(*, events_path: Path, result_nodes: list[dict]) ->
             continue
         if not isinstance(prompt_ref, str) or not prompt_ref:
             continue
-        if not isinstance(source_message_ids, list) or not all(isinstance(item, str) for item in source_message_ids):
+        if not isinstance(source_message_ids, list) or not all(
+            isinstance(item, str) for item in source_message_ids
+        ):
             continue
         materialized = write_message_events(
             str(events_path),
@@ -446,9 +504,13 @@ def _apply_concept_graph_updates(*, events_path: Path, result_nodes: list[dict])
             continue
         if not isinstance(prompt_ref, str) or not prompt_ref:
             continue
-        if not isinstance(source_message_ids, list) or not all(isinstance(item, str) for item in source_message_ids):
+        if not isinstance(source_message_ids, list) or not all(
+            isinstance(item, str) for item in source_message_ids
+        ):
             continue
-        artifact_path, content_digest = _materialize_concept_graph_artifact(events_path=events_path, content=content)
+        artifact_path, content_digest = _materialize_concept_graph_artifact(
+            events_path=events_path, content=content
+        )
         materialized = write_message_events(
             str(events_path),
             [
@@ -479,7 +541,9 @@ def _apply_concept_graph_updates(*, events_path: Path, result_nodes: list[dict])
 
 
 def _concept_graph_artifact_slug(content: str) -> str:
-    first_line = next((line.strip() for line in content.splitlines() if line.strip()), "concept graph")
+    first_line = next(
+        (line.strip() for line in content.splitlines() if line.strip()), "concept graph"
+    )
     first_line = re.sub(r"^[-*+]\s+", "", first_line)
     first_line = re.sub(r"\[\[|\]\]", "", first_line)
     slug = re.sub(r"[^a-z0-9]+", "-", first_line.lower()).strip("-")
@@ -489,7 +553,9 @@ def _concept_graph_artifact_slug(content: str) -> str:
 def _materialize_concept_graph_artifact(*, events_path: Path, content: str) -> tuple[str, str]:
     normalized = content.replace("\r\n", "\n").replace("\r", "\n")
     digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
-    workspace_root = events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
+    workspace_root = (
+        events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
+    )
     artifact_dir = workspace_root / ".toas" / "concept-graphs"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     slug = _concept_graph_artifact_slug(normalized)
@@ -536,13 +602,17 @@ def _apply_lens_updates(*, events_path: Path, result_nodes: list[dict]) -> None:
             str(events_path),
             action=action,
             title=lens_update.get("title") if isinstance(lens_update.get("title"), str) else None,
-            distillation=lens_update.get("distillation") if isinstance(lens_update.get("distillation"), str) else None,
+            distillation=lens_update.get("distillation")
+            if isinstance(lens_update.get("distillation"), str)
+            else None,
             source_pointers=(
                 [item for item in lens_update.get("source_pointers", []) if isinstance(item, str)]
                 if isinstance(lens_update.get("source_pointers"), list)
                 else None
             ),
-            use_when=lens_update.get("use_when") if isinstance(lens_update.get("use_when"), str) else None,
+            use_when=lens_update.get("use_when")
+            if isinstance(lens_update.get("use_when"), str)
+            else None,
         )
 
 
@@ -624,15 +694,21 @@ def _apply_secret_updates(*, result_nodes: list[dict], runtime_secrets: dict[str
             runtime_secrets.pop("llm_api_key", None)
 
 
-def _apply_config_updates(*, events_path: Path, result_nodes: list[dict], source_message_id: str | None = None) -> None:
+def _apply_config_updates(
+    *, events_path: Path, result_nodes: list[dict], source_message_id: str | None = None
+) -> None:
     for node in result_nodes:
         config_update = node.get("config_update")
         if not isinstance(config_update, dict) or not config_update:
             continue
-        write_config_override_record(str(events_path), config_update, source_message_id=source_message_id)
+        write_config_override_record(
+            str(events_path), config_update, source_message_id=source_message_id
+        )
 
 
-def _apply_config_load_resolutions(*, events_path: Path, result_nodes: list[dict], source_message_id: str | None = None) -> None:
+def _apply_config_load_resolutions(
+    *, events_path: Path, result_nodes: list[dict], source_message_id: str | None = None
+) -> None:
     """Persist immutable config-load evidence only when it has a source message."""
     if not source_message_id:
         return
@@ -682,7 +758,9 @@ def _apply_policy_updates(
             )
 
 
-def _apply_config_saves(*, result_nodes: list[dict], operator_config: OperatorConfig, serialize_operator_config_toml) -> None:
+def _apply_config_saves(
+    *, result_nodes: list[dict], operator_config: OperatorConfig, serialize_operator_config_toml
+) -> None:
     for node in result_nodes:
         config_save = node.get("config_save")
         if not isinstance(config_save, dict):

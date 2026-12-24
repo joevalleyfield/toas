@@ -16,7 +16,8 @@ _CURRENT_TOOL_DONE_EMITTED: ContextVar[bool] = ContextVar(
 )
 
 _REDIRECTED_STREAMS: ContextVar[frozenset[str]] = ContextVar(
-    "toas_redirected_streams", default=frozenset(),
+    "toas_redirected_streams",
+    default=frozenset(),
 )
 
 

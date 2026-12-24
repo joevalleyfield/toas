@@ -59,7 +59,8 @@ def test_large_skill_instructions_project_inline(tool_name, monkeypatch, tmp_pat
     skill_path = tmp_path / ".agents" / "skills" / "long-example" / "SKILL.md"
     skill_path.parent.mkdir(parents=True)
     instructions = "\n".join(
-        [f"Instruction {index}." for index in range(1, 421)] + ["Full-width instruction: " + "x" * 600]
+        [f"Instruction {index}." for index in range(1, 421)]
+        + ["Full-width instruction: " + "x" * 600]
     )
     skill_path.write_text(
         f"---\nname: long-example\ndescription: Projection example.\n---\n\n{instructions}\n",
@@ -79,10 +80,14 @@ def test_execute_skill_tool_invalid_args():
     with pytest.raises(RuntimeError, match="invalid arguments for tool skill: missing name"):
         validate_call({"tool_name": "skill", "args": {}})
 
-    with pytest.raises(RuntimeError, match="invalid arguments for tool skill: name must be a non-empty string"):
+    with pytest.raises(
+        RuntimeError, match="invalid arguments for tool skill: name must be a non-empty string"
+    ):
         execute_call({"tool_name": "skill", "args": {"name": ""}})
 
-    with pytest.raises(RuntimeError, match="invalid arguments for tool skill: name must be a non-empty string"):
+    with pytest.raises(
+        RuntimeError, match="invalid arguments for tool skill: name must be a non-empty string"
+    ):
         execute_call({"tool_name": "skill", "args": {"name": 123}})
 
 
@@ -129,15 +134,15 @@ def test_dynamic_v2_skills_catalog_block():
 
 
 def test_execute_skill_tool_non_string_arguments():
-    call = {'tool_name': 'skill', 'args': {'name': 'record-task', 'arguments': 123}}
+    call = {"tool_name": "skill", "args": {"name": "record-task", "arguments": 123}}
     tool, args = validate_call(call)
-    assert tool.name == 'skill'
-    assert args['name'] == 'record-task'
-    assert args['arguments'] == 123
+    assert tool.name == "skill"
+    assert args["name"] == "record-task"
+    assert args["arguments"] == 123
 
     result = execute_call(call)
-    assert result['ok'] is True
-    assert '123' in result['content']
+    assert result["ok"] is True
+    assert "123" in result["content"]
 
 
 def test_delegate_skill_registry_and_capability_prompts():

@@ -35,7 +35,13 @@ policy = base_read_only_policy().merge(
 
 
 def _write_or_preview_policy(
-    *, output_path: Path, code: str, force: bool, dry_run: bool, print_fn: Callable[..., None], label: str,
+    *,
+    output_path: Path,
+    code: str,
+    force: bool,
+    dry_run: bool,
+    print_fn: Callable[..., None],
+    label: str,
 ) -> None:
     if dry_run:
         print_fn(f"# [dry-run] {label} for {output_path}:\n{code}")
@@ -47,7 +53,9 @@ def _write_or_preview_policy(
         raise SystemExit(f"error: {exc} (use --force to overwrite)") from exc
 
 
-def _parse_policy_write_args(args: list[str], *, usage: str, allow_events_path: bool) -> tuple[Path, bool, bool, str | None]:
+def _parse_policy_write_args(
+    args: list[str], *, usage: str, allow_events_path: bool
+) -> tuple[Path, bool, bool, str | None]:
     output_path = Path(".toas/policy.py")
     force = False
     dry_run = False
@@ -93,7 +101,12 @@ def run_cli_policy(
             allow_events_path=False,
         )
         _write_or_preview_policy(
-            output_path=output_path, code=_PRESEED_POLICY, force=force, dry_run=dry_run, print_fn=print_fn, label="init",
+            output_path=output_path,
+            code=_PRESEED_POLICY,
+            force=force,
+            dry_run=dry_run,
+            print_fn=print_fn,
+            label="init",
         )
         return
 
@@ -119,7 +132,12 @@ def run_cli_policy(
         report = harvest_from_event_log(events_path)
         code = scaffold_policy_from_report(report)
         _write_or_preview_policy(
-            output_path=output_path, code=code, force=force, dry_run=dry_run, print_fn=print_fn, label="scaffold",
+            output_path=output_path,
+            code=code,
+            force=force,
+            dry_run=dry_run,
+            print_fn=print_fn,
+            label="scaffold",
         )
         return
 

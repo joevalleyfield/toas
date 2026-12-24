@@ -15,7 +15,9 @@ def _host_env() -> dict[str, str]:
     env = dict(os.environ)
     project_root = Path(__file__).resolve().parents[1]
     existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    env["PYTHONPATH"] = (
+        f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    )
     return env
 
 
@@ -106,7 +108,9 @@ def test_stdio_full_duplex_multi_request_shape(tmp_path: Path):
         }
         _send(proc.stdin, req1)
         raw1 = _recv_frame_bytes(out_q)
-        assert raw1, f"expected watch error frame bytes; rc={proc.poll()} stderr={_drain_queue(err_q)!r}"
+        assert raw1, (
+            f"expected watch error frame bytes; rc={proc.poll()} stderr={_drain_queue(err_q)!r}"
+        )
         resp1 = _decode_first_frame(raw1)
         assert resp1.get("request_id") == "r-watch-missing"
         assert resp1.get("ok") is False
@@ -121,7 +125,9 @@ def test_stdio_full_duplex_multi_request_shape(tmp_path: Path):
         }
         _send(proc.stdin, req2)
         raw2 = _recv_frame_bytes(out_q)
-        assert raw2, f"expected step_async frame bytes; rc={proc.poll()} stderr={_drain_queue(err_q)!r}"
+        assert raw2, (
+            f"expected step_async frame bytes; rc={proc.poll()} stderr={_drain_queue(err_q)!r}"
+        )
         resp2 = _decode_first_frame(raw2)
         assert resp2.get("request_id") == "r-step"
         assert resp2.get("ok") is True

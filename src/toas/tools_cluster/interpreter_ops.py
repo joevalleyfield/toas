@@ -1,4 +1,5 @@
 """Explicit-runtime execution for unregistered language fences."""
+
 from __future__ import annotations
 
 from .script_artifact import execute_staged_script, validate_staged_script_args
@@ -10,7 +11,9 @@ def run_interpreter_script(
 ) -> dict:
     language = args.get("language")
     if not isinstance(language, str) or not language.strip():
-        raise RuntimeError("invalid arguments for tool interpreter_script: language must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool interpreter_script: language must be a non-empty string"
+        )
     req = validate_staged_script_args(
         args,
         tool_name="interpreter_script",

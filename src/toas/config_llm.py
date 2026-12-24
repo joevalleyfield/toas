@@ -1,4 +1,5 @@
 """LLM endpoint catalog, target catalog, and wire policy dataclasses."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -106,7 +107,12 @@ def validate_reasoning_destinations(raw: object) -> tuple[ReasoningRoundtripDest
         if not isinstance(item, dict) or item.keys() != {"base_url", "model"}:
             raise ValueError(f"{scope}: each destination requires base_url and model")
         url, model = item["base_url"], item["model"]
-        if not isinstance(url, str) or not url.strip().rstrip("/") or not isinstance(model, str) or not model.strip():
+        if (
+            not isinstance(url, str)
+            or not url.strip().rstrip("/")
+            or not isinstance(model, str)
+            or not model.strip()
+        ):
             raise ValueError(f"{scope}: base_url and model must be nonempty strings")
         destinations.append(ReasoningRoundtripDestination(url.strip().rstrip("/"), model.strip()))
     return tuple(destinations)
@@ -153,8 +159,11 @@ def validate_native_lanes(raw: object) -> dict:
 
     if not isinstance(raw, dict) or set(raw) - {"endpoints", "targets"}:
         raise ValueError("llm.wire.native_lanes: expected endpoints and/or targets tables")
-    choices = {"lane": ADVERTISEMENT_LANES, "ingress": _CHOICE_MAP["prompt.ingress"],
-               "native_call_view": _CHOICE_MAP["extraction.native_call_view"]}
+    choices = {
+        "lane": ADVERTISEMENT_LANES,
+        "ingress": _CHOICE_MAP["prompt.ingress"],
+        "native_call_view": _CHOICE_MAP["extraction.native_call_view"],
+    }
     result: dict = {}
     for group, routes in raw.items():
         if not isinstance(routes, dict):
@@ -162,11 +171,20 @@ def validate_native_lanes(raw: object) -> dict:
         result[group] = {}
         for route_id, route_fields in routes.items():
             scope = f"llm.wire.native_lanes.{group}.{route_id}"
-            if not route_id or not isinstance(route_fields, dict) or set(route_fields) - {*choices, "native_tools"}:
-                raise ValueError(f"{scope}: expected lane, native_tools, ingress or native_call_view")
+            if (
+                not route_id
+                or not isinstance(route_fields, dict)
+                or set(route_fields) - {*choices, "native_tools"}
+            ):
+                raise ValueError(
+                    f"{scope}: expected lane, native_tools, ingress or native_call_view"
+                )
             result[group][route_id] = {
-                key: (_validate_str_tuple(f"{scope}.{key}", value) if key == "native_tools"
-                      else _choice_validator(choices[key])(f"{scope}.{key}", value))
+                key: (
+                    _validate_str_tuple(f"{scope}.{key}", value)
+                    if key == "native_tools"
+                    else _choice_validator(choices[key])(f"{scope}.{key}", value)
+                )
                 for key, value in route_fields.items()
             }
     return result

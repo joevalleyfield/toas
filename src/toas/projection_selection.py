@@ -51,16 +51,22 @@ def selected_history_sources_for_projection(
         raise SystemExit(f"projection source selector failed: {exc}") from exc
 
 
-def ensure_selected_source_message_integrity(selected_sources: list[tuple[str, list[dict]]]) -> None:
+def ensure_selected_source_message_integrity(
+    selected_sources: list[tuple[str, list[dict]]],
+) -> None:
     for source_id, events in selected_sources:
         try:
             ensure_events_have_source_local_message_integrity(events)
         except SystemExit as exc:
-            raise SystemExit(f"selected projection source {source_id} failed integrity: {exc}") from exc
+            raise SystemExit(
+                f"selected projection source {source_id} failed integrity: {exc}"
+            ) from exc
 
 
 def default_head_id_for_selected_sources(selected_sources: list[tuple[str, list[dict]]]) -> str:
-    hot_events = next((events for source_id, events in selected_sources if source_id == "hot"), None)
+    hot_events = next(
+        (events for source_id, events in selected_sources if source_id == "hot"), None
+    )
     if hot_events is not None:
         hot_heads = list_heads(hot_events)
         if hot_heads:
@@ -100,7 +106,9 @@ def anchor_id_for_selected_sources(
     qualified = qualified_anchor_tuple(anchor_id)
     if qualified is not None:
         source_id, local_id = qualified
-        source_events = next((events for candidate_id, events in selected_sources if candidate_id == source_id), None)
+        source_events = next(
+            (events for candidate_id, events in selected_sources if candidate_id == source_id), None
+        )
         if source_events is None:
             raise SystemExit(f"projection anchor source not selected: {source_id}")
         resolved = resolve_source_message_id(source_events, local_id, anchor_id=anchor_id)
@@ -111,12 +119,15 @@ def anchor_id_for_selected_sources(
     matches = [
         (source_id, resolved)
         for source_id, events in selected_sources
-        if (resolved := resolve_source_message_id(events, anchor_id, anchor_id=anchor_id)) is not None
+        if (resolved := resolve_source_message_id(events, anchor_id, anchor_id=anchor_id))
+        is not None
     ]
     if not matches:
         raise SystemExit(f"projection anchor not found: {anchor_id}")
     if len(matches) > 1:
-        raise SystemExit(f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id")
+        raise SystemExit(
+            f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id"
+        )
     return format_qualified_node_id(matches[0])
 
 
@@ -167,7 +178,9 @@ def resolve_source_message_id(
     return matches[0] if matches else None
 
 
-def qualified_message_events_for_selected_sources(selected_sources: list[tuple[str, list[dict]]]) -> list[dict]:
+def qualified_message_events_for_selected_sources(
+    selected_sources: list[tuple[str, list[dict]]],
+) -> list[dict]:
     if len(selected_sources) < 2:
         return [event for _, events in selected_sources for event in events]
     qualified: list[dict] = []
@@ -212,7 +225,10 @@ def ensure_events_have_source_local_message_integrity(events: list[dict]) -> Non
 
 
 def exact_projection_anchor(
-    events_path: Path, *, source_tokens: list[str] | None, anchor_id: str,
+    events_path: Path,
+    *,
+    source_tokens: list[str] | None,
+    anchor_id: str,
 ) -> tuple[list[dict], str]:
     """Resolve a source-local anchor for records that cannot follow a stitched message."""
     if source_tokens is None:
@@ -224,18 +240,23 @@ def exact_projection_anchor(
             raise SystemExit(f"projection source unavailable: {exc}") from exc
     ensure_selected_source_message_integrity(selected_sources)
     source_id, local_id = qualified_anchor_tuple(anchor_id) or (None, anchor_id)
-    eligible = [events for name, events in selected_sources if source_id is None or name == source_id]
+    eligible = [
+        events for name, events in selected_sources if source_id is None or name == source_id
+    ]
     if source_id is not None and not eligible:
         raise SystemExit(f"projection anchor source not selected: {source_id}")
     matches = [
         resolved
         for events in eligible
-        if (resolved := resolve_source_message_id(events, local_id, anchor_id=anchor_id)) is not None
+        if (resolved := resolve_source_message_id(events, local_id, anchor_id=anchor_id))
+        is not None
     ]
     if not matches:
         raise SystemExit(f"projection anchor not found: {anchor_id}")
     if len(matches) > 1:
-        raise SystemExit(f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id")
+        raise SystemExit(
+            f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id"
+        )
     matched_events = next(
         events
         for events in eligible

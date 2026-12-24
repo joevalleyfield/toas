@@ -28,7 +28,9 @@ def test_run_heads_ensures_events_and_prints_lines():
     surface.run_heads(
         ensure_file=lambda path: calls.append(("ensure", path)),
         resolve_events_path=lambda: events_path,
-        operator_heads_lines=lambda *, events_path, source_tokens=None: calls.append(("heads", events_path, source_tokens)) or _Lines(["n2", "n1"]),
+        operator_heads_lines=lambda *, events_path, source_tokens=None: (
+            calls.append(("heads", events_path, source_tokens)) or _Lines(["n2", "n1"])
+        ),
         source_tokens=["segments", "hot"],
         print_fn=lambda line: calls.append(("print", line)),
     )
@@ -48,10 +50,9 @@ def test_run_transcript_passes_head_and_preserves_text_end():
     surface.run_transcript(
         ensure_file=lambda path: calls.append(("ensure", path)),
         resolve_events_path=lambda: events_path,
-        operator_transcript_text=lambda *, events_path, head_id, source_tokens: calls.append(
-            ("transcript", events_path, head_id, source_tokens)
-        )
-        or _Text("body\n"),
+        operator_transcript_text=lambda *, events_path, head_id, source_tokens: (
+            calls.append(("transcript", events_path, head_id, source_tokens)) or _Text("body\n")
+        ),
         head_id="n4",
         source_tokens=["segments", "hot"],
         print_fn=lambda text, end="\n": calls.append(("print", text, end)),
@@ -71,10 +72,10 @@ def test_run_transcript_passes_projection_parameters():
     surface.run_transcript(
         ensure_file=lambda path: calls.append(("ensure", path)),
         resolve_events_path=lambda: events_path,
-        operator_transcript_text=lambda *, events_path, head_id, source_tokens, **kwargs: calls.append(
-            ("transcript", events_path, head_id, source_tokens, kwargs)
-        )
-        or _Text("projected\n"),
+        operator_transcript_text=lambda *, events_path, head_id, source_tokens, **kwargs: (
+            calls.append(("transcript", events_path, head_id, source_tokens, kwargs))
+            or _Text("projected\n")
+        ),
         head_id="n4",
         source_tokens=["segments", "hot"],
         snapshots="key",
@@ -104,10 +105,12 @@ def test_run_llm_input_renders_messages_with_lf():
 
     surface.run_llm_input(
         resolve_events_path=lambda: events_path,
-        operator_llm_input_messages=lambda *, events_path, head_id, source_tokens, envelope, inspect_active_channel: calls.append(
-            ("llm", events_path, head_id, source_tokens, envelope, inspect_active_channel)
-        )
-        or _Messages(messages),
+        operator_llm_input_messages=lambda *, events_path, head_id, source_tokens, envelope, inspect_active_channel: (
+            calls.append(
+                ("llm", events_path, head_id, source_tokens, envelope, inspect_active_channel)
+            )
+            or _Messages(messages)
+        ),
         print_blocks_with_newline=lambda nodes, newline: calls.append(("render", nodes, newline)),
         head_id="n5",
         source_tokens=["segments", "hot"],
@@ -127,10 +130,9 @@ def test_run_prompt_passes_selector_options():
     surface.run_prompt(
         ensure_file=lambda path: calls.append(("ensure", path)),
         resolve_events_path=lambda: events_path,
-        operator_prompt_text=lambda *, events_path, ref, mode, constraints: calls.append(
-            ("prompt", events_path, ref, mode, constraints)
-        )
-        or _Text("prompt body"),
+        operator_prompt_text=lambda *, events_path, ref, mode, constraints: (
+            calls.append(("prompt", events_path, ref, mode, constraints)) or _Text("prompt body")
+        ),
         ref="core/default",
         mode="full",
         constraints=["repo"],
@@ -148,7 +150,9 @@ def test_run_prompts_prints_prefix_filtered_lines():
     calls = []
 
     surface.run_prompts(
-        operator_prompt_list_lines=lambda *, prefix: calls.append(("prompts", prefix)) or _Lines(["a", "b"]),
+        operator_prompt_list_lines=lambda *, prefix: (
+            calls.append(("prompts", prefix)) or _Lines(["a", "b"])
+        ),
         prefix="core",
         print_fn=lambda line: calls.append(("print", line)),
     )

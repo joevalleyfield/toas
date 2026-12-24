@@ -18,21 +18,69 @@ from toas.acceptance_harness import (
 
 def test_should_use_live_mode_matrix():
     labels = {"a": 0, "b": 1}
-    assert should_use_live(cfg=AcceptanceBackendConfig("live_only", None, None, False), step_index=0, step_label="a", step_labels=labels) is True
-    assert should_use_live(cfg=AcceptanceBackendConfig("replay_only", None, None, False), step_index=1, step_label="b", step_labels=labels) is False
-    assert should_use_live(cfg=AcceptanceBackendConfig("hybrid", 1, None, False), step_index=0, step_label="a", step_labels=labels) is False
-    assert should_use_live(cfg=AcceptanceBackendConfig("hybrid", 1, None, False), step_index=1, step_label="b", step_labels=labels) is True
-    assert should_use_live(cfg=AcceptanceBackendConfig("hybrid", None, None, False), step_index=0, step_label="a", step_labels=labels) is False
+    assert (
+        should_use_live(
+            cfg=AcceptanceBackendConfig("live_only", None, None, False),
+            step_index=0,
+            step_label="a",
+            step_labels=labels,
+        )
+        is True
+    )
+    assert (
+        should_use_live(
+            cfg=AcceptanceBackendConfig("replay_only", None, None, False),
+            step_index=1,
+            step_label="b",
+            step_labels=labels,
+        )
+        is False
+    )
+    assert (
+        should_use_live(
+            cfg=AcceptanceBackendConfig("hybrid", 1, None, False),
+            step_index=0,
+            step_label="a",
+            step_labels=labels,
+        )
+        is False
+    )
+    assert (
+        should_use_live(
+            cfg=AcceptanceBackendConfig("hybrid", 1, None, False),
+            step_index=1,
+            step_label="b",
+            step_labels=labels,
+        )
+        is True
+    )
+    assert (
+        should_use_live(
+            cfg=AcceptanceBackendConfig("hybrid", None, None, False),
+            step_index=0,
+            step_label="a",
+            step_labels=labels,
+        )
+        is False
+    )
 
 
 def test_should_use_live_by_label_and_unknown_label_errors():
     labels = {"implementation_pass": 0, "recovery_check": 1}
     cfg = AcceptanceBackendConfig("hybrid", None, "recovery_check", False)
-    assert should_use_live(cfg=cfg, step_index=0, step_label="implementation_pass", step_labels=labels) is False
-    assert should_use_live(cfg=cfg, step_index=1, step_label="recovery_check", step_labels=labels) is True
+    assert (
+        should_use_live(cfg=cfg, step_index=0, step_label="implementation_pass", step_labels=labels)
+        is False
+    )
+    assert (
+        should_use_live(cfg=cfg, step_index=1, step_label="recovery_check", step_labels=labels)
+        is True
+    )
     bad_cfg = AcceptanceBackendConfig("hybrid", None, "missing", False)
     with pytest.raises(RuntimeError, match="unknown TOAS_ACCEPTANCE_LIVE_FROM_LABEL"):
-        should_use_live(cfg=bad_cfg, step_index=0, step_label="implementation_pass", step_labels=labels)
+        should_use_live(
+            cfg=bad_cfg, step_index=0, step_label="implementation_pass", step_labels=labels
+        )
 
 
 def test_replay_fixture_io(tmp_path: Path):
@@ -132,15 +180,23 @@ def test_materialize_workspace_git_snapshot(tmp_path: Path):
     subprocess.run(["git", "init"], cwd=source, check=True, capture_output=True)
     subprocess.run(["git", "add", "README.md"], cwd=source, check=True, capture_output=True)
     subprocess.run(
-        ["git", "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init"],
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test",
+            "commit",
+            "-m",
+            "init",
+        ],
         cwd=source,
         check=True,
         capture_output=True,
     )
-    sha = (
-        subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True)
-        .stdout.strip()
-    )
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True
+    ).stdout.strip()
     target = tmp_path / "target"
     out = materialize_workspace(
         target_dir=target,
@@ -160,7 +216,9 @@ def test_materialize_workspace_git_snapshot_clone_failure(tmp_path: Path, monkey
     with pytest.raises(RuntimeError, match="git clone failed: clone boom"):
         materialize_workspace(
             target_dir=tmp_path / "target",
-            cfg=AcceptanceWorkspaceConfig(mode="git_snapshot", source_repo=tmp_path / "src", source_ref="deadbeef"),
+            cfg=AcceptanceWorkspaceConfig(
+                mode="git_snapshot", source_repo=tmp_path / "src", source_ref="deadbeef"
+            ),
         )
 
 
@@ -179,11 +237,15 @@ def test_materialize_workspace_git_snapshot_checkout_failure(tmp_path: Path, mon
     with pytest.raises(RuntimeError, match="git checkout failed: checkout boom"):
         materialize_workspace(
             target_dir=tmp_path / "target",
-            cfg=AcceptanceWorkspaceConfig(mode="git_snapshot", source_repo=tmp_path / "src", source_ref="deadbeef"),
+            cfg=AcceptanceWorkspaceConfig(
+                mode="git_snapshot", source_repo=tmp_path / "src", source_ref="deadbeef"
+            ),
         )
 
 
-def test_run_subject_command_uses_uv_project_and_unsets_uv_project_environment(tmp_path: Path, monkeypatch):
+def test_run_subject_command_uses_uv_project_and_unsets_uv_project_environment(
+    tmp_path: Path, monkeypatch
+):
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", "/tmp/outer-env")

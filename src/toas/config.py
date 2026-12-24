@@ -120,17 +120,59 @@ class ShellPolicy:
     assistant_sections: str = "auto"
     show_silent: bool = False
     allowed_commands: tuple[str, ...] = (
-        "[", "[[", "awk", "basename", "cat", "command", "cut", "date", "diff", "dirname", "echo", "false", "file", "find", "grep", "head", "id", "ls", "printenv", "printf",
-        "pwd", "readlink", "realpath", "rg", "sed", "set", "sort", "stat", "tail", "test", "tr", "tree", "true", "type", "uname", "uniq", "wc", "which", "whoami",
+        "[",
+        "[[",
+        "awk",
+        "basename",
+        "cat",
+        "command",
+        "cut",
+        "date",
+        "diff",
+        "dirname",
+        "echo",
+        "false",
+        "file",
+        "find",
+        "grep",
+        "head",
+        "id",
+        "ls",
+        "printenv",
+        "printf",
+        "pwd",
+        "readlink",
+        "realpath",
+        "rg",
+        "sed",
+        "set",
+        "sort",
+        "stat",
+        "tail",
+        "test",
+        "tr",
+        "tree",
+        "true",
+        "type",
+        "uname",
+        "uniq",
+        "wc",
+        "which",
+        "whoami",
     )
     environment: EnvironmentPolicy = field(default_factory=EnvironmentPolicy)
 
     def __post_init__(self) -> None:
         for name in ("user_sections", "assistant_sections"):
-            if not isinstance(value := getattr(self, name), str) or value not in {"auto", "off", "xtrace"}:
+            if not isinstance(value := getattr(self, name), str) or value not in {
+                "auto",
+                "off",
+                "xtrace",
+            }:
                 raise ValueError(f"shell.{name}: expected auto|off|xtrace, got {value!r}")
         if not isinstance(self.show_silent, bool):
             raise ValueError(f"shell.show_silent: expected bool, got {self.show_silent!r}")
+
 
 @dataclass(frozen=True)
 class CapabilityAdvertisementPolicy:
@@ -337,7 +379,9 @@ class OperatorConfig:
     health_timing: HealthTimingPolicy = field(default_factory=HealthTimingPolicy)
     storage: StoragePolicy = field(default_factory=StoragePolicy)
     shell: ShellPolicy = field(default_factory=ShellPolicy)
-    capability_advertisement: CapabilityAdvertisementPolicy = field(default_factory=CapabilityAdvertisementPolicy)
+    capability_advertisement: CapabilityAdvertisementPolicy = field(
+        default_factory=CapabilityAdvertisementPolicy
+    )
     prompt: PromptPolicy = field(default_factory=PromptPolicy)
     session: SessionPolicy = field(default_factory=SessionPolicy)
     tool_writes: ToolWritePolicy = field(default_factory=ToolWritePolicy)
@@ -352,6 +396,7 @@ class OperatorConfig:
 # Flatten / unflatten
 # ---------------------------------------------------------------------------
 
+
 def flatten_config(config: OperatorConfig) -> dict[str, object]:
     """Return a flat dict of dotted-key -> value for display."""
     result: dict[str, object] = {}
@@ -361,7 +406,21 @@ def flatten_config(config: OperatorConfig) -> dict[str, object]:
                 result[f"{section}.{key}"] = value
         else:
             result[section] = values
-    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, "llm.wire.user_agent": config.llm.wire.user_agent, "llm.wire.user_agents": config.llm.wire.user_agents, "llm.wire.native_lanes": config.llm.wire.native_lanes, "llm.wire.reasoning_roundtrip_destinations": tuple(asdict(entry) for entry in config.llm.wire.reasoning_roundtrip_destinations), **config_assets.flatten_endpoint_fields(config), **config_assets.flatten_provider_profile_fields(config)})
+    result.update(
+        {
+            "llm.wire.effort_mappings": config.llm.effort_mappings,
+            "llm.wire.continuation.strategy": config.llm.continuation.strategy,
+            "llm.wire.continuation.carriers": config.llm.continuation.carriers,
+            "llm.wire.user_agent": config.llm.wire.user_agent,
+            "llm.wire.user_agents": config.llm.wire.user_agents,
+            "llm.wire.native_lanes": config.llm.wire.native_lanes,
+            "llm.wire.reasoning_roundtrip_destinations": tuple(
+                asdict(entry) for entry in config.llm.wire.reasoning_roundtrip_destinations
+            ),
+            **config_assets.flatten_endpoint_fields(config),
+            **config_assets.flatten_provider_profile_fields(config),
+        }
+    )
     return result
 
 
@@ -372,7 +431,14 @@ def _nested_override(dotted_key: str, value: object) -> dict:
 
 
 _VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {
-    "shell.allowed", "llm.wire.effort_mappings", "llm.wire.continuation.strategy", "llm.wire.continuation.carriers", "llm.wire.user_agent", "llm.wire.user_agents", "llm.wire.native_lanes", "llm.wire.reasoning_roundtrip_destinations",
+    "shell.allowed",
+    "llm.wire.effort_mappings",
+    "llm.wire.continuation.strategy",
+    "llm.wire.continuation.carriers",
+    "llm.wire.user_agent",
+    "llm.wire.user_agents",
+    "llm.wire.native_lanes",
+    "llm.wire.reasoning_roundtrip_destinations",
 }
 
 
@@ -381,11 +447,15 @@ def valid_config_keys() -> list[str]:
 
 
 def parse_config_value(dotted_key: str, raw: str) -> object:
-    return config_parsing.parse_config_value(dotted_key, raw, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
+    return config_parsing.parse_config_value(
+        dotted_key, raw, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig
+    )
 
 
 def config_value_choices(dotted_key: str) -> tuple[str, ...] | None:
-    return config_parsing.config_value_choices(dotted_key, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
+    return config_parsing.config_value_choices(
+        dotted_key, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig
+    )
 
 
 def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
@@ -395,25 +465,43 @@ def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
             config,
             nested,
             classes={
-                "OperatorConfig": OperatorConfig, "ExtractionPolicy": ExtractionPolicy, "GenerationPolicy": GenerationPolicy,
-                "TargetGenerationOverrides": TargetGenerationOverrides, "TargetCatalogEntry": TargetCatalogEntry,
-                "EndpointCatalogEntry": EndpointCatalogEntry, "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
-                "EndpointModelObservation": EndpointModelObservation, "LLMPolicy": LLMPolicy, "LLMWirePolicy": LLMWirePolicy,
-                "LLMContinuationPolicy": LLMContinuationPolicy, "RuntimePolicy": RuntimePolicy,
-                "HealthTimingPolicy": HealthTimingPolicy, "StoragePolicy": StoragePolicy, "ShellPolicy": ShellPolicy,
-                "EnvironmentPolicy": EnvironmentPolicy, "EnvironmentProfile": EnvironmentProfile,
+                "OperatorConfig": OperatorConfig,
+                "ExtractionPolicy": ExtractionPolicy,
+                "GenerationPolicy": GenerationPolicy,
+                "TargetGenerationOverrides": TargetGenerationOverrides,
+                "TargetCatalogEntry": TargetCatalogEntry,
+                "EndpointCatalogEntry": EndpointCatalogEntry,
+                "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
+                "EndpointModelObservation": EndpointModelObservation,
+                "LLMPolicy": LLMPolicy,
+                "LLMWirePolicy": LLMWirePolicy,
+                "LLMContinuationPolicy": LLMContinuationPolicy,
+                "RuntimePolicy": RuntimePolicy,
+                "HealthTimingPolicy": HealthTimingPolicy,
+                "StoragePolicy": StoragePolicy,
+                "ShellPolicy": ShellPolicy,
+                "EnvironmentPolicy": EnvironmentPolicy,
+                "EnvironmentProfile": EnvironmentProfile,
                 "RuntimeEnvironmentBinding": RuntimeEnvironmentBinding,
-                "CapabilityAdvertisementPolicy": CapabilityAdvertisementPolicy, "PromptPolicy": PromptPolicy,
-                "SessionPolicy": SessionPolicy, "ToolWritePolicy": ToolWritePolicy,
-                "BackendStartupPolicy": BackendStartupPolicy, "BackendManagedLocalPolicy": BackendManagedLocalPolicy,
-                "BackendPolicy": BackendPolicy, "DiagnosticsPolicy": DiagnosticsPolicy,
-                "SpillPolicy": SpillPolicy, "SpillProfile": SpillProfile, "WorkspacePolicy": WorkspacePolicy,
+                "CapabilityAdvertisementPolicy": CapabilityAdvertisementPolicy,
+                "PromptPolicy": PromptPolicy,
+                "SessionPolicy": SessionPolicy,
+                "ToolWritePolicy": ToolWritePolicy,
+                "BackendStartupPolicy": BackendStartupPolicy,
+                "BackendManagedLocalPolicy": BackendManagedLocalPolicy,
+                "BackendPolicy": BackendPolicy,
+                "DiagnosticsPolicy": DiagnosticsPolicy,
+                "SpillPolicy": SpillPolicy,
+                "SpillProfile": SpillProfile,
+                "WorkspacePolicy": WorkspacePolicy,
             },
         ),
     )
 
 
-def apply_dotted_override(config: OperatorConfig, dotted_key: str, raw_value: str) -> "OperatorConfig":
+def apply_dotted_override(
+    config: OperatorConfig, dotted_key: str, raw_value: str
+) -> "OperatorConfig":
     """Parse a dotted-key string value and merge onto config."""
     value = parse_config_value(dotted_key, raw_value)
     nested = _nested_override(dotted_key, value)
@@ -423,6 +511,7 @@ def apply_dotted_override(config: OperatorConfig, dotted_key: str, raw_value: st
 # ---------------------------------------------------------------------------
 # File loading (toas.toml)
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class ConfigDiagnostic:
@@ -450,6 +539,7 @@ def load_file_config_with_diagnostics(path: Path) -> tuple[dict, tuple[ConfigDia
     import re
 
     import tomllib  # available in 3.11+
+
     try:
         with open(path, "rb") as f:
             return tomllib.load(f), ()
@@ -458,7 +548,9 @@ def load_file_config_with_diagnostics(path: Path) -> tuple[dict, tuple[ConfigDia
         m = re.search(r"\(at line (\d+), column (\d+)\)", msg)
         line = int(m.group(1)) if m else None
         col = int(m.group(2)) if m else None
-        diag = ConfigDiagnostic(path=path.resolve(), message=msg, line=line, column=col, exception=exc)
+        diag = ConfigDiagnostic(
+            path=path.resolve(), message=msg, line=line, column=col, exception=exc
+        )
         return {}, (diag,)
 
 
@@ -467,7 +559,9 @@ def load_file_config(path: Path) -> dict:
     return load_file_config_with_diagnostics(path)[0]
 
 
-def config_from_file_with_diagnostics(path: Path) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
+def config_from_file_with_diagnostics(
+    path: Path,
+) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
     nested, diags = load_file_config_with_diagnostics(path)
     if not nested:
         return OperatorConfig(), diags
@@ -481,7 +575,11 @@ def config_from_file(path: Path) -> OperatorConfig:
 def system_config_path() -> Path:
     if configured := os.environ.get("TOAS_SYSTEM_CONFIG"):
         return Path(configured).expanduser().resolve()
-    root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) if sys.platform == "win32" else Path("/etc")
+    root = (
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+        if sys.platform == "win32"
+        else Path("/etc")
+    )
     return root / "toas" / "config.toml"
 
 
@@ -491,12 +589,24 @@ def override_config_path() -> Path | None:
 
 
 def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[Path, ...]:
-    wd, home_dir, override = workdir.resolve(), (home or Path.home()).expanduser().resolve(), override_config_path()
-    paths = (system_config_path(), home_dir / ".config" / "toas" / "config.toml", home_dir / ".toas.toml", wd / ".toas" / "config.toml", wd / "toas.toml")
+    wd, home_dir, override = (
+        workdir.resolve(),
+        (home or Path.home()).expanduser().resolve(),
+        override_config_path(),
+    )
+    paths = (
+        system_config_path(),
+        home_dir / ".config" / "toas" / "config.toml",
+        home_dir / ".toas.toml",
+        wd / ".toas" / "config.toml",
+        wd / "toas.toml",
+    )
     return (*paths, override) if override is not None else paths
 
 
-def config_from_discovered_paths_with_diagnostics(*, workdir: Path, home: Path | None = None) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
+def config_from_discovered_paths_with_diagnostics(
+    *, workdir: Path, home: Path | None = None
+) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
     config = apply_overrides(OperatorConfig(), config_assets.load_default_config_nested())
     diagnostics: list[ConfigDiagnostic] = []
     for path in discover_config_paths(workdir=workdir, home=home):

@@ -48,7 +48,9 @@ from toas.runtime.step_runtime import (
 )
 
 
-def _last_shared_real_message_id(*, step_mod, transcript: str, log: list[dict], sentinel_id: str = "n0") -> str | None:
+def _last_shared_real_message_id(
+    *, step_mod, transcript: str, log: list[dict], sentinel_id: str = "n0"
+) -> str | None:
     nodes = step_mod.parse_transcript(transcript)
     i = step_mod._lcp(nodes, log)
     if i <= 0:
@@ -60,8 +62,12 @@ def _last_shared_real_message_id(*, step_mod, transcript: str, log: list[dict], 
     return node_id if isinstance(node_id, str) else None
 
 
-def _result(content: str, *, origin_role: str = "user", origin_kind: str = "tool_call", **fields) -> dict:
-    return real_step_mod.make_result_node(content, origin_role=origin_role, origin_kind=origin_kind, **fields)
+def _result(
+    content: str, *, origin_role: str = "user", origin_kind: str = "tool_call", **fields
+) -> dict:
+    return real_step_mod.make_result_node(
+        content, origin_role=origin_role, origin_kind=origin_kind, **fields
+    )
 
 
 def test_run_step_generates_on_user_frontier():
@@ -83,13 +89,17 @@ hello
 
 
 def test_run_step_bootstrap_empty_transcript_uses_bootstrap_prompt(monkeypatch):
-    monkeypatch.setattr(real_step_mod, "load_prompt_ref", lambda *_args, **_kwargs: "bootstrap text")
+    monkeypatch.setattr(
+        real_step_mod, "load_prompt_ref", lambda *_args, **_kwargs: "bootstrap text"
+    )
 
     config = OperatorConfig(session=SessionPolicy(bootstrap_prompt_ref="demo/bootstrap"))
 
     new_nodes, out = run_step("", [], config=config)
 
-    assert new_nodes == [{"role": "user", "content": "bootstrap text", "provenance": {"source": "bootstrap_seed"}}]
+    assert new_nodes == [
+        {"role": "user", "content": "bootstrap text", "provenance": {"source": "bootstrap_seed"}}
+    ]
     assert [node["content"] for node in out] == ["bootstrap text", ""]
 
 
@@ -116,7 +126,9 @@ hello
 """
 
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.step_runtime"):
-        context = _build_run_step_frontier_context(step_mod=real_step_mod, transcript=transcript, log=[])
+        context = _build_run_step_frontier_context(
+            step_mod=real_step_mod, transcript=transcript, log=[]
+        )
 
     assert context.bind_index == 0
     assert context.lcp_index == 0
@@ -125,7 +137,9 @@ hello
         "content": "hello",
         "provenance": {"source": "user_authored"},
     }
-    assert context.new_from_transcript == [{"role": "user", "content": "hello", "provenance": {"source": "user_authored"}}]
+    assert context.new_from_transcript == [
+        {"role": "user", "content": "hello", "provenance": {"source": "user_authored"}}
+    ]
     assert any('"phase": "run_step_frontier"' in record.message for record in caplog.records)
 
 
@@ -207,7 +221,9 @@ def test_branch_command_context_reducer_applies_ordered_cd_and_dash(tmp_path):
     assert previous == str(second)
 
 
-def test_branch_workspace_scope_reducer_applies_ordered_add_remove_reset_and_mode(tmp_path, monkeypatch):
+def test_branch_workspace_scope_reducer_applies_ordered_add_remove_reset_and_mode(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -219,7 +235,10 @@ def test_branch_workspace_scope_reducer_applies_ordered_add_remove_reset_and_mod
             {"role": "control", "content": "/workspace"},
             {"role": "control", "content": "/workspace add missing"},
             {"role": "control", "content": f"/workspace add {outside}"},
-            {"role": "control", "content": f"/workspace remove {outside}\n/workspace mode unbounded"},
+            {
+                "role": "control",
+                "content": f"/workspace remove {outside}\n/workspace mode unbounded",
+            },
             {"role": "control", "content": "/workspace reset"},
             {"role": "assistant", "content": "frontier"},
         ],
@@ -257,6 +276,8 @@ def test_branch_config_reducer_skips_invalid_values_and_applies_unset_restore(mo
 
     assert applied is True
     assert config.shell.assistant_timeout_s == 5
+
+
 def test_adjacent_config_load_resolution_uses_only_the_immediate_source_result():
     events = [
         {"id": "n1", "role": "control", "content": "/config load config/branch.toml"},
@@ -272,14 +293,31 @@ def test_adjacent_config_load_resolution_uses_only_the_immediate_source_result()
         },
     ]
 
-    assert _adjacent_config_load_resolution(source_message_id="n1", events=events) == {"generation": {"max_retries": 3}}
+    assert _adjacent_config_load_resolution(source_message_id="n1", events=events) == {
+        "generation": {"max_retries": 3}
+    }
     assert _adjacent_config_load_resolution(source_message_id="missing", events=events) is None
     assert _adjacent_config_load_resolution(source_message_id=None, events=events) is None
-    assert _adjacent_config_load_resolution(source_message_id="n1", events=[events[0], {"kind": "config_override"}]) is None
-    assert _adjacent_config_load_resolution(
-        source_message_id="n1",
-        events=[events[0], {"kind": "config_load_resolution", "related_to": "n1", "payload": {"reconstitution_eligible": False}}],
-    ) is None
+    assert (
+        _adjacent_config_load_resolution(
+            source_message_id="n1", events=[events[0], {"kind": "config_override"}]
+        )
+        is None
+    )
+    assert (
+        _adjacent_config_load_resolution(
+            source_message_id="n1",
+            events=[
+                events[0],
+                {
+                    "kind": "config_load_resolution",
+                    "related_to": "n1",
+                    "payload": {"reconstitution_eligible": False},
+                },
+            ],
+        )
+        is None
+    )
 
 
 def test_branch_config_reducer_applies_restepped_control_adjacent_result():
@@ -287,7 +325,11 @@ def test_branch_config_reducer_applies_restepped_control_adjacent_result():
         step_mod=real_step_mod,
         baseline_config=OperatorConfig(),
         working=[
-            {"role": "control", "content": "/config load config/branch.toml", "provenance": {"source": "control_restep", "restep_of": "n1"}},
+            {
+                "role": "control",
+                "content": "/config load config/branch.toml",
+                "provenance": {"source": "control_restep", "restep_of": "n1"},
+            },
             {"role": "assistant", "content": "frontier"},
         ],
         events=[
@@ -314,12 +356,21 @@ def test_branch_config_reducer_skips_unpaired_restepped_load():
         step_mod=real_step_mod,
         baseline_config=OperatorConfig(),
         working=[
-            {"id": "n1", "role": "control", "content": "/config load config/branch.toml", "provenance": {"source": "control_restep", "restep_of": "n1"}},
+            {
+                "id": "n1",
+                "role": "control",
+                "content": "/config load config/branch.toml",
+                "provenance": {"source": "control_restep", "restep_of": "n1"},
+            },
             {"role": "assistant", "content": "frontier"},
         ],
         events=[
             {"id": "n1", "role": "control", "content": "/config load config/branch.toml"},
-            {"kind": "config_override", "related_to": "n1", "payload": {"runtime": {"streaming_mode": "enabled"}}},
+            {
+                "kind": "config_override",
+                "related_to": "n1",
+                "payload": {"runtime": {"streaming_mode": "enabled"}},
+            },
         ],
     )
 
@@ -330,7 +381,9 @@ def test_branch_config_reducer_skips_unpaired_restepped_load():
 def test_working_with_transcript_tail_frontier_empty_transcript_keeps_reconstructed():
     reconstructed = [{"role": "assistant", "content": "kept"}]
 
-    out = _working_with_transcript_tail_frontier(transcript_nodes=[], reconstructed_working=reconstructed)
+    out = _working_with_transcript_tail_frontier(
+        transcript_nodes=[], reconstructed_working=reconstructed
+    )
 
     assert out is reconstructed
 
@@ -383,7 +436,12 @@ def test_map_lcp_index_to_lineage_boundary_index_sentinel_shift_still_uses_i_min
 
 
 def test_map_lcp_index_to_lineage_boundary_index_ignores_optional_context_for_now():
-    assert _map_lcp_index_to_lineage_boundary_index(lcp_index=3, bound_log=[{"id": "n1"}], bound_lineage=[{"id": "n1"}]) == 2
+    assert (
+        _map_lcp_index_to_lineage_boundary_index(
+            lcp_index=3, bound_log=[{"id": "n1"}], bound_lineage=[{"id": "n1"}]
+        )
+        == 2
+    )
 
 
 def test_stabilize_lcp_for_assistant_tail_replay_guard_edges():
@@ -396,18 +454,51 @@ def test_stabilize_lcp_for_assistant_tail_replay_guard_edges():
         {"role": "user", "content": "old"},
         {"role": "assistant", "content": "### RESULT\nold"},
     ]
-    assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    assert (
+        _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    )
 
 
 def test_frontier_callable_near_miss_error_guard_edges():
     config = OperatorConfig()
-    assert _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier=None, config=config) is None
-    assert _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier={"role": "user", "content": "operation: x"}, config=config) is None
-    assert _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier={"role": "assistant", "content": ""}, config=config) is None
-    assert _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier={"role": "assistant", "content": "plain"}, config=config) is None
-    assert _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier={"role": "assistant", "content": "operation: x"}, config=config) is None
+    assert (
+        _frontier_callable_near_miss_error(step_mod=SimpleNamespace(), frontier=None, config=config)
+        is None
+    )
+    assert (
+        _frontier_callable_near_miss_error(
+            step_mod=SimpleNamespace(),
+            frontier={"role": "user", "content": "operation: x"},
+            config=config,
+        )
+        is None
+    )
+    assert (
+        _frontier_callable_near_miss_error(
+            step_mod=SimpleNamespace(), frontier={"role": "assistant", "content": ""}, config=config
+        )
+        is None
+    )
+    assert (
+        _frontier_callable_near_miss_error(
+            step_mod=SimpleNamespace(),
+            frontier={"role": "assistant", "content": "plain"},
+            config=config,
+        )
+        is None
+    )
+    assert (
+        _frontier_callable_near_miss_error(
+            step_mod=SimpleNamespace(),
+            frontier={"role": "assistant", "content": "operation: x"},
+            config=config,
+        )
+        is None
+    )
 
-    extractor_with_candidate = SimpleNamespace(_extract_frontier_assistant_candidates=lambda *_args, **_kwargs: ([{"x": 1}], []))
+    extractor_with_candidate = SimpleNamespace(
+        _extract_frontier_assistant_candidates=lambda *_args, **_kwargs: ([{"x": 1}], [])
+    )
     assert (
         _frontier_callable_near_miss_error(
             step_mod=extractor_with_candidate,
@@ -417,7 +508,9 @@ def test_frontier_callable_near_miss_error_guard_edges():
         is None
     )
 
-    extractor_with_non_yaml_skip = SimpleNamespace(_extract_frontier_assistant_candidates=lambda *_args, **_kwargs: ([], ["other skip"]))
+    extractor_with_non_yaml_skip = SimpleNamespace(
+        _extract_frontier_assistant_candidates=lambda *_args, **_kwargs: ([], ["other skip"])
+    )
     assert (
         _frontier_callable_near_miss_error(
             step_mod=extractor_with_non_yaml_skip,
@@ -429,7 +522,12 @@ def test_frontier_callable_near_miss_error_guard_edges():
 
 
 def test_frontier_has_callable_intent_returns_false_for_missing_frontier():
-    assert _frontier_has_callable_intent(step_mod=SimpleNamespace(), frontier=None, working=[], config=OperatorConfig()) is False
+    assert (
+        _frontier_has_callable_intent(
+            step_mod=SimpleNamespace(), frontier=None, working=[], config=OperatorConfig()
+        )
+        is False
+    )
 
 
 def test_run_step_flips_on_assistant_frontier_without_callable_intent():
@@ -443,7 +541,9 @@ plain assistant text
 
     new_nodes, out = run_step(transcript, [])
 
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
     assert new_nodes[-1] == out[0]
 
 
@@ -468,7 +568,9 @@ new tail
         log,
         generate=lambda _working: {"role": "assistant", "content": "gen"},
     )
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
     assert new_nodes[-1] == out[0]
 
 
@@ -548,7 +650,10 @@ def test_resolve_execution_dependencies_wires_discovered_executable_policy(tmp_p
 
 def test_step_runtime_helper_collect_frontier_intents_obeys_extraction_flags():
     step_mod = SimpleNamespace(
-        extract_plan_with_status=lambda _content, yaml_position="any": ([{"tool_name": "echo_block", "args": {"content": "x"}}], False),
+        extract_plan_with_status=lambda _content, yaml_position="any": (
+            [{"tool_name": "echo_block", "args": {"content": "x"}}],
+            False,
+        ),
         _has_turn_header_inert_directive=lambda _content: False,
         _extract_operator_command=lambda _content: ("config", []),
         _extract_user_shell_command=lambda _content: "echo hi",
@@ -558,7 +663,9 @@ def test_step_runtime_helper_collect_frontier_intents_obeys_extraction_flags():
     )
     frontier = {"role": "user", "content": "/config"}
     config = OperatorConfig()
-    out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
+    out = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=[frontier], config=config
+    )
     assert out.turn_inert is False
     assert out.plan == [{"tool_name": "echo_block", "args": {"content": "x"}}]
     assert out.operator_commands == [("config", [])]
@@ -571,21 +678,28 @@ def test_step_runtime_helper_collect_frontier_intents_prefers_status_helper_when
         _has_turn_header_inert_directive=lambda _content: False,
         _extract_operator_command=lambda _content: None,
         extract_user_tail_shell_command_with_status=lambda _content: ("echo hi", True),
-        _extract_user_shell_command=lambda _content: (_ for _ in ()).throw(AssertionError("fallback should not run")),
+        _extract_user_shell_command=lambda _content: (_ for _ in ()).throw(
+            AssertionError("fallback should not run")
+        ),
         _extract_user_shell_argv=lambda _cmd: ["echo", "hi"],
         _extract_loose_command=lambda _content: (None, False),
         resolve_effective_env_modifiers=lambda _working: {},
     )
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig()
-    out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
+    out = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=[frontier], config=config
+    )
     assert out.shell_command == "echo hi"
     assert out.shell_argv == ["echo", "hi"]
 
 
 def test_step_runtime_helper_collect_frontier_intents_honors_turn_header_inert():
     step_mod = SimpleNamespace(
-        extract_plan_with_status=lambda _content, yaml_position="any": ([{"tool_name": "echo_block", "args": {"content": "x"}}], False),
+        extract_plan_with_status=lambda _content, yaml_position="any": (
+            [{"tool_name": "echo_block", "args": {"content": "x"}}],
+            False,
+        ),
         _has_turn_header_inert_directive=lambda _content: True,
         _extract_operator_command=lambda _content: ("help", []),
         _extract_user_shell_command=lambda _content: "echo hi",
@@ -595,7 +709,9 @@ def test_step_runtime_helper_collect_frontier_intents_honors_turn_header_inert()
     )
     frontier = {"role": "user", "content": "!inert\n/help"}
     config = OperatorConfig()
-    out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
+    out = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=[frontier], config=config
+    )
     assert out.turn_inert is True
     assert out.plan is None
     assert out.operator_commands == [("help", [])]
@@ -615,7 +731,9 @@ def test_step_runtime_helper_collect_frontier_intents_falls_back_when_status_hel
     )
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig()
-    out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
+    out = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=[frontier], config=config
+    )
     assert out.shell_command == "echo hi"
     assert out.shell_argv == ["echo", "hi"]
 
@@ -632,7 +750,9 @@ def test_step_runtime_helper_collect_frontier_intents_with_user_shell_disabled()
     )
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig(extraction=replace(OperatorConfig().extraction, user_shell=False))
-    out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
+    out = _collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=[frontier], config=config
+    )
     assert out.shell_command is None
     assert out.shell_argv is None
 
@@ -713,7 +833,9 @@ C
     assert lcp_index == 1
     assert nodes[0]["role"] == "assistant"
     assert nodes[0]["content"] == "D"
-    assert nodes[0]["parent"] == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0]["parent"] == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_build_new_transcript_nodes_root_divergence_sets_root_parent():
@@ -907,7 +1029,9 @@ B-regenerated
     assert lcp_index == 1
     assert nodes[0]["role"] == "assistant"
     assert nodes[0]["content"] == "B-regenerated"
-    assert nodes[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_build_new_transcript_nodes_prefix_preservation_and_suffix_rebase_shape():
@@ -1007,14 +1131,21 @@ def test_step_runtime_bootstrap_helpers_build_expected_shapes():
         shell=ShellPolicy(allowed_commands=("pwd",), assistant_sections="xtrace"),
     )
     node = _build_bootstrap_node(step_mod=step_mod, config=cfg)
-    assert node == {"role": "user", "content": "seed content", "provenance": {"source": "bootstrap_seed"}}
+    assert node == {
+        "role": "user",
+        "content": "seed content",
+        "provenance": {"source": "bootstrap_seed"},
+    }
     assert seen["ref"] == "session-start"
     assert seen["options"].shell_allowed_commands == ("pwd",)
     assert seen["options"].shell_assistant_sections == "xtrace"
 
     new_nodes, out = _bootstrap_seed_consequences(step_mod=step_mod, config=cfg)
     assert new_nodes == [node]
-    assert out == [node, {"role": "user", "content": "", "provenance": {"source": "bootstrap_seed"}}]
+    assert out == [
+        node,
+        {"role": "user", "content": "", "provenance": {"source": "bootstrap_seed"}},
+    ]
 
 
 def test_build_new_transcript_nodes_idempotent_when_transcript_matches_log():
@@ -1089,7 +1220,12 @@ failure
     log = [
         {"id": "n0", "parent": None, "role": "user", "content": "setup"},
         {"id": "n1", "parent": "n0", "role": "assistant", "content": "ran command"},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "work log\n\n### RESULT\n\nsuccess"},
+        {
+            "id": "n2",
+            "parent": "n1",
+            "role": "user",
+            "content": "work log\n\n### RESULT\n\nsuccess",
+        },
     ]
     _, lcp_index, nodes, _, _ = _build_new_transcript_nodes(
         step_mod=step_mod,
@@ -1170,8 +1306,12 @@ ok
     assert len(n2) == 1
     assert n2[0]["role"] == "user"
     assert n2[0]["content"] == "C\n\n### RESULT\n\nok"
-    assert n2[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=t2, log=log)
-    log2 = log[:2] + [{"id": "n3", "parent": "n1", "role": "user", "content": "C\n\n### RESULT\n\nok"}]
+    assert n2[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=t2, log=log
+    )
+    log2 = log[:2] + [
+        {"id": "n3", "parent": "n1", "role": "user", "content": "C\n\n### RESULT\n\nok"}
+    ]
 
     # Step 3: rewrite tail and ensure divergence is from latest matching boundary.
     # Regression signal from field logs was pinning to stale older boundary.
@@ -1204,7 +1344,9 @@ fail
     assert n3[0]["role"] == "user"
     assert n3[0]["content"] == "C\n\n### RESULT\n\nfail"
     # Must branch from the latest stable boundary ('B' / n1), not root/stale collapse.
-    assert n3[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=t3, log=log2)
+    assert n3[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=t3, log=log2
+    )
 
 
 def test_build_new_transcript_nodes_truncate_rebuild_tail_keeps_latest_shared_boundary():
@@ -1249,7 +1391,9 @@ Z2
     assert len(nodes) == 2
     assert nodes[0]["role"] == "user"
     assert nodes[0]["content"] == "rebuild tail"
-    assert nodes[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_build_new_transcript_nodes_parent_selection_invariant_to_storage_tip_parent():
@@ -1355,7 +1499,9 @@ Z2
     assert len(nodes) == 2
     assert nodes[0]["role"] == "user"
     assert nodes[0]["content"] == "rebuild tail"
-    assert nodes[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_build_new_transcript_nodes_s17_long_suffix_rewrite_branches_from_last_shared_prefix():
@@ -1365,7 +1511,7 @@ def test_build_new_transcript_nodes_s17_long_suffix_rewrite_branches_from_last_s
     log: list[dict] = []
     parent = None
     for i in range(1, 26):
-        node_id = f"n{i-1}"
+        node_id = f"n{i - 1}"
         role = "user" if i % 2 == 1 else "assistant"
         log.append({"id": node_id, "parent": parent, "role": role, "content": f"N{i}"})
         parent = node_id
@@ -1396,7 +1542,9 @@ def test_build_new_transcript_nodes_s17_long_suffix_rewrite_branches_from_last_s
     assert len(nodes) == 18
     assert nodes[0]["content"] == "N8_prime"
     # First rewritten node must branch from N7 (id n6), not an older/stale boundary.
-    assert nodes[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_alignment_anchor_index_result_heavy_tail_variants_without_anchor_fall_back_to_zero():
@@ -1521,7 +1669,9 @@ Z2 edited
     assert lcp_index == 2
     assert len(nodes) == 2
     assert nodes[0]["content"] == "rebuild tail"
-    assert nodes[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert nodes[0].get("parent") == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
 
 
 def test_build_new_transcript_nodes_replay_captured_control_tail_rewrite_red_signature():
@@ -1568,7 +1718,9 @@ Z2
     )
     assert nodes
     first_parent = nodes[0].get("parent")
-    assert first_parent == _last_shared_real_message_id(step_mod=step_mod, transcript=transcript, log=log)
+    assert first_parent == _last_shared_real_message_id(
+        step_mod=step_mod, transcript=transcript, log=log
+    )
     assert lcp_index == 2
 
 
@@ -1592,7 +1744,9 @@ def test_step_runtime_helper_execute_frontier_consequences_flip_assistant():
         ),
     )
     assert should_return_early is False
-    assert consequences == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert consequences == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_step_runtime_helper_run_user_intent_candidate_unknown_kind_raises():
@@ -1630,12 +1784,16 @@ def test_step_runtime_helper_run_user_intent_candidate_reports_unsupported_exec(
         intents=FrontierIntents(),
     )
 
-    assert "[ERROR] executable fence `python exec`: runtime unavailable" in consequences[0]["content"]
+    assert (
+        "[ERROR] executable fence `python exec`: runtime unavailable" in consequences[0]["content"]
+    )
 
 
 def test_step_runtime_helper_run_user_intent_candidate_wraps_operator_errors():
     step_mod = SimpleNamespace(
-        _execute_operator_command=lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad op")),
+        _execute_operator_command=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            ValueError("bad op")
+        ),
     )
     consequences: list[dict] = []
 
@@ -1647,7 +1805,13 @@ def test_step_runtime_helper_run_user_intent_candidate_wraps_operator_errors():
             config_sources={},
             already_executed_indices=set(),
         ),
-        candidate={"kind": "operator", "value": ("demo", []), "total": 1, "intent_id": 1, "order": 1},
+        candidate={
+            "kind": "operator",
+            "value": ("demo", []),
+            "total": 1,
+            "intent_id": 1,
+            "order": 1,
+        },
         frontier={"role": "user", "content": ""},
         consequences=consequences,
         intents=FrontierIntents(),
@@ -1672,7 +1836,10 @@ def test_step_runtime_helper_execute_frontier_consequences_empty_working():
 
 def test_step_runtime_helper_execute_frontier_consequences_user_respects_text_order():
     step_mod = SimpleNamespace(
-        extract_plan_with_status=lambda _content, yaml_position="tail": ([{"tool_name": "echo", "args": {"text": "x"}}], False),
+        extract_plan_with_status=lambda _content, yaml_position="tail": (
+            [{"tool_name": "echo", "args": {"text": "x"}}],
+            False,
+        ),
         _has_turn_header_inert_directive=lambda _content: False,
         _extract_operator_command=lambda _content: ("help", []),
         _extract_user_shell_command=lambda _content: None,
@@ -1682,19 +1849,29 @@ def test_step_runtime_helper_execute_frontier_consequences_user_respects_text_or
         _execute_plan_for_frontier=lambda *_args, **_kwargs: [_result("plan-branch")],
         _plan_contains_shell=lambda _plan: False,
         _assistant_results_include_shell_block=lambda _results: False,
-        _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_kind="slash_command")],
+        _execute_operator_command=lambda *_args, **_kwargs: [
+            _result("operator-branch", origin_kind="slash_command")
+        ],
     )
     consequences, should_return_early = _execute_frontier_consequences(
         FrontierRunEnv(
             step_mod=step_mod,
             config=OperatorConfig(),
-            working=[{"role": "user", "content": "```yaml\n- tool_name: echo\n  args:\n    text: x\n```\n/help"}],
+            working=[
+                {
+                    "role": "user",
+                    "content": "```yaml\n- tool_name: echo\n  args:\n    text: x\n```\n/help",
+                }
+            ],
             execute=lambda _working, _plan: [],
             generate=lambda _working: [],
         ),
     )
     assert should_return_early is False
-    assert [{key: value for key, value in node.items() if key != "_executed_intent"} for node in consequences] == [
+    assert [
+        {key: value for key, value in node.items() if key != "_executed_intent"}
+        for node in consequences
+    ] == [
         {
             "role": "result",
             "content": "plan-branch",
@@ -1724,8 +1901,8 @@ def test_source_reference_recovery_stops_later_in_order_commands():
                 {
                     "role": "user",
                     "content": "retry",
-                        "provenance": {"source": "adopted", "source_reference": {"selectors": ["p1"]}},
-                        "recovery_transition": "frontier",
+                    "provenance": {"source": "adopted", "source_reference": {"selectors": ["p1"]}},
+                    "recovery_transition": "frontier",
                 }
             ]
         return [_result("must not run", origin_kind="slash_command")]
@@ -1761,8 +1938,20 @@ def test_user_dollar_command_sequence_continues_after_nonzero_result():
         assert shell_script is True
         calls.append(shell["script"])
         if shell["script"] == "false":
-            return [_result("exit=1", origin_kind="user_shell", payload={"tool_name": "shell", "ok": False, "exit_code": 1})]
-        return [_result("exit=0", origin_kind="user_shell", payload={"tool_name": "shell", "ok": True, "exit_code": 0})]
+            return [
+                _result(
+                    "exit=1",
+                    origin_kind="user_shell",
+                    payload={"tool_name": "shell", "ok": False, "exit_code": 1},
+                )
+            ]
+        return [
+            _result(
+                "exit=0",
+                origin_kind="user_shell",
+                payload={"tool_name": "shell", "ok": True, "exit_code": 0},
+            )
+        ]
 
     step_mod = SimpleNamespace(
         extract_plan_with_status=lambda _content, yaml_position="tail": (None, False),
@@ -1800,9 +1989,15 @@ def test_execute_frontier_consequences_control_operator_stamps_result_provenance
         _extract_user_shell_argv=lambda _cmd: None,
         _extract_loose_command=lambda _content: (None, False),
         resolve_effective_env_modifiers=lambda _working: {},
-        _execute_plan_for_frontier=lambda *_args, **_kwargs: [_result("plan-branch", origin_role="control")],
-        _execute_user_shell=lambda *_args, **_kwargs: [_result("shell-branch", origin_kind="user_shell")],
-        _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_role="control", origin_kind="slash_command")],
+        _execute_plan_for_frontier=lambda *_args, **_kwargs: [
+            _result("plan-branch", origin_role="control")
+        ],
+        _execute_user_shell=lambda *_args, **_kwargs: [
+            _result("shell-branch", origin_kind="user_shell")
+        ],
+        _execute_operator_command=lambda *_args, **_kwargs: [
+            _result("operator-branch", origin_role="control", origin_kind="slash_command")
+        ],
     )
     consequences, should_return_early = _execute_frontier_consequences(
         FrontierRunEnv(
@@ -1836,8 +2031,12 @@ def test_execute_frontier_consequences_user_shell_stamps_result_provenance():
         _extract_loose_command=lambda _content: (None, False),
         resolve_effective_env_modifiers=lambda _working: {},
         _execute_plan_for_frontier=lambda *_args, **_kwargs: [_result("plan-branch")],
-        _execute_user_shell=lambda *_args, **_kwargs: [_result("shell-branch", origin_kind="user_shell")],
-        _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_kind="slash_command")],
+        _execute_user_shell=lambda *_args, **_kwargs: [
+            _result("shell-branch", origin_kind="user_shell")
+        ],
+        _execute_operator_command=lambda *_args, **_kwargs: [
+            _result("operator-branch", origin_kind="slash_command")
+        ],
     )
     consequences, should_return_early = _execute_frontier_consequences(
         FrontierRunEnv(
@@ -2003,7 +2202,11 @@ def test_resolve_execution_dependencies_stream_stdout_override_beats_resolver():
 def test_step_runtime_helper_route_frontier_consequence_path_assistant_shell_projection():
     step_mod = SimpleNamespace(
         _plan_is_single_shell=lambda _plan: True,
-        _assistant_loose_command_projection=lambda cmd, recovered=False: {"role": "user", "content": cmd, "recovered": recovered},
+        _assistant_loose_command_projection=lambda cmd, recovered=False: {
+            "role": "user",
+            "content": cmd,
+            "recovered": recovered,
+        },
     )
     consequences: list[dict] = []
     should_return_early = _route_frontier_consequence_path(
@@ -2112,7 +2315,10 @@ def test_step_runtime_helper_assistant_frontier_resolves_multiple_yaml_plans_in_
 
     assert should_return_early is False
     assert [plan[0]["args"]["text"] for plan in executed] == ["first", "second"]
-    assert consequences == [{"role": "result", "content": "ok"}, {"role": "result", "content": "ok"}]
+    assert consequences == [
+        {"role": "result", "content": "ok"},
+        {"role": "result", "content": "ok"},
+    ]
 
 
 def test_step_runtime_helper_assistant_frontier_turn_inert_uses_legacy_plan_branch():
@@ -2179,12 +2385,16 @@ def test_handle_user_frontier_keeps_step_snapshot_for_later_operator():
                     config_update={"extraction": {"yaml_position": "any"}},
                 )
             ]
-        return [real_step_mod.make_result_node("shown", origin_role="user", origin_kind="slash_command")]
+        return [
+            real_step_mod.make_result_node("shown", origin_role="user", origin_kind="slash_command")
+        ]
 
     step_mod = SimpleNamespace(_execute_operator_command=execute_operator)
     config = OperatorConfig()
+
     def execute(*_args, **_kwargs):
         return []
+
     _handle_user_or_control_frontier(
         FrontierRunEnv(
             step_mod=step_mod,
@@ -2195,7 +2405,10 @@ def test_handle_user_frontier_keeps_step_snapshot_for_later_operator():
             config_sources={},
             already_executed_indices=set(),
         ),
-        frontier={"role": "user", "content": "/config set extraction.yaml_position any\n/config show"},
+        frontier={
+            "role": "user",
+            "content": "/config set extraction.yaml_position any\n/config show",
+        },
         consequences=[],
         intents=FrontierIntents(
             operator_commands=[
@@ -2273,7 +2486,9 @@ def test_step_runtime_helper_route_frontier_consequence_path_control_without_can
     )
 
     assert should_return_early is False
-    assert consequences == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert consequences == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_should_project_assistant_single_shell_helper():
@@ -2313,7 +2528,9 @@ def test_append_plan_recovery_consequence_splits_failed_call_from_forward_plan()
 
     assert staged is True
     recovery = consequences[-1]
-    assert real_step_mod.extract_plan_with_status(recovery["content"], yaml_position="tail")[0] == [plan[1]]
+    assert real_step_mod.extract_plan_with_status(recovery["content"], yaml_position="tail")[0] == [
+        plan[1]
+    ]
     assert real_step_mod._extract_staged_plan(recovery["content"]) == [plan[2]]
 
 
@@ -2330,14 +2547,7 @@ def test_append_plan_recovery_consequence_apply_patch_prunes_applied_hunks():
         "+d\n"
         "*** End Patch\n"
     )
-    unapplied_patch = (
-        "*** Begin Patch\n"
-        "*** Update File: f2.txt\n"
-        "@@\n"
-        "-c\n"
-        "+d\n"
-        "*** End Patch\n"
-    )
+    unapplied_patch = "*** Begin Patch\n*** Update File: f2.txt\n@@\n-c\n+d\n*** End Patch\n"
     plan = [
         {"tool_name": "apply_patch", "args": {"patch": original_patch}},
     ]
@@ -2353,7 +2563,9 @@ def test_append_plan_recovery_consequence_apply_patch_prunes_applied_hunks():
         ),
     ]
     consequences = list(results)
-    frontier_content = f"```yaml\n- tool_name: apply_patch\n  args:\n    patch: |\n      {original_patch}\n```"
+    frontier_content = (
+        f"```yaml\n- tool_name: apply_patch\n  args:\n    patch: |\n      {original_patch}\n```"
+    )
 
     staged = _append_plan_recovery_consequence(
         consequences=consequences,
@@ -2364,7 +2576,9 @@ def test_append_plan_recovery_consequence_apply_patch_prunes_applied_hunks():
 
     assert staged is True
     recovery = consequences[-1]
-    extracted_plan, _ = real_step_mod.extract_plan_with_status(recovery["content"], yaml_position="tail")
+    extracted_plan, _ = real_step_mod.extract_plan_with_status(
+        recovery["content"], yaml_position="tail"
+    )
     assert len(extracted_plan) == 1
     assert extracted_plan[0]["tool_name"] == "apply_patch"
     assert "f1.txt" not in extracted_plan[0]["args"]["patch"]
@@ -2375,13 +2589,16 @@ def test_append_plan_recovery_consequence_can_disable_failure_recovery():
     result = _result("failed", payload={"tool_name": "echo", "ok": False})
     consequences = [result]
 
-    assert _append_plan_recovery_consequence(
-        consequences=consequences,
-        plan=[{"tool_name": "echo", "args": {"text": "retry"}}],
-        results=[result],
-        frontier_content="",
-        allow_failure_recovery=False,
-    ) is False
+    assert (
+        _append_plan_recovery_consequence(
+            consequences=consequences,
+            plan=[{"tool_name": "echo", "args": {"text": "retry"}}],
+            results=[result],
+            frontier_content="",
+            allow_failure_recovery=False,
+        )
+        is False
+    )
     assert consequences == [result]
 
 
@@ -2409,12 +2626,15 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     ]
     consequences = list(results)
 
-    assert _append_plan_recovery_consequence(
-        consequences=consequences,
-        plan=plan,
-        results=results,
-        frontier_content=content,
-    ) is True
+    assert (
+        _append_plan_recovery_consequence(
+            consequences=consequences,
+            plan=plan,
+            results=results,
+            frontier_content=content,
+        )
+        is True
+    )
 
     recovery = consequences[-1]["content"]
     source = frontier_mod.extract_plan_source(content, plan=plan)
@@ -2422,7 +2642,11 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     assert source.operation_sources[failed_index].strip() in recovery
     for tail_source in source.operation_sources[failed_index + 1 :]:
         assert tail_source.strip() in recovery
-    assert "```yaml staged" in recovery if failed_index < len(plan) - 1 else "```yaml staged" not in recovery
+    assert (
+        "```yaml staged" in recovery
+        if failed_index < len(plan) - 1
+        else "```yaml staged" not in recovery
+    )
 
 
 def test_assistant_failure_retries_active_call_without_promoting_staged_yaml():
@@ -2446,12 +2670,15 @@ Remaining forward plan (staged; not yet executable):
     results = [_result("failed", payload={"tool_name": "echo", "ok": False})]
     consequences = list(results)
 
-    assert _append_plan_recovery_consequence(
-        consequences=consequences,
-        plan=[retry],
-        results=results,
-        frontier_content=frontier_content,
-    ) is True
+    assert (
+        _append_plan_recovery_consequence(
+            consequences=consequences,
+            plan=[retry],
+            results=results,
+            frontier_content=frontier_content,
+        )
+        is True
+    )
     recovery = consequences[-1]["content"]
     assert "# preserve retry" in recovery
     assert "# preserve tail" not in recovery
@@ -2523,25 +2750,40 @@ def test_append_plan_recovery_consequence_retries_shell_failure_without_complete
     )
 
     assert staged is True
-    assert real_step_mod.extract_plan_with_status(consequences[-1]["content"], yaml_position="tail")[0] == [shell]
+    assert real_step_mod.extract_plan_with_status(
+        consequences[-1]["content"], yaml_position="tail"
+    )[0] == [shell]
 
 
 def test_handle_assistant_non_plan_frontier_helper():
-    step_mod = SimpleNamespace(_assistant_loose_command_projection=lambda cmd, recovered=False: {"role": "user", "content": cmd})
-    loose = _handle_assistant_non_plan_frontier(step_mod=step_mod, loose_command="echo hi", loose_command_recovered=False)
+    step_mod = SimpleNamespace(
+        _assistant_loose_command_projection=lambda cmd, recovered=False: {
+            "role": "user",
+            "content": cmd,
+        }
+    )
+    loose = _handle_assistant_non_plan_frontier(
+        step_mod=step_mod, loose_command="echo hi", loose_command_recovered=False
+    )
     assert loose == {"role": "user", "content": "echo hi"}
-    flip = _handle_assistant_non_plan_frontier(step_mod=step_mod, loose_command=None, loose_command_recovered=False)
+    flip = _handle_assistant_non_plan_frontier(
+        step_mod=step_mod, loose_command=None, loose_command_recovered=False
+    )
     assert flip["metadata"]["transient_projection"] == "frontier_flip"
 
 
 def test_build_assistant_auto_staged_plan_helper_fallback_verbose():
     step_mod = SimpleNamespace(
-        _render_plan_as_yaml_preview=lambda _plan, projection_shape="auto", verbose=False: "compact" if not verbose else "verbose",
+        _render_plan_as_yaml_preview=lambda _plan, projection_shape="auto", verbose=False: (
+            "compact" if not verbose else "verbose"
+        ),
         extract_plan_with_status=lambda _content, yaml_position="tail": (None, False),
         _extract_user_shell_command=lambda _content: None,
     )
     config = OperatorConfig()
-    node = _build_assistant_auto_staged_plan(step_mod=step_mod, plan=[{"tool_name": "shell_script"}], config=config)
+    node = _build_assistant_auto_staged_plan(
+        step_mod=step_mod, plan=[{"tool_name": "shell_script"}], config=config
+    )
     assert node["role"] == "user"
     assert node["content"] == "verbose"
     assert node["provenance"]["source"] == "adopted"
@@ -2549,11 +2791,18 @@ def test_build_assistant_auto_staged_plan_helper_fallback_verbose():
 
 def test_handle_plan_frontier_helper_auto_stages_assistant_shell_block():
     step_mod = SimpleNamespace(
-        _execute_plan_for_frontier=lambda *_args, **_kwargs: [{"role": "result", "content": "blocked"}],
+        _execute_plan_for_frontier=lambda *_args, **_kwargs: [
+            {"role": "result", "content": "blocked"}
+        ],
         _plan_contains_shell=lambda _plan: True,
         _assistant_results_include_shell_block=lambda _results: True,
-        _render_plan_as_yaml_preview=lambda _plan, projection_shape="auto", verbose=False: "rendered",
-        extract_plan_with_status=lambda _content, yaml_position="tail": ([{"tool_name": "shell"}], False),
+        _render_plan_as_yaml_preview=lambda _plan, projection_shape="auto", verbose=False: (
+            "rendered"
+        ),
+        extract_plan_with_status=lambda _content, yaml_position="tail": (
+            [{"tool_name": "shell"}],
+            False,
+        ),
         _extract_user_shell_command=lambda _content: "echo hi",
     )
     config = OperatorConfig()
@@ -2609,7 +2858,12 @@ def test_handle_plan_frontier_prefers_direct_retry_over_heal_reference():
         consequences=consequences,
         intents=FrontierIntents(),
         plan_call=PlanCallContext(
-            plan=[{"tool_name": "replace_block", "args": {"path": "x", "search_block": "a", "replacement_block": "b"}}],
+            plan=[
+                {
+                    "tool_name": "replace_block",
+                    "args": {"path": "x", "search_block": "a", "replacement_block": "b"},
+                }
+            ],
         ),
     )
     retry = consequences[-1]
@@ -2636,9 +2890,15 @@ def test_handle_plan_frontier_stages_suffix_without_accepting_later_results():
     ]
     plan = [
         {"tool_name": "read_file", "args": {"path": "x"}},
-        {"tool_name": "replace_block", "args": {"path": "a", "search_block": "a", "replacement_block": "A"}},
+        {
+            "tool_name": "replace_block",
+            "args": {"path": "a", "search_block": "a", "replacement_block": "A"},
+        },
         {"tool_name": "search", "args": {"path": ".", "query": "x"}},
-        {"tool_name": "replace_block", "args": {"path": "b", "search_block": "b", "replacement_block": "B"}},
+        {
+            "tool_name": "replace_block",
+            "args": {"path": "b", "search_block": "b", "replacement_block": "B"},
+        },
     ]
     step_mod = SimpleNamespace(
         _execute_plan_for_frontier=lambda *_args, **_kwargs: results,
@@ -2662,7 +2922,9 @@ def test_handle_plan_frontier_stages_suffix_without_accepting_later_results():
 
     recovery = [node for node in consequences if node.get("role") == "user"]
     assert len(recovery) == 1
-    assert real_step_mod.extract_plan_with_status(recovery[0]["content"], yaml_position="tail")[0] == [plan[1]]
+    assert real_step_mod.extract_plan_with_status(recovery[0]["content"], yaml_position="tail")[
+        0
+    ] == [plan[1]]
     assert real_step_mod._extract_staged_plan(recovery[0]["content"]) == plan[2:]
 
 
@@ -2704,7 +2966,11 @@ def test_handle_plan_frontier_keeps_legacy_heal_fallback_for_unclassified_result
     [
         {"type": "other", "tool_name": "replace_block", "args_patch": {"search_indent": 4}},
         {"type": "frontier_repair", "tool_name": "search", "args_patch": {"search_indent": 4}},
-        {"type": "frontier_repair", "tool_name": "replace_block", "args_patch": {"search_indent": -1}},
+        {
+            "type": "frontier_repair",
+            "tool_name": "replace_block",
+            "args_patch": {"search_indent": -1},
+        },
     ],
 )
 def test_build_repair_frontier_rejects_unsupported_repairs(suggestion):
@@ -2722,16 +2988,25 @@ def test_build_repair_frontier_renders_supported_single_repair():
 
     assert _build_repair_frontier(result=result)["content"] == "/heal search_indent=4"
 
+
 def test_stabilize_lcp_for_assistant_tail_replay_promotes_n_minus_1_to_full_match():
     nodes = [
         {"role": "user", "content": "Look around."},
-        {"role": "assistant", "content": "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```\n\n/Users/tim/Documents/Projects/toas\n### RESULT\n..."},
+        {
+            "role": "assistant",
+            "content": '```yaml\noperation: shell\narguments:\n  argv: ["pwd"]\n```\n\n/Users/tim/Documents/Projects/toas\n### RESULT\n...',
+        },
     ]
     bound_log = [
         {"role": "user", "content": "Look around."},
-        {"role": "assistant", "content": "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```"},
+        {
+            "role": "assistant",
+            "content": '```yaml\noperation: shell\narguments:\n  argv: ["pwd"]\n```',
+        },
     ]
-    assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 2
+    assert (
+        _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 2
+    )
 
 
 def test_stabilize_lcp_for_assistant_tail_replay_keeps_lcp_when_prefix_differs():
@@ -2743,7 +3018,9 @@ def test_stabilize_lcp_for_assistant_tail_replay_keeps_lcp_when_prefix_differs()
         {"role": "user", "content": "Look around."},
         {"role": "assistant", "content": "assistant"},
     ]
-    assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    assert (
+        _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    )
 
 
 def test_stabilize_lcp_for_assistant_tail_replay_does_not_apply_for_user_tail():
@@ -2755,7 +3032,9 @@ def test_stabilize_lcp_for_assistant_tail_replay_does_not_apply_for_user_tail():
         {"role": "assistant", "content": "A"},
         {"role": "user", "content": "B"},
     ]
-    assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    assert (
+        _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    )
 
 
 def test_stabilize_lcp_for_assistant_tail_replay_does_not_apply_without_result_marker():
@@ -2767,11 +3046,14 @@ def test_stabilize_lcp_for_assistant_tail_replay_does_not_apply_without_result_m
         {"role": "user", "content": "A"},
         {"role": "assistant", "content": "B"},
     ]
-    assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    assert (
+        _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
+    )
 
 
 def test_build_new_transcript_nodes_boundary_idx_out_of_range():
     import toas.step as step_mod
+
     log = [
         {"id": "n0", "role": "user", "content": "A"},
     ]
@@ -2798,6 +3080,7 @@ B
 
 def test_step_runtime_callable_near_miss_error():
     from toas.runtime.step_runtime import run_step
+
     transcript = """\
 ## TOAS:USER
 hello
@@ -2821,6 +3104,7 @@ operation:
 def test_step_runtime_callable_frontier_no_consequences_raises(mocker):
     import toas.runtime.step_runtime as sr
     from toas.runtime.step_runtime import run_step
+
     mocker.patch.object(sr, "_execute_frontier_consequences", return_value=([], False))
     transcript = """\
 ## TOAS:USER
@@ -2855,8 +3139,16 @@ def test_decorate_step_telemetry_human_user_and_results():
         {"role": "user", "content": "### RESULT [bravo.p1.o1]\noutput"},  # structural
     ]
     consequences = [
-        {"role": "result", "content": "[OK] shell: echo 1", "payload": {"tool_name": "shell", "ok": True, "duration_ms": 15}},
-        {"role": "result", "content": "[ERROR] read_file: missing", "payload": {"tool_name": "read_file", "ok": False, "duration_ms": 2}},
+        {
+            "role": "result",
+            "content": "[OK] shell: echo 1",
+            "payload": {"tool_name": "shell", "ok": True, "duration_ms": 15},
+        },
+        {
+            "role": "result",
+            "content": "[ERROR] read_file: missing",
+            "payload": {"tool_name": "read_file", "ok": False, "duration_ms": 2},
+        },
     ]
     frontier = {"role": "assistant", "turn_id": "bravo", "content": "some plan"}
     working = [{"role": "user", "content": "first"}, frontier]
@@ -2934,7 +3226,12 @@ operation:
   invalid: [
 ```
 """
-    frontier = {"role": "assistant", "turn_id": "bravo", "content": "```yaml\noperation:\n  invalid: [\n```", "id": "n1"}
+    frontier = {
+        "role": "assistant",
+        "turn_id": "bravo",
+        "content": "```yaml\noperation:\n  invalid: [\n```",
+        "id": "n1",
+    }
     log = [{"role": "user", "content": "hello", "turn_id": "alpha", "id": "n0"}, frontier]
     config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact"))
     appended, consequences = run_step(
@@ -2973,15 +3270,25 @@ def test_run_step_multi_turn_telemetry_progression_with_generation(tmp_path):
         events_path=events_path,
         stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
     )
-    runner.invocation_port = type("Port", (), {
-        "generate": staticmethod(lambda *args, **kwargs: {"role": "assistant", "content": "mock reply", "response": {"model": "test-model", "duration_ms": 200}}),
-        "classify_error": staticmethod(lambda exc: exc),
-        "model_name": staticmethod(lambda s: "test-model"),
-        "transient_error": Exception,
-        "permanent_error": Exception,
-        "stream_presenter": type("SP", (), {}),
-        "write_audit": staticmethod(lambda *a, **k: None),
-    })()
+    runner.invocation_port = type(
+        "Port",
+        (),
+        {
+            "generate": staticmethod(
+                lambda *args, **kwargs: {
+                    "role": "assistant",
+                    "content": "mock reply",
+                    "response": {"model": "test-model", "duration_ms": 200},
+                }
+            ),
+            "classify_error": staticmethod(lambda exc: exc),
+            "model_name": staticmethod(lambda s: "test-model"),
+            "transient_error": Exception,
+            "permanent_error": Exception,
+            "stream_presenter": type("SP", (), {}),
+            "write_audit": staticmethod(lambda *a, **k: None),
+        },
+    )()
 
     # Turn 1: user initiates with hello
     t1 = "## TOAS:USER\n\nhello\n"
@@ -3001,8 +3308,20 @@ def test_run_step_multi_turn_telemetry_progression_with_generation(tmp_path):
 
     # Turn 2: user responds with second turn
     events = [
-        {"role": "user", "content": "hello", "turn_id": u1["turn_id"], "id": "m1", "marker": u1["marker"]},
-        {"role": "assistant", "content": "mock reply", "turn_id": a1["turn_id"], "id": "m2", "marker": a1["marker"]},
+        {
+            "role": "user",
+            "content": "hello",
+            "turn_id": u1["turn_id"],
+            "id": "m1",
+            "marker": u1["marker"],
+        },
+        {
+            "role": "assistant",
+            "content": "mock reply",
+            "turn_id": a1["turn_id"],
+            "id": "m2",
+            "marker": a1["marker"],
+        },
     ]
     t2 = f"{u1['marker']}\n\nhello\n\n{a1['marker']}\n\nmock reply\n\n## TOAS:USER\n\nhow are you\n"
     new_nodes_2, _ = run_step(
@@ -3020,10 +3339,24 @@ def test_run_step_multi_turn_telemetry_progression_with_generation(tmp_path):
     assert a2["marker"].startswith("## TOAS:ASSISTANT [delta test-model ")
 
     # Turn 3: user follows up
-    events.extend([
-        {"role": "user", "content": "how are you", "turn_id": u2["turn_id"], "id": "m3", "marker": u2["marker"]},
-        {"role": "assistant", "content": "mock reply", "turn_id": a2["turn_id"], "id": "m4", "marker": a2["marker"]},
-    ])
+    events.extend(
+        [
+            {
+                "role": "user",
+                "content": "how are you",
+                "turn_id": u2["turn_id"],
+                "id": "m3",
+                "marker": u2["marker"],
+            },
+            {
+                "role": "assistant",
+                "content": "mock reply",
+                "turn_id": a2["turn_id"],
+                "id": "m4",
+                "marker": a2["marker"],
+            },
+        ]
+    )
     t3 = f"{t2}{a2['marker']}\n\nmock reply\n\n## TOAS:USER\n\nthird turn\n"
     new_nodes_3, _ = run_step(
         transcript=t3,
@@ -3049,7 +3382,9 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
 
     events_path = tmp_path / "events.jsonl"
     events_path.write_text("", encoding="utf-8")
-    config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact", turn_namespace_mode="shared_dense"))
+    config = OperatorConfig(
+        session=SessionPolicy(telemetry_decorations="compact", turn_namespace_mode="shared_dense")
+    )
     deps = build_step_cli_deps()
     runner = GenerationRunner(
         deps=deps,
@@ -3092,15 +3427,19 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
                 "response": {"model": "test-model", "duration_ms": 90},
             }
 
-    runner.invocation_port = type("Port", (), {
-        "generate": staticmethod(mock_generate),
-        "classify_error": staticmethod(lambda exc: exc),
-        "model_name": staticmethod(lambda s: "test-model"),
-        "transient_error": Exception,
-        "permanent_error": Exception,
-        "stream_presenter": type("SP", (), {}),
-        "write_audit": staticmethod(lambda *a, **k: None),
-    })()
+    runner.invocation_port = type(
+        "Port",
+        (),
+        {
+            "generate": staticmethod(mock_generate),
+            "classify_error": staticmethod(lambda exc: exc),
+            "model_name": staticmethod(lambda s: "test-model"),
+            "transient_error": Exception,
+            "permanent_error": Exception,
+            "stream_presenter": type("SP", (), {}),
+            "write_audit": staticmethod(lambda *a, **k: None),
+        },
+    )()
 
     # Turn 1: user initiates with question, generation produces assistant turn bravo
     t1 = "## TOAS:USER\n\nWhat is the secret?\n"
@@ -3119,14 +3458,29 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
     # Step 2: Assistant turn bravo is now at the frontier and executes the read_file tool,
     # producing tool result bravo.p1.o1
     events = [
-        {"role": "user", "content": "What is the secret?", "turn_id": "alpha", "id": "m1", "marker": u1["marker"]},
-        {"role": "assistant", "content": a1["content"], "turn_id": "bravo", "id": "m2", "marker": a1["marker"]},
+        {
+            "role": "user",
+            "content": "What is the secret?",
+            "turn_id": "alpha",
+            "id": "m1",
+            "marker": u1["marker"],
+        },
+        {
+            "role": "assistant",
+            "content": a1["content"],
+            "turn_id": "bravo",
+            "id": "m2",
+            "marker": a1["marker"],
+        },
     ]
-    t2 = (
-        f"{u1['marker']}\n\nWhat is the secret?\n\n"
-        f"{a1['marker']}\n\n{a1['content']}\n"
-    )
-    exe = lambda _w, _p: [{"role": "result", "content": "42", "payload": {"tool_name": "read_file", "ok": True, "duration_ms": 10}}]
+    t2 = f"{u1['marker']}\n\nWhat is the secret?\n\n{a1['marker']}\n\n{a1['content']}\n"
+    exe = lambda _w, _p: [
+        {
+            "role": "result",
+            "content": "42",
+            "payload": {"tool_name": "read_file", "ok": True, "duration_ms": 10},
+        }
+    ]
     new_nodes_2, cons_2 = run_step(
         transcript=t2,
         log=list(events),
@@ -3143,10 +3497,7 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
     # Result turn is logged as user role with ### RESULT container.
     res_content = f"{res_1['result_marker']}\n```text\n42\n```"
     events.append({"role": "user", "content": res_content, "id": "m3"})
-    t3 = (
-        f"{t2}\n\n## TOAS:USER\n\n"
-        f"{res_content}\n"
-    )
+    t3 = f"{t2}\n\n## TOAS:USER\n\n{res_content}\n"
     new_nodes_3, cons_3 = run_step(
         transcript=t3,
         log=list(events),
@@ -3162,11 +3513,16 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
     assert a2["marker"].startswith("## TOAS:ASSISTANT [charlie test-model ")
 
     # Step 4: User follows up. User turn MUST be delta; assistant turn MUST be echo!
-    events.append({"role": "assistant", "content": a2["content"], "turn_id": "charlie", "id": "m4", "marker": a2["marker"]})
-    t4 = (
-        f"{t3}\n\n{a2['marker']}\n\n{a2['content']}\n\n"
-        "## TOAS:USER\n\nThank you!\n"
+    events.append(
+        {
+            "role": "assistant",
+            "content": a2["content"],
+            "turn_id": "charlie",
+            "id": "m4",
+            "marker": a2["marker"],
+        }
     )
+    t4 = f"{t3}\n\n{a2['marker']}\n\n{a2['content']}\n\n## TOAS:USER\n\nThank you!\n"
     new_nodes_4, cons_4 = run_step(
         transcript=t4,
         log=list(events),
@@ -3213,15 +3569,25 @@ def test_run_step_role_partitioned_namespaces(tmp_path):
         events_path=events_path,
         stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
     )
-    runner.invocation_port = type("Port", (), {
-        "generate": staticmethod(lambda *args, **kwargs: {"role": "assistant", "content": "mock reply", "response": {"model": "test-model", "duration_ms": 200}}),
-        "classify_error": staticmethod(lambda exc: exc),
-        "model_name": staticmethod(lambda s: "test-model"),
-        "transient_error": Exception,
-        "permanent_error": Exception,
-        "stream_presenter": type("SP", (), {}),
-        "write_audit": staticmethod(lambda *a, **k: None),
-    })()
+    runner.invocation_port = type(
+        "Port",
+        (),
+        {
+            "generate": staticmethod(
+                lambda *args, **kwargs: {
+                    "role": "assistant",
+                    "content": "mock reply",
+                    "response": {"model": "test-model", "duration_ms": 200},
+                }
+            ),
+            "classify_error": staticmethod(lambda exc: exc),
+            "model_name": staticmethod(lambda s: "test-model"),
+            "transient_error": Exception,
+            "permanent_error": Exception,
+            "stream_presenter": type("SP", (), {}),
+            "write_audit": staticmethod(lambda *a, **k: None),
+        },
+    )()
 
     # Turn 1: user initiates with hello
     t1 = "## TOAS:USER\n\nhello\n"
@@ -3242,8 +3608,20 @@ def test_run_step_role_partitioned_namespaces(tmp_path):
 
     # Turn 2: user responds with second turn
     events = [
-        {"role": "user", "content": "hello", "turn_id": u1["turn_id"], "id": "m1", "marker": u1["marker"]},
-        {"role": "assistant", "content": "mock reply", "turn_id": a1["turn_id"], "id": "m2", "marker": a1["marker"]},
+        {
+            "role": "user",
+            "content": "hello",
+            "turn_id": u1["turn_id"],
+            "id": "m1",
+            "marker": u1["marker"],
+        },
+        {
+            "role": "assistant",
+            "content": "mock reply",
+            "turn_id": a1["turn_id"],
+            "id": "m2",
+            "marker": a1["marker"],
+        },
     ]
     t2 = f"{u1['marker']}\n\nhello\n\n{a1['marker']}\n\nmock reply\n\n## TOAS:USER\n\nhow are you\n"
     new_nodes_2, _ = run_step(
@@ -3298,11 +3676,16 @@ def test_run_step_user_turn_with_result_and_commentary_gets_handle():
 
 def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(tmp_path):
     result_content = (
-        "### RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n"
-        "[OK] write_file (x): wrote 3660 bytes"
+        "### RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n[OK] write_file (x): wrote 3660 bytes"
     )
     log = [
-        {"id": "p0", "parent": None, "role": "user", "content": "earlier request", "turn_id": "alpha"},
+        {
+            "id": "p0",
+            "parent": None,
+            "role": "user",
+            "content": "earlier request",
+            "turn_id": "alpha",
+        },
         {
             "id": "n0",
             "parent": "p0",
@@ -3315,10 +3698,14 @@ def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(
     original_log = [dict(node) for node in log]
     transcript = f"## TOAS:USER\nearlier request\n\n## TOAS:USER\n{result_content}\n\n$ pwd"
     (tmp_path / ".toas").mkdir()
-    (tmp_path / ".toas" / "config.toml").write_text("[session]\ntelemetry_decorations = 'compact'\n", encoding="utf-8")
+    (tmp_path / ".toas" / "config.toml").write_text(
+        "[session]\ntelemetry_decorations = 'compact'\n", encoding="utf-8"
+    )
     config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact"))
 
-    new_nodes, consequences = run_step(transcript, log, config=config, events=log, command_cwd=str(tmp_path))
+    new_nodes, consequences = run_step(
+        transcript, log, config=config, events=log, command_cwd=str(tmp_path)
+    )
 
     edited_user, shell_result = new_nodes[0], consequences[0]
     assert edited_user["content"].endswith("$ pwd")
@@ -3326,7 +3713,9 @@ def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(
     assert edited_user["turn_id"] != "romeo-2"
     assert "### RESULT [romeo-2.p1.o1 OK write_file" in edited_user["content"]
     assert shell_result["turn_id"] == f"{edited_user['turn_id']}.p1.o1"
-    assert shell_result["result_marker"].startswith(f"### RESULT [{edited_user['turn_id']}.p1.o1 OK exec ")
+    assert shell_result["result_marker"].startswith(
+        f"### RESULT [{edited_user['turn_id']}.p1.o1 OK exec "
+    )
     assert log == original_log
 
 
@@ -3396,7 +3785,9 @@ second step
 def test_build_config_diagnostic_warning_node_role_assignment():
     from toas.runtime.step_runtime import _build_config_diagnostic_warning_node
 
-    node_control = _build_config_diagnostic_warning_node("test notice", frontier={"role": "control"})
+    node_control = _build_config_diagnostic_warning_node(
+        "test notice", frontier={"role": "control"}
+    )
     assert node_control["role"] == "result"
     assert node_control["origin_role"] == "control"
     assert "test notice" in node_control["content"]
@@ -3415,7 +3806,9 @@ def test_has_config_diagnostic_helper():
     from toas.runtime.step_runtime import _has_config_diagnostic
 
     consequences = [{"content": "```toas-output source=config.diagnostic\nwarning\n```"}]
-    assert _has_config_diagnostic(working=[], consequences=consequences, signature="warning") is True
+    assert (
+        _has_config_diagnostic(working=[], consequences=consequences, signature="warning") is True
+    )
     assert _has_config_diagnostic(working=[], consequences=[], signature="warning") is False
 
 
@@ -3425,7 +3818,9 @@ def test_run_step_new_session_starts_phonetic_sequence_at_alpha_despite_prior_ev
 
     events_path = tmp_path / "events.jsonl"
     events_path.write_text("", encoding="utf-8")
-    config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact", turn_namespace_mode="shared_dense"))
+    config = OperatorConfig(
+        session=SessionPolicy(telemetry_decorations="compact", turn_namespace_mode="shared_dense")
+    )
     deps = build_step_cli_deps()
     runner = GenerationRunner(
         deps=deps,
@@ -3445,19 +3840,25 @@ def test_run_step_new_session_starts_phonetic_sequence_at_alpha_despite_prior_ev
     )
 
     replies = iter(["First reply.", "Second reply."])
-    runner.invocation_port = type("Port", (), {
-        "generate": staticmethod(lambda *a, **k: {
-            "role": "assistant",
-            "content": next(replies),
-            "response": {"model": "test-model", "duration_ms": 50},
-        }),
-        "classify_error": staticmethod(lambda exc: exc),
-        "model_name": staticmethod(lambda s: "test-model"),
-        "transient_error": Exception,
-        "permanent_error": Exception,
-        "stream_presenter": type("SP", (), {}),
-        "write_audit": staticmethod(lambda *a, **k: None),
-    })()
+    runner.invocation_port = type(
+        "Port",
+        (),
+        {
+            "generate": staticmethod(
+                lambda *a, **k: {
+                    "role": "assistant",
+                    "content": next(replies),
+                    "response": {"model": "test-model", "duration_ms": 50},
+                }
+            ),
+            "classify_error": staticmethod(lambda exc: exc),
+            "model_name": staticmethod(lambda s: "test-model"),
+            "transient_error": Exception,
+            "permanent_error": Exception,
+            "stream_presenter": type("SP", (), {}),
+            "write_audit": staticmethod(lambda *a, **k: None),
+        },
+    )()
 
     # Simulate 10 prior turns in events.jsonl from an earlier unrelated session
     prior_session_events = [
@@ -3544,13 +3945,7 @@ def test_run_step_emits_user_marker_decorations_before_generation(tmp_path):
 def test_step_runtime_xml_fence_near_miss_emits_diagnostic_instead_of_blank_user():
     from toas.runtime.step_runtime import run_step
 
-    raw_xml = (
-        "<tool_call>\n"
-        "<function=bash exec sections=xtrace\n"
-        "head -50 README.md\n"
-        "```\n"
-        "```"
-    )
+    raw_xml = "<tool_call>\n<function=bash exec sections=xtrace\nhead -50 README.md\n```\n```"
     transcript = f"## TOAS:USER\n\nInspect README\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n"
     log = [
         {"role": "user", "content": "Inspect README", "id": "n0"},
@@ -3565,7 +3960,9 @@ def test_step_runtime_xml_fence_near_miss_emits_diagnostic_instead_of_blank_user
     assert "```bash exec sections=xtrace" in consequences[0]["content"]
 
 
-def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml_remainder(tmp_path, monkeypatch):
+def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml_remainder(
+    tmp_path, monkeypatch
+):
     from toas.runtime.frontier_resolution import extract_staged_plan, render_promoted_staged_plan
     from toas.runtime.step_runtime import run_step
 
@@ -3586,7 +3983,10 @@ def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml
         "```\n"
     )
     transcript = f"## TOAS:USER\n\nApply both.\n\n## TOAS:ASSISTANT\n\n{assistant}\n"
-    log = [{"role": "user", "content": "Apply both.", "id": "n0"}, {"role": "assistant", "content": assistant, "id": "n1"}]
+    log = [
+        {"role": "user", "content": "Apply both.", "id": "n0"},
+        {"role": "assistant", "content": assistant, "id": "n1"},
+    ]
 
     _, out = run_step(transcript=transcript, log=log)
     rendered = "\n".join(node["content"] for node in out)
@@ -3595,7 +3995,9 @@ def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml
     assert "```python inert block_id=b1\nmissing_line = 1\n```" in retry_turn
     assert "toas.replace_block(path='target.py', search_block=ref('b1')" in retry_turn
     assert "```yaml staged\n- tool_name: echo # keep-yaml-comment" in retry_turn
-    assert extract_staged_plan(retry_turn) == [{"tool_name": "echo", "args": {"text": "after-python"}}]
+    assert extract_staged_plan(retry_turn) == [
+        {"tool_name": "echo", "args": {"text": "after-python"}}
+    ]
 
     # The USER retry fails again without promoting the authored staged remainder.
     _, again_out = run_step(transcript=f"{transcript}\n## TOAS:USER\n\n{retry_turn}\n", log=log)
@@ -3613,10 +4015,14 @@ def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml
 
     # Invalid python staged block falls back to yaml staged promotion cleanly.
     bad_py_staged = "```python staged toolset=toas\ntoas.read_file(\n```\n"
-    assert "```yaml\n" in render_promoted_staged_plan(bad_py_staged, [{"tool_name": "echo", "args": {"text": "ok"}}])
+    assert "```yaml\n" in render_promoted_staged_plan(
+        bad_py_staged, [{"tool_name": "echo", "args": {"text": "ok"}}]
+    )
 
 
-def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_or_python_remainders(tmp_path, monkeypatch):
+def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_or_python_remainders(
+    tmp_path, monkeypatch
+):
     from toas.runtime.frontier_resolution import extract_staged_plan
     from toas.runtime.step_runtime import run_step
 
@@ -3628,7 +4034,10 @@ def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_
         "```yaml\n- tool_name: echo # second-tail\n  args:\n    text: two\n```\n"
     )
     t1 = f"## TOAS:USER\n\nWrite and echo.\n\n## TOAS:ASSISTANT\n\n{assistant_multi_yaml}\n"
-    log1 = [{"role": "user", "content": "Write and echo.", "id": "n0"}, {"role": "assistant", "content": assistant_multi_yaml, "id": "n1"}]
+    log1 = [
+        {"role": "user", "content": "Write and echo.", "id": "n0"},
+        {"role": "assistant", "content": assistant_multi_yaml, "id": "n1"},
+    ]
     _, out1 = run_step(transcript=t1, log=log1)
     assert "[OK] echo:" not in "\n".join(node["content"] for node in out1)
     retry1 = out1[-1]["content"]
@@ -3651,10 +4060,16 @@ def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_
         "```\n"
     )
     t2 = f"## TOAS:USER\n\nReplace then echo.\n\n## TOAS:ASSISTANT\n\n{assistant_replace_then_py}\n"
-    log2 = [{"role": "user", "content": "Replace then echo.", "id": "n0"}, {"role": "assistant", "content": assistant_replace_then_py, "id": "n1"}]
+    log2 = [
+        {"role": "user", "content": "Replace then echo.", "id": "n0"},
+        {"role": "assistant", "content": assistant_replace_then_py, "id": "n1"},
+    ]
     _, out2 = run_step(transcript=t2, log=log2)
     retry2 = out2[-1]["content"]
-    assert "```python search\nmissing_anchor = 9\n```\n\n```python replace path=code.py\nx = 2\n```" in retry2
+    assert (
+        "```python search\nmissing_anchor = 9\n```\n\n```python replace path=code.py\nx = 2\n```"
+        in retry2
+    )
     assert "```python staged toolset=toas\ntoas.echo(text=ref('b_py'))\n```" in retry2
     assert "```python inert block_id=b_py\nhello\n```" in retry2
 
@@ -3687,11 +4102,17 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
         "```\n"
     )
     t_auth = f"## TOAS:USER\n\nRun.\n\n## TOAS:ASSISTANT\n\n{assistant_auth}\n"
-    log_auth = [{"role": "user", "content": "Run.", "id": "n0"}, {"role": "assistant", "content": assistant_auth, "id": "n1"}]
+    log_auth = [
+        {"role": "user", "content": "Run.", "id": "n0"},
+        {"role": "assistant", "content": assistant_auth, "id": "n1"},
+    ]
     _, out_auth = run_step(transcript=t_auth, log=log_auth)
     rendered_auth = "\n".join(node["content"] for node in out_auth)
     assert "[OK] echo: must-stay-staged" not in rendered_auth
-    assert "```python exec toolset=toas\ntoas.shell(argv=['rm', '-rf', 'tmp'])\n```" in out_auth[-1]["content"]
+    assert (
+        "```python exec toolset=toas\ntoas.shell(argv=['rm', '-rf', 'tmp'])\n```"
+        in out_auth[-1]["content"]
+    )
     assert "must-stay-staged" in out_auth[-1]["content"]
 
     # 2. Multi-op json exec failure preserves json exec retry and stages remainder.
@@ -3701,7 +4122,10 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
         "```\n"
     )
     t_json = f"## TOAS:USER\n\nJson.\n\n## TOAS:ASSISTANT\n\n{assistant_json}\n"
-    log_json = [{"role": "user", "content": "Json.", "id": "n0"}, {"role": "assistant", "content": assistant_json, "id": "n1"}]
+    log_json = [
+        {"role": "user", "content": "Json.", "id": "n0"},
+        {"role": "assistant", "content": assistant_json, "id": "n1"},
+    ]
     _, out_json = run_step(transcript=t_json, log=log_json)
     assert "```json exec\n" in out_json[-1]["content"]
     assert '"path": "absent.txt"' in out_json[-1]["content"]
@@ -3720,19 +4144,27 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
         "```\n"
     )
     from toas.runtime.step_runtime import _select_assistant_plan_candidates
+
     cands = _select_assistant_plan_candidates(content=py_content, plan=None, yaml_position="any")
     consequences: list[dict] = []
     partial_result = {
         "role": "result",
         "content": "[ERROR] apply_patch",
-        "payload": {"tool_name": "apply_patch", "ok": False, "applied_hunks": 1, "unapplied_patch": "rest-patch"},
+        "payload": {
+            "tool_name": "apply_patch",
+            "ok": False,
+            "applied_hunks": 1,
+            "unapplied_patch": "rest-patch",
+        },
     }
     _append_plan_recovery_consequence(
         consequences=consequences,
         plan=cands[0]["value"],
         results=[partial_result],
         frontier_content=py_content,
-        plan_call=PlanCallContext(plan=cands[0]["value"], candidate=cands[0], following_candidates=cands[1:]),
+        plan_call=PlanCallContext(
+            plan=cands[0]["value"], candidate=cands[0], following_candidates=cands[1:]
+        ),
     )
     assert "patch='rest-patch'" in consequences[-1]["content"]
     assert "```python staged toolset=toas" in consequences[-1]["content"]
@@ -3741,50 +4173,80 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
     # 3b. Existing block_id=b1 in retry_content bumps extracted remainder block_id to b2, and
     #     incompatible pending_tools + top-level YAML remainder falls back cleanly to normalized yaml staged.
     from toas.runtime.plan_recovery_projection import RemainderSegment, resolve_remainder_source
+
     bumped = resolve_remainder_source(
         py_content,
-        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"]), RemainderSegment(cands[2]["value"], 0, cands[2]["position"])],
+        segments=[
+            RemainderSegment(cands[1]["value"], 0, cands[1]["position"]),
+            RemainderSegment(cands[2]["value"], 0, cands[2]["position"]),
+        ],
         retry_text="```text inert block_id=b1\nkeep\n```",
     )
     assert bumped is not None and "block_id=b2" in bumped
-    assert resolve_remainder_source(
-        py_content,
-        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"])],
-        retry_text=None,
-    ) is not None
+    assert (
+        resolve_remainder_source(
+            py_content,
+            segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"])],
+            retry_text=None,
+        )
+        is not None
+    )
     mixed_yaml = (
         "```yaml\npending_tools:\n  - tool_name: echo\n    args: {text: one}\n```\n\n"
         "```yaml\n- tool_name: echo\n  args: {text: two}\n```\n"
     )
     ycands = _select_assistant_plan_candidates(content=mixed_yaml, plan=None, yaml_position="any")
-    assert resolve_remainder_source(
-        mixed_yaml,
-        segments=[RemainderSegment(ycands[0]["value"], 0, ycands[0]["position"]), RemainderSegment(ycands[1]["value"], 0, ycands[1]["position"])],
-    ) is None
+    assert (
+        resolve_remainder_source(
+            mixed_yaml,
+            segments=[
+                RemainderSegment(ycands[0]["value"], 0, ycands[0]["position"]),
+                RemainderSegment(ycands[1]["value"], 0, ycands[1]["position"]),
+            ],
+        )
+        is None
+    )
 
     # 4. Leading python exec toolset=toas with continue_on_error=True stops after interactive non-shell failure.
     stopped = _handle_plan_frontier(
         FrontierRunEnv(
             step_mod=SimpleNamespace(
-                _execute_plan_for_frontier=lambda *_a, **_k: [{"role": "result", "content": "err", "payload": {"tool_name": "read_file", "ok": False}}],
+                _execute_plan_for_frontier=lambda *_a, **_k: [
+                    {
+                        "role": "result",
+                        "content": "err",
+                        "payload": {"tool_name": "read_file", "ok": False},
+                    }
+                ],
                 _plan_contains_shell=lambda _p: False,
                 _assistant_results_include_shell_block=lambda _r: False,
             ),
             config=OperatorConfig(),
             working=[{"role": "assistant", "content": "x"}],
         ),
-        frontier={"role": "assistant", "content": "```python exec toolset=toas\ntoas.read_file(path='x', continue_on_error=True)\n```"},
+        frontier={
+            "role": "assistant",
+            "content": "```python exec toolset=toas\ntoas.read_file(path='x', continue_on_error=True)\n```",
+        },
         consequences=[],
         intents=FrontierIntents(),
         plan_call=PlanCallContext(
             plan=[{"tool_name": "read_file", "args": {"path": "x"}, "continue_on_error": True}],
-            following_candidates=[{"kind": "plan", "value": [{"tool_name": "echo", "args": {"text": "skip"}}], "position": 100}],
+            following_candidates=[
+                {
+                    "kind": "plan",
+                    "value": [{"tool_name": "echo", "args": {"text": "skip"}}],
+                    "position": 100,
+                }
+            ],
         ),
     )
     assert stopped is True
 
 
-def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(tmp_path, monkeypatch):
+def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "ok1.txt").write_text("one\n", encoding="utf-8")
     (tmp_path / "ok2.txt").write_text("two\n", encoding="utf-8")
@@ -3825,25 +4287,42 @@ def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(
     assert retry_node["provenance"] == {"source": "adopted", "mixed_turn_retry": True}
     assert retry_node["recovery_transition"] == "frontier"
     retry_content = retry_node["content"]
-    assert retry_content.startswith("<!-- TOAS:POLICY -->\nRetry failed operation (edit directly, then step):")
+    assert retry_content.startswith(
+        "<!-- TOAS:POLICY -->\nRetry failed operation (edit directly, then step):"
+    )
     assert "/shell add ruby" not in retry_content
     assert "text: ref-ok" not in retry_content
     assert "path: miss1.txt" in retry_content
-    assert "Remaining referenced assistant source (user shell authority):\n\n/run p1.o3\n" in retry_content
+    assert (
+        "Remaining referenced assistant source (user shell authority):\n\n/run p1.o3\n"
+        in retry_content
+    )
     assert "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell" in retry_content
 
     # Edit first failed operation and step; second operation in /run fails and still preserves trailing ops.
     fixed_step1 = retry_content.replace("miss1.txt", "ok1.txt")
-    step2_log = [*log, {"role": "user", "content": user_turn, "id": "u1", "metadata": {"execution_requires_evidence": True}}]
+    step2_log = [
+        *log,
+        {
+            "role": "user",
+            "content": user_turn,
+            "id": "u1",
+            "metadata": {"execution_requires_evidence": True},
+        },
+    ]
     _, step2_out = run_step(
-        transcript=base_transcript + f"## TOAS:USER\n\n{user_turn}\n\n## TOAS:USER\n\n{fixed_step1}\n",
+        transcript=base_transcript
+        + f"## TOAS:USER\n\n{user_turn}\n\n## TOAS:USER\n\n{fixed_step1}\n",
         log=step2_log,
     )
     retry_node_2 = step2_out[-1]
     assert retry_node_2["metadata"] == {"transient_projection": "mixed_turn_retry"}
     assert "path: miss2.txt" in retry_node_2["content"]
     assert "ok1.txt" not in retry_node_2["content"]
-    assert "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell" in retry_node_2["content"]
+    assert (
+        "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell"
+        in retry_node_2["content"]
+    )
 
     # Control turn preserves control role and trailing ops.
     ctrl_turn = "/config set spill.threshold_lines 90\n/run p1.o2..\n/config show spill.threshold_lines --flat\n"
@@ -3871,7 +4350,9 @@ def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(
     assert "source_reference" in standalone_retry["provenance"]
 
 
-def test_mixed_run_unmaterializable_timeout_keeps_trailing_ops_outside_inert_fence(tmp_path, monkeypatch):
+def test_mixed_run_unmaterializable_timeout_keeps_trailing_ops_outside_inert_fence(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     assistant = (
         "```json exec\n"
@@ -3895,12 +4376,6 @@ def test_mixed_run_unmaterializable_timeout_keeps_trailing_ops_outside_inert_fen
     assert content.rstrip().endswith("````\n\n/shell remove ruby\n$ echo after-inert")
 
 
-
-
-
-
-
-
 def test_user_staged_yaml_survives_reference_retry_and_earlier_stage(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assistant = "```yaml\n- tool_name: read_file\n  args: {path: missing.txt}\n```"
@@ -3916,13 +4391,19 @@ def test_user_staged_yaml_survives_reference_retry_and_earlier_stage(tmp_path, m
 
 
 @pytest.mark.parametrize("stage_before_failure", [False, True])
-def test_mixed_user_retry_retains_python_staged_operands(tmp_path, monkeypatch, stage_before_failure):
+def test_mixed_user_retry_retains_python_staged_operands(
+    tmp_path, monkeypatch, stage_before_failure
+):
     monkeypatch.chdir(tmp_path)
     block = "```text inert block_id=b1 trailing_newline=false\nexact text\n```"
-    stage = "```python staged toolset=toas\ntoas.write_file(path='marker.txt', content=ref('b1'))\n```"
+    stage = (
+        "```python staged toolset=toas\ntoas.write_file(path='marker.txt', content=ref('b1'))\n```"
+    )
     active = "```yaml\n- tool_name: echo\n  args: {text: preceding}\n```"
     failed = "$ exit 7"
-    parts = [block, active, stage, failed] if stage_before_failure else [block, active, failed, stage]
+    parts = (
+        [block, active, stage, failed] if stage_before_failure else [block, active, failed, stage]
+    )
     transcript = "## TOAS:USER\n\n" + "\n\n".join(parts) + "\n"
     _, result = run_step(transcript, [])
     retry = result[-1]["content"]

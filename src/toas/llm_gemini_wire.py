@@ -1,4 +1,5 @@
 """Wire conversion and metadata extraction helpers for Gemini REST."""
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,9 @@ _GEN_CONFIG_KEY_MAP: dict[str, str] = {
     "max_tokens": "maxOutputTokens",
     "max_completion_tokens": "maxOutputTokens",
 }
-_IGNORED_EXTRA_BODY_KEYS = frozenset({"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"})
+_IGNORED_EXTRA_BODY_KEYS = frozenset(
+    {"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"}
+)
 _RECOVERABLE_ACTION_FENCE_RE = re.compile(
     r"(?<!`)(`{3,})([A-Za-z0-9_.-]+(?:[ \t]+[^\r\n`]+)+)\r?\n(.*?)\r?\n\1(?=[ \t]*(?:\r?\n|$))",
     re.DOTALL,
@@ -25,7 +28,9 @@ _RECOVERABLE_ACTION_FENCE_RE = re.compile(
 
 
 def recover_malformed_function_call_fence(
-    candidate: dict[str, Any], *, native_tools_advertised: bool,
+    candidate: dict[str, Any],
+    *,
+    native_tools_advertised: bool,
 ) -> tuple[str, dict[str, Any]] | None:
     if native_tools_advertised or candidate.get("finishReason") != "MALFORMED_FUNCTION_CALL":
         return None
@@ -40,7 +45,11 @@ def recover_malformed_function_call_fence(
         return None
     fence, header, body = match.group(1), match.group(2).strip(), match.group(3)
     tokens = header.split()[1:]
-    if not body.strip() or "inert" in tokens or not any(tok in _ACTION_FENCE_VERBS for tok in tokens):
+    if (
+        not body.strip()
+        or "inert" in tokens
+        or not any(tok in _ACTION_FENCE_VERBS for tok in tokens)
+    ):
         return None
     recovered = f"{fence}{header}\n{body}\n{fence}"
     provenance = {
@@ -72,16 +81,24 @@ def normalize_gemini_base_url(raw_base_url: str) -> str:
     return base_url
 
 
-def apply_gemini_tool_config(payload: dict[str, Any], extra_body: dict[str, Any] | None) -> dict[str, Any] | None:
+def apply_gemini_tool_config(
+    payload: dict[str, Any], extra_body: dict[str, Any] | None
+) -> dict[str, Any] | None:
     if extra_body:
-        payload.update({key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body})
-        extra_body = {key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")}
+        payload.update(
+            {key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body}
+        )
+        extra_body = {
+            key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")
+        }
     if "tools" not in payload and "toolConfig" not in payload:
         payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
     return extra_body
 
 
-def apply_gemini_generation_config(payload: dict[str, Any], extra_body: dict[str, Any] | None) -> None:
+def apply_gemini_generation_config(
+    payload: dict[str, Any], extra_body: dict[str, Any] | None
+) -> None:
     if not extra_body:
         return
     gen_config: dict[str, Any] = payload.setdefault("generationConfig", {})
@@ -181,7 +198,9 @@ def _handle_gemini_finish_reason(
     native_tools_advertised: bool,
     on_delta: Callable[[str], None] | None,
 ) -> None:
-    if hit := recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
+    if hit := recover_malformed_function_call_fence(
+        candidate, native_tools_advertised=native_tools_advertised
+    ):
         recovered, provenance = hit
         state.content_parts.append(recovered)
         if on_delta:
@@ -226,7 +245,9 @@ def apply_gemini_payload(
 ) -> None:
     if "error" in payload:
         err = payload["error"]
-        raise GeminiWireError(f"Gemini error: {err.get('message', 'Unknown error')}", transient=False)
+        raise GeminiWireError(
+            f"Gemini error: {err.get('message', 'Unknown error')}", transient=False
+        )
 
     state.model = extract_gemini_model_version(payload, state.model)
     candidates = payload.get("candidates", [])
@@ -272,9 +293,13 @@ def resolve_gemini_completion(
     reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
     if content.strip() or tool_calls:
         origin = "assistant_turn_overrun" if overrun_detected else "answer"
-        return GeminiCompletionOutcome(content, reasoning_content, origin, tool_calls or None, recovery)
+        return GeminiCompletionOutcome(
+            content, reasoning_content, origin, tool_calls or None, recovery
+        )
     if reasoning_content and reasoning_content.strip():
-        return GeminiCompletionOutcome(reasoning_content, reasoning_content, "reasoning_fallback", None, recovery)
+        return GeminiCompletionOutcome(
+            reasoning_content, reasoning_content, "reasoning_fallback", None, recovery
+        )
     return None
 
 
@@ -296,7 +321,9 @@ def format_empty_gemini_completion_detail(
     return f"empty Gemini completion content ({', '.join(bits)})"
 
 
-def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None = None) -> str | None:
+def extract_gemini_model_version(
+    payload: dict[str, Any], fallback: str | None = None
+) -> str | None:
     raw = payload.get("modelVersion")
     return raw if isinstance(raw, str) and raw else fallback
 
@@ -318,7 +345,11 @@ def extract_gemini_usage(metadata: dict[str, Any] | None) -> dict[str, Any] | No
 def extract_gemini_function_call(part: dict[str, Any], index: int) -> dict[str, Any]:
     fc = part["functionCall"]
     raw_id = fc.get("id")
-    call_id = raw_id if isinstance(raw_id, str) and raw_id.strip() else f"call_{int(time.monotonic())}_{index}"
+    call_id = (
+        raw_id
+        if isinstance(raw_id, str) and raw_id.strip()
+        else f"call_{int(time.monotonic())}_{index}"
+    )
     call: dict[str, Any] = {
         "id": call_id,
         "type": "function",
@@ -353,7 +384,9 @@ def _function_call_part(call: dict[str, Any], call_names_by_id: dict[str, str]) 
     return part
 
 
-def _function_response_part(msg: dict[str, Any], content: str, call_names_by_id: dict[str, str]) -> dict[str, Any]:
+def _function_response_part(
+    msg: dict[str, Any], content: str, call_names_by_id: dict[str, str]
+) -> dict[str, Any]:
     call_id = msg.get("tool_call_id")
     fn_name = msg.get("name") or call_names_by_id.get(call_id or "", "")
     fr: dict[str, Any] = {"name": fn_name, "response": {"output": content}}
@@ -375,10 +408,14 @@ def convert_openai_to_gemini(messages: list[dict], max_tokens: int | None = None
                 system_parts.append({"text": content})
             continue
         if role == "tool":
-            _append_parts(contents, "user", [_function_response_part(msg, content, call_names_by_id)])
+            _append_parts(
+                contents, "user", [_function_response_part(msg, content, call_names_by_id)]
+            )
             continue
         parts: list[dict[str, Any]] = [{"text": content}] if content else []
-        parts.extend(_function_call_part(call, call_names_by_id) for call in (msg.get("tool_calls") or ()))
+        parts.extend(
+            _function_call_part(call, call_names_by_id) for call in (msg.get("tool_calls") or ())
+        )
         if parts:
             _append_parts(contents, "user" if role == "user" else "model", parts)
 

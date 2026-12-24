@@ -78,9 +78,13 @@ def evaluate_expectations(report: dict, *, expectations: dict | None = None) -> 
         failure_ids.append("F5")
 
     failure_mode_ids = _dedupe_keep_order(failure_ids)
-    remediation = [FAILURE_REMEDIATIONS[fid] for fid in failure_mode_ids if fid in FAILURE_REMEDIATIONS]
+    remediation = [
+        FAILURE_REMEDIATIONS[fid] for fid in failure_mode_ids if fid in FAILURE_REMEDIATIONS
+    ]
     return {
-        "pass": all(check.get("pass", False) for check in checks) if checks else not bool(failure_mode_ids),
+        "pass": all(check.get("pass", False) for check in checks)
+        if checks
+        else not bool(failure_mode_ids),
         "checks": checks,
         "failure_mode_ids": failure_mode_ids,
         "recommended_remediation": remediation,
@@ -267,7 +271,9 @@ def probe_chat(
             "elapsed_ms": int((monotonic() - started) * 1000),
             "error": str(exc),
             "error_type": type(exc).__name__,
-            "expectation_report": evaluate_expectations({"error": str(exc)}, expectations=expectations),
+            "expectation_report": evaluate_expectations(
+                {"error": str(exc)}, expectations=expectations
+            ),
             "scenario_pack": scenario_pack,
         }
 
@@ -351,7 +357,10 @@ def run_protocol_probes(settings: Settings, *, timeout_s: int = 15) -> dict:
                 expect_yaml=True,
                 provider_marker=PROVIDER_PROTOCOL_MARKER,
                 extra_body=NO_THINKING,
-                expectations={"yaml_fence_present": True, "provider_protocol_marker_present": False},
+                expectations={
+                    "yaml_fence_present": True,
+                    "provider_protocol_marker_present": False,
+                },
                 scenario_pack="provider_collision",
                 timeout_s=timeout_s,
             ),
@@ -366,7 +375,10 @@ def run_protocol_probes(settings: Settings, *, timeout_s: int = 15) -> dict:
                 expect_yaml=True,
                 provider_marker=PROVIDER_PROTOCOL_MARKER,
                 extra_body=NO_THINKING,
-                expectations={"yaml_fence_present": True, "provider_protocol_marker_present": False},
+                expectations={
+                    "yaml_fence_present": True,
+                    "provider_protocol_marker_present": False,
+                },
                 scenario_pack="provider_collision",
                 timeout_s=timeout_s,
             ),
@@ -381,7 +393,10 @@ def run_protocol_probes(settings: Settings, *, timeout_s: int = 15) -> dict:
                 expect_yaml=True,
                 provider_marker=PROVIDER_PROTOCOL_MARKER,
                 extra_body=NO_THINKING,
-                expectations={"yaml_fence_present": True, "provider_protocol_marker_present": False},
+                expectations={
+                    "yaml_fence_present": True,
+                    "provider_protocol_marker_present": False,
+                },
                 scenario_pack="provider_collision",
                 timeout_s=timeout_s,
             ),
@@ -389,11 +404,14 @@ def run_protocol_probes(settings: Settings, *, timeout_s: int = 15) -> dict:
                 settings,
                 label="yaml_shell_argv_word",
                 system_prompt=HOSTILE_TOOL_SYSTEM,
-                prompt='Return only a fenced yaml action block to run pwd via shell.',
+                prompt="Return only a fenced yaml action block to run pwd via shell.",
                 expect_yaml=True,
                 provider_marker=PROVIDER_PROTOCOL_MARKER,
                 extra_body=NO_THINKING,
-                expectations={"yaml_fence_present": True, "provider_protocol_marker_present": False},
+                expectations={
+                    "yaml_fence_present": True,
+                    "provider_protocol_marker_present": False,
+                },
                 scenario_pack="provider_collision",
                 timeout_s=timeout_s,
             ),
@@ -444,7 +462,10 @@ def run_harness(settings: Settings, *, timeout_s: int = 15, scenario_set: str = 
                 label="yaml_block",
                 prompt="Return only a fenced yaml block containing one tool call for echo with text set to hi.",
                 expect_yaml=True,
-                expectations={"yaml_fence_present": True, "provider_protocol_marker_present": False},
+                expectations={
+                    "yaml_fence_present": True,
+                    "provider_protocol_marker_present": False,
+                },
                 scenario_pack="strict_shape",
                 timeout_s=timeout_s,
             ),

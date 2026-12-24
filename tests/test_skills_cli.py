@@ -145,11 +145,15 @@ def test_request_ops_skill_and_skills():
         fn(*args, **kwargs)
         return "captured"
 
-    res_skill = run_op_capture_stdout("skill", {"name": "record-task"}, cli_module=cli_mod, capture_stdout=capture)
+    res_skill = run_op_capture_stdout(
+        "skill", {"name": "record-task"}, cli_module=cli_mod, capture_stdout=capture
+    )
     assert res_skill == "captured"
     cli_mod.run_skill.assert_called_once_with("record-task")
 
-    res_skills = run_op_capture_stdout("skills", {"filter": "task"}, cli_module=cli_mod, capture_stdout=capture)
+    res_skills = run_op_capture_stdout(
+        "skills", {"filter": "task"}, cli_module=cli_mod, capture_stdout=capture
+    )
     assert res_skills == "captured"
     cli_mod.run_skills.assert_called_once_with("task")
 
@@ -167,7 +171,9 @@ def test_cli_module_run_skill_and_skills(monkeypatch, capsys):
     captured_skills = capsys.readouterr().out
     assert "jj-scratch-workspace" in captured_skills
 
-    monkeypatch.setattr(cli.cli_commands, "run_skill_specialize", lambda name: print(f"Mock specialized {name}"))
+    monkeypatch.setattr(
+        cli.cli_commands, "run_skill_specialize", lambda name: print(f"Mock specialized {name}")
+    )
     cli.run_skill_specialize("record-task")
     captured_spec = capsys.readouterr().out
     assert "Mock specialized record-task" in captured_spec
@@ -177,18 +183,20 @@ def test_cli_module_run_skill_and_skills_rpc(monkeypatch):
     import toas.cli as cli
 
     called = []
-    monkeypatch.setattr(cli, '_rpc_stdout', lambda op, payload: called.append((op, payload)) or True)
+    monkeypatch.setattr(
+        cli, "_rpc_stdout", lambda op, payload: called.append((op, payload)) or True
+    )
 
-    cli.run_skill('record-task')
-    assert called == [('skill', {'name': 'record-task'})]
-
-    called.clear()
-    cli.run_skill_specialize('record-task')
-    assert called == [('skill_specialize', {'name': 'record-task'})]
+    cli.run_skill("record-task")
+    assert called == [("skill", {"name": "record-task"})]
 
     called.clear()
-    cli.run_skills('filter')
-    assert called == [('skills', {'filter': 'filter'})]
+    cli.run_skill_specialize("record-task")
+    assert called == [("skill_specialize", {"name": "record-task"})]
+
+    called.clear()
+    cli.run_skills("filter")
+    assert called == [("skills", {"filter": "filter"})]
 
 
 def test_cli_commands_run_skill_specialize(monkeypatch, capsys):
@@ -205,24 +213,40 @@ def test_cli_commands_run_skill_specialize(monkeypatch, capsys):
 def test_operator_skills_list_lines_shadowed_and_collisions():
     from toas.skills.discovery import Skill, SkillCatalog, SkillRecord
 
-    s1 = Skill(name='s1', path=Path('/p1'), scope='workspace', description='s1 desc', aliases=('/s1',), content='', skill_dir=Path('/d1'))
-    s2 = Skill(name='s2', path=Path('/p2'), scope='bundled', description='s2 desc', aliases=('/s2',), content='', skill_dir=Path('/d2'))
+    s1 = Skill(
+        name="s1",
+        path=Path("/p1"),
+        scope="workspace",
+        description="s1 desc",
+        aliases=("/s1",),
+        content="",
+        skill_dir=Path("/d1"),
+    )
+    s2 = Skill(
+        name="s2",
+        path=Path("/p2"),
+        scope="bundled",
+        description="s2 desc",
+        aliases=("/s2",),
+        content="",
+        skill_dir=Path("/d2"),
+    )
 
     rec1 = SkillRecord(
         skill=s1,
         is_active=True,
-        shadows=('/p2',),
-        alias_collisions=('/conflict',),
+        shadows=("/p2",),
+        alias_collisions=("/conflict",),
     )
     rec2 = SkillRecord(
         skill=s2,
         is_active=False,
-        shadowed_by='/p1',
+        shadowed_by="/p1",
         alias_collisions=(),
     )
-    catalog = SkillCatalog(skills={'s1': s1}, aliases={'s1': 's1'}, records=[rec1, rec2])
+    catalog = SkillCatalog(skills={"s1": s1}, aliases={"s1": "s1"}, records=[rec1, rec2])
     res = skills_list_lines(catalog=catalog)
     joined = chr(10).join(res.lines)
-    assert 'shadows: 1 lower-priority' in joined
-    assert 'shadowed by /p1' in joined
-    assert 'alias collisions: /conflict' in joined
+    assert "shadows: 1 lower-priority" in joined
+    assert "shadowed by /p1" in joined
+    assert "alias collisions: /conflict" in joined

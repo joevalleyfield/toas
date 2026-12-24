@@ -17,7 +17,7 @@ def _block_digest(content: str) -> str:
 def rendered_result_digest(node: dict) -> str | None:
     output = render_transcript_blocks([node])
     try:
-        rendered, = parse_transcript(output)
+        (rendered,) = parse_transcript(output)
     except ValueError:
         # Unparseable result text cannot be adopted verbatim. Still journal the attempt.
         return None
@@ -25,11 +25,17 @@ def rendered_result_digest(node: dict) -> str | None:
 
 
 def _render_correlated_batch(
-    *, response: dict, calls: list[dict], ids: list[str], adopted: list[dict], provider: str,
+    *,
+    response: dict,
+    calls: list[dict],
+    ids: list[str],
+    adopted: list[dict],
+    provider: str,
 ) -> list[dict]:
     if provider == "openai-responses":
         items: list[dict] = [
-            dict(item) for item in (response.get("reasoning_items") or ())
+            dict(item)
+            for item in (response.get("reasoning_items") or ())
             if isinstance(item, dict) and item.get("type") == "reasoning"
         ]
         if isinstance(content := response.get("content"), str) and content:
@@ -45,7 +51,11 @@ def _render_correlated_batch(
                 fc_item["id"] = item_id
             items.append(fc_item)
         items.extend(
-            {"type": "function_call_output", "call_id": call_id, "output": message["content"].partition("\n\n")[2]}
+            {
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": message["content"].partition("\n\n")[2],
+            }
             for call_id, message in zip(ids, adopted, strict=True)
         )
         return items
@@ -54,10 +64,16 @@ def _render_correlated_batch(
         {
             "role": "assistant",
             "content": response["content"] or None,
-            "tool_calls": [{k: v for k, v in call.items() if k not in stripped_keys} for call in calls],
+            "tool_calls": [
+                {k: v for k, v in call.items() if k not in stripped_keys} for call in calls
+            ],
         },
         *[
-            {"role": "tool", "tool_call_id": call_id, "content": message["content"].partition("\n\n")[2]}
+            {
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": message["content"].partition("\n\n")[2],
+            }
             for call_id, message in zip(ids, adopted, strict=True)
         ],
     ]
@@ -74,11 +90,18 @@ def _recorded_requests(payload: list[dict] | dict) -> list[dict]:
 
 
 def _correlate_batch(
-    *, response: dict, records: list[dict], adopted: list[dict], advertised_names: set[str], provider: str = "openai",
+    *,
+    response: dict,
+    records: list[dict],
+    adopted: list[dict],
+    advertised_names: set[str],
+    provider: str = "openai",
 ) -> list[dict]:
     calls = response["tool_calls"]
     ids = [call.get("id") for call in calls]
-    if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(set(ids)) != len(ids):
+    if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(
+        set(ids)
+    ) != len(ids):
         return []
     try:
         plan = normalize_native_tool_calls(calls)
@@ -92,7 +115,9 @@ def _correlate_batch(
         return []
     execution_id = requests[0].get("metadata", {}).get("execution_id")
     # The serialized form preserves scalar types that compare equal in Python.
-    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(_recorded_requests(requests[0]["payload"]), sort_keys=True):
+    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(
+        _recorded_requests(requests[0]["payload"]), sort_keys=True
+    ):
         return []
     for index, (record, message) in enumerate(zip(results, adopted, strict=True)):
         metadata = record.get("metadata", {})
@@ -105,7 +130,11 @@ def _correlate_batch(
         ):
             return []
     return _render_correlated_batch(
-        response=response, calls=calls, ids=ids, adopted=adopted, provider=provider,
+        response=response,
+        calls=calls,
+        ids=ids,
+        adopted=adopted,
+        provider=provider,
     )
 
 
@@ -118,7 +147,8 @@ def project_native_tool_results(
     provider: str = "openai",
 ) -> list[dict]:
     native_sources = {
-        message["id"] for message in working
+        message["id"]
+        for message in working
         if message.get("metadata", {}).get("native_tool_round_trip") and "id" in message
     }
     if not native_sources:
@@ -126,9 +156,14 @@ def project_native_tool_results(
     by_source: dict[str, list[dict]] = defaultdict(list)
     responses: dict[str, dict] = {}
     for event in events:
-        if event.get("kind") in {"tool_request", "tool_result"} and event["related_to"] in native_sources:
+        if (
+            event.get("kind") in {"tool_request", "tool_result"}
+            and event["related_to"] in native_sources
+        ):
             by_source[event["related_to"]].append(event)
-        elif event.get("kind") == "llm_call" and event["payload"].get("message_id") in native_sources:
+        elif (
+            event.get("kind") == "llm_call" and event["payload"].get("message_id") in native_sources
+        ):
             responses[event["payload"]["message_id"]] = event["payload"]["response"]
 
     projected = []
@@ -137,8 +172,11 @@ def project_native_tool_results(
         if response := responses.get(message.get("id", "")):
             end = index + 1 + len(response["tool_calls"])
             batch = _correlate_batch(
-                response=response, records=by_source[message["id"]],
-                adopted=working[index + 1:end], advertised_names=advertised_names, provider=provider,
+                response=response,
+                records=by_source[message["id"]],
+                adopted=working[index + 1 : end],
+                advertised_names=advertised_names,
+                provider=provider,
             )
             if batch:
                 projected.extend(project_text(working[start:index]))

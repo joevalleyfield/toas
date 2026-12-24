@@ -1,4 +1,5 @@
 """Structural Markdown backtick-fence scanning without potency decisions."""
+
 from __future__ import annotations
 
 import re
@@ -7,7 +8,7 @@ from dataclasses import dataclass, replace
 
 _OPENING_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})(?P<info>[^\r\n]*)$")
 _CLOSING_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})[ \t]*$")
-_INFO_TOKEN_RE = re.compile(r'''(?:(?:"(?:\\.|[^"\\])*")|(?:'(?:\\.|[^'\\])*')|[^\s"'])+''')
+_INFO_TOKEN_RE = re.compile(r"""(?:(?:"(?:\\.|[^"\\])*")|(?:'(?:\\.|[^'\\])*')|[^\s"'])+""")
 
 
 def sized_backtick_fence(content: str) -> str:
@@ -21,7 +22,9 @@ def strip_fence_separator(body: str) -> str:
     return re.sub(r"(?:\r\n|\n)\Z", "", body)
 
 
-def resolve_block_fence_body(candidate: MarkdownFence, block_id: str) -> tuple[str | None, str | None]:
+def resolve_block_fence_body(
+    candidate: MarkdownFence, block_id: str
+) -> tuple[str | None, str | None]:
     """Return the exact payload of a ``block_id=`` fence, honoring ``trailing_newline=``."""
     trailing_newline = True
     for token in candidate.info_tokens[1:]:
@@ -67,7 +70,9 @@ class MarkdownFence:
 
     @property
     def is_spill_preview(self) -> bool:
-        return "toas-output" in self.info_tokens and any(token.startswith("mode=") for token in self.info_tokens)
+        return "toas-output" in self.info_tokens and any(
+            token.startswith("mode=") for token in self.info_tokens
+        )
 
 
 def parse_attribute_spans(
@@ -80,7 +85,9 @@ def parse_attribute_spans(
     """Parse ``name=value`` tokens from *source* while retaining value spans."""
     try:
         tokens = list(_INFO_TOKEN_RE.finditer(source))
-        if tuple(shlex.split(source)) != expected_tokens:  # pragma: no cover - caller establishes token equivalence
+        if (
+            tuple(shlex.split(source)) != expected_tokens
+        ):  # pragma: no cover - caller establishes token equivalence
             return None
     except ValueError:  # pragma: no cover - malformed headers have no active fence lane
         return None
@@ -96,7 +103,9 @@ def parse_attribute_spans(
         value_end = value_start + len(raw_value)
         quote = raw_value[0] if raw_value[:1] in {"'", '"'} else None
         if quote is not None:
-            if len(raw_value) < 2 or raw_value[-1] != quote:  # pragma: no cover - shlex rejects it first
+            if (
+                len(raw_value) < 2 or raw_value[-1] != quote
+            ):  # pragma: no cover - shlex rejects it first
                 return None
             value_start += 1
             value_end -= 1
@@ -104,7 +113,11 @@ def parse_attribute_spans(
             value = shlex.split(raw_value)[0]
         except (IndexError, ValueError):  # pragma: no cover - shlex validates active values above
             return None
-        attributes.append(FenceAttribute(name=name, value=value, value_start=value_start, value_end=value_end, quote=quote))
+        attributes.append(
+            FenceAttribute(
+                name=name, value=value, value_start=value_start, value_end=value_end, quote=quote
+            )
+        )
     return tuple(attributes)
 
 
@@ -197,11 +210,17 @@ def scan_visible_staged_fences(content: str) -> list[MarkdownFence]:
     if "staged" not in content.casefold():
         return []
     visible_offsets = {
-        offset for offset, _ in transcript_directive_matches(content, _OPENING_RE, include_fence_openings=True)
+        offset
+        for offset, _ in transcript_directive_matches(
+            content, _OPENING_RE, include_fence_openings=True
+        )
     }
     return [
-        fence for fence in scan_markdown_fences(content)
-        if fence.opening_offset in visible_offsets and len(fence.info_tokens) > 1 and fence.info_tokens[1].casefold() == "staged"
+        fence
+        for fence in scan_markdown_fences(content)
+        if fence.opening_offset in visible_offsets
+        and len(fence.info_tokens) > 1
+        and fence.info_tokens[1].casefold() == "staged"
     ]
 
 
@@ -210,18 +229,25 @@ def scan_block_reference_fences(content: str) -> list[MarkdownFence]:
     fences = scan_markdown_fences(content)
     nested = []
     for outer in fences:
-        if "toas-output" not in outer.info_tokens or not any(tok in {"sections=auto", "sections=xtrace"} for tok in outer.info_tokens):
+        if "toas-output" not in outer.info_tokens or not any(
+            tok in {"sections=auto", "sections=xtrace"} for tok in outer.info_tokens
+        ):
             continue
         body_start = outer.closing_offset - len(outer.body)
         for inner in scan_markdown_fences(outer.body):
-            if "toas-output" in inner.info_tokens and any(token.startswith("block_id=") for token in inner.info_tokens):
-                nested.append(replace(inner,
-                    opening_offset=body_start + inner.opening_offset,
-                    info_offset=body_start + inner.info_offset,
-                    opening_line_end=body_start + inner.opening_line_end,
-                    closing_offset=body_start + inner.closing_offset,
-                    closing_line_end=body_start + inner.closing_line_end,
-                    opening_line=outer.opening_line + inner.opening_line,
-                    closing_line=outer.opening_line + inner.closing_line,
-                ))
+            if "toas-output" in inner.info_tokens and any(
+                token.startswith("block_id=") for token in inner.info_tokens
+            ):
+                nested.append(
+                    replace(
+                        inner,
+                        opening_offset=body_start + inner.opening_offset,
+                        info_offset=body_start + inner.info_offset,
+                        opening_line_end=body_start + inner.opening_line_end,
+                        closing_offset=body_start + inner.closing_offset,
+                        closing_line_end=body_start + inner.closing_line_end,
+                        opening_line=outer.opening_line + inner.opening_line,
+                        closing_line=outer.opening_line + inner.closing_line,
+                    )
+                )
     return sorted([*fences, *nested], key=lambda fence: fence.opening_offset)

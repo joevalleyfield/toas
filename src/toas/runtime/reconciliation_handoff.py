@@ -9,6 +9,7 @@ Invariants:
 - refusal is set when reconciliation cannot produce a frontier
 - diagnostics captures provenance decisions made during reconciliation
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class ReconciliationDiagnostics:
     """Structured provenance decisions from reconciliation."""
+
     corrections: dict[int, str] = field(default_factory=dict)
     """Map from new-from-transcript index to the id of the corrected node."""
     uncertain: set[int] = field(default_factory=set)
@@ -29,6 +31,7 @@ class ReconciliationDiagnostics:
 @dataclass(frozen=True)
 class RefusalReason:
     """Reason reconciliation refused to produce a frontier."""
+
     code: str
     detail: str
 
@@ -40,6 +43,7 @@ class ReconciliationHandoff:
     Reconciliation produces this shape; operator semantics consumes it.
     No sidecar state or implicit boundary crossings.
     """
+
     # --- Reconciled state ---
     working_for_frontier: list[dict]
     """Working message list for operator consequence selection."""

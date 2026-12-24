@@ -17,7 +17,9 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="toas-vim-policy-persist-") as td:
         tdp = Path(td)
         session_path = tdp / "session.md"
-        session_path.write_text("## TOAS:USER\n\n# local host policy persistence\n", encoding="utf-8")
+        session_path.write_text(
+            "## TOAS:USER\n\n# local host policy persistence\n", encoding="utf-8"
+        )
         out = tdp / "out.json"
         script = tdp / "script.vim"
         plugin_path = _vim_quote(root / "vim" / "plugin" / "toas.vim")
@@ -81,11 +83,21 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             + "\n",
             encoding="utf-8",
         )
-        child = spawn(vim_bin, ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script.as_posix()], cwd=str(tdp), encoding="utf-8", timeout=timeout_s)
+        child = spawn(
+            vim_bin,
+            ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script.as_posix()],
+            cwd=str(tdp),
+            encoding="utf-8",
+            timeout=timeout_s,
+        )
         child.expect(EOF)
         child.close()
         if not out.exists():
-            return {"ok": False, "result": None, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
+            return {
+                "ok": False,
+                "result": None,
+                "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+            }
         result = json.loads(out.read_text(encoding="utf-8").strip())
         ok = (
             result.get("run_id") == "rpolicy1"

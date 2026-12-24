@@ -47,7 +47,13 @@ def _start_slow_header_sse_server(
                         "id": "chatcmpl-1",
                         "object": "chat.completion",
                         "model": "frontier-test-model",
-                        "choices": [{"index": 0, "message": {"role": "assistant", "content": answer_text}, "finish_reason": "stop"}],
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {"role": "assistant", "content": answer_text},
+                                "finish_reason": "stop",
+                            }
+                        ],
                     }
                 ).encode("utf-8")
                 self.send_response(200)
@@ -65,7 +71,13 @@ def _start_slow_header_sse_server(
                 "id": "chatcmpl-1",
                 "object": "chat.completion.chunk",
                 "model": "frontier-test-model",
-                "choices": [{"index": 0, "delta": {"role": "assistant", "content": answer_text}, "finish_reason": None}],
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"role": "assistant", "content": answer_text},
+                        "finish_reason": None,
+                    }
+                ],
             }
             done_chunk = {
                 "id": "chatcmpl-1",
@@ -128,7 +140,12 @@ def test_generation_runner_emits_request_sending_metadata_across_retries(tmp_pat
         deps=build_step_cli_deps(),
         operator_config=cfg,
         base_settings=settings,
-        settings_sources={"model": "config", "endpoint": "config", "api_key": "env", "transport": "default"},
+        settings_sources={
+            "model": "config",
+            "endpoint": "config",
+            "api_key": "env",
+            "transport": "default",
+        },
         policy=generation_policy_from_config(cfg),
         events_path=events_path,
         stream_state={},
@@ -152,7 +169,11 @@ def test_generation_runner_emits_request_sending_metadata_across_retries(tmp_pat
     )
     outcome = runner.execute_with_retry(plan)
     assert outcome.attempt == 2
-    assert [kind for kind, _ in stage_events] == ["request_sending", "request_sending", "stream_open"]
+    assert [kind for kind, _ in stage_events] == [
+        "request_sending",
+        "request_sending",
+        "stream_open",
+    ]
     first_meta = stage_events[0][1]
     second_meta = stage_events[1][1]
     assert first_meta == {
@@ -189,7 +210,14 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", home)
     monkeypatch.setenv("USERPROFILE", home)
     monkeypatch.setenv("TOAS_LLM_API_KEY", "test-key")
-    for key in ("TOAS_CONFIG_PATH", "TOAS_LLM_BASE_URL", "TOAS_LLM_MODEL", "TOAS_LLM_PROVIDER", "TOAS_LLM_TARGET", "TOAS_LLM_STREAM_MODE"):
+    for key in (
+        "TOAS_CONFIG_PATH",
+        "TOAS_LLM_BASE_URL",
+        "TOAS_LLM_MODEL",
+        "TOAS_LLM_PROVIDER",
+        "TOAS_LLM_TARGET",
+        "TOAS_LLM_STREAM_MODE",
+    ):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -222,7 +250,9 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         deadline = time.time() + 2.0
         pre_connect_events: list[dict] = []
         while time.time() < deadline:
-            snapshot = store.watch_async_step({"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0})
+            snapshot = store.watch_async_step(
+                {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+            )
             pre_connect_events = snapshot.get("events", [])
             if any(e.get("type") == "llm_request_sending" for e in pre_connect_events):
                 break
@@ -245,7 +275,9 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         assert run.reader_thread is not None
         run.reader_thread.join(timeout=4.0)
 
-        final_snapshot = store.watch_async_step({"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0})
+        final_snapshot = store.watch_async_step(
+            {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+        )
         assert final_snapshot["status"] == "succeeded"
         final_types = [e["type"] for e in final_snapshot["events"]]
         assert final_types[:3] == ["syncing", "llm_request_sending", "llm_start"]
@@ -259,17 +291,28 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         server.server_close()
 
 
-def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(tmp_path: Path) -> None:
+def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
+    tmp_path: Path,
+) -> None:
     request_received = threading.Event()
     allow_headers = threading.Event()
     server, base_url = _start_slow_header_sse_server(
-        request_received=request_received, allow_headers=allow_headers, answer_text="host frontier reply"
+        request_received=request_received,
+        allow_headers=allow_headers,
+        answer_text="host frontier reply",
     )
 
     async def _run() -> None:
         session_path = _prepare_workspace(tmp_path, base_url)
         env = dict(os.environ)
-        for key in ("TOAS_CONFIG_PATH", "TOAS_LLM_BASE_URL", "TOAS_LLM_MODEL", "TOAS_LLM_PROVIDER", "TOAS_LLM_TARGET", "TOAS_LLM_STREAM_MODE"):
+        for key in (
+            "TOAS_CONFIG_PATH",
+            "TOAS_LLM_BASE_URL",
+            "TOAS_LLM_MODEL",
+            "TOAS_LLM_PROVIDER",
+            "TOAS_LLM_TARGET",
+            "TOAS_LLM_STREAM_MODE",
+        ):
             env.pop(key, None)
         env.update(
             {
@@ -283,7 +326,14 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
         )
 
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "toas", "host", "serve", "--stdio-json", "--owner-pid", str(os.getpid()),
+            sys.executable,
+            "-m",
+            "toas",
+            "host",
+            "serve",
+            "--stdio-json",
+            "--owner-pid",
+            str(os.getpid()),
             cwd=str(tmp_path),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
@@ -293,11 +343,15 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
         client = AsyncHostClient(proc, request_timeout_s=8.0)
         try:
             accepted = await client.request(
-                "step_async", {"workdir": str(tmp_path), "session_path": str(session_path)}, request_id="req-step"
+                "step_async",
+                {"workdir": str(tmp_path), "session_path": str(session_path)},
+                request_id="req-step",
             )
             run_id = accepted["payload"]["run_id"]
             q = await client.request_stream(
-                "stream_subscribe", {"run_id": run_id, "mode": "follow", "timeout_s": 8.0}, request_id="req-sub"
+                "stream_subscribe",
+                {"run_id": run_id, "mode": "follow", "timeout_s": 8.0},
+                request_id="req-sub",
             )
 
             pre_connect: list[dict] = []
@@ -356,7 +410,9 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
 ) -> None:
     request_received = threading.Event()
     allow_headers = threading.Event()
-    server, base_url = _start_slow_header_sse_server(request_received=request_received, allow_headers=allow_headers)
+    server, base_url = _start_slow_header_sse_server(
+        request_received=request_received, allow_headers=allow_headers
+    )
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
         _isolate_env(monkeypatch, tmp_path)
@@ -377,7 +433,9 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
 
         store.cancel_async_step({"run_id": run_id})
         time.sleep(0.08)
-        cancelled_view = store.watch_async_step({"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0})
+        cancelled_view = store.watch_async_step(
+            {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+        )
         assert cancelled_view["status"] == "cancelled"
         types = [e["type"] for e in cancelled_view["events"]]
         assert "syncing" in types
@@ -397,7 +455,10 @@ def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_sta
     allow_headers = threading.Event()
     allow_headers.set()
     server, base_url = _start_slow_header_sse_server(
-        request_received=request_received, allow_headers=allow_headers, answer_text="non-stream ok", stream_mode=False
+        request_received=request_received,
+        allow_headers=allow_headers,
+        answer_text="non-stream ok",
+        stream_mode=False,
     )
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
@@ -426,7 +487,9 @@ def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_sta
         assert run.reader_thread is not None
         run.reader_thread.join(timeout=4.0)
 
-        snapshot = store.watch_async_step({"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0})
+        snapshot = store.watch_async_step(
+            {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+        )
         assert snapshot["status"] == "succeeded"
         events = snapshot["events"]
         assert [e["type"] for e in events] == [

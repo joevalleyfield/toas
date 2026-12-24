@@ -13,7 +13,9 @@ def test_add_lifecycle_envelope_adds_envelope_and_preserves_fields() -> None:
 
 
 def test_add_lifecycle_envelope_marks_terminal_status_final() -> None:
-    out = add_lifecycle_envelope({"run_id": "r1", "status": "failed", "error": "boom"}, kind="error")
+    out = add_lifecycle_envelope(
+        {"run_id": "r1", "status": "failed", "error": "boom"}, kind="error"
+    )
     assert out["envelope"]["final"] is True
     assert out["envelope"]["payload"]["error"] == "boom"
 

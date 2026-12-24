@@ -17,6 +17,7 @@ from toas.runtime.session_step_edges import (
 
 # --- _ensure_file ---
 
+
 def test_ensure_file_creates_missing_file(tmp_path):
     target = tmp_path / "sub" / "file.txt"
     clc._ensure_file(target)
@@ -31,6 +32,7 @@ def test_ensure_file_leaves_existing_file_intact(tmp_path):
 
 
 # --- resolve_events_path ---
+
 
 def test_resolve_events_path_prefers_toas_dir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -60,6 +62,7 @@ def test_resolve_events_path_returns_preferred_when_neither_exists(tmp_path, mon
 
 # --- resolve_session_path ---
 
+
 def test_resolve_session_path_no_events_returns_default(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = clc.resolve_session_path()
@@ -69,9 +72,11 @@ def test_resolve_session_path_no_events_returns_default(tmp_path, monkeypatch):
 def test_resolve_session_path_events_with_transcript_path_override(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     from toas.graph import write_config_override_record
+
     events_path = tmp_path / ".toas" / "events.jsonl"
     write_config_override_record(str(events_path), {"session": {"transcript_path": "custom.md"}})
     from toas.graph import read_log
+
     events = read_log(str(events_path))
     result = clc.resolve_session_path(events)
     assert str(result) == "custom.md"
@@ -83,6 +88,7 @@ def test_resolve_session_path_follows_surface_binding(tmp_path, monkeypatch):
 
     from toas.graph import read_log
     from toas.operator_api import bind_surface, select_surface
+
     events_path = tmp_path / ".toas" / "events.jsonl"
     (tmp_path / ".toas").mkdir(exist_ok=True)
     bind_surface(events_path=_Path(events_path), surface_id="vim", transcript_path="vim_session.md")
@@ -100,6 +106,7 @@ def test_resolve_session_path_events_no_surface_no_override_returns_default(tmp_
 
 # --- _has_nested_key ---
 
+
 def test_has_nested_key_finds_deep_key():
     assert clc._has_nested_key({"a": {"b": {"c": 1}}}, "a.b.c") is True
 
@@ -113,6 +120,7 @@ def test_has_nested_key_returns_false_for_non_dict_intermediate():
 
 
 # --- _sanitize_secret_command_content ---
+
 
 def test_sanitize_secret_command_content_redacts_api_key():
     content = "some preamble\n/config secret set llm_api_key sk-supersecret"
@@ -131,6 +139,7 @@ def test_sanitize_secret_command_content_empty_returns_empty():
 
 
 # --- _is_transient_projection_node ---
+
 
 def test_is_transient_projection_node_true():
     node = {"metadata": {"transient_projection": "frontier_flip"}}
@@ -151,6 +160,7 @@ def test_is_transient_projection_node_false_non_dict_metadata():
 
 
 # --- _toml_literal ---
+
 
 def test_toml_literal_bool():
     assert _toml_literal(True) == "true"
@@ -176,7 +186,7 @@ def test_toml_literal_list():
 
 def test_toml_literal_dict():
     result = _toml_literal({"k": 1})
-    assert result == '{ k = 1 }'
+    assert result == "{ k = 1 }"
 
 
 def test_toml_literal_fallback_to_str():
@@ -186,11 +196,13 @@ def test_toml_literal_fallback_to_str():
 
 # --- _settings_for_runtime ---
 
+
 def test_settings_for_runtime_defaults_from_env(monkeypatch):
     monkeypatch.delenv("TOAS_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("TOAS_LLM_MODEL", raising=False)
     monkeypatch.delenv("TOAS_LLM_API_KEY", raising=False)
     from toas.config import OperatorConfig
+
     config = OperatorConfig()
     settings, sources = clc._settings_for_runtime(config)
     assert sources["endpoint"] == "env_or_default"
@@ -201,7 +213,16 @@ def test_settings_for_runtime_config_file_values():
     from dataclasses import replace
 
     from toas.config import LLMPolicy, OperatorConfig
-    config = replace(OperatorConfig(), llm=LLMPolicy(base_url="http://custom/v1", model="custom-model", api_key_source="env", api_key_ref="TOAS_LLM_API_KEY"))
+
+    config = replace(
+        OperatorConfig(),
+        llm=LLMPolicy(
+            base_url="http://custom/v1",
+            model="custom-model",
+            api_key_source="env",
+            api_key_ref="TOAS_LLM_API_KEY",
+        ),
+    )
     settings, sources = clc._settings_for_runtime(config)
     assert settings.llm_base_url == "http://custom/v1"
     assert settings.llm_model == "custom-model"
@@ -213,7 +234,13 @@ def test_settings_for_runtime_session_override_wins():
     from dataclasses import replace
 
     from toas.config import LLMPolicy, OperatorConfig
-    config = replace(OperatorConfig(), llm=LLMPolicy(base_url="http://config/v1", api_key_source="env", api_key_ref="TOAS_LLM_API_KEY"))
+
+    config = replace(
+        OperatorConfig(),
+        llm=LLMPolicy(
+            base_url="http://config/v1", api_key_source="env", api_key_ref="TOAS_LLM_API_KEY"
+        ),
+    )
     overrides = {"llm": {"base_url": "http://override/v1"}}
     settings, sources = clc._settings_for_runtime(config, session_overrides=overrides)
     assert sources["endpoint"] == "session_override"
@@ -222,6 +249,7 @@ def test_settings_for_runtime_session_override_wins():
 def test_settings_for_runtime_runtime_secret_wins(monkeypatch):
     monkeypatch.setitem(clc._RUNTIME_SECRETS, "llm_api_key", "secret-from-runtime")
     from toas.config import OperatorConfig
+
     config = OperatorConfig()
     settings, sources = clc._settings_for_runtime(config)
     assert settings.llm_api_key == "secret-from-runtime"
@@ -230,9 +258,11 @@ def test_settings_for_runtime_runtime_secret_wins(monkeypatch):
 
 # --- _build_config_sources ---
 
+
 def test_build_config_sources_session_override_takes_priority(monkeypatch):
     monkeypatch.delenv("TOAS_LLM_BASE_URL", raising=False)
     from toas.config import OperatorConfig
+
     sources = clc._build_config_sources(
         file_nested={},
         session_overrides={"llm": {"base_url": "http://override/v1"}},
@@ -244,6 +274,7 @@ def test_build_config_sources_session_override_takes_priority(monkeypatch):
 def test_build_config_sources_env_var_detected(monkeypatch):
     monkeypatch.setenv("TOAS_LLM_BASE_URL", "http://env/v1")
     from toas.config import OperatorConfig
+
     sources = clc._build_config_sources(
         file_nested={},
         session_overrides={},
@@ -256,6 +287,7 @@ def test_build_config_sources_default_for_unset(monkeypatch):
     monkeypatch.delenv("TOAS_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("TOAS_LLM_MODEL", raising=False)
     from toas.config import OperatorConfig
+
     sources = clc._build_config_sources(
         file_nested={},
         session_overrides={},
@@ -282,11 +314,12 @@ def test_build_config_sources_forwards_config_diagnostics(monkeypatch):
     assert sources["__diagnostics__"] == "/tmp/toas.toml: Invalid value"
 
 
-
 # --- _serialize_operator_config_toml ---
+
 
 def test_serialize_operator_config_toml_contains_sections():
     from toas.config import OperatorConfig
+
     result = _serialize_operator_config_toml(OperatorConfig())
     assert "[llm]" in result
     assert "[runtime]" in result
@@ -296,6 +329,7 @@ def test_serialize_operator_config_toml_contains_sections():
 def test_serialize_operator_config_toml_skips_non_dict_sections():
 
     from toas.config import OperatorConfig
+
     config = OperatorConfig()
     result = _serialize_operator_config_toml(config)
     # session section is not in the serialized sections list — confirm it's absent
@@ -335,6 +369,7 @@ def test_target_toml_serializer_skips_malformed_entries():
 
 
 # --- adapter wrapper smoke tests ---
+
 
 def test_run_step_delegates(monkeypatch):
     calls = []
@@ -401,7 +436,11 @@ def test_run_session_path_prints_operator_path(monkeypatch, capsys):
     ensured = []
     monkeypatch.setattr(clc, "resolve_events_path", lambda: events_path)
     monkeypatch.setattr(clc, "_ensure_file", lambda path: ensured.append(path))
-    monkeypatch.setattr(clc, "operator_session_path_text", lambda *, events_path: SimpleNamespace(path="session-two.md"))
+    monkeypatch.setattr(
+        clc,
+        "operator_session_path_text",
+        lambda *, events_path: SimpleNamespace(path="session-two.md"),
+    )
 
     clc.run_session_path()
 
@@ -470,6 +509,7 @@ def test_run_index_rebuild_prints_operator_message(monkeypatch, capsys):
 
 
 # --- _print_blocks_with_newline ---
+
 
 def test_print_blocks_with_newline_prints_rendered_output(capsys):
     nodes = [{"role": "assistant", "content": "hello"}]

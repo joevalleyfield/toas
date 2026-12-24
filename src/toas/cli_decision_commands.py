@@ -20,14 +20,23 @@ def run_cli_decision(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="toas decision")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--session", type=Path, help="working transcript path")
-    parser.add_argument("--live-executable", help="path to the standalone agent-messaging executable")
+    parser.add_argument(
+        "--live-executable", help="path to the standalone agent-messaging executable"
+    )
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("start", help="take bounded steps, adopt the denial, and publish a request").add_argument(
-        "count", type=int,
+    actions.add_parser(
+        "start", help="take bounded steps, adopt the denial, and publish a request"
+    ).add_argument(
+        "count",
+        type=int,
     )
     actions.add_parser("publish", help="retry delivery for the adopted pause").add_argument("id")
-    actions.add_parser("adopt", help="poll and append a decision reply to the working transcript").add_argument("id")
-    wait = actions.add_parser("wait", help="wait for and adopt a decision reply, then return control")
+    actions.add_parser(
+        "adopt", help="poll and append a decision reply to the working transcript"
+    ).add_argument("id")
+    wait = actions.add_parser(
+        "wait", help="wait for and adopt a decision reply, then return control"
+    )
     wait.add_argument("id")
     wait.add_argument("--poll-interval", type=float, default=2.0, metavar="SECONDS")
     wait.add_argument("--timeout", type=float, metavar="SECONDS")
@@ -48,16 +57,22 @@ def run_cli_decision(argv: list[str]) -> None:
         session = args.session or resolve_session_path(read_log(str(events)))
         transport: DecisionTransport = (
             ExecutableDecisionTransport(args.state_dir, executable=args.live_executable)
-            if args.live_executable else LocalDecisionInbox(args.state_dir)
+            if args.live_executable
+            else LocalDecisionInbox(args.state_dir)
         )
         if args.action == "adopt":
-            print(f"{args.id}: {adopt_decision_reply(session=session, decision_id=args.id, transport=transport)}")
+            print(
+                f"{args.id}: {adopt_decision_reply(session=session, decision_id=args.id, transport=transport)}"
+            )
             return
 
         if args.action == "wait":
             wait_status = wait_for_decision_reply(
-                session=session, decision_id=args.id, transport=transport,
-                poll_interval=args.poll_interval, timeout=args.timeout,
+                session=session,
+                decision_id=args.id,
+                transport=transport,
+                poll_interval=args.poll_interval,
+                timeout=args.timeout,
             )
             print(f"{args.id}: {wait_status}")
             if wait_status == "timed out":
@@ -79,7 +94,10 @@ def run_cli_decision(argv: list[str]) -> None:
         else:
             decision_id = args.id
         publish_transcript_decision(
-            session=session, events=events, decision_id=decision_id, transport=transport,
+            session=session,
+            events=events,
+            decision_id=decision_id,
+            transport=transport,
         )
         print(f"{decision_id}: awaiting reply")
     except (OSError, RuntimeError, ValueError) as exc:

@@ -1,4 +1,5 @@
 """Ordered executable grant evaluation for assistant-directed runtimes."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
@@ -89,7 +90,9 @@ class ExecutableGrantDenied(RuntimeError):
         *,
         resolved_executable: str | None = None,
     ):
-        super().__init__(f"tool {tool_name} disallows runtime: {' '.join(argv)} (grant policy {decision.source})")
+        super().__init__(
+            f"tool {tool_name} disallows runtime: {' '.join(argv)} (grant policy {decision.source})"
+        )
         self.tool_name = tool_name
         self.argv = tuple(argv)
         self.decision = decision
@@ -107,7 +110,9 @@ class ExecutableGrantDenied(RuntimeError):
         }
 
 
-_PAUSE_ON_DENIAL: ContextVar[bool] = ContextVar("toas_pause_on_executable_grant_denial", default=False)
+_PAUSE_ON_DENIAL: ContextVar[bool] = ContextVar(
+    "toas_pause_on_executable_grant_denial", default=False
+)
 
 
 @contextmanager
@@ -157,8 +162,7 @@ class ExecutableGrantPolicy:
     def merge(self, other: ExecutableGrantPolicy) -> ExecutableGrantPolicy:
         """Combine two policies, letting other's matchers and hook take precedence."""
         merged: dict[str, tuple[Matcher, ...]] = {
-            prefix: tuple(matchers)
-            for prefix, matchers in (self.prefix_matchers or {}).items()
+            prefix: tuple(matchers) for prefix, matchers in (self.prefix_matchers or {}).items()
         }
         for prefix, matchers in (other.prefix_matchers or {}).items():
             existing = merged.get(prefix, ())
@@ -167,11 +171,13 @@ class ExecutableGrantPolicy:
         self_hook = self.payload_hook
         other_hook = other.payload_hook
         if self_hook is not None and other_hook is not None:
+
             def combined_hook(request: ExecutionRequest) -> bool | None:
                 result = other_hook(request)
                 if result is not None:
                     return result
                 return self_hook(request)
+
             hook: PayloadHook | None = combined_hook
         else:
             hook = other_hook or self_hook

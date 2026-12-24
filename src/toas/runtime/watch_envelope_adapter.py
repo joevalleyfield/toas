@@ -7,7 +7,9 @@ from typing import Any
 from .transport_contract import EnvelopeMessage
 
 
-def envelope_from_watch_event(*, run_id: str, event: dict[str, Any], event_id: int | None = None) -> EnvelopeMessage:
+def envelope_from_watch_event(
+    *, run_id: str, event: dict[str, Any], event_id: int | None = None
+) -> EnvelopeMessage:
     seq = int(event.get("seq", event_id if event_id is not None else -1))
     payload = event.get("payload")
     if not isinstance(payload, dict):
@@ -31,7 +33,9 @@ def envelope_from_watch_event(*, run_id: str, event: dict[str, Any], event_id: i
     )
 
 
-def envelopes_from_watch_events(*, run_id: str, events: list[dict[str, Any]]) -> list[EnvelopeMessage]:
+def envelopes_from_watch_events(
+    *, run_id: str, events: list[dict[str, Any]]
+) -> list[EnvelopeMessage]:
     out: list[EnvelopeMessage] = []
     for index, event in enumerate(events):
         out.append(envelope_from_watch_event(run_id=run_id, event=event, event_id=index))
@@ -43,7 +47,9 @@ def watch_response_with_envelopes(response: dict[str, Any], *, run_id: str) -> d
     if not isinstance(events, list):
         return response
     dict_events = [event for event in events if isinstance(event, dict)]
-    envelopes = [asdict(msg) for msg in envelopes_from_watch_events(run_id=run_id, events=dict_events)]
+    envelopes = [
+        asdict(msg) for msg in envelopes_from_watch_events(run_id=run_id, events=dict_events)
+    ]
     if not envelopes:
         return response
     enriched = dict(response)

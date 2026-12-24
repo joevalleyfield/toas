@@ -185,7 +185,9 @@ def test_template_driven_initial_state_and_rendering():
     # Multiline strings inside state and pending_tools render as literal block scalars
     block_rendered = render_state_turn(
         {"goal": "demo", "notes": "line one\nline two", "trailing": "kept  \nnext"},
-        pending_tools=[{"tool_name": "python_script", "args": {"script": "import os\nprint(os.getcwd())\n"}}],
+        pending_tools=[
+            {"tool_name": "python_script", "args": {"script": "import os\nprint(os.getcwd())\n"}}
+        ],
     )
     assert "notes: |-\n    line one\n    line two" in block_rendered
     assert "script: |\n      import os\n      print(os.getcwd())" in block_rendered
@@ -1523,9 +1525,16 @@ def test_state_packet_whole_and_range_references_use_authored_block(tmp_path, se
     from toas.transcript import parse_transcript
 
     events = tmp_path / "events.jsonl"
-    events.write_text(json.dumps({
-        "kind": "tool_result", "payload": {"stdout": "```text block_id=ib_edit\nOld first\nOld second\n```"},
-    }) + "\n", encoding="utf-8")
+    events.write_text(
+        json.dumps(
+            {
+                "kind": "tool_result",
+                "payload": {"stdout": "```text block_id=ib_edit\nOld first\nOld second\n```"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     session = (
         "## TOAS:USER\n\n```python block_id=ib_edit\nNew first\nNew second\n```\n\n"
         "## TOAS:STATE/1\n\nstate: {goal: read}\n"
@@ -1533,12 +1542,18 @@ def test_state_packet_whole_and_range_references_use_authored_block(tmp_path, se
     state = {"whole": {"ref": "ib_edit"}, "slice": {"ref": "ib_edit:2-2"}}
     if sequence:
         packet = build_multi_state_sequence_packet(
-            events_path=events, state=state, turns=parse_transcript(session),
-            start_index=1, session_text=session,
+            events_path=events,
+            state=state,
+            turns=parse_transcript(session),
+            start_index=1,
+            session_text=session,
         )
     else:
         packet = build_state_step_packet(
-            events_path=events, state=state, observation={}, session_text=session,
+            events_path=events,
+            state=state,
+            observation={},
+            session_text=session,
         )
     assert packet["state"]["whole"].startswith("```python block_id=ib_edit")
     assert "New first\nNew second" in packet["state"]["whole"]
@@ -1720,7 +1735,10 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
 
     # Absolute workspace path normalizes to workspace-relative path=
     expanded_abs = expand_inert_blocks(f"(ref: {sample_file}:2-3)", {}, {}, workspace_root=tmp_path)
-    assert "```python toas-output kind=file source=workspace potency=inert path=sample.py line_start=2 line_end=3 block_id=" in expanded_abs
+    assert (
+        "```python toas-output kind=file source=workspace potency=inert path=sample.py line_start=2 line_end=3 block_id="
+        in expanded_abs
+    )
 
     # Ranged kind=file blocks (with line_start/line_end, not spill lines=) condense and expand cleanly,
     # and legacy block_ids emitted with old path=sample.py:2-3 headers remain resolvable.
@@ -1746,7 +1764,9 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
     assert "lines=1..40 of 140 mode=head\npreview\n```" in condensed
 
     legacy_by_id = extract_inert_blocks_by_id(f"{legacy_header_block}\n{ranged_block}")
-    reexpanded = expand_inert_blocks(f"{condensed}\n(ref: ib_legacy1234)", legacy_by_id, workspace_root=tmp_path)
+    reexpanded = expand_inert_blocks(
+        f"{condensed}\n(ref: ib_legacy1234)", legacy_by_id, workspace_root=tmp_path
+    )
     assert "print(2)\nprint(3)" in reexpanded
     assert "lines=1..40 of 140 mode=head\npreview\n```" in reexpanded
 
@@ -3681,7 +3701,9 @@ def test_parse_state_response_rejects_ambiguity_and_missing_fields(tmp_path):
 
     # Unrecognized XML-only failure without JSON proposal or valid <tool_call>
     content_xml_only = "<thought>just thinking</thought>"
-    with pytest.raises(json.JSONDecodeError, match="no valid state-step JSON proposal") as xml_exc_info:
+    with pytest.raises(
+        json.JSONDecodeError, match="no valid state-step JSON proposal"
+    ) as xml_exc_info:
         _parse_state_response(content_xml_only)
     assert "line 1 column 1" not in str(xml_exc_info.value)
 
@@ -3783,9 +3805,7 @@ def test_step_state_rejection_recovery_feedback_and_outcome_preservation(tmp_pat
             events_path=events,
             state=res1["state"],
             observation=None,
-            generate=lambda _p: {
-                "content": "I am thinking...\n<thought>read_file</thought>"
-            },
+            generate=lambda _p: {"content": "I am thinking...\n<thought>read_file</thought>"},
             execute_call=mock_executor,
         )
 
@@ -4456,7 +4476,9 @@ def test_fence_io_channels_execute_batch_and_turn_recovery(tmp_path):
     assert outcome["captured_artifacts"][1]["label"] == "build_err"
 
     # Check files written
-    assert (tmp_path / "artifacts" / "build.log").read_text(encoding="utf-8") == "build success output"
+    assert (tmp_path / "artifacts" / "build.log").read_text(
+        encoding="utf-8"
+    ) == "build success output"
     assert (tmp_path / "artifacts.build_err").read_text(encoding="utf-8") == "build warning output"
 
     # Check state artifacts
@@ -4496,11 +4518,13 @@ def test_fence_io_channels_scratch_and_append_user_consolidation(tmp_path):
         user_turn_digest="digest_scratch_1",
         user_tool_calls=user_calls_1,
         execute_call=lambda _: None,
-        execute_user_call=lambda _: [{
-            "stdout": "scratch out content",
-            "stderr": "scratch err content",
-            "status": "completed",
-        }],
+        execute_user_call=lambda _: [
+            {
+                "stdout": "scratch out content",
+                "stderr": "scratch err content",
+                "status": "completed",
+            }
+        ],
         generate=lambda _: None,
     )
 
@@ -4537,11 +4561,13 @@ def test_fence_io_channels_scratch_and_append_user_consolidation(tmp_path):
         user_turn_digest="digest_step2",
         user_tool_calls=user_calls_2,
         execute_call=lambda _: None,
-        execute_user_call=lambda _: [{
-            "stdout": "line2\n",
-            "stderr": "err2\n",
-            "status": "completed",
-        }],
+        execute_user_call=lambda _: [
+            {
+                "stdout": "line2\n",
+                "stderr": "err2\n",
+                "status": "completed",
+            }
+        ],
         generate=lambda _: None,
     )
 
@@ -4581,7 +4607,10 @@ def test_capture_fence_io_artifacts_coverage_branches(tmp_path):
     # Test _extract_tool_result_stderr branches
     assert _extract_tool_result_stderr({"stderr": "err msg"}) == "err msg"
     assert _extract_tool_result_stderr({"payload": {"stderr": "nested err"}}) == "nested err"
-    assert _extract_tool_result_stderr([{"stderr": "err1"}, {"payload": {"stderr": "err2"}}]) == "err1\nerr2"
+    assert (
+        _extract_tool_result_stderr([{"stderr": "err1"}, {"payload": {"stderr": "err2"}}])
+        == "err1\nerr2"
+    )
     assert _extract_tool_result_stderr(123) == ""
 
     # Test non-applied scratch and dot notation for out & err
@@ -4696,11 +4725,13 @@ def test_consolidate_user_resolves_stdin_and_fails_closed(tmp_path):
         state={"goal": "user stdin"},
         observation="run stdin",
         user_turn_digest="digest_user_stdin",
-        user_tool_calls=[{
-            "tool_name": "shell_script",
-            "args": {"script": "cat"},
-            "stdin": "user_input.txt",
-        }],
+        user_tool_calls=[
+            {
+                "tool_name": "shell_script",
+                "args": {"script": "cat"},
+                "stdin": "user_input.txt",
+            }
+        ],
         execute_call=lambda _: None,
         execute_user_call=fake_user_exec,
         generate=lambda _: None,
@@ -4714,11 +4745,13 @@ def test_consolidate_user_resolves_stdin_and_fails_closed(tmp_path):
         state={"goal": "user stdin fail"},
         observation="run stdin fail",
         user_turn_digest="digest_user_stdin_fail",
-        user_tool_calls=[{
-            "tool_name": "shell_script",
-            "args": {"script": "cat"},
-            "stdin": "missing_user_file.txt",
-        }],
+        user_tool_calls=[
+            {
+                "tool_name": "shell_script",
+                "args": {"script": "cat"},
+                "stdin": "missing_user_file.txt",
+            }
+        ],
         execute_call=lambda _: None,
         execute_user_call=lambda _: None,
         generate=lambda _: None,
@@ -4776,7 +4809,3 @@ def test_parse_state_response_native_tool_call_fallback(tmp_path):
             generate=lambda _p: {"content": long_bad},
             execute_call=lambda _c: None,
         )
-
-
-
-

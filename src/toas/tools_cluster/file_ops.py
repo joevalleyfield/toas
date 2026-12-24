@@ -62,15 +62,25 @@ def run_replace_range(args: dict) -> dict:
     context_end = args.get("context_end")
 
     if not isinstance(path_arg, str) or not path_arg:
-        raise RuntimeError("invalid arguments for tool replace_range: path must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_range: path must be a non-empty string"
+        )
     if not isinstance(start_line, int) or start_line < 1:
-        raise RuntimeError("invalid arguments for tool replace_range: start_line must be a positive int")
+        raise RuntimeError(
+            "invalid arguments for tool replace_range: start_line must be a positive int"
+        )
     if not isinstance(end_line, int) or end_line < start_line:
-        raise RuntimeError("invalid arguments for tool replace_range: end_line must be >= start_line")
+        raise RuntimeError(
+            "invalid arguments for tool replace_range: end_line must be >= start_line"
+        )
     if not isinstance(replacement_block, str):
-        raise RuntimeError("invalid arguments for tool replace_range: replacement_block must be a string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_range: replacement_block must be a string"
+        )
     if context_start is not None and not isinstance(context_start, str):
-        raise RuntimeError("invalid arguments for tool replace_range: context_start must be a string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_range: context_start must be a string"
+        )
     if context_end is not None and not isinstance(context_end, str):
         raise RuntimeError("invalid arguments for tool replace_range: context_end must be a string")
 
@@ -145,15 +155,23 @@ def run_replace_block(args: dict) -> dict:
     replacement_block = args["replacement_block"]
 
     if not isinstance(path_arg, str) or not path_arg:
-        raise RuntimeError("invalid arguments for tool replace_block: path must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_block: path must be a non-empty string"
+        )
     if not isinstance(search_block, str) or not search_block:
-        raise RuntimeError("invalid arguments for tool replace_block: search_block must be a non-empty string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_block: search_block must be a non-empty string"
+        )
     if not isinstance(replacement_block, str):
-        raise RuntimeError("invalid arguments for tool replace_block: replacement_block must be a string")
+        raise RuntimeError(
+            "invalid arguments for tool replace_block: replacement_block must be a string"
+        )
 
     expected_count = args.get("expected_count", 1)
     if not isinstance(expected_count, int) or expected_count <= 0:
-        raise RuntimeError("invalid arguments for tool replace_block: expected_count must be a positive int")
+        raise RuntimeError(
+            "invalid arguments for tool replace_block: expected_count must be a positive int"
+        )
     match_mode = args.get("match_mode", "default")
     if not isinstance(match_mode, str):
         raise RuntimeError(
@@ -220,9 +238,7 @@ def run_replace_block(args: dict) -> dict:
             repair_suggestion=repair_suggestion or {},
         )
     if count != expected_count:
-        raise RuntimeError(
-            f"tool replace_block matched {count} blocks; expected {expected_count}"
-        )
+        raise RuntimeError(f"tool replace_block matched {count} blocks; expected {expected_count}")
 
     def _replacement_for_match(match) -> str:
         indent = replacement_indent
@@ -248,9 +264,7 @@ def run_replace_block(args: dict) -> dict:
     # block's start, which is also its post-edit position because it is the
     # first match and everything before it is unchanged.
     replacement_pos = (
-        updated.find(effective_replacement)
-        if effective_replacement
-        else matches[0].start()
+        updated.find(effective_replacement) if effective_replacement else matches[0].start()
     )
     if replacement_pos >= 0:
         changed_line_start = updated.count("\n", 0, replacement_pos) + 1

@@ -22,11 +22,14 @@ from toas.runtime.step_generation_runtime import GenerationRunner
         (False, "native_echo = true", "chat_messages", 200, ("echo",)),
         (True, 'native_tools = ["read_file", "echo"]', "chat_messages", 200, ("read_file", "echo")),
         (
-            False, 'native_tools = ["read_file", "echo", "read_file"]\nhidden_tools = ["echo"]',
-            "chat_messages", 200, ("read_file",),
+            False,
+            'native_tools = ["read_file", "echo", "read_file"]\nhidden_tools = ["echo"]',
+            "chat_messages",
+            200,
+            ("read_file",),
         ),
         (False, 'native_tools = ["echo"]\nhidden_tools = ["echo"]', "chat_messages", 200, ()),
-        (False, 'native_echo = true\nnative_tools = []', "chat_messages", 200, ()),
+        (False, "native_echo = true\nnative_tools = []", "chat_messages", 200, ()),
         (False, 'native_tools = ["echo"]', "single_user_blob", 200, ()),
         (False, 'native_tools = ["echo"]', "chat_messages", 400, ("echo",)),
         (False, 'lane = "text-callable"\nnative_tools = ["echo"]', "chat_messages", 200, ()),
@@ -38,7 +41,14 @@ from toas.runtime.step_generation_runtime import GenerationRunner
     ],
 )
 def test_native_tool_advertisement_on_step_wire(
-    tmp_path, monkeypatch, capsys, stream, config, transport, status, advertised,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    stream,
+    config,
+    transport,
+    status,
+    advertised,
 ):
     import httpx
     from openai import OpenAI
@@ -73,22 +83,37 @@ def test_native_tool_advertisement_on_step_wire(
         if stream:
             chunk = {
                 "model": "local",
-                "choices": [{
-                    "delta": {"tool_calls": [dict(native_call, index=0)]},
-                    "finish_reason": "tool_calls",
-                    "index": 0,
-                }],
+                "choices": [
+                    {
+                        "delta": {"tool_calls": [dict(native_call, index=0)]},
+                        "finish_reason": "tool_calls",
+                        "index": 0,
+                    }
+                ],
             }
             return httpx.Response(status, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
-        return httpx.Response(status, json={
-            "model": "local",
-            "choices": [{
-                "finish_reason": "tool_calls",
-                "message": {"role": "assistant", "content": None, "tool_calls": [native_call]},
-            }],
-        })
+        return httpx.Response(
+            status,
+            json={
+                "model": "local",
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [native_call],
+                        },
+                    }
+                ],
+            },
+        )
 
-    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    client = OpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(reply)),
+    )
     monkeypatch.setattr(llm, "get_client", lambda _settings: client)
     if status != 200:
         error = "schema rejected" if status == 400 else "native advertisement unavailable"
@@ -150,7 +175,11 @@ def test_native_tool_advertisement_on_step_wire(
     else:
         assert "native_tool_advertisement" not in call
     if status == 0:
-        detail = "no visible registry tools" if transport == "chat_messages" else "OpenAI-compatible chat_messages"
+        detail = (
+            "no visible registry tools"
+            if transport == "chat_messages"
+            else "OpenAI-compatible chat_messages"
+        )
         assert detail in audit["error"] and detail in call["error"]
         assert call["error_class"] == "permanent"
     elif status == 400:
@@ -172,7 +201,15 @@ def test_native_tool_advertisement_on_step_wire(
     ],
 )
 def test_gemini_native_advertisement_on_step_wire(
-    tmp_path, monkeypatch, capsys, stream, lane, transport, hide_echo, advertises, error,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    stream,
+    lane,
+    transport,
+    hide_echo,
+    advertises,
+    error,
 ):
     import io
     from urllib import request
@@ -191,7 +228,7 @@ def test_gemini_native_advertisement_on_step_wire(
         f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
         '[capability_advertisement]\nprofile = "full"\n'
         'native_tools = ["echo", "read_file", "echo"]\n'
-        f'hidden_tools = {json.dumps(["read_file", "echo"] if hide_echo else ["read_file"])}\n'
+        f"hidden_tools = {json.dumps(['read_file', 'echo'] if hide_echo else ['read_file'])}\n"
         + (f'lane = "{lane}"\n' if lane else ""),
         encoding="utf-8",
     )
@@ -204,15 +241,22 @@ def test_gemini_native_advertisement_on_step_wire(
         requests.append((req.full_url, json.loads(req.data)))
         part = (
             {
-                "functionCall": {"id": "call_gem_1", "name": "echo", "args": {"text": "gemini-echo-token"}},
+                "functionCall": {
+                    "id": "call_gem_1",
+                    "name": "echo",
+                    "args": {"text": "gemini-echo-token"},
+                },
                 "thoughtSignature": "sig_gem_1",
             }
-            if len(requests) == 1 else {"text": "Received the result."}
+            if len(requests) == 1
+            else {"text": "Received the result."}
         )
-        body = json.dumps({
-            "modelVersion": "gemini-4-hydrogen-001",
-            "candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}],
-        })
+        body = json.dumps(
+            {
+                "modelVersion": "gemini-4-hydrogen-001",
+                "candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}],
+            }
+        )
         return io.BytesIO((f"data: {body}\n\n" if stream else body).encode())
 
     monkeypatch.setattr(request, "urlopen", reply)
@@ -224,7 +268,7 @@ def test_gemini_native_advertisement_on_step_wire(
 
     journal = state / "events.jsonl"
     rows = read_log(str(journal))
-    first_call, = (row["payload"] for row in rows if row.get("kind") == "llm_call")
+    (first_call,) = (row["payload"] for row in rows if row.get("kind") == "llm_call")
     audit = first_call["native_tool_advertisement"]
     assert audit["source"] == str(config)
     assert audit.get("lane") == lane
@@ -237,7 +281,7 @@ def test_gemini_native_advertisement_on_step_wire(
         assert first_call["error_class"] == "permanent"
         return
 
-    (url, wire), = requests
+    ((url, wire),) = requests
     assert url.endswith(":streamGenerateContent?alt=sse" if stream else ":generateContent")
     tool_fields = {key: wire[key] for key in ("tools", "toolConfig") if key in wire}
     assert "tools" not in wire.get("generationConfig", {})
@@ -250,8 +294,8 @@ def test_gemini_native_advertisement_on_step_wire(
 
     assert audit["lane_source"] == str(config)
     assert tool_fields["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
-    tool, = tool_fields["tools"]
-    declaration, = tool["functionDeclarations"]
+    (tool,) = tool_fields["tools"]
+    (declaration,) = tool["functionDeclarations"]
     assert set(declaration) == {"name", "description", "parametersJsonSchema"}
     assert declaration["name"] == "echo"
     assert declaration["parametersJsonSchema"] == {
@@ -261,12 +305,14 @@ def test_gemini_native_advertisement_on_step_wire(
         "additionalProperties": False,
     }
     assert first_call["response_model"] == "gemini-4-hydrogen-001"
-    assert first_call["response"]["tool_calls"] == [{
-        "id": "call_gem_1",
-        "type": "function",
-        "function": {"name": "echo", "arguments": '{"text": "gemini-echo-token"}'},
-        "thought_signature": "sig_gem_1",
-    }]
+    assert first_call["response"]["tool_calls"] == [
+        {
+            "id": "call_gem_1",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text": "gemini-echo-token"}'},
+            "thought_signature": "sig_gem_1",
+        }
+    ]
     staged = capsys.readouterr().out
     assert "[READY] native tool calls: 1" in staged
     session.write_text(initial + "\n" + staged, encoding="utf-8")
@@ -275,12 +321,19 @@ def test_gemini_native_advertisement_on_step_wire(
     assert len(requests) == 1
     assert "### RESULT" in result and "gemini-echo-token" in result
     after_execution = read_log(str(journal))
-    assert after_execution[:len(rows)] == rows
-    assert [row.get("kind") for row in after_execution if row.get("kind") in {"tool_request", "tool_result"}] == [
-        "tool_request", "tool_result",
+    assert after_execution[: len(rows)] == rows
+    assert [
+        row.get("kind")
+        for row in after_execution
+        if row.get("kind") in {"tool_request", "tool_result"}
+    ] == [
+        "tool_request",
+        "tool_result",
     ]
-    session.write_text(initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nWhat did echo return?\n",
-                       encoding="utf-8")
+    session.write_text(
+        initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nWhat did echo return?\n",
+        encoding="utf-8",
+    )
     cli.run_step()
     assert "Received the result." in capsys.readouterr().out
     assert len(requests) == 2
@@ -288,10 +341,16 @@ def test_gemini_native_advertisement_on_step_wire(
     assert {key: followup[key] for key in tool_fields} == tool_fields
     assert followup["contents"][-2] == {
         "role": "model",
-        "parts": [{
-            "functionCall": {"id": "call_gem_1", "name": "echo", "args": {"text": "gemini-echo-token"}},
-            "thoughtSignature": "sig_gem_1",
-        }],
+        "parts": [
+            {
+                "functionCall": {
+                    "id": "call_gem_1",
+                    "name": "echo",
+                    "args": {"text": "gemini-echo-token"},
+                },
+                "thoughtSignature": "sig_gem_1",
+            }
+        ],
     }
     assert followup["contents"][-1] == {
         "role": "user",
@@ -308,7 +367,9 @@ def test_gemini_native_advertisement_on_step_wire(
     }
 
 
-@pytest.mark.parametrize("scenario", ["multi_call", "lane_switch", "edited_result", "openai_switch"])
+@pytest.mark.parametrize(
+    "scenario", ["multi_call", "lane_switch", "edited_result", "openai_switch"]
+)
 def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsys, scenario):
     import io
     from urllib import request
@@ -343,17 +404,30 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
         parts = (
             [
                 {
-                    "functionCall": {"id": "call_g1", "name": "echo", "args": {"text": "first-token"}},
+                    "functionCall": {
+                        "id": "call_g1",
+                        "name": "echo",
+                        "args": {"text": "first-token"},
+                    },
                     "thoughtSignature": "sig_first",
                 },
                 {
-                    "functionCall": {"id": "call_g2", "name": "read_file", "args": {"path": "sample.txt", "start_line": 1}},
+                    "functionCall": {
+                        "id": "call_g2",
+                        "name": "read_file",
+                        "args": {"path": "sample.txt", "start_line": 1},
+                    },
                 },
             ]
             if len(gemini_requests) == 1
             else [{"text": "Done."}]
         )
-        body = json.dumps({"modelVersion": "gemini-4-hydrogen-001", "candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}]})
+        body = json.dumps(
+            {
+                "modelVersion": "gemini-4-hydrogen-001",
+                "candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}],
+            }
+        )
         return io.BytesIO(body.encode("utf-8"))
 
     monkeypatch.setattr(request, "urlopen", gemini_reply)
@@ -368,7 +442,10 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
     if scenario == "edited_result":
         result = result.replace("first-token", "edited-token")
     if scenario == "lane_switch":
-        config.write_text(config.read_text().replace('lane = "native"', 'lane = "text-callable"'), encoding="utf-8")
+        config.write_text(
+            config.read_text().replace('lane = "native"', 'lane = "text-callable"'),
+            encoding="utf-8",
+        )
 
     openai_requests = []
     if scenario == "openai_switch":
@@ -376,14 +453,29 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
 
         def openai_reply(req):
             openai_requests.append(json.loads(req.content))
-            return httpx.Response(200, json={"model": "local", "choices": [{
-                "finish_reason": "stop", "message": {"role": "assistant", "content": "Switched."},
-            }]})
+            return httpx.Response(
+                200,
+                json={
+                    "model": "local",
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"role": "assistant", "content": "Switched."},
+                        }
+                    ],
+                },
+            )
 
-        client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(openai_reply)))
+        client = OpenAI(
+            api_key="test",
+            max_retries=0,
+            http_client=httpx.Client(transport=httpx.MockTransport(openai_reply)),
+        )
         monkeypatch.setattr(llm, "get_client", lambda _settings: client)
 
-    session.write_text(initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nSummarize.\n", encoding="utf-8")
+    session.write_text(
+        initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nSummarize.\n", encoding="utf-8"
+    )
     cli.run_step()
     out = capsys.readouterr().out
 
@@ -402,23 +494,47 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
             "role": "model",
             "parts": [
                 {
-                    "functionCall": {"id": "call_g1", "name": "echo", "args": {"text": "first-token"}},
+                    "functionCall": {
+                        "id": "call_g1",
+                        "name": "echo",
+                        "args": {"text": "first-token"},
+                    },
                     "thoughtSignature": "sig_first",
                 },
                 {
-                    "functionCall": {"id": "call_g2", "name": "read_file", "args": {"path": "sample.txt", "start_line": 1}},
+                    "functionCall": {
+                        "id": "call_g2",
+                        "name": "read_file",
+                        "args": {"path": "sample.txt", "start_line": 1},
+                    },
                 },
             ],
         }
         user_parts = followup["contents"][-1]["parts"]
         assert len(user_parts) == 3
-        assert user_parts[0] == {"functionResponse": {"id": "call_g1", "name": "echo", "response": {"output": "[OK] echo: first-token"}}}
+        assert user_parts[0] == {
+            "functionResponse": {
+                "id": "call_g1",
+                "name": "echo",
+                "response": {"output": "[OK] echo: first-token"},
+            }
+        }
         assert user_parts[1]["functionResponse"]["id"] == "call_g2"
         assert user_parts[1]["functionResponse"]["name"] == "read_file"
         assert "sample result" in user_parts[1]["functionResponse"]["response"]["output"]
         assert user_parts[2] == {"text": "Summarize."}
-        audit = [row["payload"] for row in read_log(str(state / "events.jsonl")) if row.get("kind") == "llm_call"][-1]
-        assert [m["role"] for m in audit["messages"]] == ["user", "assistant", "tool", "tool", "user"]
+        audit = [
+            row["payload"]
+            for row in read_log(str(state / "events.jsonl"))
+            if row.get("kind") == "llm_call"
+        ][-1]
+        assert [m["role"] for m in audit["messages"]] == [
+            "user",
+            "assistant",
+            "tool",
+            "tool",
+            "user",
+        ]
     else:
         assert all(set(part) == {"text"} for item in followup["contents"] for part in item["parts"])
         if scenario == "lane_switch":
@@ -426,7 +542,9 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
             assert followup.get("toolConfig") == {"functionCallingConfig": {"mode": "NONE"}}
 
 
-def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_llm_call(tmp_path, monkeypatch):
+def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_llm_call(
+    tmp_path, monkeypatch
+):
     import io
     from urllib import request
 
@@ -443,20 +561,24 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
         "Malformed function call: call:bash exec\npwd\n```\n"
         "Wait, emit a markdown fence. ```bash exec\npwd\n```"
     )
-    body = json.dumps({
-        "modelVersion": "gemini-4-helium",
-        "candidates": [{
-            "content": {"parts": []},
-            "finishReason": "MALFORMED_FUNCTION_CALL",
-            "finishMessage": raw_finish,
-        }],
-    })
+    body = json.dumps(
+        {
+            "modelVersion": "gemini-4-helium",
+            "candidates": [
+                {
+                    "content": {"parts": []},
+                    "finishReason": "MALFORMED_FUNCTION_CALL",
+                    "finishMessage": raw_finish,
+                }
+            ],
+        }
+    )
     monkeypatch.setattr(request, "urlopen", lambda req: io.BytesIO(f"data: {body}\n\n".encode()))
 
     cli.run_step()
 
     rows = read_log(str(state / "events.jsonl"))
-    llm_call, = (row["payload"] for row in rows if row.get("kind") == "llm_call")
+    (llm_call,) = (row["payload"] for row in rows if row.get("kind") == "llm_call")
     assert llm_call["response"]["content"] == "```bash exec\npwd\n```"
     assert llm_call["recovery"] == {
         "kind": "malformed_function_call_fence",
@@ -465,12 +587,34 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
     }
 
 
-@pytest.mark.parametrize("mode", [
-    "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
-    "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",
-    "not_advertised", "legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "malformed",
-    "invalid_result_marker", "wrong_tool", "wrong_payload_shape", "settled_claims",
-])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "json",
+        "sse",
+        "identical_calls",
+        "edited_plan",
+        "copied_plan",
+        "omitted",
+        "edited_result",
+        "short_result",
+        "reordered_results",
+        "repeated",
+        "duplicate_ids",
+        "partial",
+        "lane_switch",
+        "not_advertised",
+        "legacy",
+        "wrong_occurrence",
+        "wrong_operation",
+        "wrong_types",
+        "malformed",
+        "invalid_result_marker",
+        "wrong_tool",
+        "wrong_payload_shape",
+        "settled_claims",
+    ],
+)
 def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsys, mode):
     import httpx
     from openai import OpenAI
@@ -504,11 +648,21 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     events = state / "events.jsonl"
     requests = []
     calls = [
-        {"id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"native result"}'}},
-        {"id": "second", "type": "function", "function": {
-            "name": "read_file",
-            "arguments": json.dumps({"path": "missing.txt" if mode == "partial" else "sample.txt", "start_line": 1}),
-        }},
+        {
+            "id": "first",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"native result"}'},
+        },
+        {
+            "id": "second",
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "arguments": json.dumps(
+                    {"path": "missing.txt" if mode == "partial" else "sample.txt", "start_line": 1}
+                ),
+            },
+        },
     ]
     if mode == "duplicate_ids":
         calls[1]["id"] = "first"
@@ -519,25 +673,56 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     if mode == "malformed":
         calls[1]["function"]["arguments"] = "{malformed}"
     if mode == "invalid_result_marker":
-        calls[0]["function"]["arguments"] = json.dumps({"text": "native result\n## TOAS:UNKNOWN\nend"})
+        calls[0]["function"]["arguments"] = json.dumps(
+            {"text": "native result\n## TOAS:UNKNOWN\nend"}
+        )
 
     def reply(request):
         requests.append(json.loads(request.content))
         initial = len(requests) == 1
         if stream:
-            delta = {"tool_calls": [dict(call, index=i) for i, call in enumerate(calls)]} if initial else {"content": "Done."}
-            chunk = {"model": "local", "choices": [{
-                "delta": delta, "finish_reason": "tool_calls" if initial else "stop", "index": 0,
-            }]}
+            delta = (
+                {"tool_calls": [dict(call, index=i) for i, call in enumerate(calls)]}
+                if initial
+                else {"content": "Done."}
+            )
+            chunk = {
+                "model": "local",
+                "choices": [
+                    {
+                        "delta": delta,
+                        "finish_reason": "tool_calls" if initial else "stop",
+                        "index": 0,
+                    }
+                ],
+            }
             return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
-        message = {"role": "assistant", "content": None, "tool_calls": calls} if initial else {
-            "role": "assistant", "content": "Done.",
-        }
-        return httpx.Response(200, json={"model": "local", "choices": [{
-            "finish_reason": "tool_calls" if initial else "stop", "message": message,
-        }]})
+        message = (
+            {"role": "assistant", "content": None, "tool_calls": calls}
+            if initial
+            else {
+                "role": "assistant",
+                "content": "Done.",
+            }
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": "local",
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls" if initial else "stop",
+                        "message": message,
+                    }
+                ],
+            },
+        )
 
-    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    client = OpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(reply)),
+    )
     monkeypatch.setattr(llm, "get_client", lambda _settings: client)
     cli.run_step()
     staged = capsys.readouterr().out
@@ -563,25 +748,37 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         assert "newer result" in capsys.readouterr().out
     assert len(requests) == 1
     records = read_log(str(events))
-    assert records[:len(journal_prefix)] == journal_prefix
+    assert records[: len(journal_prefix)] == journal_prefix
     recorded_results = [record for record in records if record.get("kind") == "tool_result"]
     if mode == "invalid_result_marker":
         assert recorded_results[0]["metadata"]["transcript_digest"] is None
         output = output.replace("## TOAS:UNKNOWN", "## UNKNOWN")
     if mode in {"json", "sse", "identical_calls", "settled_claims"}:
-        request, = [record for record in records if record.get("kind") == "tool_request"]
+        (request,) = [record for record in records if record.get("kind") == "tool_request"]
         execution_id = request["metadata"]["execution_id"]
-        assert [result["metadata"]["execution_id"] for result in recorded_results] == [execution_id] * 2
+        assert [result["metadata"]["execution_id"] for result in recorded_results] == [
+            execution_id
+        ] * 2
         assert [result["metadata"]["operation_index"] for result in recorded_results] == [0, 1]
-    if mode in {"legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "wrong_tool", "wrong_payload_shape"}:
+    if mode in {
+        "legacy",
+        "wrong_occurrence",
+        "wrong_operation",
+        "wrong_types",
+        "wrong_tool",
+        "wrong_payload_shape",
+    }:
         if mode == "wrong_types":
-            request, = [record for record in records if record.get("kind") == "tool_request"]
+            (request,) = [record for record in records if record.get("kind") == "tool_request"]
             request["payload"][1]["args"]["start_line"] = True
         elif mode == "wrong_payload_shape":
-            request, = [record for record in records if record.get("kind") == "tool_request"]
+            (request,) = [record for record in records if record.get("kind") == "tool_request"]
             request["payload"] = {"legacy_plan": request["payload"]}
         elif mode == "legacy":
-            for event in [*recorded_results, *[r for r in records if r.get("kind") == "tool_request"]]:
+            for event in [
+                *recorded_results,
+                *[r for r in records if r.get("kind") == "tool_request"],
+            ]:
                 event.pop("metadata")
         elif mode == "wrong_occurrence":
             recorded_results[1]["metadata"]["execution_id"] = "other"
@@ -597,12 +794,23 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         output = output.replace("native result", "authored result")
     if mode in {"short_result", "reordered_results", "partial"}:
         blocks = parse_transcript(output)
-        selected = blocks[:1] if mode == "short_result" else list(reversed(blocks[:2])) if mode == "reordered_results" else blocks[:2]
+        selected = (
+            blocks[:1]
+            if mode == "short_result"
+            else list(reversed(blocks[:2]))
+            if mode == "reordered_results"
+            else blocks[:2]
+        )
         output = render_transcript(selected)
     if mode == "lane_switch":
-        config.write_text(config.read_text().replace('lane = "native"', 'lane = "text-callable"'), encoding="utf-8")
+        config.write_text(
+            config.read_text().replace('lane = "native"', 'lane = "text-callable"'),
+            encoding="utf-8",
+        )
     if mode == "not_advertised":
-        config.write_text(config.read_text().replace('["echo", "read_file"]', '["echo"]'), encoding="utf-8")
+        config.write_text(
+            config.read_text().replace('["echo", "read_file"]', '["echo"]'), encoding="utf-8"
+        )
     continuation = "" if mode == "settled_claims" else "\n## TOAS:USER\n\nSummarize.\n"
     session.write_text(user_turn + staged + output + continuation, encoding="utf-8")
     cli.run_step()
@@ -612,11 +820,23 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
     if mode in {"json", "sse", "identical_calls", "settled_claims"}:
-        assert [message["role"] for message in messages] == ["user", "assistant", "tool", "tool", "user"]
+        assert [message["role"] for message in messages] == [
+            "user",
+            "assistant",
+            "tool",
+            "tool",
+            "user",
+        ]
         assert messages[1] == {"role": "assistant", "content": None, "tool_calls": calls}
-        assert messages[2] == {"role": "tool", "tool_call_id": "first", "content": "[OK] echo: native result"}
+        assert messages[2] == {
+            "role": "tool",
+            "tool_call_id": "first",
+            "content": "[OK] echo: native result",
+        }
         assert messages[3]["tool_call_id"] == "second"
-        assert ("native result" if mode == "identical_calls" else "sample result") in messages[3]["content"]
+        assert ("native result" if mode == "identical_calls" else "sample result") in messages[3][
+            "content"
+        ]
         if mode == "settled_claims":
             assert "Operator-confirmed claims" in messages[-1]["content"]
             assert "Use longitude first." in messages[-1]["content"]
@@ -628,26 +848,56 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             assert "newer result" not in messages[-1]["content"]
 
 
-
 @pytest.fixture
 def native_generation(tmp_path, monkeypatch):
-    response = {"content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"native"}'}}]}
+    response = {
+        "content": "",
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "echo", "arguments": '{"text":"native"}'},
+            }
+        ],
+    }
 
     def generate(_messages, **_kwargs):
-        return {"role": "assistant", "content": response["content"], "response": copy.deepcopy(response)}
+        return {
+            "role": "assistant",
+            "content": response["content"],
+            "response": copy.deepcopy(response),
+        }
 
     monkeypatch.setattr(sgr, "generate_assistant_message", generate)
     runner = GenerationRunner(
-        deps=sgr.build_step_cli_deps(), operator_config=OperatorConfig(),
-        base_settings=Settings(), settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
-        policy=SimpleNamespace(extra_body={}), events_path=tmp_path / "events.jsonl",
+        deps=sgr.build_step_cli_deps(),
+        operator_config=OperatorConfig(),
+        base_settings=Settings(),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
+        policy=SimpleNamespace(extra_body={}),
+        events_path=tmp_path / "events.jsonl",
         stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
     )
     return runner, response
 
 
-@pytest.mark.parametrize("text", ["", "I will echo it.", '```yaml\noperation: echo\narguments: {text: competing}\n```', '```bash exec\nprintf competing\n```'])
-def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(native_generation, text):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "I will echo it.",
+        "```yaml\noperation: echo\narguments: {text: competing}\n```",
+        "```bash exec\nprintf competing\n```",
+    ],
+)
+def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(
+    native_generation, text
+):
     from toas.graph import read_log
     from toas.runtime.session_step_edges import persist_messages_and_llm_calls
     from toas.step import step
@@ -662,7 +912,9 @@ def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(na
     assert out[0]["_llm_call"]["response_content"] == text
     assert out[0]["_llm_call"]["response_tool_calls"] == response["tool_calls"]
     working = persist_messages_and_llm_calls(runner.events_path, nodes)
-    audit = next(event for event in read_log(str(runner.events_path)) if event.get("kind") == "llm_call")
+    audit = next(
+        event for event in read_log(str(runner.events_path)) if event.get("kind") == "llm_call"
+    )
     assert audit["payload"]["response"]["tool_calls"] == response["tool_calls"]
     assert audit["payload"]["response"]["content"] == text
     transcript = render_transcript(working)
@@ -676,7 +928,12 @@ def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(na
 @pytest.mark.parametrize("edited", [False, True], ids=["persisted-frontier", "edited-frontier"])
 @pytest.mark.parametrize("legacy_yaml", [False, True])
 def test_native_partial_failure_journals_attempt_on_executed_frontier(
-    native_generation, tmp_path, monkeypatch, capsys, edited, legacy_yaml,
+    native_generation,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    edited,
+    legacy_yaml,
 ):
     from toas import cli
     from toas.graph import read_log
@@ -684,16 +941,30 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
     if legacy_yaml:
         # Reproduce historical projection, before native messages used JSON exec.
         from toas.runtime import step_generation_runtime
+
         project = step_generation_runtime.project_native_tool_calls
         monkeypatch.setattr(
-            step_generation_runtime, "project_native_tool_calls",
-            lambda content, calls, **kwargs: project(content, calls, **kwargs).replace("```json exec", "```yaml"),
+            step_generation_runtime,
+            "project_native_tool_calls",
+            lambda content, calls, **kwargs: project(content, calls, **kwargs).replace(
+                "```json exec", "```yaml"
+            ),
         )
     _, response = native_generation
-    response["tool_calls"].extend([
-        {"id": "missing", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"missing.txt"}'}},
-        {"id": "remainder", "type": "function", "function": {"name": "echo", "arguments": '{"text":"later"}'}},
-    ])
+    response["tool_calls"].extend(
+        [
+            {
+                "id": "missing",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": '{"path":"missing.txt"}'},
+            },
+            {
+                "id": "remainder",
+                "type": "function",
+                "function": {"name": "echo", "arguments": '{"text":"later"}'},
+            },
+        ]
+    )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     state = tmp_path / ".toas"
@@ -722,8 +993,10 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
     assert "Remaining forward plan (staged; not yet executable)" in output
     assert "[OK] echo: later" not in output
     after = read_log(events)
-    assert after[:len(before)] == before
-    attempt = [node for node in after[len(before):] if node.get("kind") in {"tool_request", "tool_result"}]
+    assert after[: len(before)] == before
+    attempt = [
+        node for node in after[len(before) :] if node.get("kind") in {"tool_request", "tool_result"}
+    ]
     assert [node["kind"] for node in attempt] == ["tool_request", "tool_result", "tool_result"]
     executed = next(node for node in reversed(after) if node.get("role") == "assistant")
     assert (executed["id"] != model_call["message_id"]) is edited
@@ -745,10 +1018,14 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
     assert "[OK] echo:" not in retried
     assert "later" in retried
     retried_log = read_log(events)
-    assert retried_log[:len(after)] == after
+    assert retried_log[: len(after)] == after
     assert sum(node.get("kind") == "llm_call" for node in retried_log) == 1
-    retry_results = [node["payload"] for node in retried_log[len(after):] if node.get("kind") == "tool_result"]
-    assert [(result["tool_name"], result["ok"]) for result in retry_results] == [("read_file", True)]
+    retry_results = [
+        node["payload"] for node in retried_log[len(after) :] if node.get("kind") == "tool_result"
+    ]
+    assert [(result["tool_name"], result["ok"]) for result in retry_results] == [
+        ("read_file", True)
+    ]
 
     session.write_text(retry_transcript + retried, encoding="utf-8")
     cli.run_step()
@@ -756,26 +1033,41 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
     assert sum(node.get("kind") == "llm_call" for node in read_log(events)) == 1
 
 
-@pytest.mark.parametrize("bad_call", [
-    {"type": "custom"},
-    {"type": "function"},
-    {"type": "function", "function": {"name": "echo", "arguments": '{broken'}},
-    {"type": "function", "function": {"name": "echo", "arguments": '[]'}},
-    {"type": "function", "function": {"name": "", "arguments": '{}'}},
-    {"type": "function", "function": {"name": "echo", "arguments": None}},
-])
-def test_malformed_native_batch_is_inspectable_and_never_stages_valid_prefix(native_generation, bad_call):
+@pytest.mark.parametrize(
+    "bad_call",
+    [
+        {"type": "custom"},
+        {"type": "function"},
+        {"type": "function", "function": {"name": "echo", "arguments": "{broken"}},
+        {"type": "function", "function": {"name": "echo", "arguments": "[]"}},
+        {"type": "function", "function": {"name": "", "arguments": "{}"}},
+        {"type": "function", "function": {"name": "echo", "arguments": None}},
+    ],
+)
+def test_malformed_native_batch_is_inspectable_and_never_stages_valid_prefix(
+    native_generation, bad_call
+):
     from toas.graph import extract_plan
     from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
 
     runner, response = native_generation
-    response["content"] = '```yaml\noperation: echo\narguments: {text: competing}\n```'
+    response["content"] = "```yaml\noperation: echo\narguments: {text: competing}\n```"
     response["tool_calls"].append(bad_call)
     node = runner.generate([{"role": "user", "content": "echo"}])
     assert "[ERROR] native tool calls:" in node["content"]
     assert "no requests staged" in node["content"]
     assert extract_plan(node["content"]) is None
-    assert select_user_intent_candidates(content=node["content"], plan=None, operator_command=None, shell_command=None, shell_argv=None, yaml_position="tail") == []
+    assert (
+        select_user_intent_candidates(
+            content=node["content"],
+            plan=None,
+            operator_command=None,
+            shell_command=None,
+            shell_argv=None,
+            yaml_position="tail",
+        )
+        == []
+    )
     assert node["_llm_call"]["response_tool_calls"] == response["tool_calls"]
 
 
@@ -783,24 +1075,38 @@ def test_native_batch_preserves_multiple_requests_and_fence_bearing_arguments(na
     from toas.runtime.executable_fence_lanes import extract_all_fence_plans
 
     runner, response = native_generation
-    text = '```\n```yaml\noperation: echo\narguments: {text: accidental}\n```\n[[/inert]]'
+    text = "```\n```yaml\noperation: echo\narguments: {text: accidental}\n```\n[[/inert]]"
     response["tool_calls"][0]["function"]["arguments"] = json.dumps({"text": text})
-    response["tool_calls"].append({"id": "call_2", "type": "function", "function": {"name": "echo", "arguments": '{"text":"second"}'}})
+    response["tool_calls"].append(
+        {
+            "id": "call_2",
+            "type": "function",
+            "function": {"name": "echo", "arguments": '{"text":"second"}'},
+        }
+    )
     node = runner.generate([{"role": "user", "content": "echo"}])
     assert "````json exec\n" in node["content"]
     from toas.runtime.frontier_resolution import extract_frontier_assistant_candidates
+
     candidates, skipped = extract_frontier_assistant_candidates(node["content"])
     assert not skipped
     assert len(candidates) == 1
     assert candidates[0]["adopt"].startswith("````json exec\n")
     assert candidates[0]["adopt_verbose"] == candidates[0]["adopt"]
     assert extract_all_fence_plans(candidates[0]["adopt"].replace("json exec", "json")) == []
-    assert extract_frontier_assistant_candidates(candidates[0]["adopt"].replace("json exec", "json")) == ([], [])
-    yaml_candidates, _ = extract_frontier_assistant_candidates(node["content"], projection_shape="yaml")
+    assert extract_frontier_assistant_candidates(
+        candidates[0]["adopt"].replace("json exec", "json")
+    ) == ([], [])
+    yaml_candidates, _ = extract_frontier_assistant_candidates(
+        node["content"], projection_shape="yaml"
+    )
     assert yaml_candidates[0]["adopt"].startswith("```yaml\n")
     [(plan, _, toolset)] = extract_all_fence_plans(node["content"])
     assert toolset == "toas"
-    assert plan == [{"tool_name": "echo", "args": {"text": text}}, {"tool_name": "echo", "args": {"text": "second"}}]
+    assert plan == [
+        {"tool_name": "echo", "args": {"text": text}},
+        {"tool_name": "echo", "args": {"text": "second"}},
+    ]
     invalid = candidates[0]["adopt"].replace('"echo"', '"unknown_tool"')
     rejected, diagnostics = extract_frontier_assistant_candidates(invalid)
     assert not rejected
@@ -823,32 +1129,58 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     search_py = "def foo():\n    return 1\n"
     replacement_no_nl = "def foo():\n    return 2"
     script_sh = "echo one\necho two\n"
-    patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
+    patch_no_nl = (
+        "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
+    )
     response["tool_calls"] = [
-        {"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "docs/notes.md", "content": md_content})}},
+        {
+            "id": "c1",
+            "type": "function",
+            "function": {
+                "name": "write_file",
+                "arguments": json.dumps({"path": "docs/notes.md", "content": md_content}),
+            },
+        },
         {
             "id": "c2",
             "type": "function",
             "function": {
                 "name": "replace_block",
-                "arguments": json.dumps({
-                    "path": "src/app.py",
-                    "search_block": search_py,
-                    "replacement_block": replacement_no_nl,
-                    "expected_count": 1,
-                    "match_mode": "strict",
-                    "ensure_trailing_newline": True,
-                }),
+                "arguments": json.dumps(
+                    {
+                        "path": "src/app.py",
+                        "search_block": search_py,
+                        "replacement_block": replacement_no_nl,
+                        "expected_count": 1,
+                        "match_mode": "strict",
+                        "ensure_trailing_newline": True,
+                    }
+                ),
             },
         },
-        {"id": "c3", "type": "function", "function": {"name": "shell_script", "arguments": json.dumps({"script": script_sh})}},
-        {"id": "c4", "type": "function", "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})}},
+        {
+            "id": "c3",
+            "type": "function",
+            "function": {"name": "shell_script", "arguments": json.dumps({"script": script_sh})},
+        },
+        {
+            "id": "c4",
+            "type": "function",
+            "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})},
+        },
         {
             "id": "c5",
             "type": "function",
             "function": {
                 "name": "capture_task_thread",
-                "arguments": json.dumps({"title": "Check", "kind": "note", "blocks_progress": True, "active_task_id": None}),
+                "arguments": json.dumps(
+                    {
+                        "title": "Check",
+                        "kind": "note",
+                        "blocks_progress": True,
+                        "active_task_id": None,
+                    }
+                ),
             },
         },
     ]
@@ -862,10 +1194,16 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     assert "```diff inert block_id=b5 trailing_newline=false\n" in content
     assert "```python exec toolset=toas\n" in content
     assert "toas.write_file(path='docs/notes.md', content=ref('b1'))" in content
-    assert "toas.replace_block(path='src/app.py', search_block=ref('b2'), replacement_block=ref('b3'), expected_count=1, match_mode='strict', ensure_trailing_newline=True)" in content
+    assert (
+        "toas.replace_block(path='src/app.py', search_block=ref('b2'), replacement_block=ref('b3'), expected_count=1, match_mode='strict', ensure_trailing_newline=True)"
+        in content
+    )
     assert "toas.shell_script(script=ref('b4'))" in content
     assert "toas.apply_patch(patch=ref('b5'))" in content
-    assert "toas.capture_task_thread(title='Check', kind='note', blocks_progress=True, active_task_id=None)" in content
+    assert (
+        "toas.capture_task_thread(title='Check', kind='note', blocks_progress=True, active_task_id=None)"
+        in content
+    )
 
     [(plan, _, toolset)] = extract_all_fence_plans(content)
     assert toolset == "toas"
@@ -880,21 +1218,52 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
             "kind": "tool_result",
             "related_to": "n2",
             "payload": {"tool_name": req["tool_name"], "ok": True},
-            "metadata": {"execution_id": "exec1", "operation_index": idx, "transcript_digest": rendered_result_digest({"role": "user", "content": "ok"})},
+            "metadata": {
+                "execution_id": "exec1",
+                "operation_index": idx,
+                "transcript_digest": rendered_result_digest({"role": "user", "content": "ok"}),
+            },
         }
         for idx, req in enumerate(plan)
     ]
     events = [
-        {"kind": "llm_call", "payload": {"message_id": "n2", "response": {"content": "", "tool_calls": response["tool_calls"]}}},
-        {"kind": "tool_request", "related_to": "n2", "payload": plan, "metadata": {"execution_id": "exec1"}},
+        {
+            "kind": "llm_call",
+            "payload": {
+                "message_id": "n2",
+                "response": {"content": "", "tool_calls": response["tool_calls"]},
+            },
+        },
+        {
+            "kind": "tool_request",
+            "related_to": "n2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec1"},
+        },
         *results,
     ]
     working = [
         {"id": "n1", "role": "user", "content": "update"},
-        {"id": "n2", "role": "assistant", "content": content, "metadata": {"native_tool_round_trip": True}},
+        {
+            "id": "n2",
+            "role": "assistant",
+            "content": content,
+            "metadata": {"native_tool_round_trip": True},
+        },
         *[{"role": "user", "content": "ok"} for _ in plan],
     ]
-    projected = project_native_tool_results(working, events=events, advertised_names={"write_file", "replace_block", "shell_script", "apply_patch", "capture_task_thread"}, project_text=lambda msgs: msgs)
+    projected = project_native_tool_results(
+        working,
+        events=events,
+        advertised_names={
+            "write_file",
+            "replace_block",
+            "shell_script",
+            "apply_patch",
+            "capture_task_thread",
+        },
+        project_text=lambda msgs: msgs,
+    )
     assert projected[1]["tool_calls"] == response["tool_calls"]
     assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
 
@@ -914,19 +1283,37 @@ def test_native_call_view_mixed_chooses_exact_carriers(native_generation):
     nested_yaml = "Example:\n```yaml\n- tool_name: echo\n  args: {text: accidental}\n```"
     response["content"] = "## TOAS:USER\n```yaml\n- operation: echo\n  args: {text: prose}\n```"
     response["tool_calls"] = [
-        {"id": str(i), "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
-        for i, (name, args) in enumerate([
-            ("write_file", {"path": "blank.txt", "content": ""}),
-            ("write_file", {"path": "quoted.md", "content": nested_yaml}),
-            ("write_file", {"path": "crlf.txt", "content": "one\r\ntwo\u2028three"}),
-            ("write_file", {"path": "directive.py", "content": "# toas: exec\nprint('hello')\n"}),
-            ("replace_block", {"path": "app.py", "search_block": "old", "replacement_block": "new", "search_indent": "    "}),
-            ("write_file", {"path": "newline\nfilename.txt", "content": "value"}),
-            ("write_file", {"path": "invalid.txt"}),
-            ("replace_block", {"path": "app.py", "replacement_block": "new"}),
-            ("write_file", {"path": "flag.txt", "content": "value", "force": 1}),
-            ("echo", {"text": "after"}),
-        ], 1)
+        {
+            "id": str(i),
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }
+        for i, (name, args) in enumerate(
+            [
+                ("write_file", {"path": "blank.txt", "content": ""}),
+                ("write_file", {"path": "quoted.md", "content": nested_yaml}),
+                ("write_file", {"path": "crlf.txt", "content": "one\r\ntwo\u2028three"}),
+                (
+                    "write_file",
+                    {"path": "directive.py", "content": "# toas: exec\nprint('hello')\n"},
+                ),
+                (
+                    "replace_block",
+                    {
+                        "path": "app.py",
+                        "search_block": "old",
+                        "replacement_block": "new",
+                        "search_indent": "    ",
+                    },
+                ),
+                ("write_file", {"path": "newline\nfilename.txt", "content": "value"}),
+                ("write_file", {"path": "invalid.txt"}),
+                ("replace_block", {"path": "app.py", "replacement_block": "new"}),
+                ("write_file", {"path": "flag.txt", "content": "value", "force": 1}),
+                ("echo", {"text": "after"}),
+            ],
+            1,
+        )
     ]
     node = runner.generate([{"role": "user", "content": "update"}])
     content = node["content"]
@@ -935,16 +1322,25 @@ def test_native_call_view_mixed_chooses_exact_carriers(native_generation):
     assert r"\u2028" in content
     [adopted] = parse_transcript(render_transcript([node]))
     candidates = select_user_intent_candidates(
-        content=adopted["content"], plan=None, operator_command=None, shell_command=None,
-        shell_argv=None, yaml_position="tail", include_shell_candidates=False,
+        content=adopted["content"],
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+        include_shell_candidates=False,
     )
     assert all(candidate["kind"] == "plan" for candidate in candidates)
     requests = [call for candidate in candidates for call in candidate["value"]]
-    assert json.dumps(requests, sort_keys=True) == json.dumps(normalize_native_tool_calls(response["tool_calls"]), sort_keys=True)
+    assert json.dumps(requests, sort_keys=True) == json.dumps(
+        normalize_native_tool_calls(response["tool_calls"]), sort_keys=True
+    )
 
 
 @pytest.mark.parametrize("view", ["python", "mixed"])
-def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch, capsys, view):
+def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(
+    tmp_path, monkeypatch, capsys, view
+):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
 
@@ -978,31 +1374,48 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
                             "type": "function",
                             "function": {
                                 "name": "replace_block",
-                                "arguments": json.dumps({
-                                    "path": "app.py",
-                                    "search_block": search_py,
-                                    "replacement_block": replacement_no_nl,
-                                    "ensure_trailing_newline": True,
-                                }),
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "app.py",
+                                        "search_block": search_py,
+                                        "replacement_block": replacement_no_nl,
+                                        "ensure_trailing_newline": True,
+                                    }
+                                ),
                             },
                         },
                         {
                             "id": "call_ap",
                             "type": "function",
-                            "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})},
+                            "function": {
+                                "name": "apply_patch",
+                                "arguments": json.dumps({"patch": patch_no_nl}),
+                            },
                         },
                         {
                             "id": "call_w",
                             "type": "function",
-                            "function": {"name": "write_file", "arguments": json.dumps({
-                                "path": "review output.md", "content": write_body, "append": True,
-                            })},
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": "review output.md",
+                                        "content": write_body,
+                                        "append": True,
+                                    }
+                                ),
+                            },
                         },
                     ],
                 }
             else:
                 message = {"role": "assistant", "content": "Done."}
-            payload = json.dumps({"id": f"resp_{turn}", "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]}).encode("utf-8")
+            payload = json.dumps(
+                {
+                    "id": f"resp_{turn}",
+                    "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                }
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -1055,7 +1468,10 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
             assert "````python inert block_id=b1\n" in staged
             assert "````python inert block_id=b2 trailing_newline=false\n" in staged
             assert "```diff inert block_id=b3 trailing_newline=false\n" in staged
-            assert "toas.replace_block(path='app.py', search_block=ref('b1'), replacement_block=ref('b2'), ensure_trailing_newline=True)" in staged
+            assert (
+                "toas.replace_block(path='app.py', search_block=ref('b1'), replacement_block=ref('b2'), ensure_trailing_newline=True)"
+                in staged
+            )
             assert "toas.apply_patch(patch=ref('b3'))" in staged
             marker = "````python inert block_id=b2 trailing_newline=false\n"
         else:
@@ -1063,7 +1479,10 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
             marker = "````python replace path=app.py ensure_trailing_newline=true search=native-search-1 trailing_newline=false\n"
             assert marker in staged
             assert '"tool_name": "apply_patch"' in staged
-            assert "`````markdown write path='review output.md' append=true trailing_newline=false\n" in staged
+            assert (
+                "`````markdown write path='review output.md' append=true trailing_newline=false\n"
+                in staged
+            )
 
         # Untouched adoption preserves GetPut and native_tool_results correlation.
         t1 = t0 + "\n" + staged
@@ -1075,17 +1494,27 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
         assert events_path.read_bytes().startswith(old_journal)
         assert "[OK] replace_block:" in exec_out
         assert "[OK] apply_patch:" in exec_out
-        assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
+        assert (tmp_path / "app.py").read_text(
+            encoding="utf-8"
+        ) == 'def render():\n    return "```text\\nnew\\n```"\n'
         assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "line 1\nline 2 updated\n"
         assert (tmp_path / "review output.md").read_bytes() == write_body.encode()
         records = read_log(str(events_path))
-        request, = [record for record in records if record.get("kind") == "tool_request"]
+        (request,) = [record for record in records if record.get("kind") == "tool_request"]
         results = [record for record in records if record.get("kind") == "tool_result"]
         assert [result["metadata"]["operation_index"] for result in results] == [0, 1, 2]
         if view == "mixed":
-            assert [entry["requests"][0]["tool_name"] for entry in request["payload"]["plans"]] == ["replace_block", "apply_patch", "write_file"]
+            assert [entry["requests"][0]["tool_name"] for entry in request["payload"]["plans"]] == [
+                "replace_block",
+                "apply_patch",
+                "write_file",
+            ]
         else:
-            assert [item["tool_name"] for item in request["payload"]] == ["replace_block", "apply_patch", "write_file"]
+            assert [item["tool_name"] for item in request["payload"]] == [
+                "replace_block",
+                "apply_patch",
+                "write_file",
+            ]
 
         t2 = t1 + "\n" + exec_out
         session.write_text(t2, encoding="utf-8")
@@ -1094,35 +1523,63 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
         assert "```json native-calls" in envelope
         assert "## TOAS:TOOL (call_id=call_rb)" in envelope
         assert "## TOAS:TOOL (call_id=call_ap)" in envelope
-        assert [m["role"] for m in captured_requests[1]["messages"]] == ["user", "assistant", "tool", "tool", "tool"]
-        assert [m["tool_call_id"] for m in captured_requests[1]["messages"][2:]] == ["call_rb", "call_ap", "call_w"]
+        assert [m["role"] for m in captured_requests[1]["messages"]] == [
+            "user",
+            "assistant",
+            "tool",
+            "tool",
+            "tool",
+        ]
+        assert [m["tool_call_id"] for m in captured_requests[1]["messages"][2:]] == [
+            "call_rb",
+            "call_ap",
+            "call_w",
+        ]
         assert captured_requests[1]["messages"][1]["content"] == provider_prose
 
         # Editing only the replacement (leaving diff preview stale) uses edited content and falls back to text projection.
         (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
         (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
         head, tail = t1.split(marker, 1)
-        edited_t1 = head + marker + tail.replace('return "```text\\nnew\\n```"', 'return "```text\\nedited\\n```"', 1)
+        edited_t1 = (
+            head
+            + marker
+            + tail.replace('return "```text\\nnew\\n```"', 'return "```text\\nedited\\n```"', 1)
+        )
         session.write_text(edited_t1, encoding="utf-8")
         edited_out = cli_run("step")
-        assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nedited\\n```"\n'
+        assert (tmp_path / "app.py").read_text(
+            encoding="utf-8"
+        ) == 'def render():\n    return "```text\\nedited\\n```"\n'
         assert (tmp_path / "review output.md").read_bytes() == (write_body * 2).encode()
         session.write_text(edited_t1 + "\n" + edited_out, encoding="utf-8")
         assert "Done." in cli_run("step")
-        assert [m["role"] for m in captured_requests[2]["messages"]] == ["user", "assistant", "user"]
+        assert [m["role"] for m in captured_requests[2]["messages"]] == [
+            "user",
+            "assistant",
+            "user",
+        ]
         assert "tool_calls" not in captured_requests[2]["messages"][1]
 
         if view == "python":
             # Editing only the inert diff preview never overrides b1/b2, while branching back to text.
             (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
             (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
-            preview_edited_t1 = t1.replace('+    return "```text\\nnew\\n```"', '+    return "```text\\npreview_only\\n```"', 1)
+            preview_edited_t1 = t1.replace(
+                '+    return "```text\\nnew\\n```"', '+    return "```text\\npreview_only\\n```"', 1
+            )
             session.write_text(preview_edited_t1, encoding="utf-8")
             preview_edited_out = cli_run("step")
-            assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
+            assert (tmp_path / "app.py").read_text(
+                encoding="utf-8"
+            ) == 'def render():\n    return "```text\\nnew\\n```"\n'
             session.write_text(preview_edited_t1 + "\n" + preview_edited_out, encoding="utf-8")
             assert "Done." in cli_run("step")
-            assert [m["role"] for m in captured_requests[3]["messages"]] == ["user", "assistant", "user"]
+            assert [m["role"] for m in captured_requests[3]["messages"]] == [
+                "user",
+                "assistant",
+                "user",
+            ]
             assert "tool_calls" not in captured_requests[3]["messages"][1]
     finally:
         server.shutdown()
@@ -1139,7 +1596,12 @@ def test_merge_nested_dicts_recurses():
 def test_build_step_kwargs_threads_durable_events_when_step_accepts_them():
     from toas.runtime.step_result_runtime import build_step_kwargs
 
-    durable_events = [{"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "jj"}}]
+    durable_events = [
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "session", "action": "add", "grant": "jj"},
+        }
+    ]
 
     def fake_step(
         transcript,
@@ -1154,7 +1616,18 @@ def test_build_step_kwargs_threads_durable_events_when_step_accepts_them():
         config_sources=None,
         events=None,
     ):
-        return (transcript, log, generate, command_cwd, previous_command_cwd, workspace_mode, workspace_roots, config, config_sources, events)
+        return (
+            transcript,
+            log,
+            generate,
+            command_cwd,
+            previous_command_cwd,
+            workspace_mode,
+            workspace_roots,
+            config,
+            config_sources,
+            events,
+        )
 
     kwargs = build_step_kwargs(
         deps=SimpleNamespace(step_fn=fake_step),
@@ -1229,7 +1702,9 @@ def test_settings_with_stream_mode_clones_settings_with_replaced_mode():
 
 def test_generation_runner_prepare_request_uses_transcript_model(monkeypatch):
 
-    monkeypatch.setattr(sgr, "project_llm_input_from_messages", lambda working: [{"role": "user", "content": "x"}])
+    monkeypatch.setattr(
+        sgr, "project_llm_input_from_messages", lambda working: [{"role": "user", "content": "x"}]
+    )
     monkeypatch.setattr(sgr, "resolve_selected_endpoint", lambda working: None)
     monkeypatch.setattr(sgr, "resolve_selected_model", lambda working: "picked-model")
 
@@ -1257,9 +1732,13 @@ def test_generation_runner_prepare_request_uses_transcript_model(monkeypatch):
     assert plan.messages == [{"role": "user", "content": "x"}]
 
 
-def test_generation_runner_prepare_request_shapes_messages_when_lens_artifacts_exist(monkeypatch, tmp_path):
+def test_generation_runner_prepare_request_shapes_messages_when_lens_artifacts_exist(
+    monkeypatch, tmp_path
+):
 
-    monkeypatch.setattr(sgr, "project_llm_input_from_messages", lambda working: [{"role": "user", "content": "x"}])
+    monkeypatch.setattr(
+        sgr, "project_llm_input_from_messages", lambda working: [{"role": "user", "content": "x"}]
+    )
     monkeypatch.setattr(sgr, "resolve_selected_endpoint", lambda working: None)
     monkeypatch.setattr(sgr, "resolve_selected_model", lambda working: None)
 
@@ -1311,7 +1790,10 @@ def test_generation_runner_reports_typed_final_completion_before_building_artifa
         node={
             "role": "assistant",
             "content": "thinking only",
-            "response": {"reasoning_content": "thinking only", "content_origin": "reasoning_fallback"},
+            "response": {
+                "reasoning_content": "thinking only",
+                "content_origin": "reasoning_fallback",
+            },
         },
         attempt=2,
         max_attempts=3,
@@ -1377,7 +1859,9 @@ def test_generation_runner_build_artifacts_sets_provenance():
             ),
         },
     )()
-    result = type("R", (), {"node": {"content": "hello", "response": {}}, "attempt": 1, "max_attempts": 1})()
+    result = type(
+        "R", (), {"node": {"content": "hello", "response": {}}, "attempt": 1, "max_attempts": 1}
+    )()
 
     node = runner.build_artifacts(plan, result)
 
@@ -1500,7 +1984,14 @@ def test_generation_runner_build_artifacts_with_telemetry_decorations():
         "R",
         (),
         {
-            "node": {"content": "hello", "response": {"model": "gpt-4o", "duration_ms": 1500, "usage": {"total_tokens": 1800}}},
+            "node": {
+                "content": "hello",
+                "response": {
+                    "model": "gpt-4o",
+                    "duration_ms": 1500,
+                    "usage": {"total_tokens": 1800},
+                },
+            },
             "attempt": 1,
             "max_attempts": 1,
         },
@@ -1543,21 +2034,26 @@ def test_generation_runner_build_artifacts_with_telemetry_decorations():
     assert node_delta["turn_id"] == "delta"
 
 
-
 def test_generation_runner_execute_with_retry_transient_sleeps_and_retries(monkeypatch):
 
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
         stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
     )
     sleeps: list[float] = []
-    monkeypatch.setattr("toas.runtime.step_generation_runtime.time.sleep", lambda s: sleeps.append(s))
-    monkeypatch.setattr(sgr, "classify_generation_error", lambda exc: TransientGenerationError("tmp"))
+    monkeypatch.setattr(
+        "toas.runtime.step_generation_runtime.time.sleep", lambda s: sleeps.append(s)
+    )
+    monkeypatch.setattr(
+        sgr, "classify_generation_error", lambda exc: TransientGenerationError("tmp")
+    )
     monkeypatch.setattr(sgr, "model_name", lambda _s: "m")
     monkeypatch.setattr(sgr, "write_llm_call_record", lambda *_a, **_k: None)
     calls = {"n": 0}
@@ -1576,7 +2072,9 @@ def test_generation_runner_execute_with_retry_transient_sleeps_and_retries(monke
             "attempts": 2,
             "retry_delay_s": 0.01,
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
             "selected_endpoint_source": "env",
             "selected_model_source": "env",
             "selected_api_key_source": "env",
@@ -1593,16 +2091,22 @@ def test_generation_runner_execute_with_retry_error_context_includes_transport(m
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "single_user_blob", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "single_user_blob", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
         stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
     )
-    monkeypatch.setattr(sgr, "classify_generation_error", lambda exc: PermanentGenerationError("perm"))
+    monkeypatch.setattr(
+        sgr, "classify_generation_error", lambda exc: PermanentGenerationError("perm")
+    )
     monkeypatch.setattr(sgr, "model_name", lambda _s: "m")
     monkeypatch.setattr(sgr, "write_llm_call_record", lambda *_a, **_k: None)
-    monkeypatch.setattr(runner, "_call_model_once", lambda _plan: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(
+        runner, "_call_model_once", lambda _plan: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
     plan = type(
         "Plan",
         (),
@@ -1610,7 +2114,9 @@ def test_generation_runner_execute_with_retry_error_context_includes_transport(m
             "attempts": 1,
             "retry_delay_s": 0.0,
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "single_user_blob", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "single_user_blob", True
+            ),
             "selected_endpoint_source": "env",
             "selected_model_source": "env",
             "selected_api_key_source": "env",
@@ -1650,12 +2156,17 @@ def test_generation_runner_call_model_once_debug_prompt_progress_swallow_write_e
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     monkeypatch.setenv("TOAS_DEBUG_PROMPT_PROGRESS", "1")
     monkeypatch.setenv("TOAS_DEBUG_PROMPT_PROGRESS_FILE", "/definitely/forbidden/path.log")
-    monkeypatch.setattr("toas.cli_session_commands.Path.open", lambda *_a, **_k: (_ for _ in ()).throw(OSError("nope")))
+    monkeypatch.setattr(
+        "toas.cli_session_commands.Path.open",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError("nope")),
+    )
 
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -1666,14 +2177,18 @@ def test_generation_runner_call_model_once_debug_prompt_progress_swallow_write_e
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
     node = runner._call_model_once(plan)
     assert node["content"] == "ok"
 
 
-def test_generation_runner_call_model_once_prefers_explicit_semantic_callbacks_over_presenter(monkeypatch):
+def test_generation_runner_call_model_once_prefers_explicit_semantic_callbacks_over_presenter(
+    monkeypatch,
+):
 
     seen: dict[str, object] = {}
 
@@ -1714,7 +2229,9 @@ def test_generation_runner_call_model_once_prefers_explicit_semantic_callbacks_o
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -1728,7 +2245,9 @@ def test_generation_runner_call_model_once_prefers_explicit_semantic_callbacks_o
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -1779,7 +2298,9 @@ def test_generation_runner_explicit_stream_policy_beats_ambient_env(monkeypatch)
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -1793,7 +2314,9 @@ def test_generation_runner_explicit_stream_policy_beats_ambient_env(monkeypatch)
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -1841,7 +2364,9 @@ def test_generation_runner_explicit_llm_stream_mode_beats_base_settings_and_env(
     assert seen["settings"].llm_stream_mode == "enabled"
 
 
-def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_env(monkeypatch, tmp_path, capsys):
+def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_env(
+    monkeypatch, tmp_path, capsys
+):
 
     diag_path = tmp_path / "ambient-debug.log"
 
@@ -1875,7 +2400,9 @@ def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_e
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -1889,7 +2416,9 @@ def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_e
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -1899,7 +2428,9 @@ def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_e
     assert not diag_path.exists()
 
 
-def test_generation_runner_writes_explicit_prompt_progress_debug_file(monkeypatch, tmp_path, capsys):
+def test_generation_runner_writes_explicit_prompt_progress_debug_file(
+    monkeypatch, tmp_path, capsys
+):
     diag_path = tmp_path / "prompt-progress.log"
 
     class _Presenter:
@@ -1922,7 +2453,11 @@ def test_generation_runner_writes_explicit_prompt_progress_debug_file(monkeypatc
             return "[diag] prompt_progress: complete"
 
     monkeypatch.setattr(sgr, "_StreamPresenter", _Presenter)
-    monkeypatch.setattr(sgr, "generate_assistant_message", lambda *_args, **_kwargs: {"content": "ok", "response": {}})
+    monkeypatch.setattr(
+        sgr,
+        "generate_assistant_message",
+        lambda *_args, **_kwargs: {"content": "ok", "response": {}},
+    )
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
@@ -1953,7 +2488,9 @@ def test_run_step_stdin_injection_adds_newline_separator(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".toas").mkdir()
     (tmp_path / ".toas" / "events.jsonl").write_text("", encoding="utf-8")
-    (tmp_path / ".toas" / "session.md").write_text("## TOAS:USER\n\nexisting-without-trailing-newline", encoding="utf-8")
+    (tmp_path / ".toas" / "session.md").write_text(
+        "## TOAS:USER\n\nexisting-without-trailing-newline", encoding="utf-8"
+    )
     monkeypatch.setattr(scr.sys, "stdin", io.StringIO("## TOAS:USER\n\ninjected\n"))
 
     captured: dict[str, str] = {}
@@ -1989,7 +2526,9 @@ def test_generation_runner_call_model_once_fallback_on_unexpected_keyword_arg(mo
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -2003,7 +2542,9 @@ def test_generation_runner_call_model_once_fallback_on_unexpected_keyword_arg(mo
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -2025,7 +2566,9 @@ def test_generation_runner_call_model_once_reraises_non_keyword_arg_typeerror(mo
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -2039,7 +2582,9 @@ def test_generation_runner_call_model_once_reraises_non_keyword_arg_typeerror(mo
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -2047,7 +2592,9 @@ def test_generation_runner_call_model_once_reraises_non_keyword_arg_typeerror(mo
         runner._call_model_once(plan)
 
 
-def test_generation_runner_call_model_once_reraises_unknown_unexpected_keyword_typeerror(monkeypatch):
+def test_generation_runner_call_model_once_reraises_unknown_unexpected_keyword_typeerror(
+    monkeypatch,
+):
     call_count = [0]
 
     def _generate(_messages, **kwargs):  # noqa: ANN001
@@ -2059,7 +2606,9 @@ def test_generation_runner_call_model_once_reraises_unknown_unexpected_keyword_t
     runner = GenerationRunner(
         deps=sgr.build_step_cli_deps(),
         operator_config=OperatorConfig(),
-        base_settings=Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
         settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
         policy=type("P", (), {"extra_body": {}})(),
         events_path=Path("events.jsonl"),
@@ -2073,7 +2622,9 @@ def test_generation_runner_call_model_once_reraises_unknown_unexpected_keyword_t
         (),
         {
             "messages": [{"role": "user", "content": "x"}],
-            "selected_settings": Settings("http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True),
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
         },
     )()
 
@@ -2099,9 +2650,10 @@ def test_derive_best_prefix_head_id(monkeypatch):
         {"id": "n2", "parent": "n1", "role": "assistant", "content": "world"},
     ]
     transcript = "## TOAS:USER\n\nhello\n\n## TOAS:ASSISTANT\n\nworld"
-    
+
     # Mock list_heads and message_lineage to return deterministic head nodes and lineage logs
     monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}])
+
     def mock_lineage(evs, head_id=None):
         if head_id == "n2":
             return [
@@ -2109,25 +2661,37 @@ def test_derive_best_prefix_head_id(monkeypatch):
                 {"id": "n2", "role": "assistant", "content": "world"},
             ]
         return []
+
     monkeypatch.setattr(mod, "message_lineage", mock_lineage)
 
     best = _derive_best_prefix_head_id(events=events, normalized_transcript=transcript)
     assert best == "n2"
 
     # 4. zero-match falls back to longest lineage head
-    assert _derive_best_prefix_head_id(
-        events=events,
-        normalized_transcript="## TOAS:USER\n\nunmatched",
-    ) == "n2"
+    assert (
+        _derive_best_prefix_head_id(
+            events=events,
+            normalized_transcript="## TOAS:USER\n\nunmatched",
+        )
+        == "n2"
+    )
 
     # 5. shorter head is skipped when a longer match exists
     monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}, {"id": "n4"}])
+
     def mixed_lineage(evs, head_id=None):
         if head_id == "n2":
-            return [{"id": "n1", "role": "user", "content": "hello"}, {"id": "n2", "role": "assistant", "content": "world"}]
+            return [
+                {"id": "n1", "role": "user", "content": "hello"},
+                {"id": "n2", "role": "assistant", "content": "world"},
+            ]
         if head_id == "n4":
-            return [{"id": "n3", "role": "user", "content": "hello"}, {"id": "n4", "role": "assistant", "content": "other"}]
+            return [
+                {"id": "n3", "role": "user", "content": "hello"},
+                {"id": "n4", "role": "assistant", "content": "other"},
+            ]
         return []
+
     monkeypatch.setattr(mod, "message_lineage", mixed_lineage)
     assert _derive_best_prefix_head_id(events=events, normalized_transcript=transcript) == "n2"
 
@@ -2148,13 +2712,16 @@ def test_persist_step_outputs_trailing_newline(monkeypatch):
     monkeypatch.setattr(srr, "persist_step_outputs_runtime", lambda **kwargs: DummyPersistence())
 
     deltas = []
+
     def on_delta(text):
         deltas.append(text)
 
     deps = SimpleNamespace(
         render_blocks=lambda nodes: "blocks",
         apply_newline_style=lambda: None,
-        render_output_with_newline_style=lambda rendered, newline, apply_newline_style_fn: "rendered",
+        render_output_with_newline_style=lambda rendered, newline, apply_newline_style_fn: (
+            "rendered"
+        ),
     )
 
     srr.persist_step_outputs(
@@ -2192,15 +2759,14 @@ def test_run_step_debug_prompt_progress_file(monkeypatch, tmp_path):
     monkeypatch.setattr(sgr, "step_fn", lambda *args, **kwargs: ([], []))
     monkeypatch.setattr(mod, "write_text_with_newline_style", lambda *_a, **_k: None)
 
-    mod.run_step(
-        stdin_mode=False,
-        debug_prompt_progress_file="/tmp/debug.log"
-    )
+    mod.run_step(stdin_mode=False, debug_prompt_progress_file="/tmp/debug.log")
 
     assert runner.debug_prompt_progress_file == "/tmp/debug.log"
 
 
-def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(tmp_path, monkeypatch, capsys):
+def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(
+    tmp_path, monkeypatch, capsys
+):
     import httpx
     from openai import OpenAI
 
@@ -2221,19 +2787,33 @@ def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(tmp_path,
         encoding="utf-8",
     )
     seen_requests: list[dict] = []
-    replies = iter([
-        "```yaml\noperation: read_file\narguments:\n  path: hello.txt\n```",
-        "The file says: hello from file.",
-    ])
+    replies = iter(
+        [
+            "```yaml\noperation: read_file\narguments:\n  path: hello.txt\n```",
+            "The file says: hello from file.",
+        ]
+    )
 
     def reply(req):
         seen_requests.append(json.loads(req.content))
         return httpx.Response(
             200,
-            json={"model": "local", "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": next(replies)}}]},
+            json={
+                "model": "local",
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": next(replies)},
+                    }
+                ],
+            },
         )
 
-    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    client = OpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(reply)),
+    )
     monkeypatch.setattr(llm, "get_client", lambda _settings: client)
 
     cli.run_step(max_turns=4, offline=True)
@@ -2253,7 +2833,9 @@ def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(tmp_path,
     assert tool_results[1]["ok"] is True
 
 
-def test_cli_extract_parity_with_stage_and_self_contained_ref_adoption(tmp_path, monkeypatch, capsys):
+def test_cli_extract_parity_with_stage_and_self_contained_ref_adoption(
+    tmp_path, monkeypatch, capsys
+):
     from toas import cli
 
     monkeypatch.chdir(tmp_path)
@@ -2293,5 +2875,3 @@ def test_cli_extract_parity_with_stage_and_self_contained_ref_adoption(tmp_path,
     cli.run_step()
     executed = capsys.readouterr().out
     assert "[OK] echo: adopted-ref-payload" in executed
-
-

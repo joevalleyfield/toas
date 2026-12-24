@@ -113,7 +113,10 @@ def test_dispatch_watch_parses_flags():
 
 def test_dispatch_prompt_parses_mode_and_constraints():
     calls: list[tuple[str, tuple, dict]] = []
-    dispatch_main(["prompt", "p/base", "--mode", "mimic", "--constraint", "a", "--constraint", "b"], deps=_deps(calls))
+    dispatch_main(
+        ["prompt", "p/base", "--mode", "mimic", "--constraint", "a", "--constraint", "b"],
+        deps=_deps(calls),
+    )
     assert calls == [("prompt", ("p/base",), {"mode": "mimic", "constraints": ["a", "b"]})]
 
 
@@ -177,7 +180,9 @@ def test_dispatch_help_and_step_async_and_step_unknown_option():
 
 def test_dispatch_step_async_parses_session_override():
     calls: list[tuple[str, tuple, dict]] = []
-    dispatch_main(["step", "--async", "--session", ".toas/session-docs-keeper.md"], deps=_deps(calls))
+    dispatch_main(
+        ["step", "--async", "--session", ".toas/session-docs-keeper.md"], deps=_deps(calls)
+    )
     assert calls == [("step_async", (), {"session_path": ".toas/session-docs-keeper.md"})]
 
 
@@ -202,13 +207,35 @@ def test_dispatch_step_async_parses_max_turns():
 def test_dispatch_step_parses_stdin_and_control():
     calls: list[tuple[str, tuple, dict]] = []
     dispatch_main(["step", "--stdin", "--control", "/session show"], deps=_deps(calls))
-    assert calls == [("step", (), {"stdin_mode": True, "control": "/session show", "session_path": None, "surface_id": None})]
+    assert calls == [
+        (
+            "step",
+            (),
+            {
+                "stdin_mode": True,
+                "control": "/session show",
+                "session_path": None,
+                "surface_id": None,
+            },
+        )
+    ]
 
 
 def test_dispatch_step_parses_session_override():
     calls: list[tuple[str, tuple, dict]] = []
     dispatch_main(["step", "--session", ".toas/session-roadmap.md"], deps=_deps(calls))
-    assert calls == [("step", (), {"stdin_mode": False, "control": None, "session_path": ".toas/session-roadmap.md", "surface_id": None})]
+    assert calls == [
+        (
+            "step",
+            (),
+            {
+                "stdin_mode": False,
+                "control": None,
+                "session_path": ".toas/session-roadmap.md",
+                "surface_id": None,
+            },
+        )
+    ]
 
 
 def test_dispatch_step_parses_surface_override():
@@ -220,7 +247,19 @@ def test_dispatch_step_parses_surface_override():
 def test_dispatch_step_parses_infer_from_override():
     calls: list[tuple[str, tuple, dict]] = []
     dispatch_main(["step", "--infer-from", "STATE/1"], deps=_deps(calls))
-    assert calls == [("step", (), {"stdin_mode": False, "control": None, "session_path": None, "surface_id": None, "infer_from": "STATE/1"})]
+    assert calls == [
+        (
+            "step",
+            (),
+            {
+                "stdin_mode": False,
+                "control": None,
+                "session_path": None,
+                "surface_id": None,
+                "infer_from": "STATE/1",
+            },
+        )
+    ]
 
 
 def test_dispatch_step_parses_count_arguments():
@@ -228,8 +267,28 @@ def test_dispatch_step_parses_count_arguments():
     dispatch_main(["step", "5"], deps=_deps(calls))
     dispatch_main(["step", "-n", "3"], deps=_deps(calls))
     assert calls == [
-        ("step", (), {"stdin_mode": False, "control": None, "session_path": None, "surface_id": None, "max_turns": 5}),
-        ("step", (), {"stdin_mode": False, "control": None, "session_path": None, "surface_id": None, "max_turns": 3}),
+        (
+            "step",
+            (),
+            {
+                "stdin_mode": False,
+                "control": None,
+                "session_path": None,
+                "surface_id": None,
+                "max_turns": 5,
+            },
+        ),
+        (
+            "step",
+            (),
+            {
+                "stdin_mode": False,
+                "control": None,
+                "session_path": None,
+                "surface_id": None,
+                "max_turns": 3,
+            },
+        ),
     ]
 
 
@@ -293,7 +352,20 @@ def test_dispatch_transcript_and_llm_input_parse_sources():
     calls: list[tuple[str, tuple, dict]] = []
     deps = _deps(calls)
     dispatch_main(["transcript", "hot:n2", "--sources", "segments", "hot"], deps=deps)
-    dispatch_main(["transcript", "hot:n2", "--snapshots", "key", "--diffs", "step", "--projection", "milestones", "--record"], deps=deps)
+    dispatch_main(
+        [
+            "transcript",
+            "hot:n2",
+            "--snapshots",
+            "key",
+            "--diffs",
+            "step",
+            "--projection",
+            "milestones",
+            "--record",
+        ],
+        deps=deps,
+    )
     dispatch_main(["llm-input", "hot:n2", "--sources", "segments", "hot", "--envelope"], deps=deps)
     assert calls == [
         ("transcript", ("hot:n2",), {"source_tokens": ["segments", "hot"]}),
@@ -396,10 +468,22 @@ def test_dispatch_surface_bind_and_select_variants():
     calls: list[tuple[str, tuple, dict]] = []
     deps = _deps(calls)
     dispatch_main(["surface", "bind", "docs", ".toas/session-docs.md"], deps=deps)
-    dispatch_main(["surface", "bind", "docs", ".toas/session-docs.md", "--reason", "seed"], deps=deps)
+    dispatch_main(
+        ["surface", "bind", "docs", ".toas/session-docs.md", "--reason", "seed"], deps=deps
+    )
     dispatch_main(["surface", "select", "docs"], deps=deps)
     dispatch_main(
-        ["surface", "rebind", "docs", "--from-head", "n1", "--to-head", "n9", "--reason", "manual repair"],
+        [
+            "surface",
+            "rebind",
+            "docs",
+            "--from-head",
+            "n1",
+            "--to-head",
+            "n9",
+            "--reason",
+            "manual repair",
+        ],
         deps=deps,
     )
     assert calls == [
@@ -448,7 +532,9 @@ def test_dispatch_replay_script_variants():
     calls: list[tuple[str, tuple, dict]] = []
     deps = _deps(calls)
     dispatch_main(["replay-script", "fixtures/replay.yaml"], deps=deps)
-    dispatch_main(["replay-script", "fixtures/replay.yaml", "--output", "out.json", "--dry-run"], deps=deps)
+    dispatch_main(
+        ["replay-script", "fixtures/replay.yaml", "--output", "out.json", "--dry-run"], deps=deps
+    )
     assert calls == [
         ("replay_script", ("fixtures/replay.yaml",), {"output_path": None, "dry_run": False}),
         ("replay_script", ("fixtures/replay.yaml",), {"output_path": "out.json", "dry_run": True}),
@@ -477,8 +563,17 @@ def test_dispatch_step_forwards_each_preview_mode():
     dispatch_main(["step", "--preview-request"], deps=deps)
     dispatch_main(["step", "--preview-request-pretty"], deps=deps)
     dispatch_main(["step", "--preview-response"], deps=deps)
-    assert calls[0] == ("step", (), {"stdin_mode": False, "control": None, "session_path": None,
-                                       "surface_id": None, "preview_request": True})
+    assert calls[0] == (
+        "step",
+        (),
+        {
+            "stdin_mode": False,
+            "control": None,
+            "session_path": None,
+            "surface_id": None,
+            "preview_request": True,
+        },
+    )
     assert calls[1][-1]["preview_request"] is True
     assert calls[1][-1]["preview_request_pretty"] is True
     assert calls[2][-1]["preview_response"] is True

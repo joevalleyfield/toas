@@ -52,7 +52,11 @@ def _without_execution_timing(nodes: list[dict]) -> list[dict]:
         copy = dict(node)
         payload = copy.get("payload")
         if isinstance(payload, dict):
-            copy["payload"] = {key: value for key, value in payload.items() if key not in {"duration_ms", "timestamp"}}
+            copy["payload"] = {
+                key: value
+                for key, value in payload.items()
+                if key not in {"duration_ms", "timestamp"}
+            }
         normalized.append(copy)
     return normalized
 
@@ -67,6 +71,7 @@ def _shell_result(content: str, *, origin_role: str = "user", **fields) -> dict:
 
 def _fence_view(content: str, source: str) -> str:
     from toas.tools_cluster.rendering import render_fenced_output
+
     return render_fenced_output(
         content=content,
         kind="view",
@@ -93,7 +98,9 @@ hi
         {"role": "assistant", "content": "hi"},
         {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
     ]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_idempotent_second_run():
@@ -112,8 +119,12 @@ hi
 
     new_nodes, out = step(transcript, log)
 
-    assert new_nodes == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert new_nodes == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_edit_causes_tail_append():
@@ -177,7 +188,9 @@ hi
 
     new_nodes, out = step(transcript, log, generate=fake_generate)
 
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_assistant_loose_command_projection_warns_when_recovered():
@@ -453,7 +466,9 @@ run shell
 """
     log = [{"role": "user", "content": "run shell"}]
 
-    _, out = step(transcript, log, config=OperatorConfig(extraction=ExtractionPolicy(shell_staging="manual")))
+    _, out = step(
+        transcript, log, config=OperatorConfig(extraction=ExtractionPolicy(shell_staging="manual"))
+    )
 
     assert _without_execution_timing(out) == [
         _tool_result(
@@ -462,11 +477,11 @@ run shell
             payload={
                 "tool_name": "exec",
                 "ok": False,
-                    "summary": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
-                    "error": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
-                    "failure_kind": "authorization",
-                    "outcome": "blocked",
-                },
+                "summary": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
+                "error": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
+                "failure_kind": "authorization",
+                "outcome": "blocked",
+            },
         )
     ]
 
@@ -539,7 +554,9 @@ run shell
 ```
 """
     log = [{"role": "user", "content": "run shell"}]
-    config = OperatorConfig(extraction=ExtractionPolicy(shell_staging="auto", projection_shape="yaml"))
+    config = OperatorConfig(
+        extraction=ExtractionPolicy(shell_staging="auto", projection_shape="yaml")
+    )
 
     new_nodes, out = step(transcript, log, config=config)
 
@@ -869,7 +886,12 @@ run shell
     argv: ["sh", "-c", "printf hi"]
 ```
 """
-    events = [{"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "sh"}}]
+    events = [
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "session", "action": "add", "grant": "sh"},
+        }
+    ]
     _, out = step(transcript, [{"role": "user", "content": "run shell", "id": "n1"}], events=events)
     assert out[0]["role"] == "result"
     assert out[0]["origin_role"] == "assistant"
@@ -937,18 +959,32 @@ def test_direct_user_python_policy_is_unbounded_but_explicit_timeout_is_forwarde
 
     seen = []
 
-    def fake_run_subprocess(argv, *, cwd, timeout_s, env=None, stream_stdout_override=None, tool_name="shell"):
+    def fake_run_subprocess(
+        argv, *, cwd, timeout_s, env=None, stream_stdout_override=None, tool_name="shell"
+    ):
         seen.append(timeout_s)
-        return {"tool_name": tool_name, "ok": True, "summary": "exit=0", "exit_code": 0, "argv": argv}
+        return {
+            "tool_name": tool_name,
+            "ok": True,
+            "summary": "exit=0",
+            "exit_code": 0,
+            "argv": argv,
+        }
 
     monkeypatch.setattr("toas.tools_cluster.script_artifact.run_subprocess", fake_run_subprocess)
     _execute_plan_user_context(
         [{"tool_name": "python_script", "args": {"script": "print(1)"}}],
-        origin_role="user", command_cwd=".", workspace_mode="strict", workspace_roots=["."],
+        origin_role="user",
+        command_cwd=".",
+        workspace_mode="strict",
+        workspace_roots=["."],
     )
     _execute_plan_user_context(
         [{"tool_name": "python_script", "args": {"script": "print(1)", "timeout_s": 7}}],
-        origin_role="user", command_cwd=".", workspace_mode="strict", workspace_roots=["."],
+        origin_role="user",
+        command_cwd=".",
+        workspace_mode="strict",
+        workspace_roots=["."],
     )
 
     assert seen == [None, 7]
@@ -1020,7 +1056,9 @@ def test_direct_user_read_file_is_unbounded_even_when_session_workspace_is_stric
 
 
 @pytest.mark.parametrize("workspace_mode, expected_ok", [("strict", False), ("unbounded", True)])
-def test_assistant_read_file_follows_configured_workspace_policy(tmp_path, workspace_mode, expected_ok):
+def test_assistant_read_file_follows_configured_workspace_policy(
+    tmp_path, workspace_mode, expected_ok
+):
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     outside_file = tmp_path / "outside.txt"
@@ -1108,17 +1146,17 @@ command: |
     assert new_nodes == [
         {
             "role": "assistant",
-            "content": "```yaml\ncommand: |\n  jj describe -m \"feat: Add ctypes wrapper for library\n\n  greatest library in all the land.\n\n  key features:\n  - this\n  - that\n  - the other\"\n```",
+            "content": '```yaml\ncommand: |\n  jj describe -m "feat: Add ctypes wrapper for library\n\n  greatest library in all the land.\n\n  key features:\n  - this\n  - that\n  - the other"\n```',
         },
         {
             "role": "user",
             "content": (
-                "jj describe -m \"feat: Add ctypes wrapper for library\n\n"
+                'jj describe -m "feat: Add ctypes wrapper for library\n\n'
                 "greatest library in all the land.\n\n"
                 "key features:\n"
                 "- this\n"
                 "- that\n"
-                "- the other\""
+                '- the other"'
             ),
         },
     ]
@@ -1142,11 +1180,11 @@ command: echo '{"method": "status", "params": {}}' | nc -U .toas.sock 2>&1 || ec
     assert new_nodes == [
         {
             "role": "assistant",
-            "content": "```yaml\ncommand: echo '{\"method\": \"status\", \"params\": {}}' | nc -U .toas.sock 2>&1 || echo \"RPC query failed\" && toas status 2>&1\n```",
+            "content": '```yaml\ncommand: echo \'{"method": "status", "params": {}}\' | nc -U .toas.sock 2>&1 || echo "RPC query failed" && toas status 2>&1\n```',
         },
         {
             "role": "user",
-            "content": "[WARN] loose command YAML parse failed; using raw `command:` text as typed.\n\n$ echo '{\"method\": \"status\", \"params\": {}}' | nc -U .toas.sock 2>&1 || echo \"RPC query failed\" && toas status 2>&1",
+            "content": '[WARN] loose command YAML parse failed; using raw `command:` text as typed.\n\n$ echo \'{"method": "status", "params": {}}\' | nc -U .toas.sock 2>&1 || echo "RPC query failed" && toas status 2>&1',
         },
     ]
     assert out == [new_nodes[-1]]
@@ -1163,7 +1201,11 @@ command: pwd
 
     new_nodes, out = step(transcript, log)
 
-    assert new_nodes[0] == {"role": "user", "content": "```yaml\ncommand: pwd\n```", "provenance": {"source": "user_authored"}}
+    assert new_nodes[0] == {
+        "role": "user",
+        "content": "```yaml\ncommand: pwd\n```",
+        "provenance": {"source": "user_authored"},
+    }
     assert out and out[0]["role"] == "result"
     assert "[OK] exec: exit=0" in out[0]["content"]
 
@@ -1207,8 +1249,13 @@ thinking only
 
     new_nodes, out = step(transcript, log)
 
-    assert new_nodes == [{"role": "assistant", "content": "thinking only"}, {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert new_nodes == [
+        {"role": "assistant", "content": "thinking only"},
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
+    ]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_malformed_yaml_does_not_become_callable():
@@ -1261,7 +1308,9 @@ hi there
         {"role": "assistant", "content": "hi there"},
         {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
     ]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_generation_uses_lcp_frontier_without_bind_selectors():
@@ -1322,7 +1371,9 @@ alternate
         {"role": "assistant", "content": "alternate"},
         {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
     ]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_no_parent_annotation_when_continuing_tip():
@@ -1394,9 +1445,17 @@ please run this
             "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```",
             "provenance": {"source": "user_authored"},
         },
-        _tool_result("[OK] echo: hi", payload={"tool_name": "echo", "ok": True, "summary": "hi", "text": "hi"}),
+        _tool_result(
+            "[OK] echo: hi",
+            payload={"tool_name": "echo", "ok": True, "summary": "hi", "text": "hi"},
+        ),
     ]
-    assert _without_execution_timing(out) == [_tool_result("[OK] echo: hi", payload={"tool_name": "echo", "ok": True, "summary": "hi", "text": "hi"})]
+    assert _without_execution_timing(out) == [
+        _tool_result(
+            "[OK] echo: hi",
+            payload={"tool_name": "echo", "ok": True, "summary": "hi", "text": "hi"},
+        )
+    ]
 
 
 def test_callable_with_unknown_tool_shapes_error_result():
@@ -1424,13 +1483,23 @@ please run this
         "```"
     )
     assert _without_execution_timing(new_nodes) == [
-            {
-                "role": "user",
-                "content": "please run this\n```yaml\n- tool_name: missing\n  args: {}\n```",
-                "provenance": {"source": "user_authored"},
+        {
+            "role": "user",
+            "content": "please run this\n```yaml\n- tool_name: missing\n  args: {}\n```",
+            "provenance": {"source": "user_authored"},
+        },
+        _tool_result(
+            expected_content,
+            payload={
+                "tool_name": "missing",
+                "ok": False,
+                "summary": "unknown tool: missing",
+                "error": "unknown tool: missing",
+                "failure_kind": "validation",
+                "outcome": "failed",
             },
-            _tool_result(expected_content, payload={"tool_name": "missing", "ok": False, "summary": "unknown tool: missing", "error": "unknown tool: missing", "failure_kind": "validation", "outcome": "failed"}),
-        ]
+        ),
+    ]
     assert out == new_nodes[1:]
 
 
@@ -1457,13 +1526,23 @@ please run this
         "```"
     )
     assert _without_execution_timing(new_nodes) == [
-            {
-                "role": "user",
-                "content": "please run this\n```yaml\n- tool_name: echo\n  args: {}\n```",
-                "provenance": {"source": "user_authored"},
+        {
+            "role": "user",
+            "content": "please run this\n```yaml\n- tool_name: echo\n  args: {}\n```",
+            "provenance": {"source": "user_authored"},
+        },
+        _tool_result(
+            expected_error,
+            payload={
+                "tool_name": "echo",
+                "ok": False,
+                "summary": "invalid arguments for tool echo: missing text",
+                "error": "invalid arguments for tool echo: missing text",
+                "failure_kind": "validation",
+                "outcome": "failed",
             },
-            _tool_result(expected_error, payload={"tool_name": "echo", "ok": False, "summary": "invalid arguments for tool echo: missing text", "error": "invalid arguments for tool echo: missing text", "failure_kind": "validation", "outcome": "failed"}),
-        ]
+        ),
+    ]
     assert out == new_nodes[1:]
 
 
@@ -1546,7 +1625,9 @@ def test_user_callable_shell_with_sh_c_uses_unbounded_user_shell_lane(fake_shell
     assert out[0]["payload"]["exit_code"] == 0
 
 
-def test_user_callable_shell_with_tool_name_shape_uses_unbounded_user_shell_lane(fake_shell_subprocess):
+def test_user_callable_shell_with_tool_name_shape_uses_unbounded_user_shell_lane(
+    fake_shell_subprocess,
+):
     transcript = """\
 ## TOAS:USER
 ```yaml
@@ -1563,7 +1644,9 @@ def test_user_callable_shell_with_tool_name_shape_uses_unbounded_user_shell_lane
     assert out[0]["payload"]["exit_code"] == 0
 
 
-def test_callable_shell_uses_command_cwd_when_args_omit_cwd(fake_shell_subprocess, monkeypatch, tmp_path):
+def test_callable_shell_uses_command_cwd_when_args_omit_cwd(
+    fake_shell_subprocess, monkeypatch, tmp_path
+):
     monkeypatch.chdir(tmp_path)
     workdir = tmp_path / "work"
     workdir.mkdir()
@@ -1587,7 +1670,9 @@ run this
     assert "stdout:\n" in out[0]["content"]
 
 
-def test_assistant_shell_script_relative_cwd_uses_command_cwd(fake_shell_subprocess, monkeypatch, tmp_path):
+def test_assistant_shell_script_relative_cwd_uses_command_cwd(
+    fake_shell_subprocess, monkeypatch, tmp_path
+):
     monkeypatch.chdir(tmp_path)
     workdir = tmp_path / "work"
     workdir.mkdir()
@@ -1604,7 +1689,9 @@ run scripted shell
 ```
 """
 
-    _, out = step(transcript, [{"role": "user", "content": "run scripted shell"}], command_cwd=str(workdir))
+    _, out = step(
+        transcript, [{"role": "user", "content": "run scripted shell"}], command_cwd=str(workdir)
+    )
 
     assert out[0]["role"] == "result"
     assert out[0]["payload"]["tool_name"] == "shell_script"
@@ -1621,7 +1708,11 @@ def test_operator_prompts_lists_next_command_lines_only():
     new_nodes, out = step(transcript, [])
 
     assert new_nodes == [
-        {"role": "user", "content": "/prompts dynamic/capabilities", "provenance": {"source": "user_authored"}},
+        {
+            "role": "user",
+            "content": "/prompts dynamic/capabilities",
+            "provenance": {"source": "user_authored"},
+        },
         _slash_result(
             (
                 "/prompt dynamic/capabilities/overview_v1\n"
@@ -1651,7 +1742,11 @@ def test_operator_prompt_renders_selected_prompt():
 
     new_nodes, out = step(transcript, [])
 
-    assert new_nodes[0] == {"role": "user", "content": "/prompt dynamic/capabilities/start-here_v1", "provenance": {"source": "user_authored"}}
+    assert new_nodes[0] == {
+        "role": "user",
+        "content": "/prompt dynamic/capabilities/start-here_v1",
+        "provenance": {"source": "user_authored"},
+    }
     assert len(new_nodes) == 2
     assert out == [new_nodes[1]]
     assert out[0]["role"] == "result"
@@ -1664,17 +1759,25 @@ def test_operator_prompt_renders_state_template_as_raw_turn():
 /prompt state/swe_v1
 """
     new_nodes, out = step(transcript, [])
-    assert new_nodes[0] == {"role": "user", "content": "/prompt state/swe_v1", "provenance": {"source": "user_authored"}}
+    assert new_nodes[0] == {
+        "role": "user",
+        "content": "/prompt state/swe_v1",
+        "provenance": {"source": "user_authored"},
+    }
     assert len(new_nodes) == 2
     assert out[0]["role"] == "result"
     assert out[0]["transcript_render"] == "raw_turn"
-    assert out[0]["content"].startswith("## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1")
+    assert out[0]["content"].startswith(
+        "## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1"
+    )
     assert not out[0]["content"].endswith("## TOAS:USER\n\n")
 
 
 def test_operator_prompt_shortcuts_render_templates_and_state():
     _, code_fences_out = step("## TOAS:USER\n/prompt code-fences\n", [])
-    _, canonical_out = step("## TOAS:USER\n/prompt session-start/templates/pragmatic-fence-read_v1\n", [])
+    _, canonical_out = step(
+        "## TOAS:USER\n/prompt session-start/templates/pragmatic-fence-read_v1\n", []
+    )
     assert code_fences_out == canonical_out
     assert code_fences_out[0]["config_update"] == {
         "session": {"bootstrap_prompt_ref": "session-start/templates/pragmatic-fence-read_v1"}
@@ -1685,19 +1788,36 @@ def test_operator_prompt_shortcuts_render_templates_and_state():
 
     _, state_swe_out = step("## TOAS:USER\n/prompt state-swe\n", [])
     assert state_swe_out[0]["transcript_render"] == "raw_turn"
-    assert state_swe_out[0]["content"].startswith("## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1")
+    assert state_swe_out[0]["content"].startswith(
+        "## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1"
+    )
 
 
 def test_operator_prompt_reflects_added_and_removed_shell_grants():
     config = OperatorConfig(
         shell=ShellPolicy(
-            allowed_commands=("awk", "echo", "find", "git", "head", "ls", "pwd", "rg", "sed", "tail", "wc"),
+            allowed_commands=(
+                "awk",
+                "echo",
+                "find",
+                "git",
+                "head",
+                "ls",
+                "pwd",
+                "rg",
+                "sed",
+                "tail",
+                "wc",
+            ),
         )
     )
     transcript = "## TOAS:USER\n/prompt code-fences\n"
     _, out = step(transcript, [], config=config)
     content = out[0]["content"]
-    assert "allowed commands (shell.allowed_commands): awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in content
+    assert (
+        "allowed commands (shell.allowed_commands): awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc"
+        in content
+    )
 
 
 @pytest.mark.parametrize(
@@ -1708,7 +1828,9 @@ def test_operator_prompt_reflects_added_and_removed_shell_grants():
         ("off", "Section parsing is off by default (`sections=off`)."),
     ],
 )
-def test_operator_prompt_and_bootstrap_reflect_shell_assistant_sections(mode: str, expected_phrase: str):
+def test_operator_prompt_and_bootstrap_reflect_shell_assistant_sections(
+    mode: str, expected_phrase: str
+):
     config = OperatorConfig(
         shell=ShellPolicy(assistant_sections=mode),
         session=SessionPolicy(bootstrap_prompt_ref="code-fences"),
@@ -1731,23 +1853,23 @@ def test_operator_prompts_supports_top_level_browse():
     assert out == [
         _slash_result(
             (
-                            "/prompt channel\n"
-                            "/prompt compaction\n"
-                            "/prompt concept-graph\n"
-                            "/prompt direct\n"
-                    "/prompt dynamic\n"
-                    "/prompt examples\n"
-                    "/prompt extraction\n"
-                    "/prompt generation\n"
-                    "/prompt guidance\n"
-                    "/prompt mimic\n"
-                    "/prompt output\n"
-                    "/prompt protocol\n"
-                    "/prompt repair\n"
-                    "/prompt section\n"
-                    "/prompt session-start\n"
-                    "/prompt shared\n"
-                    "/prompt state"
+                "/prompt channel\n"
+                "/prompt compaction\n"
+                "/prompt concept-graph\n"
+                "/prompt direct\n"
+                "/prompt dynamic\n"
+                "/prompt examples\n"
+                "/prompt extraction\n"
+                "/prompt generation\n"
+                "/prompt guidance\n"
+                "/prompt mimic\n"
+                "/prompt output\n"
+                "/prompt protocol\n"
+                "/prompt repair\n"
+                "/prompt section\n"
+                "/prompt session-start\n"
+                "/prompt shared\n"
+                "/prompt state"
             ),
             transcript_inert=False,
         )
@@ -1811,7 +1933,9 @@ just narrative
         {"role": "assistant", "content": "just narrative"},
     ]
     _, out = step(transcript, log)
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_user_tail_yaml_multiline_command_executes(fake_shell_subprocess, monkeypatch, tmp_path):
@@ -1867,7 +1991,11 @@ please answer
         raise AssertionError("should not be called")
 
     _, out = step(transcript, [], config=config, generate=fake_generate)
-    assert out == [_tool_result("chosen endpoint unavailable: missing\npick one of:\n/endpoint local\n/endpoint openrouter")]
+    assert out == [
+        _tool_result(
+            "chosen endpoint unavailable: missing\npick one of:\n/endpoint local\n/endpoint openrouter"
+        )
+    ]
 
 
 def test_operator_pwd_uses_command_cwd():
@@ -1910,7 +2038,9 @@ def test_operator_cd_dash_uses_previous_command_cwd():
 
     resolved_tmp = str(Path("/tmp").resolve())
     expected_previous = str(Path("/").resolve())
-    _, out = step(transcript, [], command_cwd="/tmp", previous_command_cwd="/", workspace_mode="unbounded")
+    _, out = step(
+        transcript, [], command_cwd="/tmp", previous_command_cwd="/", workspace_mode="unbounded"
+    )
 
     assert out == [
         _slash_result(
@@ -1931,8 +2061,13 @@ def test_assistant_tail_operator_command_is_noop():
 
     new_nodes, out = step(transcript, [], command_cwd="/tmp")
 
-    assert new_nodes == [{"role": "assistant", "content": "/pwd"}, {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert new_nodes == [
+        {"role": "assistant", "content": "/pwd"},
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
+    ]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_assistant_tail_shell_shorthand_is_noop():
@@ -1943,8 +2078,13 @@ $ pwd
 
     new_nodes, out = step(transcript, [], command_cwd="/tmp")
 
-    assert new_nodes == [{"role": "assistant", "content": "$ pwd"}, {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
-    assert out == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert new_nodes == [
+        {"role": "assistant", "content": "$ pwd"},
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}},
+    ]
+    assert out == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_operator_workspace_add_emits_workspace_update(monkeypatch, tmp_path):
@@ -1986,7 +2126,13 @@ def test_operator_cd_rejects_target_outside_strict_workspace(tmp_path):
 ## TOAS:USER
 /cd /
 """
-    _, out = step(transcript, [], workspace_roots=[str(tmp_path)], workspace_mode="strict", command_cwd=str(tmp_path))
+    _, out = step(
+        transcript,
+        [],
+        workspace_roots=[str(tmp_path)],
+        workspace_mode="strict",
+        command_cwd=str(tmp_path),
+    )
     assert out == [_slash_result("[ERROR] /cd: cwd outside allowed workspace roots")]
 
 
@@ -1998,16 +2144,14 @@ def test_operator_workspace_lists_command_menu(tmp_path):
     _, out = step(transcript, [], workspace_roots=[str(tmp_path)], workspace_mode="strict")
     assert out == [
         _slash_result(
-            
-                "/workspace\n"
-                "/workspace mode strict\n"
-                "/workspace mode unbounded\n"
-                "/workspace add <path>\n"
-                "/workspace remove <path>\n"
-                "/workspace reset\n"
-                f"/workspace remove {tmp_path}\n"
-                "/workspace mode strict"
-            
+            "/workspace\n"
+            "/workspace mode strict\n"
+            "/workspace mode unbounded\n"
+            "/workspace add <path>\n"
+            "/workspace remove <path>\n"
+            "/workspace reset\n"
+            f"/workspace remove {tmp_path}\n"
+            "/workspace mode strict"
         )
     ]
 
@@ -2020,16 +2164,14 @@ def test_operator_workspace_lists_command_menu_in_unbounded_mode(tmp_path):
     _, out = step(transcript, [], workspace_roots=[str(tmp_path)], workspace_mode="unbounded")
     assert out == [
         _slash_result(
-            
-                "/workspace\n"
-                "/workspace mode strict\n"
-                "/workspace mode unbounded\n"
-                "/workspace add <path>\n"
-                "/workspace remove <path>\n"
-                "/workspace reset\n"
-                f"/workspace remove {tmp_path}\n"
-                "/workspace mode unbounded"
-            
+            "/workspace\n"
+            "/workspace mode strict\n"
+            "/workspace mode unbounded\n"
+            "/workspace add <path>\n"
+            "/workspace remove <path>\n"
+            "/workspace reset\n"
+            f"/workspace remove {tmp_path}\n"
+            "/workspace mode unbounded"
         )
     ]
 
@@ -2060,7 +2202,7 @@ I can run this:
                 "  args:\n"
                 "    text: hi\n"
                 "```",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2100,7 +2242,7 @@ new
                 "  args:\n"
                 "    text: two\n"
                 "```",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2131,7 +2273,9 @@ hello there
     _, out = step(transcript, [])
 
     assert out == [
-        _slash_result("[ERROR] /extract: latest assistant message has no extractable callable intent")
+        _slash_result(
+            "[ERROR] /extract: latest assistant message has no extractable callable intent"
+        )
     ]
 
 
@@ -2208,7 +2352,7 @@ command: pwd
                 "```\n"
                 "2. assistant_loose_command [#d2]\n"
                 "$ pwd",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2228,7 +2372,11 @@ command: find . -type f | head -5
     _, out = step(transcript, [])
 
     assert len(out) == 1
-    assert out[0] == {"role": "user", "content": "$ find . -type f | head -5", "provenance": {"source": "adopted"}}
+    assert out[0] == {
+        "role": "user",
+        "content": "$ find . -type f | head -5",
+        "provenance": {"source": "adopted"},
+    }
 
 
 def test_operator_extract_lists_multiline_loose_command_as_shell_block_preview():
@@ -2255,7 +2403,7 @@ command: |
                 "echo one\n"
                 "echo two\n"
                 "```",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2342,7 +2490,9 @@ def test_operator_extract_lists_and_adopts_adjacent_single_operation_plan_coales
 
     assert "#c1 2 adjacent single-operation plans" in listed[0]["content"]
 
-    adopted_transcript = transcript.rsplit("/extract --coalesce", 1)[0] + "/extract --coalesce #c1\n"
+    adopted_transcript = (
+        transcript.rsplit("/extract --coalesce", 1)[0] + "/extract --coalesce #c1\n"
+    )
     log, adopted = step(adopted_transcript, [])
 
     assert all(entry["role"] in {"assistant", "user"} for entry in log)
@@ -2380,7 +2530,9 @@ explanation separates these plans
 
     _, out = step(transcript, [])
 
-    assert out == [_slash_result("[ERROR] /extract: no coalescible YAML plan runs in latest assistant message")]
+    assert out == [
+        _slash_result("[ERROR] /extract: no coalescible YAML plan runs in latest assistant message")
+    ]
 
     invalid = transcript.rsplit("--coalesce", 1)[0] + "--coalesce #d1\n"
     _, invalid_out = step(invalid, [])
@@ -2405,8 +2557,14 @@ def test_user_tail_multi_tool_list_executes_all_operations():
 """
     _, out = step(transcript, [])
     assert _without_execution_timing(out) == [
-        _tool_result("[OK] echo: alpha", payload={"tool_name": "echo", "ok": True, "summary": "alpha", "text": "alpha"}),
-        _tool_result("[OK] echo: beta", payload={"tool_name": "echo", "ok": True, "summary": "beta", "text": "beta"}),
+        _tool_result(
+            "[OK] echo: alpha",
+            payload={"tool_name": "echo", "ok": True, "summary": "alpha", "text": "alpha"},
+        ),
+        _tool_result(
+            "[OK] echo: beta",
+            payload={"tool_name": "echo", "ok": True, "summary": "beta", "text": "beta"},
+        ),
     ]
 
 
@@ -2421,7 +2579,10 @@ def test_successful_direct_retry_promotes_only_staged_remainder():
 
     def fake_execute(_working, plan):
         seen.append(plan)
-        return _tool_result("retried", payload={"tool_name": "echo", "ok": True, "summary": "retry", "text": "retry"})
+        return _tool_result(
+            "retried",
+            payload={"tool_name": "echo", "ok": True, "summary": "retry", "text": "retry"},
+        )
 
     _, out = step(transcript, [], execute=fake_execute)
 
@@ -2467,7 +2628,11 @@ def test_operator_extract_rejects_legacy_flags_after_pivot():
 
     _, out = step(transcript, [])
 
-    assert out == [_slash_result("[ERROR] /extract: usage: /extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]")]
+    assert out == [
+        _slash_result(
+            "[ERROR] /extract: usage: /extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]"
+        )
+    ]
 
 
 def test_operator_extract_lists_and_adopts_yaml_literal_salvage_source():
@@ -2493,7 +2658,9 @@ old text
     assert "#s1" in listed[0]["content"]
     assert "search_block" in listed[0]["content"]
 
-    adopted_transcript = transcript.rsplit("/extract --salvage-indent", 1)[0] + "/extract --salvage-indent #s1\n"
+    adopted_transcript = (
+        transcript.rsplit("/extract --salvage-indent", 1)[0] + "/extract --salvage-indent #s1\n"
+    )
     log, adopted = step(adopted_transcript, [])
 
     assert all(entry["role"] in {"assistant", "user"} for entry in log)
@@ -2535,7 +2702,9 @@ old text
 
     too_many = transcript.rsplit("#d1", 1)[0] + "#s1 extra\n"
     _, too_many_out = step(too_many, [])
-    assert too_many_out == [_slash_result("[ERROR] /extract: usage: /extract --salvage-indent [#sN]")]
+    assert too_many_out == [
+        _slash_result("[ERROR] /extract: usage: /extract --salvage-indent [#sN]")
+    ]
 
     out_of_range = transcript.rsplit("#d1", 1)[0] + "#s2\n"
     _, out_of_range_out = step(out_of_range, [])
@@ -2597,7 +2766,9 @@ new text
 
     assert "#s1 unindented search_block, replacement_block literals" in listed[0]["content"]
 
-    adopted_transcript = transcript.rsplit("/extract --salvage-indent", 1)[0] + "/extract --salvage-indent #s1\n"
+    adopted_transcript = (
+        transcript.rsplit("/extract --salvage-indent", 1)[0] + "/extract --salvage-indent #s1\n"
+    )
     _, adopted = step(adopted_transcript, [])
 
     assert extract_yaml_blocks(adopted[0]["content"]) == [
@@ -2684,7 +2855,11 @@ def test_operator_extract_yaml_literal_salvage_refuses_valid_or_unsupported_bloc
 /extract --salvage-indent
 """
     _, valid_out = step(valid_transcript, [])
-    assert valid_out == [_slash_result("[ERROR] /extract: no salvageable YAML literal blocks in latest assistant message")]
+    assert valid_out == [
+        _slash_result(
+            "[ERROR] /extract: no salvageable YAML literal blocks in latest assistant message"
+        )
+    ]
 
     unsupported_transcript = """\
 ## TOAS:ASSISTANT
@@ -2699,7 +2874,11 @@ hello
 /extract --salvage-indent
 """
     _, unsupported_out = step(unsupported_transcript, [])
-    assert unsupported_out == [_slash_result("[ERROR] /extract: no salvageable YAML literal blocks in latest assistant message")]
+    assert unsupported_out == [
+        _slash_result(
+            "[ERROR] /extract: no salvageable YAML literal blocks in latest assistant message"
+        )
+    ]
 
 
 def test_operator_extract_preview_verbose_shows_yaml_for_compactable_shell_plan():
@@ -2727,7 +2906,7 @@ def test_operator_extract_preview_verbose_shows_yaml_for_compactable_shell_plan(
                 "    argv:\n"
                 "    - pwd\n"
                 "```",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2758,7 +2937,7 @@ def test_operator_extract_preview_shape_yaml_forces_yaml_without_verbose():
                 "    argv:\n"
                 "    - pwd\n"
                 "```",
-                "command.extract"
+                "command.extract",
             )
         )
     ]
@@ -2790,10 +2969,44 @@ def test_operator_extract_selection_verbose_adopts_yaml_for_compactable_shell_pl
 @pytest.mark.parametrize(
     ("shape", "plan"),
     [
-        ("", [{"tool_name": "exec", "args": {"argv": ["pwd"], "cwd": "nested", "env": {"PROBE": "value"}, "timeout_s": 12}}]),
-        ("--shape shell ", [{"tool_name": "shell_script", "args": {"script": "echo second", "cwd": "nested"}}]),
-        ("--shape shell ", [{"tool_name": "exec", "args": {"argv": ["echo", "third"]}, "max_lines": 2, "continue_on_error": True}]),
-        ("--shape shell ", [{"tool_name": "exec", "args": {"argv": ["sh", "-c", 'printf "%s" "$1"', "placeholder", "positional"]}}]),
+        (
+            "",
+            [
+                {
+                    "tool_name": "exec",
+                    "args": {
+                        "argv": ["pwd"],
+                        "cwd": "nested",
+                        "env": {"PROBE": "value"},
+                        "timeout_s": 12,
+                    },
+                }
+            ],
+        ),
+        (
+            "--shape shell ",
+            [{"tool_name": "shell_script", "args": {"script": "echo second", "cwd": "nested"}}],
+        ),
+        (
+            "--shape shell ",
+            [
+                {
+                    "tool_name": "exec",
+                    "args": {"argv": ["echo", "third"]},
+                    "max_lines": 2,
+                    "continue_on_error": True,
+                }
+            ],
+        ),
+        (
+            "--shape shell ",
+            [
+                {
+                    "tool_name": "exec",
+                    "args": {"argv": ["sh", "-c", 'printf "%s" "$1"', "placeholder", "positional"]},
+                }
+            ],
+        ),
     ],
 )
 def test_operator_extract_selection_preserves_parameterized_shell_plan(shape, plan):
@@ -2861,11 +3074,9 @@ command: pwd
 
     assert out == [
         _slash_result(
-            
-                "1. USER: run this [tool_plan]\n"
-                "2. ASSISTANT: ```yaml [loose_command]\n"
-                "3. USER: /outline [/outline]"
-            
+            "1. USER: run this [tool_plan]\n"
+            "2. ASSISTANT: ```yaml [loose_command]\n"
+            "3. USER: /outline [/outline]"
         )
     ]
 
@@ -3057,8 +3268,13 @@ def test_operator_compact_preserves_advisory_shape_outputs_verbatim(content):
 def test_operator_compact_invalid_transport_shape_or_failed_generation_keeps_session_unchanged():
     transcript = "## TOAS:USER\n/compact\n"
 
-    _, invalid = step(transcript, [], generate=lambda _working: {"role": "assistant", "content": None})
-    assert invalid[0]["content"] == "[ERROR] compact: invalid compaction response: content must be string"
+    _, invalid = step(
+        transcript, [], generate=lambda _working: {"role": "assistant", "content": None}
+    )
+    assert (
+        invalid[0]["content"]
+        == "[ERROR] compact: invalid compaction response: content must be string"
+    )
     assert "session_update" not in invalid[0]
     assert "compaction_update" not in invalid[0]
 
@@ -3086,7 +3302,10 @@ def test_projection_bind_limits_working_context_without_losing_parentage():
 
     appended, _ = step(transcript, log, generate=generate, bind_index=2)
 
-    assert [node["content"] for node in seen["working"]] == [_valid_compaction_handoff(), "continue"]
+    assert [node["content"] for node in seen["working"]] == [
+        _valid_compaction_handoff(),
+        "continue",
+    ]
     assert appended[0]["content"] == "continue"
     assert appended[0]["parent"] == "n3"
 
@@ -3111,7 +3330,10 @@ not_a_plan: true
     )
 
     assert _without_execution_timing(out) == [
-        _tool_result("[OK] echo: first", payload={"tool_name": "echo", "ok": True, "summary": "first", "text": "first"})
+        _tool_result(
+            "[OK] echo: first",
+            payload={"tool_name": "echo", "ok": True, "summary": "first", "text": "first"},
+        )
     ]
 
 
@@ -3135,7 +3357,10 @@ not_a_plan: true
     )
 
     assert _without_execution_timing(out) == [
-        _tool_result("[OK] echo: picked", payload={"tool_name": "echo", "ok": True, "summary": "picked", "text": "picked"})
+        _tool_result(
+            "[OK] echo: picked",
+            payload={"tool_name": "echo", "ok": True, "summary": "picked", "text": "picked"},
+        )
     ]
 
 
@@ -3151,7 +3376,9 @@ hello there
     _, out = step(transcript, [])
 
     assert out == [
-        _slash_result("[ERROR] /extract: latest assistant message has no extractable callable intent")
+        _slash_result(
+            "[ERROR] /extract: latest assistant message has no extractable callable intent"
+        )
     ]
 
 
@@ -3356,7 +3583,12 @@ def test_config_set_returns_config_update_payload():
     _, out = step(transcript, [])
 
     assert len(out) == 1
-    assert out[0].get("policy_update") == {"key": "extraction.yaml_position", "scope": "session", "action": "set", "value": "any"}
+    assert out[0].get("policy_update") == {
+        "key": "extraction.yaml_position",
+        "scope": "session",
+        "action": "set",
+        "value": "any",
+    }
     assert "compatibility-only" in out[0]["content"]
 
 
@@ -3382,7 +3614,12 @@ def test_config_set_bool_false():
     _, out = step(transcript, [])
 
     assert len(out) == 1
-    assert out[0]["policy_update"] == {"key": "extraction.user_shell", "scope": "session", "action": "set", "value": False}
+    assert out[0]["policy_update"] == {
+        "key": "extraction.user_shell",
+        "scope": "session",
+        "action": "set",
+        "value": False,
+    }
 
 
 def test_config_set_generation_avoid_terms_parses_comma_list():
@@ -3394,7 +3631,12 @@ def test_config_set_generation_avoid_terms_parses_comma_list():
     _, out = step(transcript, [])
 
     assert len(out) == 1
-    assert out[0]["policy_update"] == {"key": "generation.avoid_terms", "scope": "session", "action": "set", "value": ("alpha", "beta")}
+    assert out[0]["policy_update"] == {
+        "key": "generation.avoid_terms",
+        "scope": "session",
+        "action": "set",
+        "value": ("alpha", "beta"),
+    }
 
 
 def test_config_set_llm_model():
@@ -3403,7 +3645,12 @@ def test_config_set_llm_model():
 /config set llm.model local-model
 """
     _, out = step(transcript, [])
-    assert out[0]["policy_update"] == {"key": "llm.model", "scope": "session", "action": "set", "value": "local-model"}
+    assert out[0]["policy_update"] == {
+        "key": "llm.model",
+        "scope": "session",
+        "action": "set",
+        "value": "local-model",
+    }
 
 
 def test_config_set_runtime_toggle():
@@ -3412,7 +3659,12 @@ def test_config_set_runtime_toggle():
 /config set runtime.streaming_mode disabled
 """
     _, out = step(transcript, [])
-    assert out[0]["policy_update"] == {"key": "runtime.streaming_mode", "scope": "session", "action": "set", "value": "disabled"}
+    assert out[0]["policy_update"] == {
+        "key": "runtime.streaming_mode",
+        "scope": "session",
+        "action": "set",
+        "value": "disabled",
+    }
 
 
 def test_config_set_assistant_timeout_is_durable_session_override_shape():
@@ -3420,7 +3672,12 @@ def test_config_set_assistant_timeout_is_durable_session_override_shape():
 
     _, out = step(transcript, [])
 
-    assert out[0]["policy_update"] == {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 900}
+    assert out[0]["policy_update"] == {
+        "key": "shell.assistant_timeout_s",
+        "scope": "session",
+        "action": "set",
+        "value": 900,
+    }
 
 
 def test_config_set_backend_mode():
@@ -3429,7 +3686,12 @@ def test_config_set_backend_mode():
 /config set backend.mode managed-local
 """
     _, out = step(transcript, [])
-    assert out[0]["policy_update"] == {"key": "backend.mode", "scope": "session", "action": "set", "value": "managed-local"}
+    assert out[0]["policy_update"] == {
+        "key": "backend.mode",
+        "scope": "session",
+        "action": "set",
+        "value": "managed-local",
+    }
 
 
 def test_config_endpoint_add_and_set():
@@ -3524,7 +3786,11 @@ def test_config_secret_set_llm_api_key_non_durable_signal():
 """
     _, out = step(transcript, [])
     assert "supersecret" not in out[0]["content"]
-    assert out[0]["secret_update"] == {"action": "set", "key": "llm_api_key", "value": "supersecret"}
+    assert out[0]["secret_update"] == {
+        "action": "set",
+        "key": "llm_api_key",
+        "value": "supersecret",
+    }
 
 
 def test_config_secret_unset_llm_api_key():
@@ -3567,13 +3833,17 @@ def test_config_restore_returns_config_update_op():
     assert out[0]["policy_update"] == {"key": "*", "scope": "session", "action": "restore"}
 
 
-@pytest.mark.parametrize("newline, digest", [
-    ("\n", "61e53a905dd6f64e53738a7993a43466fe2f9769a9e44f7241292db8bedecc33"),
-    ("\r\n", "3aa14be1d6435902ce52b4bdf6282907fcc315acdeb347a1003d64cfa1c1478b"),
-], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "newline, digest",
+    [
+        ("\n", "61e53a905dd6f64e53738a7993a43466fe2f9769a9e44f7241292db8bedecc33"),
+        ("\r\n", "3aa14be1d6435902ce52b4bdf6282907fcc315acdeb347a1003d64cfa1c1478b"),
+    ],
+    ids=["lf", "crlf"],
+)
 def test_config_load_returns_nested_config_update(tmp_path, newline, digest):
     cfg = tmp_path / "alt.toml"
-    cfg.write_bytes(f'[generation]{newline}max_retries = 3{newline}'.encode())
+    cfg.write_bytes(f"[generation]{newline}max_retries = 3{newline}".encode())
     transcript = f"""\
 ## TOAS:USER
 /config load {cfg.as_posix()}
@@ -3594,7 +3864,10 @@ def test_config_save_returns_save_payload():
 /config save custom.toml
 """
     _, out = step(transcript, [])
-    assert out[0]["config_save"] == {"path": "custom.toml", "flat": flatten_config(OperatorConfig())}
+    assert out[0]["config_save"] == {
+        "path": "custom.toml",
+        "flat": flatten_config(OperatorConfig()),
+    }
 
 
 def test_config_set_wrong_arg_count_returns_error():
@@ -3681,7 +3954,12 @@ arguments:
     config = OperatorConfig(spill=SpillPolicy(threshold_lines=40))
     _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
 
-    assert [node["intent_execution"]["kind"] for node in out] == ["operator", "plan", "operator", "plan"]
+    assert [node["intent_execution"]["kind"] for node in out] == [
+        "operator",
+        "plan",
+        "operator",
+        "plan",
+    ]
     assert "Output exceeded threshold" in out[1]["content"]
     assert "Output exceeded threshold" in out[3]["content"]
 
@@ -3712,7 +3990,9 @@ def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
 
     config = OperatorConfig(spill=SpillPolicy(threshold_lines=40))
     _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
-    reads = [node["content"] for node in out if node.get("payload", {}).get("tool_name") == "read_file"]
+    reads = [
+        node["content"] for node in out if node.get("payload", {}).get("tool_name") == "read_file"
+    ]
     assert len(reads) == 2
     assert all("Output exceeded threshold" in read for read in reads)
 
@@ -3841,13 +4121,27 @@ hi
 
     new_nodes, _ = step(transcript, log)
 
-    assert new_nodes == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
+    assert new_nodes == [
+        {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    ]
 
 
 def test_user_correction_provenance_when_user_node_replaces_llm_generated():
     log = [
-        {"id": "n0", "parent": None, "role": "user", "content": "hello", "provenance": {"source": "user_authored"}},
-        {"id": "n1", "parent": "n0", "role": "assistant", "content": "original", "provenance": {"source": "llm_generated"}},
+        {
+            "id": "n0",
+            "parent": None,
+            "role": "user",
+            "content": "hello",
+            "provenance": {"source": "user_authored"},
+        },
+        {
+            "id": "n1",
+            "parent": "n0",
+            "role": "assistant",
+            "content": "original",
+            "provenance": {"source": "llm_generated"},
+        },
     ]
     transcript = """\
 ## TOAS:USER
@@ -3867,8 +4161,20 @@ my correction
 
 def test_user_correction_corrects_pointer_matches_original_id():
     log = [
-        {"id": "n0", "parent": None, "role": "user", "content": "hello", "provenance": {"source": "user_authored"}},
-        {"id": "n5", "parent": "n0", "role": "assistant", "content": "generated", "provenance": {"source": "llm_generated"}},
+        {
+            "id": "n0",
+            "parent": None,
+            "role": "user",
+            "content": "hello",
+            "provenance": {"source": "user_authored"},
+        },
+        {
+            "id": "n5",
+            "parent": "n0",
+            "role": "assistant",
+            "content": "generated",
+            "provenance": {"source": "llm_generated"},
+        },
     ]
     transcript = """\
 ## TOAS:USER
@@ -3905,8 +4211,20 @@ my text
 
 def test_no_correction_provenance_when_prior_node_is_user_authored():
     log = [
-        {"id": "n0", "parent": None, "role": "user", "content": "hello", "provenance": {"source": "user_authored"}},
-        {"id": "n1", "parent": "n0", "role": "user", "content": "original", "provenance": {"source": "user_authored"}},
+        {
+            "id": "n0",
+            "parent": None,
+            "role": "user",
+            "content": "hello",
+            "provenance": {"source": "user_authored"},
+        },
+        {
+            "id": "n1",
+            "parent": "n0",
+            "role": "user",
+            "content": "original",
+            "provenance": {"source": "user_authored"},
+        },
     ]
     transcript = """\
 ## TOAS:USER
@@ -3937,6 +4255,7 @@ def test_user_authored_provenance_not_set_on_node_that_already_has_provenance():
     # (e.g., from a future source not covered by this task)
     nodes = [{"role": "user", "content": "hello", "provenance": {"source": "adopted"}}]
     from toas.step import _annotate_branch_parent
+
     annotated = _annotate_branch_parent(nodes, continuation_parent=None, storage_tip_parent=None)
     result = [
         {**node, "provenance": {"source": "user_authored"}}
@@ -3950,13 +4269,26 @@ def test_user_authored_provenance_not_set_on_node_that_already_has_provenance():
 
 # --- slash command registry and /help ---
 
+
 def test_slash_commands_registry_is_non_empty():
     assert len(SLASH_COMMANDS) > 0
 
 
 def test_slash_commands_registry_includes_known_commands():
     names = {name for name, _, _ in SLASH_COMMANDS}
-    for expected in ("help", "config", "extract", "replay", "queue", "compact", "outline", "lens", "cd", "pwd", "session"):
+    for expected in (
+        "help",
+        "config",
+        "extract",
+        "replay",
+        "queue",
+        "compact",
+        "outline",
+        "lens",
+        "cd",
+        "pwd",
+        "session",
+    ):
         assert expected in names, f"expected {expected!r} in SLASH_COMMANDS"
 
 
@@ -4081,7 +4413,10 @@ def test_render_help_commands_inert_wraps_slash_examples_in_inert_region():
     assert "```text (inert response)" in out
     assert "preview only" in out
     assert "/help" in out
-    assert "/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index]" in out
+    assert (
+        "/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index]"
+        in out
+    )
 
 
 def test_slash_help_commands_returns_inert_command_examples():
@@ -4150,7 +4485,11 @@ def test_step_bootstraps_seed_prompt_on_empty_session():
     assert append[0]["role"] == "user"
     assert append[0]["provenance"] == {"source": "bootstrap_seed"}
     assert consequences[0] == append[0]
-    assert consequences[1] == {"role": "user", "content": "", "provenance": {"source": "bootstrap_seed"}}
+    assert consequences[1] == {
+        "role": "user",
+        "content": "",
+        "provenance": {"source": "bootstrap_seed"},
+    }
 
 
 def test_step_bootstrap_seed_honors_configured_prompt_constraints():
@@ -4158,11 +4497,19 @@ def test_step_bootstrap_seed_honors_configured_prompt_constraints():
     append, consequences = step("", [], config=config)
     assert len(append) == 1
     content = append[0]["content"]
-    assert "Before proposing operations, keep to TOAS-callable shape and bounded discovery:" in content
+    assert (
+        "Before proposing operations, keep to TOAS-callable shape and bounded discovery:" in content
+    )
     assert "tools:" in content
-    assert "callable aliases: operation/tool_name, arguments/args/params, intent/intention" in content
+    assert (
+        "callable aliases: operation/tool_name, arguments/args/params, intent/intention" in content
+    )
     assert consequences[0] == append[0]
-    assert consequences[1] == {"role": "user", "content": "", "provenance": {"source": "bootstrap_seed"}}
+    assert consequences[1] == {
+        "role": "user",
+        "content": "",
+        "provenance": {"source": "bootstrap_seed"},
+    }
 
 
 def test_step_does_not_bootstrap_when_transcript_has_turn():
@@ -4340,7 +4687,13 @@ def test_control_lane_inert_region_duds_slash_and_tool_intent_inside_region():
 """
     append, out = step(transcript, [])
     flip = {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
-    assert append == [{"role": "control", "content": "[[inert]]\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n[[/inert]]"}, flip]
+    assert append == [
+        {
+            "role": "control",
+            "content": "[[inert]]\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n[[/inert]]",
+        },
+        flip,
+    ]
     assert out == [flip]
 
 
@@ -4358,7 +4711,13 @@ def test_control_lane_markdown_inert_fence_duds_slash_and_tool_intent_inside_reg
 """
     append, out = step(transcript, [])
     flip = {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
-    assert append == [{"role": "control", "content": "```inert\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n```"}, flip]
+    assert append == [
+        {
+            "role": "control",
+            "content": "```inert\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n```",
+        },
+        flip,
+    ]
     assert out == [flip]
 
 
@@ -4475,8 +4834,8 @@ def test_config_set_same_value_reports_override_without_effective_change():
     assert "session override recorded" in content
 
 
-
 # --- _first_non_empty_line (line 358) ---
+
 
 def test_first_non_empty_line_all_blank():
     from toas.step import _first_non_empty_line
@@ -4486,6 +4845,7 @@ def test_first_non_empty_line_all_blank():
 
 
 # --- _truncate (line 364) ---
+
 
 def test_truncate_long_text():
     from toas.step import _truncate
@@ -4500,6 +4860,7 @@ def test_truncate_long_text():
 
 # --- _render_outline (lines 369, 385) ---
 
+
 def test_render_outline_empty_list():
     assert _render_outline([]) == "outline: no messages"
 
@@ -4513,6 +4874,7 @@ def test_render_outline_shell_annotation():
 
 
 # --- _render_prompt_browse_commands (lines 446, 450-451, 454, 458) ---
+
 
 def test_render_prompt_browse_commands_no_prefix_no_slash(monkeypatch):
     from toas import step as step_mod
@@ -4561,6 +4923,7 @@ def test_render_prompt_browse_commands_nested_suffix(monkeypatch):
 
 # --- resolve_selected_model (lines 534, 540-541) ---
 
+
 def test_resolve_selected_model_empty_content():
     from toas.step import resolve_selected_model
 
@@ -4596,6 +4959,7 @@ def test_resolve_selected_model_skips_non_user_or_non_model_messages():
 
 # --- resolve_selected_endpoint ---
 
+
 def test_resolve_selected_endpoint_empty_content():
     from toas.step import resolve_selected_endpoint
 
@@ -4612,6 +4976,7 @@ def test_resolve_selected_endpoint_shlex_error():
 
 # --- resolve_effective_env_modifiers (lines 578-579) ---
 
+
 def test_resolve_effective_env_modifiers_shlex_error():
     from toas.step import resolve_effective_env_modifiers
 
@@ -4622,6 +4987,7 @@ def test_resolve_effective_env_modifiers_shlex_error():
 
 
 # --- resolve_effective_shell_stream_stdout (lines 609, 612) ---
+
 
 def test_resolve_effective_shell_stream_stdout_env_modifier_none(monkeypatch):
     from toas.step import resolve_effective_shell_stream_stdout
@@ -4645,6 +5011,7 @@ def test_resolve_effective_shell_stream_stdout_env_modifier_true(monkeypatch):
 
 
 # --- resolve_effective_shell_stream_stdout_with_source (lines 629-650) ---
+
 
 def test_resolve_effective_shell_stream_stdout_with_source_config_override(monkeypatch):
     from toas.config import RuntimePolicy
@@ -4712,12 +5079,16 @@ def test_resolve_effective_shell_stream_stdout_with_source_env_modifiers(monkeyp
 
 # --- _resolve_shell_grants_with_sources (lines 666-668) ---
 
+
 def test_resolve_shell_grants_with_sources_removed_grant_updates_source():
     from toas.step import _resolve_shell_grants_with_sources
 
     # Remove a grant in the default SHELL_ALLOWED set -> grant in sources -> source updated
     events = [
-        {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "remove", "grant": "echo"}}
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "session", "action": "remove", "grant": "echo"},
+        }
     ]
     config = OperatorConfig()
     allowed, baseline, sources, session_added, session_removed = _resolve_shell_grants_with_sources(
@@ -4729,6 +5100,7 @@ def test_resolve_shell_grants_with_sources_removed_grant_updates_source():
 
 
 # --- render_shell_policy_view empty effective (line 694) ---
+
 
 def test_render_shell_policy_view_no_effective_grants():
     content = render_shell_policy_view(
@@ -4743,6 +5115,7 @@ def test_render_shell_policy_view_no_effective_grants():
 
 
 # --- _execute_plan_user_context error paths (lines 808-873) ---
+
 
 def test_execute_plan_user_context_non_dict_shell_args():
     from toas.step import _execute_plan_user_context
@@ -4869,8 +5242,8 @@ def test_execute_plan_continue_on_error(tmp_path):
     assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "done"
 
 
-
 # --- _annotate_branch_parent same-tip guard (line 968) ---
+
 
 def test_annotate_branch_parent_same_continuation_and_storage_tip():
     from toas.step import _annotate_branch_parent
@@ -4898,13 +5271,19 @@ def test_step_fence_bounds_warnings_and_bad_instruction_diagnostics(tmp_path, mo
     _, out_warned = step(warned, [])
     assert len(out_warned) == 1
     warn_text = out_warned[0]["content"]
-    assert "[WARN] ignored invalid fence bound max_lines='nope' (expected positive int); using default" in warn_text
+    assert (
+        "[WARN] ignored invalid fence bound max_lines='nope' (expected positive int); using default"
+        in warn_text
+    )
     assert "[WARN]" not in warn_text.split("```", 1)[1]
 
     refused = "## TOAS:USER\n```bash exec cwd=\necho hi\n```\n"
     _, out_refused = step(refused, [])
     assert len(out_refused) == 1
-    assert out_refused[0]["content"] == "[ERROR] executable fence `bash exec`: cwd value must not be empty"
+    assert (
+        out_refused[0]["content"]
+        == "[ERROR] executable fence `bash exec`: cwd value must not be empty"
+    )
 
 
 def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
@@ -4914,7 +5293,8 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
 
     # lane="none" advertises no tools at all
     _, out_none = step(
-        transcript, [],
+        transcript,
+        [],
         config=OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="none")),
     )
     assert out_none[0]["content"] == "[ERROR] Read: unknown tool: Read"
@@ -4922,10 +5302,12 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
 
     # hidden_tools hides read_file and capability_help -> never leaked
     _, out_hidden = step(
-        transcript, [],
+        transcript,
+        [],
         config=OperatorConfig(
             capability_advertisement=CapabilityAdvertisementPolicy(
-                profile="core", hidden_tools=("read_file", "capability_help"),
+                profile="core",
+                hidden_tools=("read_file", "capability_help"),
             ),
         ),
     )
@@ -4936,10 +5318,12 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
 
     # lane="native" with native_tools subset avoids YAML shapes and unadvertised tools
     _, out_native = step(
-        transcript, [],
+        transcript,
+        [],
         config=OperatorConfig(
             capability_advertisement=CapabilityAdvertisementPolicy(
-                lane="native", native_tools=("read_file", "find"),
+                lane="native",
+                native_tools=("read_file", "find"),
             ),
         ),
     )
@@ -4952,7 +5336,8 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
 
     # lane="native" with explicit empty native_tools=[] fails closed (advertises no tools)
     _, out_empty_native = step(
-        transcript, [],
+        transcript,
+        [],
         config=OperatorConfig(
             capability_advertisement=CapabilityAdvertisementPolicy(lane="native", native_tools=()),
         ),
@@ -4961,9 +5346,12 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
 
     # Legacy native_echo=True (lane=None, profile="full") advertises only echo in native shape
     _, out_legacy_echo = step(
-        transcript, [],
+        transcript,
+        [],
         config=OperatorConfig(
-            capability_advertisement=CapabilityAdvertisementPolicy(profile="full", native_echo=True),
+            capability_advertisement=CapabilityAdvertisementPolicy(
+                profile="full", native_echo=True
+            ),
         ),
     )
     echo_content = out_legacy_echo[0]["content"]
@@ -4972,9 +5360,9 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
     assert 'call function echo with arguments {"text": "<value>"}' in echo_content
 
 
-
-
-@pytest.mark.parametrize("prefix", ["", "```yaml\n- tool_name: echo\n  args: {text: active}\n```\n\n"])
+@pytest.mark.parametrize(
+    "prefix", ["", "```yaml\n- tool_name: echo\n  args: {text: active}\n```\n\n"]
+)
 def test_assistant_staged_yaml_is_inert_even_with_an_active_plan(prefix):
     stage = "```yaml staged\n- tool_name: echo\n  args: {text: later}\n```"
     _, out = step("## TOAS:ASSISTANT\n\n" + prefix + stage + "\n", [])
@@ -4982,19 +5370,27 @@ def test_assistant_staged_yaml_is_inert_even_with_an_active_plan(prefix):
     assert bool([node for node in out if node["role"] == "result"]) == bool(prefix)
 
 
-@pytest.mark.parametrize("opening,closing", [
-    ("!inert\n", ""),
-    ("[[inert]]\n", "\n[[/inert]]"),
-    ("````text toas-output potency=inert\n", "\n````"),
-    ("~~~text\n", "\n~~~"),
-])
-@pytest.mark.parametrize("stage", [
-    "```yaml staged\n- tool_name: echo\n  args: {text: later}\n```",
-    "```python staged toolset=toas\ntoas.echo(text='later')\n```",
-])
+@pytest.mark.parametrize(
+    "opening,closing",
+    [
+        ("!inert\n", ""),
+        ("[[inert]]\n", "\n[[/inert]]"),
+        ("````text toas-output potency=inert\n", "\n````"),
+        ("~~~text\n", "\n~~~"),
+    ],
+)
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "```yaml staged\n- tool_name: echo\n  args: {text: later}\n```",
+        "```python staged toolset=toas\ntoas.echo(text='later')\n```",
+    ],
+)
 def test_inert_user_staged_plan_remains_model_text(opening, closing, stage):
     generated = {"role": "assistant", "content": "not executed"}
-    _, out = step("## TOAS:USER\n\n" + opening + stage + closing + "\n", [], generate=lambda _: generated)
+    _, out = step(
+        "## TOAS:USER\n\n" + opening + stage + closing + "\n", [], generate=lambda _: generated
+    )
     assert out == [generated]
 
 
@@ -5002,7 +5398,13 @@ def test_inert_user_staged_plan_remains_model_text(opening, closing, stage):
 def test_standalone_python_toolset_recovery_plan_promotes_in_user_turn(staged_token):
     stage = f"```python {staged_token} toolset=toas\ntoas.echo(text='later')\n```"
     _, out = step("## TOAS:USER\n\n" + stage + "\n", [])
-    assert out == [{"role": "user", "content": stage.replace(staged_token, "exec"), "provenance": {"source": "adopted"}}]
+    assert out == [
+        {
+            "role": "user",
+            "content": stage.replace(staged_token, "exec"),
+            "provenance": {"source": "adopted"},
+        }
+    ]
 
 
 def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
@@ -5016,10 +5418,16 @@ def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
     )
 
     invalid_read = "## TOAS:USER\n```yaml\n- operation: read_file\n  arguments: {}\n```\n"
-    invalid_patch = "## TOAS:USER\n```yaml\n- operation: apply_patch\n  arguments:\n    patch: bad\n```\n"
+    invalid_patch = (
+        "## TOAS:USER\n```yaml\n- operation: apply_patch\n  arguments:\n    patch: bad\n```\n"
+    )
 
     # Global native lane: emits native function shape for visible tool, suppresses gated tool, emits zero YAML.
-    native_cfg = OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="native", native_tools=("read_file", "echo")))
+    native_cfg = OperatorConfig(
+        capability_advertisement=CapabilityAdvertisementPolicy(
+            lane="native", native_tools=("read_file", "echo")
+        )
+    )
     _, out_read = step(invalid_read, [], config=native_cfg)
     assert 'call function read_file with arguments {"path": "<value>"}' in out_read[0]["content"]
     assert "- operation:" not in out_read[0]["content"]
@@ -5029,7 +5437,11 @@ def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
     assert "- operation:" not in out_gated[0]["content"]
 
     # Global lane="none": suppresses repair hint.
-    _, out_none = step(invalid_read, [], config=OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="none")))
+    _, out_none = step(
+        invalid_read,
+        [],
+        config=OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="none")),
+    )
     assert "next valid shape:" not in out_none[0]["content"]
     assert "- operation:" not in out_none[0]["content"]
 
@@ -5047,10 +5459,16 @@ def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
         ),
     )
     endpoint_log = [{"id": "n1", "role": "user", "content": "/endpoint local"}]
-    _, out_ep_unknown = step("## TOAS:USER\n/endpoint local\n\n## TOAS:USER\n```yaml\n- operation: Read\n  arguments: {}\n```\n", endpoint_log, config=route_cfg)
+    _, out_ep_unknown = step(
+        "## TOAS:USER\n/endpoint local\n\n## TOAS:USER\n```yaml\n- operation: Read\n  arguments: {}\n```\n",
+        endpoint_log,
+        config=route_cfg,
+    )
     assert "available tools: read_file" in out_ep_unknown[0]["content"]
     assert "exec" not in out_ep_unknown[0]["content"]
-    assert 'call function read_file with arguments {"path": "<value>"}' in out_ep_unknown[0]["content"]
+    assert (
+        'call function read_file with arguments {"path": "<value>"}' in out_ep_unknown[0]["content"]
+    )
     assert "- operation:" not in out_ep_unknown[0]["content"]
 
     target_cfg = OperatorConfig(
@@ -5076,13 +5494,23 @@ def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
         config=route_cfg,
     )
     assert any(
-        node.get("role") == "result" and 'call function read_file with arguments {"path": "<value>"}' in node["content"]
+        node.get("role") == "result"
+        and 'call function read_file with arguments {"path": "<value>"}' in node["content"]
         for node in out_overlay
     )
 
     # Unavailable target in non-LLM local step falls back without raising.
     missing_target_cfg = OperatorConfig(
-        llm=LLMPolicy(target="missing-target", endpoints=route_cfg.llm.endpoints, targets=route_cfg.llm.targets, wire=route_cfg.llm.wire),
+        llm=LLMPolicy(
+            target="missing-target",
+            endpoints=route_cfg.llm.endpoints,
+            targets=route_cfg.llm.targets,
+            wire=route_cfg.llm.wire,
+        ),
     )
-    _, out_missing = step("## TOAS:USER\n```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n", [], config=missing_target_cfg)
+    _, out_missing = step(
+        "## TOAS:USER\n```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n",
+        [],
+        config=missing_target_cfg,
+    )
     assert out_missing[0]["content"] == "[OK] echo: ok"

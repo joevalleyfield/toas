@@ -28,7 +28,9 @@ class _DocContext:
     lines: list[str]
 
 
-def _turn_index_at_line(header_lines: list[int], total_lines: int, cursor_line_1: int) -> int | None:
+def _turn_index_at_line(
+    header_lines: list[int], total_lines: int, cursor_line_1: int
+) -> int | None:
     for idx, start in enumerate(header_lines):
         end = header_lines[idx + 1] - 1 if idx + 1 < len(header_lines) else total_lines
         if start <= cursor_line_1 <= end:
@@ -63,7 +65,10 @@ def _make_flip_action(
                         {
                             "range": {
                                 "start": {"line": max(0, body_start - 1), "character": 0},
-                                "end": {"line": max(0, end_idx), "character": len(doc.lines[end_idx]) if doc.lines else 0},
+                                "end": {
+                                    "line": max(0, end_idx),
+                                    "character": len(doc.lines[end_idx]) if doc.lines else 0,
+                                },
                             },
                             "newText": new_content.rstrip("\n"),
                         }
@@ -91,8 +96,14 @@ def _collect_flip_actions(
         if chosen == prev or chosen in seen:
             continue
         seen.add(chosen)
-        label = f"TOAS: Flip view -> {chosen} (next)" if view == "next" else f"TOAS: Flip view -> {chosen}"
-        actions.append(_make_flip_action(doc, title=label, body_range=body_range, new_content=content))
+        label = (
+            f"TOAS: Flip view -> {chosen} (next)"
+            if view == "next"
+            else f"TOAS: Flip view -> {chosen}"
+        )
+        actions.append(
+            _make_flip_action(doc, title=label, body_range=body_range, new_content=content)
+        )
     return actions
 
 
@@ -112,17 +123,25 @@ def _flip_actions_for_turn(
             doc,
             body_range=body_range,
             views=DISALLOW_VIEWS,
-            render_view=lambda v: flip_disallow_turn_content(raw, target_view=v, context=disallow_ctx),
+            render_view=lambda v: flip_disallow_turn_content(
+                raw, target_view=v, context=disallow_ctx
+            ),
         )
     if turns[turn_idx].get("role") != "assistant":
         return []
-    events = read_log(str(events_path)) if (events_path is not None and events_path.exists()) else []
+    events = (
+        read_log(str(events_path)) if (events_path is not None and events_path.exists()) else []
+    )
 
     def _render_staged(view: str) -> tuple[str, str | None, str]:
-        res = flip_staged_turn_content(raw, target_view=view, working=turns, events=events, target_index=turn_idx)
+        res = flip_staged_turn_content(
+            raw, target_view=view, working=turns, events=events, target_index=turn_idx
+        )
         return res.view, res.previous_view, res.content
 
-    return _collect_flip_actions(doc, body_range=body_range, views=STAGED_CALL_VIEWS, render_view=_render_staged)
+    return _collect_flip_actions(
+        doc, body_range=body_range, views=STAGED_CALL_VIEWS, render_view=_render_staged
+    )
 
 
 def build_code_actions(
@@ -155,7 +174,9 @@ def build_code_actions(
     header_lines = _scan_turn_header_lines(text)
     turn_idx = _turn_index_at_line(header_lines, len(lines), clamped_line_0 + 1)
     flip_actions = (
-        _flip_actions_for_turn(doc, turns=turns, header_lines=header_lines, turn_idx=turn_idx, events_path=events_path)
+        _flip_actions_for_turn(
+            doc, turns=turns, header_lines=header_lines, turn_idx=turn_idx, events_path=events_path
+        )
         if (turn_idx is not None and turn_idx < len(turns))
         else []
     )

@@ -56,7 +56,9 @@ def assemble_request_handler_runtime(  # noqa: PLR0913
         handle_backend_restart_fn=handle_backend_restart_fn,
     )
 
-    def _safe_op_call(request_id: str, op: str, payload: object, handler: Callable[[dict], dict]) -> dict:
+    def _safe_op_call(
+        request_id: str, op: str, payload: object, handler: Callable[[dict], dict]
+    ) -> dict:
         return safe_op_call_wrapper(
             request_id=request_id,
             op=op,
@@ -107,7 +109,11 @@ def build_request_handler_runtime(
         managed_backend_stop_fn=managed_backend_stop_fn,
         managed_backend_restart_fn=managed_backend_restart_fn,
         capture_stdout_fn=capture_stdout_fn,
-        **({"stream_read_async_step_fn": stream_read_async_step_fn} if stream_read_async_step_fn is not None else {}),
+        **(
+            {"stream_read_async_step_fn": stream_read_async_step_fn}
+            if stream_read_async_step_fn is not None
+            else {}
+        ),
     )
     return assemble_request_handler_runtime(
         **parts,

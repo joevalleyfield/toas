@@ -41,7 +41,9 @@ def test_resolve_settings_defaults(monkeypatch):
 def test_resolve_settings_file_config():
     config = replace(
         OperatorConfig(),
-        llm=LLMPolicy(base_url="http://file-endpoint/v1", model="file-model", provider="my-provider"),
+        llm=LLMPolicy(
+            base_url="http://file-endpoint/v1", model="file-model", provider="my-provider"
+        ),
         generation=GenerationPolicy(transport_mode="single_user_blob"),
         runtime=RuntimePolicy(streaming_mode="disabled"),
     )
@@ -59,7 +61,11 @@ def test_resolve_settings_file_config():
 
 def test_resolve_settings_session_overrides():
     overrides = {
-        "llm": {"base_url": "http://override-endpoint/v1", "model": "override-model", "provider": "override-provider"},
+        "llm": {
+            "base_url": "http://override-endpoint/v1",
+            "model": "override-model",
+            "provider": "override-provider",
+        },
         "generation": {"transport_mode": "single_user_blob"},
         "runtime": {"streaming_mode": "disabled"},
     }
@@ -78,13 +84,14 @@ def test_resolve_settings_session_overrides():
 
 def test_resolve_settings_secrets_and_keyring(monkeypatch):
     config = replace(
-        OperatorConfig(),
-        llm=LLMPolicy(api_key_source="env", api_key_ref="TEST_SECRET_KEY")
+        OperatorConfig(), llm=LLMPolicy(api_key_source="env", api_key_ref="TEST_SECRET_KEY")
     )
     resolver = PolicyResolver()
 
     # Runtime secret wins
-    resolved = resolver.resolve_settings(config, runtime_secrets={"llm_api_key": "runtime-secret-val"})
+    resolved = resolver.resolve_settings(
+        config, runtime_secrets={"llm_api_key": "runtime-secret-val"}
+    )
     assert resolved.settings.llm_api_key == "runtime-secret-val"
     assert resolved.sources["api_key"] == "runtime_secret"
 
@@ -98,21 +105,23 @@ def test_resolve_settings_secrets_and_keyring(monkeypatch):
 def test_resolve_settings_keyring_source_missing_dependency(monkeypatch):
     config = replace(
         OperatorConfig(),
-        llm=LLMPolicy(api_key_source="keyring", api_key_ref="test-service:test-user")
+        llm=LLMPolicy(api_key_source="keyring", api_key_ref="test-service:test-user"),
     )
     resolver = PolicyResolver()
-    
+
     # Hide keyring module if it exists
     monkeypatch.setattr("sys.modules", {**sys.modules, "keyring": None})
     with pytest.raises(RuntimeError) as exc:
         resolver.resolve_settings(config)
-    assert "keyring provider requested but python package 'keyring' is unavailable" in str(exc.value)
+    assert "keyring provider requested but python package 'keyring' is unavailable" in str(
+        exc.value
+    )
 
 
 def test_resolve_stream_flags():
     config = replace(
         OperatorConfig(),
-        runtime=RuntimePolicy(thinking_stream_mode="enabled", prompt_progress_mode="disabled")
+        runtime=RuntimePolicy(thinking_stream_mode="enabled", prompt_progress_mode="disabled"),
     )
     resolver = PolicyResolver()
 
@@ -137,10 +146,7 @@ def test_resolve_stdout_stream():
     resolver = PolicyResolver()
 
     # Streaming mode disabled in config
-    config_disabled = replace(
-        OperatorConfig(),
-        runtime=RuntimePolicy(streaming_mode="disabled")
-    )
+    config_disabled = replace(OperatorConfig(), runtime=RuntimePolicy(streaming_mode="disabled"))
     enabled, source = resolver.resolve_stdout_stream(config_disabled)
     assert not enabled
     assert source == "config"
@@ -164,20 +170,21 @@ def test_resolve_stdout_stream():
     assert source == "env"
 
     # Env modifiers (transcript env)
-    enabled, source = resolver.resolve_stdout_stream(config_default, env_modifiers={"TOAS_STREAM_STDOUT": "1"})
+    enabled, source = resolver.resolve_stdout_stream(
+        config_default, env_modifiers={"TOAS_STREAM_STDOUT": "1"}
+    )
     assert enabled
     assert source == "transcript_env"
 
-    enabled, source = resolver.resolve_stdout_stream(config_default, env_modifiers={"TOAS_STREAM_STDOUT": "0"})
+    enabled, source = resolver.resolve_stdout_stream(
+        config_default, env_modifiers={"TOAS_STREAM_STDOUT": "0"}
+    )
     assert not enabled
     assert source == "transcript_env"
 
 
 def test_resolve_shell_grants():
-    config = replace(
-        OperatorConfig(),
-        shell=ShellPolicy(allowed_commands=("ls", "cat"))
-    )
+    config = replace(OperatorConfig(), shell=ShellPolicy(allowed_commands=("ls", "cat")))
     resolver = PolicyResolver()
 
     # Default configured
@@ -189,15 +196,30 @@ def test_resolve_shell_grants():
     # Active grants via events
     events = [
         # workspace scope addition
-        {"kind": "shell_scope_grant", "payload": {"scope": "workspace", "action": "add", "grant": "prefix:git"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "workspace", "action": "add", "grant": "prefix:git"},
+        },
         # transient scope removal of 'cat' (which is in defaults)
-        {"kind": "shell_scope_grant", "payload": {"scope": "transient", "action": "remove", "grant": "cat"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "transient", "action": "remove", "grant": "cat"},
+        },
         # user scope removal of a non-existent command
-        {"kind": "shell_scope_grant", "payload": {"scope": "user", "action": "remove", "grant": "non-existent"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "user", "action": "remove", "grant": "non-existent"},
+        },
         # session scope addition
-        {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "echo"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "session", "action": "add", "grant": "echo"},
+        },
         # session scope removal
-        {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "remove", "grant": "pwd"}},
+        {
+            "kind": "shell_scope_grant",
+            "payload": {"scope": "session", "action": "remove", "grant": "pwd"},
+        },
     ]
     res = resolver.resolve_shell_grants(config, events)
     assert "cat" not in res.effective
@@ -221,8 +243,8 @@ def test_resolve_backend_startup():
                 env=(("PORT", "8000"),),
                 health_url="http://localhost:8000/health",
                 health_timeout_s=10.0,
-            )
-        )
+            ),
+        ),
     )
     resolver = PolicyResolver()
     res = resolver.resolve_backend_startup(config, Path("/default/cwd"))
@@ -243,8 +265,10 @@ def test_resolve_backend_startup():
         config,
         backend=replace(
             config.backend,
-            managed_local=replace(config.backend.managed_local, command=("python", "-m", "http.server", "--help"))
-        )
+            managed_local=replace(
+                config.backend.managed_local, command=("python", "-m", "http.server", "--help")
+            ),
+        ),
     )
     res_diff = resolver.resolve_backend_startup(config_diff, Path("/default/cwd"))
     assert res.fingerprint != res_diff.fingerprint

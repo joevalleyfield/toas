@@ -33,7 +33,9 @@ class EnvironmentPolicy:
     bindings: tuple[RuntimeEnvironmentBinding, ...] = ()
 
 
-_ACTIVE_POLICY: ContextVar[EnvironmentPolicy | None] = ContextVar("toas_environment_policy", default=None)
+_ACTIVE_POLICY: ContextVar[EnvironmentPolicy | None] = ContextVar(
+    "toas_environment_policy", default=None
+)
 _ACTIVE_OVERRIDES: ContextVar[dict[str, str | None] | None] = ContextVar(
     "toas_environment_overrides", default=None
 )

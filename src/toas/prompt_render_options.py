@@ -1,4 +1,5 @@
 """Explicit prompt rendering options and output attribution language."""
+
 from dataclasses import dataclass
 
 from .backend_policy import BackendGenerationPolicy
@@ -62,7 +63,8 @@ class PromptRenderOptions:
         *,
         policy: BackendGenerationPolicy | None = None,
         shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
-        working: list[dict] | None = None, events: list[dict] | None = None,
+        working: list[dict] | None = None,
+        events: list[dict] | None = None,
     ) -> "PromptRenderOptions":
         """Build render options from effective operator config and shell grants."""
         from .runtime.model_targets import resolve_branch_native_lane

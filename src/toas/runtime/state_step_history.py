@@ -33,7 +33,8 @@ _INFER_FROM_DIRECTIVE_RE = re.compile(r"(?m)^/infer-from\s+([^\s]+)\s*$")
 
 
 def _strip_directive_lines(
-    content: str, pattern: re.Pattern[str],
+    content: str,
+    pattern: re.Pattern[str],
 ) -> tuple[list[re.Match[str]], str]:
     matches = list(transcript_directive_matches(content, pattern))
     for offset, match in reversed(matches):
@@ -80,7 +81,9 @@ def parse_sync_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[s
     return _parse_line_directive(turns, _SYNC_DIRECTIVE_RE)
 
 
-def parse_infer_from_directive(turns: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, Any]]]:
+def parse_infer_from_directive(
+    turns: list[dict[str, Any]],
+) -> tuple[str | None, list[dict[str, Any]]]:
     """Inspect trailing user turns for /infer-from <label>, stripping directive from user prose."""
     found_label: str | None = None
     modified_turns: list[dict[str, Any]] = []
@@ -168,7 +171,10 @@ def _apply_history_turn(
     role = turn.get("role")
     parsed = parse_state_turn(turn)
     target_handle, next_state, update_attrs = _resolve_history_turn_spec(
-        points, points_by_handle, parsed, role,
+        points,
+        points_by_handle,
+        parsed,
+        role,
     )
     is_key = durable_keys.get(parsed.get("handle") or "1", parsed.get("is_key", False))
     if target_handle in points_by_handle:
@@ -213,7 +219,11 @@ def extract_state_history_points(
     for turn in turns:
         if turn.get("role") in {"state", "state-diff"}:
             _apply_history_turn(
-                points, points_by_handle, turn, durable_keys=durable_keys, point_cls=point_cls,
+                points,
+                points_by_handle,
+                turn,
+                durable_keys=durable_keys,
+                point_cls=point_cls,
             )
 
     if points:
@@ -254,7 +264,9 @@ def _render_diff_node(src: Any, dst: Any) -> dict[str, Any]:
 
 
 def _project_key_points(
-    points: Sequence[Any], key_indices: list[int], norm_diffs: str,
+    points: Sequence[Any],
+    key_indices: list[int],
+    norm_diffs: str,
 ) -> list[dict[str, Any]]:
     if norm_diffs == "none":
         return [_render_snapshot_node(points[idx]) for idx in key_indices]
@@ -275,7 +287,9 @@ def _project_key_points(
 
 
 def _project_non_key_points(
-    points: Sequence[Any], norm_snapshots: str, norm_diffs: str,
+    points: Sequence[Any],
+    norm_snapshots: str,
+    norm_diffs: str,
 ) -> list[dict[str, Any]]:
     if norm_snapshots == "all":
         if norm_diffs == "none":
@@ -343,7 +357,11 @@ def project_state_turns(
 ) -> list[dict[str, Any]]:
     """Project transcript turns by transforming the state-turn horizon."""
     resolved = _resolve_projection_window(
-        turns, snapshots=snapshots, diffs=diffs, alias=alias, events_path=events_path,
+        turns,
+        snapshots=snapshots,
+        diffs=diffs,
+        alias=alias,
+        events_path=events_path,
     )
     if resolved is None:
         return list(turns)

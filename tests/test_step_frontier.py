@@ -1,4 +1,3 @@
-
 import pytest
 import yaml
 
@@ -13,13 +12,18 @@ def test_render_loose_command_preview_plain_and_multiline():
 
 
 def test_render_plan_as_yaml_preview():
-    rendered = step_frontier.render_plan_as_yaml_preview([{"tool_name": "echo", "args": {"text": "hi"}}])
+    rendered = step_frontier.render_plan_as_yaml_preview(
+        [{"tool_name": "echo", "args": {"text": "hi"}}]
+    )
     assert rendered.startswith("```yaml\n")
     assert "tool_name: echo" in rendered
 
 
 def test_plan_recovery_projection_keeps_only_retry_callable_and_round_trips_remainder():
-    retry = {"tool_name": "replace_block", "args": {"path": "a.py", "search_block": "old", "replacement_block": "new"}}
+    retry = {
+        "tool_name": "replace_block",
+        "args": {"path": "a.py", "search_block": "old", "replacement_block": "new"},
+    }
     remainder = [
         {"tool_name": "read_file", "args": {"path": "a.py"}},
         {"tool_name": "exec", "args": {"argv": ["pytest", "-q"]}},
@@ -82,7 +86,10 @@ def test_plan_recovery_preserves_authored_operation_spans():
     plan = step_frontier.extract_plan_source(
         content,
         plan=[
-            {"tool_name": "exec", "args": {"argv": ["rg", "--glob", "[", "src"], "command": "rg --glob '[' src"}},
+            {
+                "tool_name": "exec",
+                "args": {"argv": ["rg", "--glob", "[", "src"], "command": "rg --glob '[' src"},
+            },
             {"tool_name": "echo", "args": {"text": "line one\nline two"}},
         ],
     )
@@ -94,15 +101,17 @@ def test_plan_recovery_preserves_authored_operation_spans():
         retry_source=plan.operation_sources[0],
         remainder_source="".join(plan.operation_sources[1:]),
     )
-    assert '# keep this comment' in rendered
-    assert 'command: "rg --glob \'[\' src"' in rendered
+    assert "# keep this comment" in rendered
+    assert "command: \"rg --glob '[' src\"" in rendered
     assert "text: |" in rendered
     assert "      line two" in rendered
     assert rendered.index("command:") < rendered.index("text:")
 
 
 def test_render_plan_as_yaml_preview_compacts_shell_default_and_keeps_verbose_option():
-    compact = step_frontier.render_plan_as_yaml_preview([{"tool_name": "shell", "args": {"argv": ["pwd"]}}])
+    compact = step_frontier.render_plan_as_yaml_preview(
+        [{"tool_name": "shell", "args": {"argv": ["pwd"]}}]
+    )
     assert compact == "$ pwd"
 
     verbose = step_frontier.render_plan_preview(
@@ -151,7 +160,12 @@ def test_render_compact_plan_preview_rejects_non_dict_and_bad_args():
     assert step_frontier.render_compact_plan_preview([None]) is None
     assert step_frontier.render_compact_plan_preview([{"tool_name": "shell", "args": None}]) is None
     assert step_frontier.render_compact_plan_preview([]) is None
-    assert step_frontier.render_compact_plan_preview([{"tool_name": "shell", "args": {"argv": ["", "x"]}}]) is None
+    assert (
+        step_frontier.render_compact_plan_preview(
+            [{"tool_name": "shell", "args": {"argv": ["", "x"]}}]
+        )
+        is None
+    )
 
 
 def test_render_plan_as_yaml_preview_keeps_yaml_for_mixed_tool_plan():
@@ -185,7 +199,11 @@ def test_assistant_loose_command_projection_recovered_and_not():
 
 def test_extract_user_shell_argv():
     assert step_frontier.extract_user_shell_argv("echo hi") == ["echo", "hi"]
-    assert step_frontier.extract_user_shell_argv("echo one\necho two") == ["sh", "-lc", "echo one\necho two"]
+    assert step_frontier.extract_user_shell_argv("echo one\necho two") == [
+        "sh",
+        "-lc",
+        "echo one\necho two",
+    ]
 
 
 def test_extract_operator_command_variants():
@@ -195,7 +213,10 @@ def test_extract_operator_command_variants():
     assert step_frontier.extract_operator_command("/x 'unterminated") is None
     assert step_frontier.extract_operator_command("first\n  /config set x y") is None
     assert step_frontier.extract_operator_command("first\nnote: /config set x y") is None
-    assert step_frontier.extract_operator_command("first\n/config set x y") == ("config", ["set", "x", "y"])
+    assert step_frontier.extract_operator_command("first\n/config set x y") == (
+        "config",
+        ["set", "x", "y"],
+    )
 
 
 def test_extract_operator_commands_collects_all_slash_lines_in_order():
@@ -221,19 +242,31 @@ def test_extract_frontier_assistant_candidates_command_and_cmd_paths():
 
 
 def test_extract_frontier_assistant_candidates_tool_plan_valid_and_invalid(monkeypatch):
-    monkeypatch.setattr(step_frontier, "normalize_tool_plan", lambda parsed: ([{"tool_name": "echo", "args": {"text": "x"}}], None))
+    monkeypatch.setattr(
+        step_frontier,
+        "normalize_tool_plan",
+        lambda parsed: ([{"tool_name": "echo", "args": {"text": "x"}}], None),
+    )
 
-    candidates, skipped = step_frontier.extract_frontier_assistant_candidates("```yaml\n- tool_name: echo\n  args:\n    text: x\n```")
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(
+        "```yaml\n- tool_name: echo\n  args:\n    text: x\n```"
+    )
     assert candidates[0]["kind"] == "tool_plan"
     assert skipped == []
 
-    monkeypatch.setattr(step_frontier, "validate_call", lambda item: (_ for _ in ()).throw(RuntimeError("bad item")))
-    candidates, skipped = step_frontier.extract_frontier_assistant_candidates("```yaml\n- tool_name: echo\n  args:\n    text: x\n```")
+    monkeypatch.setattr(
+        step_frontier, "validate_call", lambda item: (_ for _ in ()).throw(RuntimeError("bad item"))
+    )
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(
+        "```yaml\n- tool_name: echo\n  args:\n    text: x\n```"
+    )
     assert candidates == []
     assert skipped == ["1. invalid tool plan item: bad item"]
 
 
-def test_extract_frontier_assistant_candidates_compact_tool_plan_exposes_verbose_variants(monkeypatch):
+def test_extract_frontier_assistant_candidates_compact_tool_plan_exposes_verbose_variants(
+    monkeypatch,
+):
     monkeypatch.setattr(
         step_frontier,
         "normalize_tool_plan",
@@ -246,7 +279,9 @@ def test_extract_frontier_assistant_candidates_compact_tool_plan_exposes_verbose
         ),
     )
 
-    candidates, skipped = step_frontier.extract_frontier_assistant_candidates("```yaml\n- tool_name: shell\n```")
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(
+        "```yaml\n- tool_name: shell\n```"
+    )
     assert skipped == []
     assert candidates[0]["preview"] == "$ pwd\n$ echo hi"
     assert candidates[0]["adopt"] == "$ pwd\n$ echo hi"
@@ -261,13 +296,25 @@ def test_extract_frontier_assistant_candidates_compact_tool_plan_exposes_verbose
 
 
 def test_extract_frontier_assistant_candidates_callable_shape_errors(monkeypatch):
-    monkeypatch.setattr(step_frontier, "normalize_tool_plan", lambda parsed: (None, "conflicting callable keys: tool_name and operation"))
-    candidates, skipped = step_frontier.extract_frontier_assistant_candidates("```yaml\ntool_name: echo\noperation: shell\n```")
+    monkeypatch.setattr(
+        step_frontier,
+        "normalize_tool_plan",
+        lambda parsed: (None, "conflicting callable keys: tool_name and operation"),
+    )
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(
+        "```yaml\ntool_name: echo\noperation: shell\n```"
+    )
     assert candidates == []
-    assert skipped == ["1. invalid callable block: conflicting callable keys: tool_name and operation"]
+    assert skipped == [
+        "1. invalid callable block: conflicting callable keys: tool_name and operation"
+    ]
 
-    monkeypatch.setattr(step_frontier, "normalize_tool_plan", lambda parsed: (None, "not-supported"))
-    candidates, skipped = step_frontier.extract_frontier_assistant_candidates("```yaml\noperation: unknown\n```")
+    monkeypatch.setattr(
+        step_frontier, "normalize_tool_plan", lambda parsed: (None, "not-supported")
+    )
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(
+        "```yaml\noperation: unknown\n```"
+    )
     assert candidates == []
     assert skipped == ["1. callable-looking YAML block did not match supported shapes"]
 
@@ -312,13 +359,15 @@ def test_extract_frontier_assistant_candidates_non_callable_yaml_error_is_ignore
     assert skipped == []
 
 
-@pytest.mark.parametrize("argv", ["[echo, [hello]", "\n    - \"unterminated"])
+@pytest.mark.parametrize("argv", ["[echo, [hello]", '\n    - "unterminated'])
 def test_extract_frontier_assistant_candidates_near_miss_argv_hint(argv):
     content = f"```yaml\noperation: shell\narguments:\n  argv: {argv}\n```"
     candidates, skipped = step_frontier.extract_frontier_assistant_candidates(content)
     assert candidates == []
     assert len(skipped) == 1
-    assert 'under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`' in skipped[0]
+    assert (
+        'under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`' in skipped[0]
+    )
 
 
 def test_extract_frontier_assistant_candidates_reconciles_all_active_lanes_in_source_order():
@@ -337,7 +386,7 @@ def test_extract_frontier_assistant_candidates_reconciles_all_active_lanes_in_so
         "```python replace path=app.py\nold = 2\n```\n\n"
         "```python\n# toas: exec\nprint('six')\n```\n\n"
         '```json exec\n{"tool_name": "echo", "args": {"text": "seven"}}\n```\n\n'
-        '<tool_call>\n<function=echo>\n<parameter=text>eight</parameter>\n</function>\n</tool_call>\n\n'
+        "<tool_call>\n<function=echo>\n<parameter=text>eight</parameter>\n</function>\n</tool_call>\n\n"
         "```yaml staged\n- tool_name: echo\n  args: {text: staged-ignored}\n```\n\n"
         '```json exec\n{"just": "a mapping"}\n```\n'
     )
@@ -347,9 +396,16 @@ def test_extract_frontier_assistant_candidates_reconciles_all_active_lanes_in_so
 
     # Exact parity with /stage & /run plan coordinate ordering (p1..p8).
     plan_candidates = [
-        c for c in select_user_intent_candidates(
-            content=content, plan=None, operator_command=None, shell_command=None, shell_argv=None,
-            yaml_position="any", include_plan_candidates=True, include_shell_candidates=False,
+        c
+        for c in select_user_intent_candidates(
+            content=content,
+            plan=None,
+            operator_command=None,
+            shell_command=None,
+            shell_argv=None,
+            yaml_position="any",
+            include_plan_candidates=True,
+            include_shell_candidates=False,
         )
         if c["kind"] == "plan"
     ]
@@ -361,20 +417,34 @@ def test_extract_frontier_assistant_candidates_reconciles_all_active_lanes_in_so
     assert candidates[1]["adopt"] == "```bash exec\necho two\n```"
     assert candidates[2]["adopt"].startswith("```yaml\n")
     assert candidates[3]["adopt"] == "```text write path=note.txt\nfour\n```"
-    assert candidates[4]["adopt"] == "```python search\nold = 1\n```\n\n```python replace path=app.py\nold = 2\n```"
+    assert (
+        candidates[4]["adopt"]
+        == "```python search\nold = 1\n```\n\n```python replace path=app.py\nold = 2\n```"
+    )
     assert candidates[5]["adopt"] == "```python\n# toas: exec\nprint('six')\n```"
-    assert candidates[6]["adopt"] == '```json exec\n{"tool_name": "echo", "args": {"text": "seven"}}\n```'
+    assert (
+        candidates[6]["adopt"]
+        == '```json exec\n{"tool_name": "echo", "args": {"text": "seven"}}\n```'
+    )
     assert "eight" in candidates[7]["adopt"]
-    assert all("plain inert" not in c["adopt"] and "staged-ignored" not in c["adopt"] for c in candidates)
+    assert all(
+        "plain inert" not in c["adopt"] and "staged-ignored" not in c["adopt"] for c in candidates
+    )
 
-    yaml_cands, _ = step_frontier.extract_frontier_assistant_candidates(content, projection_shape="yaml")
+    yaml_cands, _ = step_frontier.extract_frontier_assistant_candidates(
+        content, projection_shape="yaml"
+    )
     assert all(c["adopt"].startswith("```yaml\n") for c in yaml_cands)
 
-    shell_cands, _ = step_frontier.extract_frontier_assistant_candidates(content, projection_shape="shell")
+    shell_cands, _ = step_frontier.extract_frontier_assistant_candidates(
+        content, projection_shape="shell"
+    )
     assert shell_cands[1]["adopt"] == "$ echo two"
 
 
-def test_extract_frontier_assistant_candidates_reports_invalid_active_fences_in_skipped(monkeypatch):
+def test_extract_frontier_assistant_candidates_reports_invalid_active_fences_in_skipped(
+    monkeypatch,
+):
     content = (
         "```bash exec bogus=1\necho bad\n```\n\n"
         "```python exec toolset=toas\ntoas.read_file(\n```\n\n"
@@ -388,4 +458,3 @@ def test_extract_frontier_assistant_candidates_reports_invalid_active_fences_in_
     assert "syntax error" in skipped[1]
     assert "immediately preceding search fence" in skipped[2]
     assert "invalid tool plan item" in skipped[3]
-

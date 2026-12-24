@@ -1,4 +1,5 @@
 """Standard matcher library for executable grant policies."""
+
 from __future__ import annotations
 
 import ast
@@ -40,6 +41,7 @@ def extract_subcommand(
 
 def allow_all() -> Matcher:
     """Always allow."""
+
     def _matcher(_argv: Sequence[str]) -> bool | None:
         return True
 
@@ -48,6 +50,7 @@ def allow_all() -> Matcher:
 
 def deny_all() -> Matcher:
     """Always deny."""
+
     def _matcher(_argv: Sequence[str]) -> bool | None:
         return False
 
@@ -113,6 +116,7 @@ def deny_subcommands(
 
 def allow_pattern(pattern: str) -> Matcher:
     """Allow invocation if the full joined command matches pattern, else abstain."""
+
     def _matcher(argv: Sequence[str]) -> bool | None:
         full_command = " ".join(argv)
         if fnmatch.fnmatchcase(full_command, pattern):
@@ -124,6 +128,7 @@ def allow_pattern(pattern: str) -> Matcher:
 
 def deny_pattern(pattern: str) -> Matcher:
     """Deny invocation if the full joined command matches pattern, else abstain."""
+
     def _matcher(argv: Sequence[str]) -> bool | None:
         full_command = " ".join(argv)
         if fnmatch.fnmatchcase(full_command, pattern):
@@ -135,6 +140,7 @@ def deny_pattern(pattern: str) -> Matcher:
 
 def all_of(*matchers: Matcher) -> Matcher:
     """Combine matchers requiring all decisions to allow and none to deny."""
+
     def _matcher(argv: Sequence[str]) -> bool | None:
         has_allow = False
         for m in matchers:
@@ -150,6 +156,7 @@ def all_of(*matchers: Matcher) -> Matcher:
 
 def any_of(*matchers: Matcher) -> Matcher:
     """Combine matchers allowing if any allows, denying if none allow but one denies."""
+
     def _matcher(argv: Sequence[str]) -> bool | None:
         has_deny = False
         for m in matchers:
@@ -165,6 +172,7 @@ def any_of(*matchers: Matcher) -> Matcher:
 
 def not_matcher(matcher: Matcher) -> Matcher:
     """Invert boolean decision of a matcher, preserving None."""
+
     def _matcher(argv: Sequence[str]) -> bool | None:
         decision = matcher(argv)
         if decision is None:
@@ -178,7 +186,11 @@ def legacy_shell_grants(allowed_commands: Sequence[str] | None = None) -> Payloa
     """Delegate shell/shell_script authorization to active legacy string grants, abstaining otherwise."""
     from ..shell_grants import normalize_shell_grants, shell_command_decision
 
-    explicit_allowed = set(normalize_shell_grants(list(allowed_commands))) if allowed_commands is not None else None
+    explicit_allowed = (
+        set(normalize_shell_grants(list(allowed_commands)))
+        if allowed_commands is not None
+        else None
+    )
 
     def _hook(request: ExecutionRequest) -> bool | None:
         if explicit_allowed is not None:
@@ -202,7 +214,9 @@ def legacy_shell_grants(allowed_commands: Sequence[str] | None = None) -> Payloa
 
 
 def base_read_only_policy(
-    *, default: bool = False, payload_hook: PayloadHook | None = None,
+    *,
+    default: bool = False,
+    payload_hook: PayloadHook | None = None,
 ) -> ExecutableGrantPolicy:
     """Return a starter ExecutableGrantPolicy for common read-only inspection commands."""
     read_only = (allow_all(),)
@@ -240,6 +254,7 @@ def deny_script_pattern(pattern: str) -> PayloadHook:
 
 def ast_validate_python() -> PayloadHook:
     """Deny python_script requests with syntax errors; abstain otherwise."""
+
     def _hook(request: ExecutionRequest) -> bool | None:
         if request.tool_name == "python_script" and request.script is not None:
             try:
@@ -253,11 +268,14 @@ def ast_validate_python() -> PayloadHook:
 
 def require_workspace_paths(respect_unbounded: bool = False) -> PayloadHook:
     """Deny requests whose cwd is outside workspace_roots; abstain otherwise."""
+
     def _hook(request: ExecutionRequest) -> bool | None:
         if respect_unbounded and request.workspace_mode == "unbounded":
             return None
         resolved_cwd = request.cwd.resolve()
-        if not any(resolved_cwd == root or root in resolved_cwd.parents for root in request.workspace_roots):
+        if not any(
+            resolved_cwd == root or root in resolved_cwd.parents for root in request.workspace_roots
+        ):
             return False
         return None
 

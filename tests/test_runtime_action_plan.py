@@ -41,7 +41,13 @@ def test_action_plan_and_warning_helpers_normalize_and_merge_warnings():
     assert normalize_warnings(["  first  ", "", 123, "second"]) == ("first", "second")
 
     plan = ActionPlan.from_normalized_plan(
-        [{"tool_name": "shell_script", "args": {"script": "echo hi"}, "warnings": ["  bad bound  ", ""]}]
+        [
+            {
+                "tool_name": "shell_script",
+                "args": {"script": "echo hi"},
+                "warnings": ["  bad bound  ", ""],
+            }
+        ]
     )
     assert plan.requests[0].warnings == ("bad bound",)
     assert plan.as_normalized_plan() == [
@@ -51,4 +57,3 @@ def test_action_plan_and_warning_helpers_normalize_and_merge_warnings():
     result: dict = {"ok": True, "warnings": ["existing"]}
     attach_call_warnings(result, ["  added  ", ""])
     assert result["warnings"] == ["existing", "added"]
-

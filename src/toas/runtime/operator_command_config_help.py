@@ -62,8 +62,12 @@ _TARGET_FIELDS = {
 }
 
 
-def _result_node(content: str, *, step_mod: Any = None, context: OperatorCommandContext, **fields: Any) -> dict:
-    return build_command_result_node(content, context=context, source="command.config", fenced=True, **fields)
+def _result_node(
+    content: str, *, step_mod: Any = None, context: OperatorCommandContext, **fields: Any
+) -> dict:
+    return build_command_result_node(
+        content, context=context, source="command.config", fenced=True, **fields
+    )
 
 
 def _config_show_filter(args: list[str]) -> tuple[str | None, bool, bool]:
@@ -167,6 +171,7 @@ def _effective_config_values(
         values[key] = fallback[key]
     if events is not None and config is not None:
         from ..graph import active_policy_state
+
         policy = active_policy_state(events, head_id=head_id, lineage_ids=lineage_ids)
         if "llm.target" in policy.get("effective", {}) and not values.get("llm.target"):
             values["llm.target"] = policy["effective"]["llm.target"]
@@ -205,7 +210,9 @@ def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     from .policy_edges import settings_for_runtime
 
     settings, _sources = settings_for_runtime(context.config, runtime_secrets={})
-    route_config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    route_config, active_id = resolve_branch_model_selection(
+        working=context.working, events=context.events, config=context.config
+    )
     active_target = resolve_model_target(route_config, active_id) if active_id else None
     invocation = (
         resolve_target_invocation(
@@ -290,7 +297,9 @@ def _config_models_overview(*, step_mod: Any, context: OperatorCommandContext) -
     from .policy_edges import settings_for_runtime
 
     settings, _sources = settings_for_runtime(context.config, runtime_secrets={})
-    route_config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    route_config, active_id = resolve_branch_model_selection(
+        working=context.working, events=context.events, config=context.config
+    )
     if active_id:
         from .model_targets import (
             resolve_model_target,
@@ -366,16 +375,33 @@ def _config_execution_overview(*, step_mod: Any, context: OperatorCommandContext
     """Render execution configuration as an operator-readable composed view."""
     shell = context.config.shell
     if hasattr(step_mod, "resolve_effective_shell_allowed") and context.events is not None:
-        allowed = step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events)
+        allowed = step_mod.resolve_effective_shell_allowed(
+            context.working, context.config, context.events
+        )
     else:
         allowed = shell.allowed_commands
-    allowed_summary = f"{len(allowed)} commands ({', '.join(allowed[:5])}...)" if len(allowed) > 8 else (", ".join(allowed) or "(none)")
+    allowed_summary = (
+        f"{len(allowed)} commands ({', '.join(allowed[:5])}...)"
+        if len(allowed) > 8
+        else (", ".join(allowed) or "(none)")
+    )
     tool_writes = context.config.tool_writes
 
-    return render_template("config", "execution_overview", assistant_timeout_s=shell.assistant_timeout_s, user_sections=shell.user_sections, assistant_sections=shell.assistant_sections, show_silent=str(shell.show_silent).lower(), allowed_summary=allowed_summary, newline_style=tool_writes.newline_style)
+    return render_template(
+        "config",
+        "execution_overview",
+        assistant_timeout_s=shell.assistant_timeout_s,
+        user_sections=shell.user_sections,
+        assistant_sections=shell.assistant_sections,
+        show_silent=str(shell.show_silent).lower(),
+        allowed_summary=allowed_summary,
+        newline_style=tool_writes.newline_style,
+    )
 
 
-def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorCommandContext) -> str:
+def _config_target_overview(
+    target_id: str, *, step_mod: Any, context: OperatorCommandContext
+) -> str:
     """Render details for a specific configured model target."""
     from ..backend_policy import apply_effort_mapping
     from ..config import EndpointRateLimitPolicy
@@ -392,12 +418,24 @@ def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorC
         raise ValueError(f"unknown model target: {target_id}\navailable targets: {choices}")
 
     base_settings, _ = settings_for_runtime(context.config, runtime_secrets={})
-    resolved_inv = resolve_target_invocation(context.config, target, base_settings, secret_resolver=lambda **_kw: "")
+    resolved_inv = resolve_target_invocation(
+        context.config, target, base_settings, secret_resolver=lambda **_kw: ""
+    )
     generation = resolve_target_generation(context.config, target)
-    endpoint = next((e for e in context.config.llm.endpoints if e.id == target.endpoint.strip()), None) if target.endpoint else None
+    endpoint = (
+        next((e for e in context.config.llm.endpoints if e.id == target.endpoint.strip()), None)
+        if target.endpoint
+        else None
+    )
 
-    endpoint_desc = f"{target.endpoint} ({endpoint.base_url})" if endpoint and endpoint.base_url else target.endpoint or "(default)"
-    model_desc = target.model or (resolved_inv.settings.llm_model if resolved_inv else "(unresolved)")
+    endpoint_desc = (
+        f"{target.endpoint} ({endpoint.base_url})"
+        if endpoint and endpoint.base_url
+        else target.endpoint or "(default)"
+    )
+    model_desc = target.model or (
+        resolved_inv.settings.llm_model if resolved_inv else "(unresolved)"
+    )
 
     rate_limit = endpoint.rate_limit if endpoint is not None else EndpointRateLimitPolicy()
     avoid_terms_str = ", ".join(generation.avoid_terms) if generation.avoid_terms else "(none)"
@@ -411,14 +449,26 @@ def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorC
         thinking_mode=generation.thinking_mode,
         thinking_budget=generation.thinking_budget_tokens or "(unset)",
         effort=generation.effort or "(unset)",
-        effort_wire_outcome=(apply_effort_mapping(resolved_inv.generation, context.config, target.endpoint.strip(), resolved_inv.settings).effort_outcome or "suppressed (unset)") if resolved_inv else "(unresolved)",
+        effort_wire_outcome=(
+            apply_effort_mapping(
+                resolved_inv.generation,
+                context.config,
+                target.endpoint.strip(),
+                resolved_inv.settings,
+            ).effort_outcome
+            or "suppressed (unset)"
+        )
+        if resolved_inv
+        else "(unresolved)",
         max_tokens=generation.max_tokens or "(auto/unset)",
         transport_mode=generation.transport_mode,
         max_retries=generation.max_retries,
         retry_delay_s=generation.retry_delay_s,
         avoid_terms_str=avoid_terms_str,
         min_interval_s=rate_limit.min_interval_s,
-        rpm_str=str(rate_limit.requests_per_minute) if rate_limit.requests_per_minute is not None else "(none)",
+        rpm_str=str(rate_limit.requests_per_minute)
+        if rate_limit.requests_per_minute is not None
+        else "(none)",
     )
 
     lines = [rendered]
@@ -436,9 +486,15 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             return _config_target_overview(target_id, step_mod=step_mod, context=context)
         if len(args) == 2 and args[1] == "target":
             return _render_target_list(context, step_mod=step_mod)
-    filter_text, show_sources, show_flat = _config_show_filter(args[1:] if args and args[0] in {"show", "list"} else args)
+    filter_text, show_sources, show_flat = _config_show_filter(
+        args[1:] if args and args[0] in {"show", "list"} else args
+    )
 
-    head_id = next((m.get("id") for m in reversed(context.working) if m.get("id")), None) if context.working else None
+    head_id = (
+        next((m.get("id") for m in reversed(context.working) if m.get("id")), None)
+        if context.working
+        else None
+    )
     lineage_ids = {str(m["id"]) for m in context.working if m.get("id")} or None
     flat = _effective_config_values(
         step_mod.flatten_config(context.config),
@@ -449,15 +505,35 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         lineage_ids=lineage_ids,
     )
     flat["shell.allowed_commands"] = step_mod.resolve_effective_shell_allowed(
-        context.working, context.config, context.events,
+        context.working,
+        context.config,
+        context.events,
     )
     keys = _config_key_matches(list(flat), filter_text)
-    model_topic = resolve_config_help_topic(load_config_help_catalog(), filter_text) if filter_text else None
+    model_topic = (
+        resolve_config_help_topic(load_config_help_catalog(), filter_text) if filter_text else None
+    )
     if filter_text is not None and not keys:
-        return render_config_navigation(filter_text, model_topic, show_flat=show_flat, show_sources=show_sources)
-    if filter_text and model_topic is not None and model_topic.topic_id == "models" and not show_sources and not show_flat:
+        return render_config_navigation(
+            filter_text, model_topic, show_flat=show_flat, show_sources=show_sources
+        )
+    if (
+        filter_text
+        and model_topic is not None
+        and model_topic.topic_id == "models"
+        and not show_sources
+        and not show_flat
+    ):
         return _config_models_overview(step_mod=step_mod, context=context)
-    if filter_text and (filter_text == "shell" or (model_topic is not None and model_topic.topic_id == "execution")) and not show_sources and not show_flat:
+    if (
+        filter_text
+        and (
+            filter_text == "shell"
+            or (model_topic is not None and model_topic.topic_id == "execution")
+        )
+        and not show_sources
+        and not show_flat
+    ):
         return _config_execution_overview(step_mod=step_mod, context=context)
     if filter_text is None and not show_sources and not show_flat:
         return _config_overview(step_mod=step_mod, context=context)
@@ -478,7 +554,14 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         lines = header_lines + lines
 
     if filter_text is not None:
-        lines.extend(["", "next:", f"  /config show {filter_text} --sources", f"  /help config {filter_text}"])
+        lines.extend(
+            [
+                "",
+                "next:",
+                f"  /config show {filter_text} --sources",
+                f"  /help config {filter_text}",
+            ]
+        )
         return "\n".join(lines)
 
     lines.extend(
@@ -610,7 +693,9 @@ def _config_values_result(args: list[str], *, step_mod, context: OperatorCommand
     return "\n".join(lines)
 
 
-def _config_paths_result(args: list[str] | None = None, *, step_mod: Any, context: OperatorCommandContext) -> str:
+def _config_paths_result(
+    args: list[str] | None = None, *, step_mod: Any, context: OperatorCommandContext
+) -> str:
     paths = step_mod.discover_config_paths(workdir=Path(context.command_cwd))
     lines = ["discovered config paths (low->high precedence):"]
     for path in paths:
@@ -619,7 +704,9 @@ def _config_paths_result(args: list[str] | None = None, *, step_mod: Any, contex
     return "\n".join(lines)
 
 
-def _config_secret_result(args: list[str], *, step_mod=None, context: OperatorCommandContext | None = None) -> list[dict]:
+def _config_secret_result(
+    args: list[str], *, step_mod=None, context: OperatorCommandContext | None = None
+) -> list[dict]:
     if step_mod is None:
         from .. import step as step_mod
     if context is None:
@@ -658,7 +745,13 @@ def _config_secret_result(args: list[str], *, step_mod=None, context: OperatorCo
             )
         ]
     if len(args) == 2 and args[1] == "show":
-        return [_result_node("secret keys: llm_api_key (redacted presence only)", step_mod=step_mod, context=context)]
+        return [
+            _result_node(
+                "secret keys: llm_api_key (redacted presence only)",
+                step_mod=step_mod,
+                context=context,
+            )
+        ]
     raise ValueError(
         "usage: /config secret set llm_api_key <value> | /config secret unset llm_api_key | /config secret show"
     )
@@ -667,10 +760,14 @@ def _config_secret_result(args: list[str], *, step_mod=None, context: OperatorCo
 def _validate_known_config_key(dotted_key: str, *, step_mod) -> None:
     keys = step_mod.valid_config_keys()
     if dotted_key not in keys and config_parsing.endpoint_config_field(dotted_key) is None:
-        raise ValueError(f"unknown config key: {dotted_key}\nvalid keys: {', '.join(keys)}\ntry: /config show")
+        raise ValueError(
+            f"unknown config key: {dotted_key}\nvalid keys: {', '.join(keys)}\ntry: /config show"
+        )
 
 
-def _parse_config_scope_args(args: list[str], *, expected_positional: int, usage: str) -> tuple[list[str], str]:
+def _parse_config_scope_args(
+    args: list[str], *, expected_positional: int, usage: str
+) -> tuple[list[str], str]:
     tokens = list(args[1:])
     scope = "session"
     if "--scope" in tokens:
@@ -682,11 +779,15 @@ def _parse_config_scope_args(args: list[str], *, expected_positional: int, usage
     if len(tokens) != expected_positional or any(token.startswith("--") for token in tokens):
         raise ValueError(usage)
     if scope not in CONFIG_SCOPES:
-        raise ValueError(f"invalid scope: {scope} (expected one of: {', '.join(sorted(CONFIG_SCOPES))})")
+        raise ValueError(
+            f"invalid scope: {scope} (expected one of: {', '.join(sorted(CONFIG_SCOPES))})"
+        )
     return tokens, scope
 
 
-def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
+def _config_set_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> tuple[str, dict]:
     tokens, scope = _parse_config_scope_args(
         args,
         expected_positional=2,
@@ -721,7 +822,11 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
             "takes effect on the next step",
             {},
         )
-    changed = [(key, before.get(key), updated.get(key)) for key in dict.fromkeys((*before, *updated)) if key != "llm.endpoints" and before.get(key) != updated.get(key)]
+    changed = [
+        (key, before.get(key), updated.get(key))
+        for key in dict.fromkeys((*before, *updated))
+        if key != "llm.endpoints" and before.get(key) != updated.get(key)
+    ]
     if changed:
         lines = ["effective changes (session scope):"]
         lines.extend(f"  {changed_key}: {old} -> {new}" for changed_key, old, new in changed)
@@ -741,11 +846,18 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
     if dotted_key == "extraction.yaml_position":
         lines.extend(["", _YAML_POSITION_COMPAT_NOTE])
     return "\n".join(lines), {
-        "policy_update": {"key": dotted_key, "scope": "session", "action": "set", "value": updated[dotted_key]}
+        "policy_update": {
+            "key": dotted_key,
+            "scope": "session",
+            "action": "set",
+            "value": updated[dotted_key],
+        }
     }
 
 
-def _config_unset_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
+def _config_unset_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> tuple[str, dict]:
     tokens, scope = _parse_config_scope_args(
         args,
         expected_positional=1,
@@ -761,18 +873,21 @@ def _config_unset_result(args: list[str], *, step_mod, context: OperatorCommandC
             workdir=Path(context.command_cwd).expanduser().resolve(),
         )
         return (
-            f"config unset in {path} (scope={scope}): {dotted_key}\n"
-            "takes effect on the next step",
+            f"config unset in {path} (scope={scope}): {dotted_key}\ntakes effect on the next step",
             {},
         )
     lines = [
         f"Unset override for {dotted_key}.",
         "Underlying value now comes from project config or environment/defaults.",
     ]
-    return "\n".join(lines), {"policy_update": {"key": dotted_key, "scope": "session", "action": "unset"}}
+    return "\n".join(lines), {
+        "policy_update": {"key": dotted_key, "scope": "session", "action": "unset"}
+    }
 
 
-def _config_restore_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
+def _config_restore_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) != 1:
         raise ValueError("usage: /config restore")
     return (
@@ -787,7 +902,9 @@ def _resolve_config_path(path: str, *, context: OperatorCommandContext) -> Path:
     return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
 
 
-def _config_load_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
+def _config_load_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) > 2:
         raise ValueError("usage: /config load [path]")
     path = args[1] if len(args) == 2 else _PROJECT_CONFIG_DEFAULT_PATH
@@ -812,7 +929,9 @@ def _config_load_result(args: list[str], *, step_mod, context: OperatorCommandCo
     )
 
 
-def _config_save_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
+def _config_save_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> tuple[str, dict]:
     if len(args) > 2:
         raise ValueError("usage: /config save [path]")
     path = args[1] if len(args) == 2 else _PROJECT_CONFIG_DEFAULT_PATH
@@ -836,7 +955,9 @@ def _target_id_for_model(endpoint_id: str, model_id: str) -> str:
 
 
 def _known_endpoint(context: OperatorCommandContext, endpoint_id: str):
-    return next((endpoint for endpoint in context.config.llm.endpoints if endpoint.id == endpoint_id), None)
+    return next(
+        (endpoint for endpoint in context.config.llm.endpoints if endpoint.id == endpoint_id), None
+    )
 
 
 def _endpoint_config_dict(endpoint) -> dict:
@@ -857,7 +978,9 @@ def _endpoint_config_dict(endpoint) -> dict:
     }
 
 
-def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> str | tuple[str, dict]:
+def _config_endpoint_bootstrap_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> str | tuple[str, dict]:
     if len(args) < 4 or args[1] != "bootstrap":
         raise ValueError(_ENDPOINT_BOOTSTRAP_USAGE)
     endpoint_id = args[2].strip()
@@ -865,7 +988,9 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
     if not endpoint_id or not base_url:
         raise ValueError(_ENDPOINT_BOOTSTRAP_USAGE)
     if _known_endpoint(context, endpoint_id) is not None:
-        raise ValueError(f"endpoint already exists: {endpoint_id}\nhint: use /config endpoint set {endpoint_id}.<field> VALUE")
+        raise ValueError(
+            f"endpoint already exists: {endpoint_id}\nhint: use /config endpoint set {endpoint_id}.<field> VALUE"
+        )
 
     refresh = False
     all_targets = False
@@ -887,7 +1012,12 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
             i += 1
             continue
         if token == "--target":
-            if target_model is not None or all_targets or i + 1 >= len(args) or not args[i + 1].strip():
+            if (
+                target_model is not None
+                or all_targets
+                or i + 1 >= len(args)
+                or not args[i + 1].strip()
+            ):
                 raise ValueError(_ENDPOINT_BOOTSTRAP_USAGE)
             target_model = args[i + 1].strip()
             i += 2
@@ -939,7 +1069,9 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
             )
         refreshed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         endpoint = replace(
-            merge_endpoint_model_ids(endpoint, observation.get("models", ()), observed_at=refreshed_at),
+            merge_endpoint_model_ids(
+                endpoint, observation.get("models", ()), observed_at=refreshed_at
+            ),
             models_last_refreshed_at=refreshed_at,
         )
         phase_lines.append(f"model refresh: {len(endpoint.models)} known")
@@ -948,7 +1080,9 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
     if all_targets:
         for model_id in endpoint.models:
             target_id = _target_id_for_model(endpoint_id, model_id)
-            if target_id and not any(target.id == target_id for target in context.config.llm.targets):
+            if target_id and not any(
+                target.id == target_id for target in context.config.llm.targets
+            ):
                 additions[target_id] = {"endpoint": endpoint_id, "model": model_id}
         phase_lines.append(f"target promotion: {len(additions)} created")
     elif target_model is not None:
@@ -974,16 +1108,26 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
         phase_lines.append(f"active selection: {target_id}")
     else:
         phase_lines.append("active selection: unchanged")
-    return "endpoint bootstrap complete\n" + "\n".join(phase_lines), {"config_update": {"llm": llm_update}}
+    return "endpoint bootstrap complete\n" + "\n".join(phase_lines), {
+        "config_update": {"llm": llm_update}
+    }
 
 
-def _config_target_bulk_add_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> str | tuple[str, dict]:
-    if len(args) not in {4, 5} or args[2] != "--all-known" or (len(args) == 5 and args[4] != "--preview"):
+def _config_target_bulk_add_result(
+    args: list[str], *, step_mod, context: OperatorCommandContext
+) -> str | tuple[str, dict]:
+    if (
+        len(args) not in {4, 5}
+        or args[2] != "--all-known"
+        or (len(args) == 5 and args[4] != "--preview")
+    ):
         raise ValueError("usage: /config target add --all-known ENDPOINT [--preview]")
     endpoint_id = args[3].strip()
     endpoint = _known_endpoint(context, endpoint_id)
     if endpoint is None:
-        raise ValueError(f"unknown endpoint: {endpoint_id}\nhint: use /config endpoint add NAME BASE_URL")
+        raise ValueError(
+            f"unknown endpoint: {endpoint_id}\nhint: use /config endpoint add NAME BASE_URL"
+        )
     known_models = tuple(dict.fromkeys(model.strip() for model in endpoint.models if model.strip()))
     if not known_models:
         return f"no known models for endpoint {endpoint_id}\nhint: use /models refresh {endpoint_id} first"
@@ -998,9 +1142,13 @@ def _config_target_bulk_add_result(args: list[str], *, step_mod, context: Operat
         additions[target_id] = {"endpoint": endpoint_id, "model": model_id}
     preview = len(args) == 5
     lines = [f"{'planned' if preview else 'created'} model targets for endpoint {endpoint_id}:"]
-    lines.extend(f"- {target_id}: model={values['model']}" for target_id, values in additions.items())
+    lines.extend(
+        f"- {target_id}: model={values['model']}" for target_id, values in additions.items()
+    )
     if skipped:
-        lines.extend(["", "skipped existing targets:", *(f"- {target_id}" for target_id in skipped)])
+        lines.extend(
+            ["", "skipped existing targets:", *(f"- {target_id}" for target_id in skipped)]
+        )
     if not additions:
         lines.append("(no new targets)")
     fields = {} if preview or not additions else {"config_update": {"llm": {"targets": additions}}}
@@ -1015,7 +1163,11 @@ def _render_target_list(context: OperatorCommandContext, *, step_mod: Any = None
 def _parse_target_field(field: str, raw_value: str) -> tuple[str, object]:
     if field not in _TARGET_FIELDS:
         raise ValueError(f"target field must be one of {', '.join(sorted(_TARGET_FIELDS))}")
-    if field in {"generation.thinking_budget_tokens", "generation.max_tokens", "generation.max_retries"}:
+    if field in {
+        "generation.thinking_budget_tokens",
+        "generation.max_tokens",
+        "generation.max_retries",
+    }:
         try:
             value = int(raw_value)
         except ValueError as exc:
@@ -1057,10 +1209,14 @@ def _apply_target_set(
         if "." not in field
         else {field.split(".", 1)[0]: {field.split(".", 1)[1]: value}}
     )
-    return f"updated model target {target_id}.{field}", {"config_update": _target_config_update(target_id, target_values)}
+    return f"updated model target {target_id}.{field}", {
+        "config_update": _target_config_update(target_id, target_values)
+    }
 
 
-def _config_target_result(args: list[str], *, step_mod: Any = None, context: OperatorCommandContext) -> str | tuple[str, dict]:
+def _config_target_result(
+    args: list[str], *, step_mod: Any = None, context: OperatorCommandContext
+) -> str | tuple[str, dict]:
     if len(args) < 2:
         raise ValueError(_TARGET_USAGE)
     if len(args) >= 3 and args[2] == "set":
@@ -1068,7 +1224,8 @@ def _config_target_result(args: list[str], *, step_mod: Any = None, context: Ope
             raise ValueError("usage: /config target <NAME> set FIELD VALUE")
         return _apply_target_set(args[1].strip(), args[3], args[4], context=context)
     if (len(args) >= 3 and args[2] == "show") or (
-        len(args) == 2 and any(target.id == args[1].strip() for target in context.config.llm.targets)
+        len(args) == 2
+        and any(target.id == args[1].strip() for target in context.config.llm.targets)
     ):
         return _config_target_overview(args[1].strip(), step_mod=step_mod, context=context)
     action = args[1]
@@ -1088,7 +1245,9 @@ def _config_target_result(args: list[str], *, step_mod: Any = None, context: Ope
             if not endpoint_id or not model_id:
                 raise ValueError("usage: /config target add ENDPOINT MODEL")
             if _known_endpoint(context, endpoint_id) is None:
-                raise ValueError(f"unknown endpoint: {endpoint_id}\nhint: use /config endpoint add NAME BASE_URL")
+                raise ValueError(
+                    f"unknown endpoint: {endpoint_id}\nhint: use /config endpoint add NAME BASE_URL"
+                )
             target_id = _target_id_for_model(endpoint_id, model_id)
             if not target_id:
                 raise ValueError("usage: /config target add ENDPOINT MODEL")
@@ -1100,11 +1259,15 @@ def _config_target_result(args: list[str], *, step_mod: Any = None, context: Ope
             if any(target.id == target_id for target in context.config.llm.targets):
                 raise ValueError(f"model target already exists: {target_id}")
             if _known_endpoint(context, args[3].strip()) is None:
-                raise ValueError(f"unknown endpoint: {args[3].strip()}\nhint: use /config endpoint list")
+                raise ValueError(
+                    f"unknown endpoint: {args[3].strip()}\nhint: use /config endpoint list"
+                )
             values = {"endpoint": args[3].strip(), "model": args[4].strip()}
         else:
             raise ValueError("usage: /config target add NAME ENDPOINT MODEL")
-        return f"added model target {target_id}", {"config_update": _target_config_update(target_id, values)}
+        return f"added model target {target_id}", {
+            "config_update": _target_config_update(target_id, values)
+        }
     if action == "set":
         if len(args) != 5 or not args[2].strip():
             raise ValueError("usage: /config target set NAME FIELD VALUE")
@@ -1115,11 +1278,15 @@ def _config_target_result(args: list[str], *, step_mod: Any = None, context: Ope
         target_id = args[2].strip()
         if not any(target.id == target_id for target in context.config.llm.targets):
             raise ValueError(f"unknown model target: {target_id}")
-        return f"removed model target {target_id}", {"config_update": _target_config_update(target_id, {"__op__": "unset"})}
+        return f"removed model target {target_id}", {
+            "config_update": _target_config_update(target_id, {"__op__": "unset"})
+        }
     raise ValueError(_TARGET_USAGE)
 
 
-def _handle_config_endpoint(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> Any:
+def _handle_config_endpoint(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> Any:
     if len(args) > 1 and args[1] == "bootstrap":
         return _config_endpoint_bootstrap_result(args, step_mod=step_mod, context=context)
     return config_endpoint_result(args, step_mod=step_mod, context=context)
@@ -1141,7 +1308,9 @@ _CONFIG_SUBCOMMANDS = {
 }
 
 
-def _handle_config_command(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> list[dict]:
+def _handle_config_command(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> list[dict]:
     if not args:
         res = _config_entrypoint_result(step_mod=step_mod, context=context)
     elif args == ["--sources"]:
@@ -1154,7 +1323,12 @@ def _handle_config_command(args: list[str], *, step_mod: Any, context: OperatorC
 
     if isinstance(res, str):
         return [_result_node(res, context=context)]
-    if isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], str) and isinstance(res[1], dict):
+    if (
+        isinstance(res, tuple)
+        and len(res) == 2
+        and isinstance(res[0], str)
+        and isinstance(res[1], dict)
+    ):
         return [_result_node(res[0], context=context, **res[1])]
     return res
 
@@ -1168,7 +1342,9 @@ _HELP_STATIC_TOPICS = {
 }
 
 
-def _handle_help_command(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> str | list[dict]:
+def _handle_help_command(
+    args: list[str], *, step_mod: Any, context: OperatorCommandContext
+) -> str | list[dict]:
     if not args:
         return step_mod.render_session_help()
     if len(args) == 1 and args[0] in _HELP_STATIC_TOPICS:

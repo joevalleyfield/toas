@@ -68,8 +68,18 @@ def test_patch_rejects_missing_required_field_and_invalid_notes():
 
 
 def test_parse_proposal_fences_and_plan_validation():
-    assert parse_proposal('```json\n{"state_patch":{},"action":{"type":"continue"}}\n```')["action"]["type"] == "continue"
-    assert parse_proposal('{"state_patch":{},"action":{"type":"plan","steps":[{"type":"inspect"}]}}')["action"]["type"] == "plan"
+    assert (
+        parse_proposal('```json\n{"state_patch":{},"action":{"type":"continue"}}\n```')["action"][
+            "type"
+        ]
+        == "continue"
+    )
+    assert (
+        parse_proposal('{"state_patch":{},"action":{"type":"plan","steps":[{"type":"inspect"}]}}')[
+            "action"
+        ]["type"]
+        == "plan"
+    )
     for payload in (
         '{"state_patch":{},"action":null}',
         '{"state_patch":{},"action":{"type":"plan","steps":[]}}',
@@ -93,22 +103,40 @@ def test_script_action_is_reviewed_and_runs_in_fixture_environment(tmp_path):
     with pytest.raises(PermissionError, match="No script reviewer"):
         act(root, action, timeout=3, review_records=records)
     assert records[-1]["approved"] is False
-    approved = act(root, action, timeout=3, review_script=lambda *_: (True, "approved"), review_records=records)
+    approved = act(
+        root, action, timeout=3, review_script=lambda *_: (True, "approved"), review_records=records
+    )
     assert json.loads(approved)["stdout"] == "ok\n"
     with pytest.raises(PermissionError, match="rejected"):
         act(root, action, timeout=3, review_script=lambda *_: (False, "rejected"))
     with pytest.raises(ValueError, match="requires language"):
-        act(root, {"type": "script", "language": "ruby", "snippet": ""}, timeout=3,
-            review_script=lambda *_: (True, "ok"))
+        act(
+            root,
+            {"type": "script", "language": "ruby", "snippet": ""},
+            timeout=3,
+            review_script=lambda *_: (True, "ok"),
+        )
     with pytest.raises(RuntimeError, match="script exited 2"):
-        act(root, {"type": "script", "language": "python", "snippet": "raise SystemExit(2)"},
-            timeout=3, review_script=lambda *_: (True, "ok"))
+        act(
+            root,
+            {"type": "script", "language": "python", "snippet": "raise SystemExit(2)"},
+            timeout=3,
+            review_script=lambda *_: (True, "ok"),
+        )
     with pytest.raises(ValueError, match="cwd must be a relative path"):
-        act(root, {"type": "script", "language": "python", "snippet": "pass", "cwd": 3},
-            timeout=3, review_script=lambda *_: (True, "ok"))
+        act(
+            root,
+            {"type": "script", "language": "python", "snippet": "pass", "cwd": 3},
+            timeout=3,
+            review_script=lambda *_: (True, "ok"),
+        )
     with pytest.raises(ValueError, match="fixture directory"):
-        act(root, {"type": "script", "language": "python", "snippet": "pass", "cwd": "missing"},
-            timeout=3, review_script=lambda *_: (True, "ok"))
+        act(
+            root,
+            {"type": "script", "language": "python", "snippet": "pass", "cwd": "missing"},
+            timeout=3,
+            review_script=lambda *_: (True, "ok"),
+        )
 
 
 def test_action_read_write_path_and_shell_script_variants(tmp_path):
@@ -117,9 +145,15 @@ def test_action_read_write_path_and_shell_script_variants(tmp_path):
     target = root / "note.txt"
     target.write_text("before", encoding="utf-8")
     assert act(root, {"type": "read", "path": "note.txt"}, timeout=3) == "before"
-    assert act(root, {"type": "write", "path": "note.txt", "text": "after"}, timeout=3).startswith("Updated")
-    assert act(root, {"type": "script", "language": "bash", "command": "printf ok"}, timeout=3,
-               review_script=lambda *_: (True, "ok"))
+    assert act(root, {"type": "write", "path": "note.txt", "text": "after"}, timeout=3).startswith(
+        "Updated"
+    )
+    assert act(
+        root,
+        {"type": "script", "language": "bash", "command": "printf ok"},
+        timeout=3,
+        review_script=lambda *_: (True, "ok"),
+    )
     with pytest.raises(ValueError, match="write requires"):
         act(root, {"type": "write", "path": "note.txt"}, timeout=3)
 
@@ -127,7 +161,9 @@ def test_action_read_write_path_and_shell_script_variants(tmp_path):
 def test_bash_runtime_selection_is_explicit_and_requires_bash_by_default(tmp_path, monkeypatch):
     import toas.experiments.state_execution as experiment
 
-    monkeypatch.setattr(experiment, "configured_shell_runtime", lambda _root: ("/opt/own/bash", "-c"))
+    monkeypatch.setattr(
+        experiment, "configured_shell_runtime", lambda _root: ("/opt/own/bash", "-c")
+    )
     assert experiment._bash_command(tmp_path, "echo hi") == ["/opt/own/bash", "-c", "echo hi"]
     monkeypatch.setattr(experiment, "configured_shell_runtime", lambda _root: ())
     monkeypatch.setattr(experiment.sys, "platform", "linux")
@@ -137,14 +173,28 @@ def test_bash_runtime_selection_is_explicit_and_requires_bash_by_default(tmp_pat
     with pytest.raises(RuntimeError, match="Bash runtime unavailable"):
         experiment._bash_command(tmp_path, "echo hi")
     monkeypatch.setattr(experiment.sys, "platform", "win32")
-    monkeypatch.setattr(experiment, "shell_launcher_argv", lambda *a, **k: ["cmd.exe", "/c", "echo hi"])
+    monkeypatch.setattr(
+        experiment, "shell_launcher_argv", lambda *a, **k: ["cmd.exe", "/c", "echo hi"]
+    )
     with pytest.raises(RuntimeError, match="Bash runtime unavailable"):
         experiment._bash_command(tmp_path, "echo hi")
-    monkeypatch.setattr(experiment, "shell_launcher_argv", lambda *a, **k: ["C:/Git/bin/bash.exe", "-lc", "echo hi"])
-    assert experiment._bash_command(tmp_path, "echo hi") == ["C:/Git/bin/bash.exe", "-lc", "echo hi"]
-    monkeypatch.setattr(experiment, "shell_launcher_argv", lambda *a, **k: ["bash", "-lc", "echo hi"])
+    monkeypatch.setattr(
+        experiment, "shell_launcher_argv", lambda *a, **k: ["C:/Git/bin/bash.exe", "-lc", "echo hi"]
+    )
+    assert experiment._bash_command(tmp_path, "echo hi") == [
+        "C:/Git/bin/bash.exe",
+        "-lc",
+        "echo hi",
+    ]
+    monkeypatch.setattr(
+        experiment, "shell_launcher_argv", lambda *a, **k: ["bash", "-lc", "echo hi"]
+    )
     monkeypatch.setattr(experiment.shutil, "which", lambda _name: "C:/Git/bin/bash.exe")
-    assert experiment._bash_command(tmp_path, "echo hi") == ["C:/Git/bin/bash.exe", "-lc", "echo hi"]
+    assert experiment._bash_command(tmp_path, "echo hi") == [
+        "C:/Git/bin/bash.exe",
+        "-lc",
+        "echo hi",
+    ]
 
 
 def test_windows_fixture_long_path_has_actionable_diagnostic(tmp_path, monkeypatch):
@@ -217,8 +267,12 @@ def test_path_traversal_and_symlink_cannot_escape_fixture(tmp_path):
         outside_dir = tmp_path / "outside"
         outside_dir.mkdir()
         (outside_dir / "secret").write_text("secret")
-        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(outside_dir)],
-                       check=True, capture_output=True, timeout=5)
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(outside_dir)],
+            check=True,
+            capture_output=True,
+            timeout=5,
+        )
         escaped = "link/secret"
     with pytest.raises(ValueError):
         safe_path(root, escaped)
@@ -309,7 +363,9 @@ def test_offline_pair_uses_independent_fixtures_and_real_commits(short_tmp_path)
     result = run_pair(tmp_path / "run")
     assert result["same_initial_snapshot"] is True
     assert result["same_initial_model_input"] is True
-    assert result["results"]["state_only"]["evaluator"]["pass"] is True, result["results"]["state_only"]["evaluator"]["checks"]
+    assert result["results"]["state_only"]["evaluator"]["pass"] is True, result["results"][
+        "state_only"
+    ]["evaluator"]["checks"]
     assert result["results"]["history_plus_state"]["evaluator"]["pass"] is True
     assert (tmp_path / "run" / "pair.json").is_file()
 

@@ -69,7 +69,9 @@ def _write_review_record(
     date_str: str,
     content: str,
 ) -> Path:
-    path = repo / "tasks" / "recurring" / "runs" / f"{date_str}-release-review-weekly-tagged-lane.md"
+    path = (
+        repo / "tasks" / "recurring" / "runs" / f"{date_str}-release-review-weekly-tagged-lane.md"
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="\n")
     return path
@@ -135,18 +137,24 @@ def test_validate_release_happy_path_and_strict_package_match(tmp_path: Path) ->
 def test_dynamic_package_version_matches_release_tag_in_checkout(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     project = repo / "pyproject.toml"
-    project.write_text('[project]\nname = "toas"\ndynamic = ["version"]\n[tool.setuptools_scm]\n', encoding="utf-8")
+    project.write_text(
+        '[project]\nname = "toas"\ndynamic = ["version"]\n[tool.setuptools_scm]\n', encoding="utf-8"
+    )
     _write_release_notes(repo, "0.0.1.0")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "build: derive version")
     _git(repo, "tag", "0.0.1.0")
 
-    tagged = validate_release.validate_release("0.0.1.0", repo_root=repo, require_tag=True, require_package_version_match=True)
+    tagged = validate_release.validate_release(
+        "0.0.1.0", repo_root=repo, require_tag=True, require_package_version_match=True
+    )
     assert tagged.ok and tagged.package_version == "0.0.1.0"
     assert tagged.tag_present
 
     _git(repo, "commit", "--allow-empty", "-m", "fix: after release")
-    advanced = validate_release.validate_release("0.0.1.0", repo_root=repo, require_tag=True, require_package_version_match=True)
+    advanced = validate_release.validate_release(
+        "0.0.1.0", repo_root=repo, require_tag=True, require_package_version_match=True
+    )
     assert not advanced.ok and advanced.tag_present
     assert advanced.package_version.startswith("0.0.1.1.dev1")
     assert any("differs from release version" in error for error in advanced.errors)
@@ -155,7 +163,9 @@ def test_dynamic_package_version_matches_release_tag_in_checkout(tmp_path: Path)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "fix: revised release")
     _git(repo, "tag", "0.0.1.0-r1")
-    revised = validate_release.validate_release("0.0.1.0-r1", repo_root=repo, require_tag=True, require_package_version_match=True)
+    revised = validate_release.validate_release(
+        "0.0.1.0-r1", repo_root=repo, require_tag=True, require_package_version_match=True
+    )
     assert revised.ok and revised.package_version == "0.0.1.0.post1"
 
     project.write_text('[project]\nname = "toas"\ndynamic = ["version"]\n', encoding="utf-8")

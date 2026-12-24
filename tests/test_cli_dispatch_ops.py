@@ -17,7 +17,10 @@ def test_parse_watch_options():
 
 
 def test_parse_prompt_options():
-    assert parse_prompt_options(["prompt", "p/base", "--mode", "mimic", "--constraint", "a"]) == ("mimic", ["a"])
+    assert parse_prompt_options(["prompt", "p/base", "--mode", "mimic", "--constraint", "a"]) == (
+        "mimic",
+        ["a"],
+    )
     with pytest.raises(SystemExit, match="unknown option: --bad"):
         parse_prompt_options(["prompt", "p/base", "--bad"])
 
@@ -64,8 +67,16 @@ def test_parse_step_async_options_max_turns():
     assert parse_step_async_options(["step", "--async", "--count", "5"]) == (None, None, 5)
     assert parse_step_async_options(["step", "--async", "--max-turns", "6"]) == (None, None, 6)
     assert parse_step_async_options(["step", "4", "--async"]) == (None, None, 4)
-    assert parse_step_async_options(["step", "--async", "--session", "test.md", "2"]) == ("test.md", None, 2)
-    assert parse_step_async_options(["step", "--async", "--surface", "sf1", "7"]) == (None, "sf1", 7)
+    assert parse_step_async_options(["step", "--async", "--session", "test.md", "2"]) == (
+        "test.md",
+        None,
+        2,
+    )
+    assert parse_step_async_options(["step", "--async", "--surface", "sf1", "7"]) == (
+        None,
+        "sf1",
+        7,
+    )
 
     with pytest.raises(SystemExit, match="step count must be a positive integer"):
         parse_step_async_options(["step", "--async", "0"])
@@ -148,7 +159,9 @@ def test_parse_graph_options_accepts_sources_and_stitch_diagnostics():
         None,
         None,
     )
-    assert parse_graph_options(["graph", "--sources", "segments", "hot", "--stitch-diagnostics"]) == (
+    assert parse_graph_options(
+        ["graph", "--sources", "segments", "hot", "--stitch-diagnostics"]
+    ) == (
         "temporal",
         ["segments", "hot"],
         True,
@@ -178,8 +191,16 @@ def test_parse_history_options_accepts_limit_and_sources():
     assert parse_history_options(["history"]) == (10, None, None)
     assert parse_history_options(["history", "5"]) == (5, None, None)
     assert parse_history_options(["history", "hot:n2"]) == (10, None, "hot:n2")
-    assert parse_history_options(["history", "--sources", "segments", "hot"]) == (10, ["segments", "hot"], None)
-    assert parse_history_options(["history", "5", "--sources", "segments", "hot"]) == (5, ["segments", "hot"], None)
+    assert parse_history_options(["history", "--sources", "segments", "hot"]) == (
+        10,
+        ["segments", "hot"],
+        None,
+    )
+    assert parse_history_options(["history", "5", "--sources", "segments", "hot"]) == (
+        5,
+        ["segments", "hot"],
+        None,
+    )
     assert parse_history_options(["history", "5", "hot:n2", "--sources", "segments", "hot"]) == (
         5,
         ["segments", "hot"],
@@ -221,7 +242,9 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         False,
         None,
     )
-    assert parse_transcript_options(["transcript", "--snapshots=anchor", "--diffs=cumulative", "--record"]) == (
+    assert parse_transcript_options(
+        ["transcript", "--snapshots=anchor", "--diffs=cumulative", "--record"]
+    ) == (
         None,
         None,
         "anchor",
@@ -277,7 +300,9 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
     )
     assert parse_llm_input_options(["llm-input"]) == (None, None, False)
     assert parse_llm_input_options(["llm-input", "--envelope"]) == (None, None, True)
-    assert parse_llm_input_options(["llm-input", "hot:n2", "--sources", "segments", "hot", "--envelope"]) == (
+    assert parse_llm_input_options(
+        ["llm-input", "hot:n2", "--sources", "segments", "hot", "--envelope"]
+    ) == (
         "hot:n2",
         ["segments", "hot"],
         True,
@@ -343,37 +368,118 @@ def test_parse_graph_options_more_errors():
 def test_step_option_control_session_surface_and_preview_combinations():
     from toas.cli_dispatch_ops import parse_step_options
 
-    assert parse_step_options(["step", "--control", "/pwd", "--session", "s.md", "--surface", "s1"]) == (
-        False, False, False, False, "/pwd", "s.md", "s1", None, None, False
-    )
+    assert parse_step_options(
+        ["step", "--control", "/pwd", "--session", "s.md", "--surface", "s1"]
+    ) == (False, False, False, False, "/pwd", "s.md", "s1", None, None, False)
     assert parse_step_options(["step", "--infer-from", "STATE/1"]) == (
-        False, False, False, False, None, None, None, "STATE/1", None, False
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        "STATE/1",
+        None,
+        False,
     )
     with pytest.raises(SystemExit, match="usage: toas step"):
         parse_step_options(["step", "--infer-from"])
     assert parse_step_options(["step", "--preview-request", "--control", "/pwd"]) == (
-        False, True, False, False, "/pwd", None, None, None, None, False
+        False,
+        True,
+        False,
+        False,
+        "/pwd",
+        None,
+        None,
+        None,
+        None,
+        False,
     )
     assert parse_step_options(["step", "--preview-request-pretty", "--control", "/pwd"]) == (
-        False, True, True, False, "/pwd", None, None, None, None, False
+        False,
+        True,
+        True,
+        False,
+        "/pwd",
+        None,
+        None,
+        None,
+        None,
+        False,
     )
     assert parse_step_options(["step", "--preview-response", "--stdin"]) == (
-        True, False, False, True, None, None, None, None, None, False
+        True,
+        False,
+        False,
+        True,
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
     )
     assert parse_step_options(["step", "3"]) == (
-        False, False, False, False, None, None, None, None, 3, False
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        None,
+        3,
+        False,
     )
     assert parse_step_options(["step", "3", "--offline"]) == (
-        False, False, False, False, None, None, None, None, 3, True
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        None,
+        3,
+        True,
     )
     assert parse_step_options(["step", "-n", "4"]) == (
-        False, False, False, False, None, None, None, None, 4, False
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        None,
+        4,
+        False,
     )
     assert parse_step_options(["step", "--count", "5"]) == (
-        False, False, False, False, None, None, None, None, 5, False
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        None,
+        5,
+        False,
     )
     assert parse_step_options(["step", "--max-turns", "6"]) == (
-        False, False, False, False, None, None, None, None, 6, False
+        False,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+        None,
+        6,
+        False,
     )
     with pytest.raises(SystemExit, match="step count must be a positive integer"):
         parse_step_options(["step", "0"])
@@ -394,10 +500,18 @@ def test_step_option_control_session_surface_and_preview_combinations():
 def test_session_continue_surface_and_rebind_option_forms():
     from toas.cli_dispatch_ops import parse_session_continue_options, parse_surface_options
 
-    assert parse_session_continue_options(["session", "continue", "--predecessor", "old.md", "--name", "new",
-                                           "--ignore-preceding-graph", "--exclude-tail"]) == (
-        "old.md", "new", True, True, None
-    )
+    assert parse_session_continue_options(
+        [
+            "session",
+            "continue",
+            "--predecessor",
+            "old.md",
+            "--name",
+            "new",
+            "--ignore-preceding-graph",
+            "--exclude-tail",
+        ]
+    ) == ("old.md", "new", True, True, None)
     with pytest.raises(SystemExit, match="usage: toas session continue"):
         parse_session_continue_options(["session", "continue", "--help"])
     with pytest.raises(SystemExit, match="usage: toas session continue"):

@@ -55,9 +55,7 @@ def _make_route_config(
                     provider=provider,
                 ),
             ),
-            targets=(
-                TargetCatalogEntry(id="qwen4", endpoint="qwen-ep", model=model),
-            ),
+            targets=(TargetCatalogEntry(id="qwen4", endpoint="qwen-ep", model=model),),
         ),
     )
 
@@ -94,8 +92,15 @@ def _generate_turn(
         deps=deps,
         events_path=events_path,
         operator_config=config,
-        base_settings=Settings(llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="fallback"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        base_settings=Settings(
+            llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="fallback"
+        ),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=deps.generation_policy_from_config(config),
         stream_state={},
         invocation_port=port,
@@ -116,34 +121,46 @@ def test_reasoning_roundtrip_config_knob_choices_and_validation() -> None:
         parse_config_value("llm.wire.reasoning_roundtrip_destinations", "[]")
 
 
-@pytest.mark.parametrize("destinations", [
-    {"base_url": "http://localhost:8081/v1", "model": "qwen"},
-    [{"base_url": "http://localhost:8081/v1"}],
-    [{"base_url": 8081, "model": "qwen"}],
-    [{"base_url": "/", "model": "qwen"}],
-    [{"base_url": "http://localhost:8081/v1", "model": 1}],
-    [{"base_url": "http://localhost:8081/v1", "model": ""}],
-])
+@pytest.mark.parametrize(
+    "destinations",
+    [
+        {"base_url": "http://localhost:8081/v1", "model": "qwen"},
+        [{"base_url": "http://localhost:8081/v1"}],
+        [{"base_url": 8081, "model": "qwen"}],
+        [{"base_url": "/", "model": "qwen"}],
+        [{"base_url": "http://localhost:8081/v1", "model": 1}],
+        [{"base_url": "http://localhost:8081/v1", "model": ""}],
+    ],
+)
 def test_cross_route_destination_requires_url_and_exact_model(destinations: object) -> None:
     with pytest.raises(ValueError, match="llm.wire.reasoning_roundtrip_destinations"):
-        apply_overrides(OperatorConfig(), {"llm": {"wire": {"reasoning_roundtrip_destinations": destinations}}})
+        apply_overrides(
+            OperatorConfig(), {"llm": {"wire": {"reasoning_roundtrip_destinations": destinations}}}
+        )
 
 
 def test_cross_route_destination_list_survives_export_and_can_be_cleared(tmp_path: Path) -> None:
     key = "reasoning_roundtrip_destinations"
     entries = [{"base_url": "http://localhost:8081/v1/", "model": "qwen"}]
     cfg = apply_overrides(OperatorConfig(), {"llm": {"wire": {key: entries}}})
-    assert flatten_config(cfg)[f"llm.wire.{key}"] == ({"base_url": "http://localhost:8081/v1", "model": "qwen"},)
+    assert flatten_config(cfg)[f"llm.wire.{key}"] == (
+        {"base_url": "http://localhost:8081/v1", "model": "qwen"},
+    )
     saved = tmp_path / "toas.toml"
     saved.write_text(serialize_operator_config_toml(cfg), encoding="utf-8")
     loaded = config_from_file(saved)
-    assert loaded.llm.wire.reasoning_roundtrip_destinations == cfg.llm.wire.reasoning_roundtrip_destinations
+    assert (
+        loaded.llm.wire.reasoning_roundtrip_destinations
+        == cfg.llm.wire.reasoning_roundtrip_destinations
+    )
     cleared = apply_overrides(loaded, {"llm": {"wire": {key: []}}})
     assert flatten_config(cleared)[f"llm.wire.{key}"] == ()
 
 
 def test_reasoning_roundtrip_default_off_vs_same_route_and_cli_agreement(
-    tmp_path: Path, monkeypatch, capsys,
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -187,7 +204,11 @@ def test_reasoning_roundtrip_default_off_vs_same_route_and_cli_agreement(
     opt_in_env = llm_input_messages(events_path=events_path, envelope=True).messages
     assert opt_in_env == [
         {"role": "user", "content": "First prompt"},
-        {"role": "assistant", "content": "Final answer", "reasoning_content": "structured reasoning 1"},
+        {
+            "role": "assistant",
+            "content": "Final answer",
+            "reasoning_content": "structured reasoning 1",
+        },
         {"role": "user", "content": "Follow up"},
     ]
 
@@ -199,13 +220,22 @@ def test_reasoning_roundtrip_default_off_vs_same_route_and_cli_agreement(
 
     # Live generation preparation agrees 1:1 with `toas llm-input --envelope`
     deps = build_step_cli_deps()
-    opt_cfg = _make_route_config(base_url="http://127.0.0.1:8081/v1/", reasoning_roundtrip="same_route")
+    opt_cfg = _make_route_config(
+        base_url="http://127.0.0.1:8081/v1/", reasoning_roundtrip="same_route"
+    )
     runner = GenerationRunner(
         deps=deps,
         events_path=events_path,
         operator_config=opt_cfg,
-        base_settings=Settings(llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="fallback"),
-        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        base_settings=Settings(
+            llm_base_url="http://127.0.0.1:8080/v1", llm_api_key="k", llm_model="fallback"
+        ),
+        settings_sources={
+            "model": "default",
+            "endpoint": "default",
+            "api_key": "default",
+            "transport": "default",
+        },
         policy=deps.generation_policy_from_config(opt_cfg),
         stream_state={},
     )
@@ -213,23 +243,31 @@ def test_reasoning_roundtrip_default_off_vs_same_route_and_cli_agreement(
     assert plan.messages == opt_in_env
 
 
-@pytest.mark.parametrize(("mode", "destination_url", "destination_model", "expected_cross_route"), [
-    ("off", "http://127.0.0.1:8081/v1", "qwen4-35b-a3b", False),
-    ("same_route", "http://127.0.0.1:8081/v1", "qwen4-35b-a3b", False),
-    ("cross_route", "http://127.0.0.1:8081/v1/", "qwen4-35b-a3b", True),
-    ("cross_route", "http://127.0.0.1:8082/v1", "qwen4-35b-a3b", False),
-    ("cross_route", "http://127.0.0.1:8081/v1", "qwen4-other", False),
-])
+@pytest.mark.parametrize(
+    ("mode", "destination_url", "destination_model", "expected_cross_route"),
+    [
+        ("off", "http://127.0.0.1:8081/v1", "qwen4-35b-a3b", False),
+        ("same_route", "http://127.0.0.1:8081/v1", "qwen4-35b-a3b", False),
+        ("cross_route", "http://127.0.0.1:8081/v1/", "qwen4-35b-a3b", True),
+        ("cross_route", "http://127.0.0.1:8082/v1", "qwen4-35b-a3b", False),
+        ("cross_route", "http://127.0.0.1:8081/v1", "qwen4-other", False),
+    ],
+)
 def test_reasoning_roundtrip_eligibility_after_resolving_destination(
-    tmp_path: Path, monkeypatch, mode: str, destination_url: str, destination_model: str, expected_cross_route: bool,
+    tmp_path: Path,
+    monkeypatch,
+    mode: str,
+    destination_url: str,
+    destination_model: str,
+    expected_cross_route: bool,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
     (tmp_path / ".toas" / "config.toml").write_text(
         f'[llm]\ntarget = "qwen4"\nreasoning_roundtrip = "{mode}"\n'
-        '[llm.wire]\n'
-        'reasoning_roundtrip_destinations = ['
+        "[llm.wire]\n"
+        "reasoning_roundtrip_destinations = ["
         f'{{base_url = "{destination_url}", model = "{destination_model}"}}]\n\n'
         '[[llm.endpoints]]\nid = "qwen-ep"\nbase_url = "http://127.0.0.1:8081/v1"\n'
         'default_model = "qwen4-35b-a3b"\nprovider = "openai"\n\n'
@@ -241,20 +279,34 @@ def test_reasoning_roundtrip_eligibility_after_resolving_destination(
     # 1. Eligible turn
     u1 = write_message_events(str(events_path), [{"role": "user", "content": "u1"}])
     a1_ok = _generate_turn(
-        events_path=events_path, working=u1, config=cfg,
-        assistant_content="ok answer", reasoning_content="valid thought",
+        events_path=events_path,
+        working=u1,
+        config=cfg,
+        assistant_content="ok answer",
+        reasoning_content="valid thought",
     )
     # 2. Fallback origin turn
-    u2 = write_message_events(str(events_path), [{"role": "user", "content": "u2", "parent": a1_ok["id"]}])
+    u2 = write_message_events(
+        str(events_path), [{"role": "user", "content": "u2", "parent": a1_ok["id"]}]
+    )
     a2_fb = _generate_turn(
-        events_path=events_path, working=[*u1, a1_ok, *u2], config=cfg,
-        assistant_content="fallback text", reasoning_content="fallback text", content_origin="reasoning_fallback",
+        events_path=events_path,
+        working=[*u1, a1_ok, *u2],
+        config=cfg,
+        assistant_content="fallback text",
+        reasoning_content="fallback text",
+        content_origin="reasoning_fallback",
     )
     # 3. Absent/blank reasoning turn
-    u3 = write_message_events(str(events_path), [{"role": "user", "content": "u3", "parent": a2_fb["id"]}])
+    u3 = write_message_events(
+        str(events_path), [{"role": "user", "content": "u3", "parent": a2_fb["id"]}]
+    )
     a3_empty = _generate_turn(
-        events_path=events_path, working=[*u1, a1_ok, *u2, a2_fb, *u3], config=cfg,
-        assistant_content="no reasoning", reasoning_content="   ",
+        events_path=events_path,
+        working=[*u1, a1_ok, *u2, a2_fb, *u3],
+        config=cfg,
+        assistant_content="no reasoning",
+        reasoning_content="   ",
     )
     # 4. Authored/edited turn (no linked llm_call)
     a4_authored = write_message_events(
@@ -263,8 +315,11 @@ def test_reasoning_roundtrip_eligibility_after_resolving_destination(
     )[0]
     # 5. Ambiguous attribution (two llm_calls linked to same canonical message_id)
     a5_ambig = _generate_turn(
-        events_path=events_path, working=[*u1, a1_ok, *u2, a2_fb, *u3, a3_empty, a4_authored], config=cfg,
-        assistant_content="dup reply", reasoning_content="first call thought",
+        events_path=events_path,
+        working=[*u1, a1_ok, *u2, a2_fb, *u3, a3_empty, a4_authored],
+        config=cfg,
+        assistant_content="dup reply",
+        reasoning_content="first call thought",
     )
     write_llm_call_record(
         str(events_path),
@@ -277,32 +332,50 @@ def test_reasoning_roundtrip_eligibility_after_resolving_destination(
         message_id=a5_ambig["id"],
     )
     # 6. Endpoint URL mismatch
-    other_ep_cfg = _make_route_config(base_url="http://127.0.0.1:8082/v1", reasoning_roundtrip="same_route")
+    other_ep_cfg = _make_route_config(
+        base_url="http://127.0.0.1:8082/v1", reasoning_roundtrip="same_route"
+    )
     a6_bad_url = _generate_turn(
-        events_path=events_path, working=[a5_ambig], config=other_ep_cfg,
-        assistant_content="other endpoint", reasoning_content="other ep thought",
+        events_path=events_path,
+        working=[a5_ambig],
+        config=other_ep_cfg,
+        assistant_content="other endpoint",
+        reasoning_content="other ep thought",
     )
     # 7. Protocol mismatch
     other_proto_cfg = _make_route_config(provider="gemini-rest", reasoning_roundtrip="same_route")
     a7_bad_proto = _generate_turn(
-        events_path=events_path, working=[a6_bad_url], config=other_proto_cfg,
-        assistant_content="other proto", reasoning_content="other proto thought",
+        events_path=events_path,
+        working=[a6_bad_url],
+        config=other_proto_cfg,
+        assistant_content="other proto",
+        reasoning_content="other proto thought",
     )
     # 8. Requested model mismatch
     other_model_cfg = _make_route_config(model="qwen4-other", reasoning_roundtrip="same_route")
     a8_bad_model = _generate_turn(
-        events_path=events_path, working=[a7_bad_proto], config=other_model_cfg,
-        assistant_content="other model", reasoning_content="other model thought",
+        events_path=events_path,
+        working=[a7_bad_proto],
+        config=other_model_cfg,
+        assistant_content="other model",
+        reasoning_content="other model thought",
     )
     # 9. Missing or invalid provenance of an otherwise ordinary answer.
     last = a8_bad_model
     for title, url in (("legacy call", None), ("invalid route", "/")):
         last = write_message_events(
-            str(events_path), [{"role": "assistant", "content": title, "parent": last["id"]}],
+            str(events_path),
+            [{"role": "assistant", "content": title, "parent": last["id"]}],
         )[0]
         write_llm_call_record(
-            str(events_path), request_messages=[], requested_model="qwen4-35b-a3b", response_content=title,
-            reasoning_content="missing url thought", endpoint_base_url=url, api_protocol="openai", message_id=last["id"],
+            str(events_path),
+            request_messages=[],
+            requested_model="qwen4-35b-a3b",
+            response_content=title,
+            reasoning_content="missing url thought",
+            endpoint_base_url=url,
+            api_protocol="openai",
+            message_id=last["id"],
         )
     a10_error = write_message_events(
         str(events_path),
@@ -323,12 +396,18 @@ def test_reasoning_roundtrip_eligibility_after_resolving_destination(
     by_content = {msg["content"]: msg for msg in envelope if msg["role"] == "assistant"}
     expected = {"ok answer": "valid thought"} if mode != "off" else {}
     if expected_cross_route:
-        expected.update({
-            "other endpoint": "other ep thought",
-            "other proto": "other proto thought",
-            "other model": "other model thought",
-        })
-    assert {content: msg["reasoning_content"] for content, msg in by_content.items() if "reasoning_content" in msg} == expected
+        expected.update(
+            {
+                "other endpoint": "other ep thought",
+                "other proto": "other proto thought",
+                "other model": "other model thought",
+            }
+        )
+    assert {
+        content: msg["reasoning_content"]
+        for content, msg in by_content.items()
+        if "reasoning_content" in msg
+    } == expected
     assert {
         "fallback text",
         "no reasoning",
@@ -340,7 +419,9 @@ def test_reasoning_roundtrip_eligibility_after_resolving_destination(
     } <= by_content.keys()
 
 
-def test_reasoning_roundtrip_skips_incomplete_route_and_legacy_ids(tmp_path: Path, monkeypatch) -> None:
+def test_reasoning_roundtrip_skips_incomplete_route_and_legacy_ids(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     events_path = tmp_path / ".toas" / "events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
@@ -365,7 +446,9 @@ def test_reasoning_roundtrip_skips_incomplete_route_and_legacy_ids(tmp_path: Pat
     monkeypatch.setenv("TOAS_LLM_MODEL", "")
     events2_path = tmp_path / ".toas" / "events2.jsonl"
     m_nodes = write_message_events(str(events2_path), [{"role": "user", "content": "u"}])
-    a_node = write_message_events(str(events2_path), [{"role": "assistant", "content": "a", "parent": m_nodes[0]["id"]}])[0]
+    a_node = write_message_events(
+        str(events2_path), [{"role": "assistant", "content": "a", "parent": m_nodes[0]["id"]}]
+    )[0]
     write_llm_call_record(
         str(events2_path),
         request_messages=[],
@@ -380,16 +463,24 @@ def test_reasoning_roundtrip_skips_incomplete_route_and_legacy_ids(tmp_path: Pat
     assert out == [{"role": "user", "content": "u"}, {"role": "assistant", "content": "a"}]
 
 
-@pytest.mark.parametrize(("provider", "transport", "switch_route"), [
-    ("openai", "chat_messages", False),
-    ("openai", "single_user_blob", False),
-    ("gemini-rest", "chat_messages", False),
-    ("openai", "chat_messages", True),
-    ("openai", "single_user_blob", True),
-    ("gemini-rest", "chat_messages", True),
-])
+@pytest.mark.parametrize(
+    ("provider", "transport", "switch_route"),
+    [
+        ("openai", "chat_messages", False),
+        ("openai", "single_user_blob", False),
+        ("gemini-rest", "chat_messages", False),
+        ("openai", "chat_messages", True),
+        ("openai", "single_user_blob", True),
+        ("gemini-rest", "chat_messages", True),
+    ],
+)
 def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
-    tmp_path: Path, monkeypatch, capsys, provider: str, transport: str, switch_route: bool,
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    provider: str,
+    transport: str,
+    switch_route: bool,
 ) -> None:
     import toas.llm as llm_module
 
@@ -420,10 +511,17 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
             }
             if provider == "gemini-rest":
                 payload = {
-                    "candidates": [{"content": {"parts": [
-                        {"text": f"Reasoning {idx}", "thought": True},
-                        {"text": f"Answer {idx}", "thought": False},
-                    ]}, "finishReason": "STOP"}],
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": f"Reasoning {idx}", "thought": True},
+                                    {"text": f"Answer {idx}", "thought": False},
+                                ]
+                            },
+                            "finishReason": "STOP",
+                        }
+                    ],
                 }
             raw = json.dumps(payload).encode("utf-8")
             self.send_response(200)
@@ -448,14 +546,14 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
         base_url = f"http://127.0.0.1:{port}/v1"
         mode = "cross_route" if switch_route else "same_route"
         (tmp_path / ".toas" / "config.toml").write_text(
-            '[llm]\n'
+            "[llm]\n"
             f'base_url = "{base_url}"\n'
             'model = "qwen4-test"\n'
             f'provider = "{provider}"\n'
             f'reasoning_roundtrip = "{mode}"\n'
-            '[llm.wire]\n'
+            "[llm.wire]\n"
             f'reasoning_roundtrip_destinations = [{{base_url = "{base_url}", model = "destination-model"}}]\n'
-            '[llm.endpoints.local]\n'
+            "[llm.endpoints.local]\n"
             f'base_url = "{base_url}"\nprovider = "{provider}"\n'
             '[llm.targets.destination]\nendpoint = "local"\nmodel = "destination-model"\n'
             '[llm.targets.unapproved]\nendpoint = "local"\nmodel = "unapproved-model"\n'
@@ -490,8 +588,11 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
             session.write("\n## TOAS:USER\n\nSecond question\n")
         events_path = tmp_path / ".toas" / "events.jsonl"
         events_before = read_log(str(events_path))
-        assert any(e.get("payload", {}).get("response", {}).get("reasoning_content") == "Reasoning 1"
-                   for e in events_before if e.get("kind") == "llm_call")
+        assert any(
+            e.get("payload", {}).get("response", {}).get("reasoning_content") == "Reasoning 1"
+            for e in events_before
+            if e.get("kind") == "llm_call"
+        )
         journal_prefix = events_path.read_bytes()
         authored_transcript = session_path.read_bytes()
         cli.run_step()
@@ -524,7 +625,9 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
             for e in read_log(str(events_path))
             if e.get("role") == "user" and e.get("content") == "Second question"
         )
-        envelope = llm_input_messages(events_path=events_path, head_id=user2_id, envelope=True).messages
+        envelope = llm_input_messages(
+            events_path=events_path, head_id=user2_id, envelope=True
+        ).messages
         assert envelope == expected
 
         if switch_route and provider == "openai" and transport == "chat_messages":
@@ -543,7 +646,9 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
         server.server_close()
 
 
-def test_cli_llm_input_envelope_unavailable_target_exits_cleanly(tmp_path: Path, monkeypatch) -> None:
+def test_cli_llm_input_envelope_unavailable_target_exits_cleanly(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     events_path = tmp_path / ".toas" / "events.jsonl"
@@ -558,11 +663,15 @@ def test_cli_llm_input_envelope_unavailable_target_exits_cleanly(tmp_path: Path,
         cli.main()
 
 
-def test_llm_input_envelope_unknown_endpoint_directive_falls_back_cleanly(tmp_path: Path, monkeypatch) -> None:
+def test_llm_input_envelope_unknown_endpoint_directive_falls_back_cleanly(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path / "empty_home"))
     events_path = tmp_path / ".toas" / "events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
-    write_message_events(str(events_path), [{"role": "user", "content": "Hello\n/endpoint unknown-ep"}])
+    write_message_events(
+        str(events_path), [{"role": "user", "content": "Hello\n/endpoint unknown-ep"}]
+    )
     out = llm_input_messages(events_path=events_path, envelope=True).messages
     assert out == [{"role": "user", "content": "Hello\n/endpoint unknown-ep"}]

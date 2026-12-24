@@ -28,9 +28,7 @@ def io_destinations(call: dict) -> dict[str, str]:
     if not isinstance(args, dict):
         args = {}
     return {
-        stream: target
-        for stream, key in _IO_CHANNELS
-        if (target := call.get(key) or args.get(key))
+        stream: target for stream, key in _IO_CHANNELS if (target := call.get(key) or args.get(key))
     }
 
 
@@ -39,7 +37,8 @@ def _redirect_path(base: Path, target: str, protected_paths: tuple[Path, ...]) -
     if not path.is_relative_to(base):
         raise RuntimeError(f"output destination is outside the workspace: {target!r}")
     if path in protected_paths or (
-        path.exists() and any(protected.exists() and path.samefile(protected) for protected in protected_paths)
+        path.exists()
+        and any(protected.exists() and path.samefile(protected) for protected in protected_paths)
     ):
         raise RuntimeError(f"output destination is a session or journal file: {target!r}")
     return path
@@ -113,7 +112,9 @@ def _adapt_path_arg(tool_name: object, args: dict, base: Path) -> None:
             args["path"] = adapted
     elif tool_name in _SINGLE_PATH_TOOLS and isinstance(args.get("path"), str):
         candidate = Path(args["path"]).expanduser()
-        args["path"] = str(candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve())
+        args["path"] = str(
+            candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+        )
 
 
 def adapt_call_for_execution(
@@ -129,7 +130,11 @@ def adapt_call_for_execution(
     process_env = default_process_env if default_process_env is not None else default_shell_env
     if isinstance(raw_call.get("args"), dict):
         args = dict(raw_call["args"])
-        base = Path(default_shell_cwd).expanduser().resolve() if default_shell_cwd is not None else None
+        base = (
+            Path(default_shell_cwd).expanduser().resolve()
+            if default_shell_cwd is not None
+            else None
+        )
 
         if "timeout_s" not in args:
             if raw_call.get("tool_name") in {"exec", "shell", "shell_script"}:
@@ -150,10 +155,14 @@ def adapt_call_for_execution(
                 args["cwd"] = str(base)
             else:
                 candidate = Path(cwd_arg).expanduser()
-                resolved = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+                resolved = (
+                    candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+                )
                 args["cwd"] = str(resolved)
             if process_env:
-                args["env"] = {key: value for key, value in process_env.items() if value is not None}
+                args["env"] = {
+                    key: value for key, value in process_env.items() if value is not None
+                }
 
         if base is not None:
             _adapt_path_arg(raw_call.get("tool_name"), args, base)
@@ -192,7 +201,12 @@ def _annotate_returned_failure(result: dict) -> dict:
 
 
 def _raised_failure_result(
-    *, call: dict, exc: BaseException, failure_kind: str, outcome: str, include_traceback: bool = False
+    *,
+    call: dict,
+    exc: BaseException,
+    failure_kind: str,
+    outcome: str,
+    include_traceback: bool = False,
 ) -> dict:
     result = {
         "tool_name": call.get("tool_name"),
@@ -210,7 +224,12 @@ def _raised_failure_result(
 
 
 def _attach_grant_denial_metadata(
-    error_result: dict, *, call: dict, exc: RuntimeError, grant_denial: ExecutableGrantDenial | None, default_shell_cwd: str | None,
+    error_result: dict,
+    *,
+    call: dict,
+    exc: RuntimeError,
+    grant_denial: ExecutableGrantDenial | None,
+    default_shell_cwd: str | None,
 ) -> None:
     if not grant_denial:
         return
@@ -247,11 +266,15 @@ def execute_plan_calls(
         total = len(plan)
         for idx, raw_call in enumerate(plan, start=1):
             started = monotonic()
-            def timed(result: dict, started_at: float = started, call_entry: dict = raw_call) -> dict:
+
+            def timed(
+                result: dict, started_at: float = started, call_entry: dict = raw_call
+            ) -> dict:
                 attach_call_warnings(result, call_entry.get("warnings"))
                 result["duration_ms"] = round((monotonic() - started_at) * 1000)
                 result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 return result
+
             call_continue_on_error = bool(
                 raw_call.get("continue_on_error")
                 if "continue_on_error" in raw_call
@@ -270,67 +293,96 @@ def execute_plan_calls(
                 destinations = io_destinations(call)
                 for target in destinations.values():
                     _redirect_path(
-                        workspace_root, ".toas/scratch" if target == "scratch" else target, protected_paths
+                        workspace_root,
+                        ".toas/scratch" if target == "scratch" else target,
+                        protected_paths,
                     )
                 with redirect_tool_streams(frozenset(destinations)):
                     output = execute_call(call)
                 if isinstance(output, dict):
-                    output = apply_io_redirection(output, call, workspace_root, protected_paths=protected_paths)
+                    output = apply_io_redirection(
+                        output, call, workspace_root, protected_paths=protected_paths
+                    )
             except TimeoutError as exc:
                 results.append(
-                    timed(_apply_intention(
-                        _raised_failure_result(
-                            call=call,
-                            exc=exc,
-                            failure_kind="timeout",
-                            outcome="indeterminate",
-                        ),
-                        raw_call,
-                    ))
+                    timed(
+                        _apply_intention(
+                            _raised_failure_result(
+                                call=call,
+                                exc=exc,
+                                failure_kind="timeout",
+                                outcome="indeterminate",
+                            ),
+                            raw_call,
+                        )
+                    )
                 )
                 if not is_tool_done_emitted():
-                    emit_tool_done(operation=tool_name, ok=False, status="indeterminate", index=idx, total=total)
+                    emit_tool_done(
+                        operation=tool_name,
+                        ok=False,
+                        status="indeterminate",
+                        index=idx,
+                        total=total,
+                    )
                 if not call_continue_on_error:
                     break
                 continue
             except ConnectionError as exc:
                 results.append(
-                    timed(_apply_intention(
-                        _raised_failure_result(
-                            call=call,
-                            exc=exc,
-                            failure_kind="transport",
-                            outcome="indeterminate",
-                        ),
-                        raw_call,
-                    ))
+                    timed(
+                        _apply_intention(
+                            _raised_failure_result(
+                                call=call,
+                                exc=exc,
+                                failure_kind="transport",
+                                outcome="indeterminate",
+                            ),
+                            raw_call,
+                        )
+                    )
                 )
                 if not is_tool_done_emitted():
-                    emit_tool_done(operation=tool_name, ok=False, status="indeterminate", index=idx, total=total)
+                    emit_tool_done(
+                        operation=tool_name,
+                        ok=False,
+                        status="indeterminate",
+                        index=idx,
+                        total=total,
+                    )
                 if not call_continue_on_error:
                     break
                 continue
             except ChildProcessError as exc:
                 results.append(
-                    timed(_apply_intention(
-                        _raised_failure_result(
-                            call=call,
-                            exc=exc,
-                            failure_kind="process",
-                            outcome="indeterminate",
-                        ),
-                        raw_call,
-                    ))
+                    timed(
+                        _apply_intention(
+                            _raised_failure_result(
+                                call=call,
+                                exc=exc,
+                                failure_kind="process",
+                                outcome="indeterminate",
+                            ),
+                            raw_call,
+                        )
+                    )
                 )
                 if not is_tool_done_emitted():
-                    emit_tool_done(operation=tool_name, ok=False, status="indeterminate", index=idx, total=total)
+                    emit_tool_done(
+                        operation=tool_name,
+                        ok=False,
+                        status="indeterminate",
+                        index=idx,
+                        total=total,
+                    )
                 if not call_continue_on_error:
                     break
                 continue
             except RuntimeError as exc:
                 grant_denial = (
                     exc.details(operation_index=idx - 1)
-                    if isinstance(exc, ExecutableGrantDenied) and pauses_on_executable_grant_denial()
+                    if isinstance(exc, ExecutableGrantDenied)
+                    and pauses_on_executable_grant_denial()
                     else None
                 )
                 failure_kind, outcome = (
@@ -355,11 +407,17 @@ def execute_plan_calls(
                     if val is not None:
                         error_result[attr] = val
                 _attach_grant_denial_metadata(
-                    error_result, call=call, exc=exc, grant_denial=grant_denial, default_shell_cwd=default_shell_cwd,
+                    error_result,
+                    call=call,
+                    exc=exc,
+                    grant_denial=grant_denial,
+                    default_shell_cwd=default_shell_cwd,
                 )
                 results.append(timed(_apply_intention(error_result, raw_call)))
                 if not is_tool_done_emitted():
-                    emit_tool_done(operation=tool_name, ok=False, status=outcome, index=idx, total=total)
+                    emit_tool_done(
+                        operation=tool_name, ok=False, status=outcome, index=idx, total=total
+                    )
                 if grant_denial or not call_continue_on_error:
                     break
                 continue
@@ -381,7 +439,9 @@ def execute_plan_calls(
                         error_result[attr] = val
                 results.append(timed(_apply_intention(error_result, raw_call)))
                 if not is_tool_done_emitted():
-                    emit_tool_done(operation=tool_name, ok=False, status=outcome, index=idx, total=total)
+                    emit_tool_done(
+                        operation=tool_name, ok=False, status=outcome, index=idx, total=total
+                    )
                 if not call_continue_on_error:
                     break
                 continue
@@ -394,5 +454,3 @@ def execute_plan_calls(
             if projected.get("ok") is False and not call_continue_on_error:
                 break
         return results
-
-

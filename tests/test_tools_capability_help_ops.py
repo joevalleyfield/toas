@@ -136,6 +136,7 @@ def test_tool_definitions_default_and_custom_registry():
 
     # Custom registry with minimal ToolSpec
     from toas.tools_cluster.registry import ToolSpec
+
     custom_registry = {
         "dummy": ToolSpec("dummy", ("arg1", "arg2"), None),
     }
@@ -145,7 +146,6 @@ def test_tool_definitions_default_and_custom_registry():
     assert custom_defs["dummy"]["optional_args"] == []
     assert "default_args" not in custom_defs["dummy"]
     assert "arg_types" not in custom_defs["dummy"]
-
 
 
 def test_operator_commands_topic_lists_usage_and_marks_user_only():
@@ -186,8 +186,7 @@ def test_capability_help_cross_lane_config_positions_and_topic_advertising():
     deps = _deps()
     assert resolve_capability_topic("operator-command", deps=deps) == "operator-commands"
     assert any(
-        "config, config.<topic>" in line
-        for line in tool_detail_lines("capability_help", deps=deps)
+        "config, config.<topic>" in line for line in tool_detail_lines("capability_help", deps=deps)
     )
 
     values = run_capability_help({"topic": "config.values"}, deps=deps)
@@ -237,10 +236,19 @@ def test_capability_help_runtimes_topic_documents_script_tools_and_argv_shapes()
     assert out["ok"] is True
     assert out["topic"] == "runtimes"
     assert out["operator_command"] == "/help runtime"
-    assert out["tools"] == ["shell_script", "python_script", "powershell_script", "interpreter_script"]
+    assert out["tools"] == [
+        "shell_script",
+        "python_script",
+        "powershell_script",
+        "interpreter_script",
+    ]
 
     content = out["content"]
     assert "bash exec" in content and "[*runtime, <script_text>]" in content
     assert "python exec" in content and "runtime.python_runtime" in content
-    assert "powershell exec" in content and "runtime.powershell_runtime" in content and "-File" in content
+    assert (
+        "powershell exec" in content
+        and "runtime.powershell_runtime" in content
+        and "-File" in content
+    )
     assert "interpreter_script" in content and "explicit `runtime` is required" in content

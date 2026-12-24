@@ -159,7 +159,9 @@ def test_parse_transcript_preserves_frontier_after_indented_fences_in_yaml_plan(
         "      ```\n"
         "```"
     )
-    transcript = f"## TOAS:ASSISTANT\n{plan}\n## TOAS:USER\n## RESULT\nDone.\n## TOAS:USER\n$ jj st\n"
+    transcript = (
+        f"## TOAS:ASSISTANT\n{plan}\n## TOAS:USER\n## RESULT\nDone.\n## TOAS:USER\n$ jj st\n"
+    )
 
     assert parse_transcript(transcript) == [
         {"role": "assistant", "content": plan},
@@ -215,7 +217,6 @@ next turn
     assert "## TOAS:<ROLE> [[handle]]" in parsed[0]["content"]
     assert parsed[1]["role"] == "user"
     assert parsed[1]["content"] == "next turn"
-
 
 
 def test_parse_transcript_enforces_system_once_at_top():
@@ -354,7 +355,11 @@ def test_lcp_and_eq_unit_tests():
     assert not _eq({"role": "user", "content": "hello"}, {"role": "user", "content": "hello2"})
 
     a = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]
-    b = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}, {"role": "user", "content": "next"}]
+    b = [
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": "hi"},
+        {"role": "user", "content": "next"},
+    ]
     assert _lcp(a, b) == 2
 
     # LCP breaks early on mismatch
@@ -390,7 +395,12 @@ state:
 """
     parsed = parse_transcript(transcript)
     assert parsed == [
-        {"role": "state", "content": "state:\n  goal: explore", "marker": "## TOAS:STATE/2 [turn=2]", "turn_id": "2"},
+        {
+            "role": "state",
+            "content": "state:\n  goal: explore",
+            "marker": "## TOAS:STATE/2 [turn=2]",
+            "turn_id": "2",
+        },
     ]
     # Lossless round-trip preserves custom decoration
     assert render_transcript(parsed) == "## TOAS:STATE/2 [turn=2]\nstate:\n  goal: explore\n"
@@ -436,7 +446,11 @@ def test_lcp_and_eq_with_state_turns():
     assert not _eq(a_state, c_state)
 
     lineage_a = [a_state, {"role": "user", "content": "run"}]
-    lineage_b = [b_state, {"role": "user", "content": "run"}, {"role": "assistant", "content": "done"}]
+    lineage_b = [
+        b_state,
+        {"role": "user", "content": "run"},
+        {"role": "assistant", "content": "done"},
+    ]
     assert _lcp(lineage_a, lineage_b) == 2
 
 
@@ -454,7 +468,10 @@ def test_transcript_telemetry_comment_round_trip_and_lcp_invariance():
     assert parsed[0]["role"] == "assistant"
     assert parsed[0]["turn_id"] == "alpha"
     assert parsed[0]["content"] == "I am ready to help."
-    assert parsed[0]["telemetry_comment"] == "<!-- toas: id=alpha target=claude-3-7-sonnet timestamp=2026-11-04T11:41:31Z duration=1.2s -->"
+    assert (
+        parsed[0]["telemetry_comment"]
+        == "<!-- toas: id=alpha target=claude-3-7-sonnet timestamp=2026-11-04T11:41:31Z duration=1.2s -->"
+    )
 
     # Round trip rendering (spaced and unspaced)
     rendered_unspaced = render_transcript(parsed, spaced=False)
@@ -517,12 +534,12 @@ def test_extract_and_render_transcript_title():
     assert extract_transcript_title(text) == "Declared Objective Lane"
     assert extract_transcript_title("## TOAS:USER\n\n# Not Title\n") is None
 
-    rendered = render_transcript([{"role": "user", "content": "hello"}], spaced=True, title="Declared Objective Lane")
+    rendered = render_transcript(
+        [{"role": "user", "content": "hello"}], spaced=True, title="Declared Objective Lane"
+    )
     assert rendered.startswith("# Declared Objective Lane\n\n## TOAS:USER\n\nhello\n")
     assert parse_transcript(rendered) == [{"role": "user", "content": "hello"}]
     assert render_transcript([], title="# Already Prefixed") == "# Already Prefixed\n"
-
-
 
 
 @pytest.mark.parametrize("spaced", [False, True])
@@ -563,7 +580,10 @@ Resume main work.
         "Resume main work.",
     ]
     assert [(c.main_turn_index, c.body_line) for c in document.channels] == [
-        (None, 0), (0, 1), (0, 1), (1, 1),
+        (None, 0),
+        (0, 1),
+        (0, 1),
+        (1, 1),
     ]
     assert [c.kind for c in document.channels] == ["review", "help", "meta", "custom.v2"]
     assert document.channels[1].attributes == {"id": "first", "profile": "local=small"}
@@ -663,7 +683,10 @@ Back to work.
         ("## TOAS:CHANNEL help\n## /TOAS:CHANNEL extra", "invalid channel closer at line 2"),
         ("## TOAS:CHANNEL help\n### TOAS:SYSTEM", "invalid channel turn at line 2"),
         ("## TOAS:CHANNEL help\n## TOAS:USER", "channel opened at line 1 is unclosed at line 2"),
-        ("## TOAS:CHANNEL help\n## TOAS:CHANNEL meta", "channel opened at line 1 is unclosed at line 2"),
+        (
+            "## TOAS:CHANNEL help\n## TOAS:CHANNEL meta",
+            "channel opened at line 1 is unclosed at line 2",
+        ),
     ],
 )
 def test_transcript_document_rejects_invalid_channel_scopes(text, diagnostic):

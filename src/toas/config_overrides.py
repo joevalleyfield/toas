@@ -30,7 +30,11 @@ def _target_map(value: object) -> dict[str, dict]:
         pairs = [(item.get("id", ""), item) for item in value if isinstance(item, dict)]
     else:
         return {}
-    return {str(key).strip(): dict(item) for key, item in pairs if str(key).strip() and isinstance(item, dict)}
+    return {
+        str(key).strip(): dict(item)
+        for key, item in pairs
+        if str(key).strip() and isinstance(item, dict)
+    }
 
 
 def _merge_named_target_maps(base: object, override: object) -> object:
@@ -53,7 +57,13 @@ def _merge_named_target_maps(base: object, override: object) -> object:
 
 def endpoint_snapshot_map(value: list | tuple) -> dict:
     """Represent a legacy replacement catalog using the keyed table format."""
-    return {"__replace__": True, **{endpoint_id: {key: item[key] for key in item if key != "id"} for endpoint_id, item in _target_map(value).items()}}
+    return {
+        "__replace__": True,
+        **{
+            endpoint_id: {key: item[key] for key in item if key != "id"}
+            for endpoint_id, item in _target_map(value).items()
+        },
+    }
 
 
 def merge_config_updates(base: dict, update: dict) -> dict:
@@ -118,7 +128,9 @@ def delete_config_override(base: dict, dotted_key: str) -> dict:
         # The rest of a historical snapshot still has replacement semantics.
         inherited = sorted(set(prior.get("__inherit__", [])) | {field})
         remaining = deep_delete(base, dotted_key)
-        return deep_merge(remaining, {"llm": {"endpoints": {endpoint_id: {"__inherit__": inherited}}}})
+        return deep_merge(
+            remaining, {"llm": {"endpoints": {endpoint_id: {"__inherit__": inherited}}}}
+        )
     return deep_delete(base, dotted_key)
 
 
@@ -146,7 +158,9 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
     )
 
     raw_in = _as_dict(nested_llm_input)
-    endpoint_profiles, base_carriers, base_user_agents = apply_provider_profiles_to_llm(config, llm_values, raw_in)
+    endpoint_profiles, base_carriers, base_user_agents = apply_provider_profiles_to_llm(
+        config, llm_values, raw_in
+    )
     merged_wire = _as_dict(llm_values.get("wire"))
     wire_in = _as_dict(raw_in.get("wire"))
     cont_in = _as_dict(wire_in.get("continuation")) or _as_dict(raw_in.get("continuation"))
@@ -164,14 +178,18 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
             wire_in.get("effort_mappings", raw_in.get("effort_mappings", {})),
         ),
         continuation=classes["LLMContinuationPolicy"](
-            strategy=validate_continuation_strategy(strategy_raw, scope="llm.wire.continuation.strategy"),
+            strategy=validate_continuation_strategy(
+                strategy_raw, scope="llm.wire.continuation.strategy"
+            ),
             carriers=merge_continuation_carriers(base_carriers, cont_in.get("carriers")),
         ),
         endpoint_profiles=endpoint_profiles,
         user_agent=config_llm.validate_user_agent(user_agent_raw, scope="llm.wire.user_agent"),
         user_agents=config_llm.merge_user_agents(base_user_agents, wire_in.get("user_agents")),
         native_lanes=config_llm.validate_native_lanes(merged_wire.get("native_lanes", {})),
-        reasoning_roundtrip_destinations=config_llm.validate_reasoning_destinations(merged_wire.get("reasoning_roundtrip_destinations", ())),
+        reasoning_roundtrip_destinations=config_llm.validate_reasoning_destinations(
+            merged_wire.get("reasoning_roundtrip_destinations", ())
+        ),
     )
     return classes["LLMPolicy"](**validate_llm_values(llm_values, classes["LLMPolicy"]))
 
@@ -200,7 +218,12 @@ def _validate_keyed_endpoint_edits(edits: dict) -> None:
     for endpoint_id, fields in edits.items():
         if endpoint_id == "__replace__" and fields is True:
             continue
-        if not isinstance(endpoint_id, str) or not endpoint_id.strip() or endpoint_id.strip() != endpoint_id or not isinstance(fields, dict):
+        if (
+            not isinstance(endpoint_id, str)
+            or not endpoint_id.strip()
+            or endpoint_id.strip() != endpoint_id
+            or not isinstance(fields, dict)
+        ):
             raise ValueError("llm.endpoints: expected non-empty endpoint IDs mapped to tables")
         if fields.get("__op__") not in {None, "replace", "unset"}:
             raise ValueError(f"endpoint {endpoint_id}: expected __op__ = replace or unset")
@@ -218,10 +241,19 @@ def _merge_llm_catalogs(config, base: dict, nested_llm: object) -> object:
             base_endpoints[endpoint_id]["profile"] = profile
         edits = result["endpoints"]
         _validate_keyed_endpoint_edits(edits)
-        endpoints = _merge_named_target_maps({} if edits.get("__replace__") is True else base_endpoints, edits)
-        entries = [dict(_inherit_snapshot_fields(item, base_endpoints.get(endpoint_id, {})), id=endpoint_id) for endpoint_id, item in _target_map(endpoints).items()]
+        endpoints = _merge_named_target_maps(
+            {} if edits.get("__replace__") is True else base_endpoints, edits
+        )
+        entries = [
+            dict(
+                _inherit_snapshot_fields(item, base_endpoints.get(endpoint_id, {})), id=endpoint_id
+            )
+            for endpoint_id, item in _target_map(endpoints).items()
+        ]
         for item in entries:
-            if not str(item.get("base_url") or "").strip() and "base_url" not in item.get("__inherit__", []):
+            if not str(item.get("base_url") or "").strip() and "base_url" not in item.get(
+                "__inherit__", []
+            ):
                 raise ValueError(f"endpoint {item['id']}: base_url is required")
         result["endpoints"] = [item for item in entries if str(item.get("base_url") or "").strip()]
     return result
@@ -252,7 +284,9 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     llm_values = dict(merged.get("llm", {}))
     legacy_endpoints = llm_values.pop("backends", None)
     nested_llm_input = nested.get("llm")
-    if legacy_endpoints is not None and not (isinstance(nested_llm_input, dict) and "endpoints" in nested_llm_input):
+    if legacy_endpoints is not None and not (
+        isinstance(nested_llm_input, dict) and "endpoints" in nested_llm_input
+    ):
         llm_values["endpoints"] = legacy_endpoints
 
     endpoint_entries: list[object] = []
@@ -273,13 +307,17 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
             default_model = str(item.get("default_model", item.get("model", ""))).strip()
             models_raw = item.get("models", ())
             if isinstance(models_raw, (list, tuple)):
-                models = tuple(str(model_id).strip() for model_id in models_raw if str(model_id).strip())
+                models = tuple(
+                    str(model_id).strip() for model_id in models_raw if str(model_id).strip()
+                )
             else:
                 models = ()
             api_key_source = str(item.get("api_key_source", "env")).strip().lower() or "env"
             if api_key_source not in {"env", "keyring"}:
                 api_key_source = "env"
-            api_key_ref = str(item.get("api_key_ref", "TOAS_LLM_API_KEY")).strip() or "TOAS_LLM_API_KEY"
+            api_key_ref = (
+                str(item.get("api_key_ref", "TOAS_LLM_API_KEY")).strip() or "TOAS_LLM_API_KEY"
+            )
             provider = str(item.get("provider", "")).strip().lower()
             tags_raw = item.get("tags", ())
             if isinstance(tags_raw, (list, tuple)):
@@ -319,12 +357,19 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
                 min_interval_s = 0.0
             rpm_raw = rate_limit_values.get("requests_per_minute")
             rpm = None
-            if rpm_raw is not None and str(rpm_raw).strip().lower() not in {"", "none", "null", "unset"}:
+            if rpm_raw is not None and str(rpm_raw).strip().lower() not in {
+                "",
+                "none",
+                "null",
+                "unset",
+            }:
                 try:
                     rpm = int(rpm_raw)
                 except (ValueError, TypeError):
                     rpm = None
-            rate_limit = classes["EndpointRateLimitPolicy"](min_interval_s=min_interval_s, requests_per_minute=rpm)
+            rate_limit = classes["EndpointRateLimitPolicy"](
+                min_interval_s=min_interval_s, requests_per_minute=rpm
+            )
 
             endpoint_entries.append(
                 classes["EndpointCatalogEntry"](
@@ -355,7 +400,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         )
         target_generation = classes["TargetGenerationOverrides"](**target_generation_values)
         tags_raw = item.get("tags", ())
-        tags = tuple(str(tag).strip() for tag in tags_raw if str(tag).strip()) if isinstance(tags_raw, (list, tuple)) else ()
+        tags = (
+            tuple(str(tag).strip() for tag in tags_raw if str(tag).strip())
+            if isinstance(tags_raw, (list, tuple))
+            else ()
+        )
         target_entries.append(
             classes["TargetCatalogEntry"](
                 id=target_id,
@@ -376,7 +425,9 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     if isinstance(shell_values.get("allowed_commands"), list):
         shell_values = dict(shell_values)
         shell_values["allowed_commands"] = normalize_shell_grants(
-            tuple(str(item).strip() for item in shell_values["allowed_commands"] if str(item).strip())
+            tuple(
+                str(item).strip() for item in shell_values["allowed_commands"] if str(item).strip()
+            )
         )
     if (edits := nested.get("shell_grants")) is not None:
         allowed = set(shell_values["allowed_commands"])
@@ -396,26 +447,42 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         if isinstance(variables, dict):
             variables = tuple((str(k), str(v)) for k, v in variables.items())
         else:
-            variables = tuple((str(pair[0]), str(pair[1])) for pair in variables if isinstance(pair, (list, tuple)) and len(pair) == 2)
-        profiles.append(classes["EnvironmentProfile"](
-            name=str(item["name"]).strip(),
-            variables=variables,
-            path_prepend=tuple(str(value) for value in item.get("path_prepend", ()) if str(value)),
-            path_append=tuple(str(value) for value in item.get("path_append", ()) if str(value)),
-        ))
+            variables = tuple(
+                (str(pair[0]), str(pair[1]))
+                for pair in variables
+                if isinstance(pair, (list, tuple)) and len(pair) == 2
+            )
+        profiles.append(
+            classes["EnvironmentProfile"](
+                name=str(item["name"]).strip(),
+                variables=variables,
+                path_prepend=tuple(
+                    str(value) for value in item.get("path_prepend", ()) if str(value)
+                ),
+                path_append=tuple(
+                    str(value) for value in item.get("path_append", ()) if str(value)
+                ),
+            )
+        )
     raw_bindings = environment_values.get("bindings", ())
     bindings = []
     for item in raw_bindings if isinstance(raw_bindings, (list, tuple)) else ():
         if isinstance(item, classes.get("RuntimeEnvironmentBinding", ())):
             bindings.append(item)
             continue
-        if not isinstance(item, dict) or not str(item.get("selector", "")).strip() or not str(item.get("profile", "")).strip():
+        if (
+            not isinstance(item, dict)
+            or not str(item.get("selector", "")).strip()
+            or not str(item.get("profile", "")).strip()
+        ):
             continue
-        bindings.append(classes["RuntimeEnvironmentBinding"](
-            selector=str(item["selector"]).strip(),
-            profile=str(item["profile"]).strip(),
-            mode=str(item.get("mode", "merge")).strip().lower() or "merge",
-        ))
+        bindings.append(
+            classes["RuntimeEnvironmentBinding"](
+                selector=str(item["selector"]).strip(),
+                profile=str(item["profile"]).strip(),
+                mode=str(item.get("mode", "merge")).strip().lower() or "merge",
+            )
+        )
     environment_values["profiles"] = tuple(profiles)
     environment_values["bindings"] = tuple(bindings)
     shell_values["environment"] = classes["EnvironmentPolicy"](**environment_values)
@@ -429,14 +496,18 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         raise ValueError("capability_advertisement.lane: expected text-callable, native, or none")
     native_tools = advertisement_values["native_tools"]
     if native_tools is not None:
-        if not isinstance(native_tools, (list, tuple)) or not all(isinstance(name, str) for name in native_tools):
+        if not isinstance(native_tools, (list, tuple)) or not all(
+            isinstance(name, str) for name in native_tools
+        ):
             raise ValueError("capability_advertisement.native_tools: expected a list of tool names")
         advertisement_values["native_tools"] = tuple(native_tools)
     for key in ("skill_allowlist", "skill_denylist"):
         values = advertisement_values[key]
         if key == "skill_allowlist" and values is None:
             continue
-        if not isinstance(values, (list, tuple)) or not all(isinstance(name, str) for name in values):
+        if not isinstance(values, (list, tuple)) or not all(
+            isinstance(name, str) for name in values
+        ):
             raise ValueError(f"capability_advertisement.{key}: expected a list of skill names")
         advertisement_values[key] = tuple(values)
     capability_advertisement = classes["CapabilityAdvertisementPolicy"](**advertisement_values)
@@ -475,7 +546,9 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         workspace_values["readable_paths"] = tuple(
             str(item).strip() for item in workspace_values["readable_paths"] if str(item).strip()
         )
-    workspace = classes["WorkspacePolicy"](**workspace_values) if "WorkspacePolicy" in classes else None
+    workspace = (
+        classes["WorkspacePolicy"](**workspace_values) if "WorkspacePolicy" in classes else None
+    )
 
     kwargs: dict[str, object] = {
         "extraction": extraction,

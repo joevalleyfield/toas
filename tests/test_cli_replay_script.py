@@ -33,7 +33,9 @@ def test_run_replay_script_dry_run_writes_artifact_and_skips_step(tmp_path):
         session_path=session_path,
         events_path=events_path,
         load_replay_steps=lambda _script: replay_steps,
-        render_prompt_append=lambda ref, *, load_prompt_ref: f"## TOAS:SYSTEM\n\n{load_prompt_ref(ref)}\n",
+        render_prompt_append=lambda ref, *, load_prompt_ref: (
+            f"## TOAS:SYSTEM\n\n{load_prompt_ref(ref)}\n"
+        ),
         render_procedure_append=lambda name: f"## TOAS:USER\n\n{name}\n",
         append_text_block=append_text_block,
         read_log=lambda _path: [],

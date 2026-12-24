@@ -51,7 +51,9 @@ def test_serve_session_host_delegates_to_stdio_json_when_enabled(monkeypatch):
     monkeypatch.setattr(
         shp,
         "serve_session_host_stdio_json",
-        lambda owner_pid, sleep_s, request_handler: seen.setdefault("call", (owner_pid, sleep_s, request_handler)),
+        lambda owner_pid, sleep_s, request_handler: seen.setdefault(
+            "call", (owner_pid, sleep_s, request_handler)
+        ),
     )
     shp.serve_session_host(owner_pid=10, sleep_s=0.5, request_handler=handler)
     assert seen["call"] == (10, 0.5, handler)
@@ -171,7 +173,7 @@ def test_handle_stdio_json_request_line_dispatches_success(monkeypatch):
 
     monkeypatch.setattr("toas.rpc_protocol.decode_message", lambda _line: payload)
     monkeypatch.setattr("toas.rpc_protocol.validate_request", lambda obj: obj)
-    out = shp._handle_stdio_json_request_line(b'{}\n', request_handler=lambda _req: expected)
+    out = shp._handle_stdio_json_request_line(b"{}\n", request_handler=lambda _req: expected)
     assert out == expected
 
 
@@ -183,7 +185,7 @@ def test_handle_stdio_json_request_line_maps_protocol_errors(monkeypatch):
         lambda _line: (_ for _ in ()).throw(RpcProtocolError("bad message")),
     )
 
-    out = shp._handle_stdio_json_request_line(b'nope\n')
+    out = shp._handle_stdio_json_request_line(b"nope\n")
     assert out["ok"] is False
     assert out["error"]["code"] == "protocol_error"
     assert out["error"]["message"] == "bad message"
@@ -195,7 +197,7 @@ def test_handle_stdio_json_request_line_maps_internal_errors(monkeypatch):
     monkeypatch.setattr("toas.rpc_protocol.decode_message", lambda _line: payload)
     monkeypatch.setattr("toas.rpc_protocol.validate_request", lambda obj: obj)
     out = shp._handle_stdio_json_request_line(
-        b'{}\n',
+        b"{}\n",
         request_handler=lambda _req: (_ for _ in ()).throw(RuntimeError("boom")),
     )
     assert out["ok"] is False
@@ -211,6 +213,7 @@ def test_stop_session_host_uses_sigterm():
 
 def test_host_debug_log_emits_via_stdlib_logging(caplog):
     import logging
+
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.session_host_process"):
         shp._host_debug_log("demo", x=1)
     assert any('"kind": "demo"' in r.message and '"x": 1' in r.message for r in caplog.records)
@@ -218,6 +221,7 @@ def test_host_debug_log_emits_via_stdlib_logging(caplog):
 
 def test_host_debug_log_suppressed_when_level_above_debug(caplog):
     import logging
+
     with caplog.at_level(logging.WARNING, logger="toas.runtime.session_host_process"):
         shp._host_debug_log("demo", x=1)
     assert not caplog.records
@@ -239,7 +243,13 @@ def test_handle_stream_subscribe_request_emits_ordered_push_frames():
             "payload": {
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": "a"}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ]
             },
         }
@@ -303,9 +313,27 @@ def test_handle_stream_subscribe_request_preserves_watch_event_semantics_for_sam
         "protocol_version": 1,
     }
     watch_events = [
-        {"type": "llm_reasoning", "lane": "llm_reasoning", "phase": "delta", "seq": 1, "payload": {"text": "think"}},
-        {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 2, "payload": {"text": "line\n"}},
-        {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 3, "payload": {"status": "succeeded"}},
+        {
+            "type": "llm_reasoning",
+            "lane": "llm_reasoning",
+            "phase": "delta",
+            "seq": 1,
+            "payload": {"text": "think"},
+        },
+        {
+            "type": "tool_progress",
+            "lane": "tool",
+            "phase": "delta",
+            "seq": 2,
+            "payload": {"text": "line\n"},
+        },
+        {
+            "type": "llm_done",
+            "lane": "llm_answer",
+            "phase": "end",
+            "seq": 3,
+            "payload": {"status": "succeeded"},
+        },
     ]
 
     def _daemon(_request):
@@ -321,13 +349,11 @@ def test_handle_stream_subscribe_request_preserves_watch_event_semantics_for_sam
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
-    assert [
-        (e["type"], e.get("lane"), e.get("phase"), e.get("payload"))
-        for e in pushed
-    ] == [
-        (e["type"], e.get("lane"), e.get("phase"), e.get("payload"))
-        for e in watch_events
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
+    assert [(e["type"], e.get("lane"), e.get("phase"), e.get("payload")) for e in pushed] == [
+        (e["type"], e.get("lane"), e.get("phase"), e.get("payload")) for e in watch_events
     ]
 
 
@@ -349,7 +375,13 @@ def test_handle_stream_subscribe_request_preserves_result_chunk_without_user_mar
             "payload": {
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": chunk}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ]
             },
         }
@@ -404,14 +436,28 @@ def test_handle_stream_subscribe_request_forwards_semantic_events_without_text_p
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 1, "payload": {"text": "tool line\n"}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "tool_progress",
+                        "lane": "tool",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "tool line\n"},
+                    },
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
     assert [event["type"] for event in pushed] == ["tool_progress", "llm_done"]
 
 
@@ -430,14 +476,28 @@ def test_handle_stream_subscribe_request_forwards_terminal_events_without_text_d
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "tool_done", "lane": "tool", "phase": "end", "seq": 1, "payload": {"operation": "shell", "ok": True}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "tool_done",
+                        "lane": "tool",
+                        "phase": "end",
+                        "seq": 1,
+                        "payload": {"operation": "shell", "ok": True},
+                    },
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
     assert [event["type"] for event in pushed] == ["tool_done", "llm_done"]
 
 
@@ -456,15 +516,35 @@ def test_handle_stream_subscribe_request_preserves_sparse_semantic_tool_text():
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 1, "payload": {"text": "```inert\n"}},
-                    {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 2, "payload": {"text": "[OK] procedure: repo_discovery_triage_v1: 4 steps\n"}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 3, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "tool_progress",
+                        "lane": "tool",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "```inert\n"},
+                    },
+                    {
+                        "type": "tool_progress",
+                        "lane": "tool",
+                        "phase": "delta",
+                        "seq": 2,
+                        "payload": {"text": "[OK] procedure: repo_discovery_triage_v1: 4 steps\n"},
+                    },
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 3,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
     assert [event["type"] for event in pushed] == ["tool_progress", "tool_progress", "llm_done"]
 
 
@@ -498,7 +578,13 @@ def test_handle_stream_subscribe_request_eventless_read_does_not_advance_backend
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "run_done", "lane": "run", "phase": "end", "seq": 1, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "run_done",
+                        "lane": "run",
+                        "phase": "end",
+                        "seq": 1,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
                 "next_seq": 1,
                 "next_offset": 0,
@@ -506,7 +592,11 @@ def test_handle_stream_subscribe_request_eventless_read_does_not_advance_backend
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [frame["payload"]["event"] for frame in out if frame.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        frame["payload"]["event"]
+        for frame in out
+        if frame.get("payload", {}).get("kind") == "push_event"
+    ]
     assert seen_calls == [0, 0]
     assert any(event.get("type") == "run_done" for event in pushed)
     assert out[-1]["payload"]["complete"] is True
@@ -532,8 +622,20 @@ def test_handle_stream_subscribe_request_tool_done_does_not_stop_before_run_done
                 "ok": True,
                 "payload": {
                     "events": [
-                        {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 1, "payload": {"text": "/workspace\n"}},
-                        {"type": "tool_done", "lane": "tool", "phase": "end", "seq": 2, "payload": {"operation": "shell", "ok": True}},
+                        {
+                            "type": "tool_progress",
+                            "lane": "tool",
+                            "phase": "delta",
+                            "seq": 1,
+                            "payload": {"text": "/workspace\n"},
+                        },
+                        {
+                            "type": "tool_done",
+                            "lane": "tool",
+                            "phase": "end",
+                            "seq": 2,
+                            "payload": {"operation": "shell", "ok": True},
+                        },
                     ],
                     "next_seq": 2,
                     "next_offset": 0,
@@ -560,7 +662,13 @@ def test_handle_stream_subscribe_request_tool_done_does_not_stop_before_run_done
                             },
                         },
                     },
-                    {"type": "run_done", "lane": "run", "phase": "end", "seq": 4, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "run_done",
+                        "lane": "run",
+                        "phase": "end",
+                        "seq": 4,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
                 "next_seq": 4,
                 "next_offset": 0,
@@ -568,10 +676,19 @@ def test_handle_stream_subscribe_request_tool_done_does_not_stop_before_run_done
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [frame["payload"]["event"] for frame in out if frame.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        frame["payload"]["event"]
+        for frame in out
+        if frame.get("payload", {}).get("kind") == "push_event"
+    ]
     assert calls["n"] == 2
     assert seen_calls == [0, 2]
-    assert [event.get("type") for event in pushed] == ["tool_progress", "tool_done", "projection_delta", "run_done"]
+    assert [event.get("type") for event in pushed] == [
+        "tool_progress",
+        "tool_done",
+        "projection_delta",
+        "run_done",
+    ]
     assert out[-1]["payload"]["complete"] is True
 
 
@@ -592,14 +709,28 @@ def test_handle_stream_subscribe_request_does_not_duplicate_complete_tool_text()
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "tool_progress", "lane": "tool", "phase": "delta", "seq": 1, "payload": {"text": chunk_text}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "tool_progress",
+                        "lane": "tool",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": chunk_text},
+                    },
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
     assert [event["type"] for event in pushed] == ["tool_progress", "llm_done"]
 
 
@@ -618,19 +749,35 @@ def test_handle_stream_subscribe_request_event_only_path_does_not_emit_compat_ev
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 1, "payload": {"text": "hello"}},
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "hello"},
+                    },
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    },
                 ]
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    pushed = [f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"]
+    pushed = [
+        f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
+    ]
     assert len(pushed) == 2
     assert all(not str(e.get("type", "")).startswith("compat_") for e in pushed)
 
 
-def test_handle_stream_subscribe_request_since_seq_never_regresses_from_upstream_next_seq(monkeypatch):
+def test_handle_stream_subscribe_request_since_seq_never_regresses_from_upstream_next_seq(
+    monkeypatch,
+):
     monkeypatch.setenv("TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S", "0.05")
     req = {
         "request_id": "req-seq-guard",
@@ -673,7 +820,15 @@ def test_handle_stream_subscribe_request_since_seq_monotonic_across_reads_with_r
                 "request_id": "req-seq-monotonic",
                 "ok": True,
                 "payload": {
-                    "events": [{"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 5, "payload": {"text": "a"}}],
+                    "events": [
+                        {
+                            "type": "llm_delta",
+                            "lane": "llm_answer",
+                            "phase": "delta",
+                            "seq": 5,
+                            "payload": {"text": "a"},
+                        }
+                    ],
                     "next_seq": 5,
                     "next_offset": 1,
                 },
@@ -683,7 +838,15 @@ def test_handle_stream_subscribe_request_since_seq_monotonic_across_reads_with_r
             "request_id": "req-seq-monotonic",
             "ok": True,
             "payload": {
-                "events": [{"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 6, "payload": {"status": "succeeded"}}],
+                "events": [
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 6,
+                        "payload": {"status": "succeeded"},
+                    }
+                ],
                 # Regressive cursor from upstream should not regress host since_seq.
                 "next_seq": 1,
                 "next_offset": 2,
@@ -691,7 +854,12 @@ def test_handle_stream_subscribe_request_since_seq_monotonic_across_reads_with_r
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_event",
+        "push_complete",
+    ]
     assert calls["n"] == 2
     assert seen_calls == [0, 5]
 
@@ -714,7 +882,11 @@ def test_handle_stream_subscribe_request_sets_incomplete_when_no_terminal_event(
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_complete",
+    ]
     assert out[-1]["payload"]["complete"] is False
 
 
@@ -784,13 +956,24 @@ def test_handle_stream_subscribe_request_marks_complete_on_cancelled_terminal_pa
             "payload": {
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": "working"}},
-                    {"type": "status", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "cancelled"}},
+                    {
+                        "type": "status",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "cancelled"},
+                    },
                 ]
             },
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_event",
+        "push_complete",
+    ]
     assert out[-1]["payload"]["complete"] is True
 
 
@@ -809,7 +992,13 @@ def test_handle_stream_subscribe_request_uses_terminal_status_authority_for_push
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 1, "payload": {"text": "answer"}},
+                    {
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "answer"},
+                    },
                 ],
                 "status": "succeeded",
                 "next_seq": 1,
@@ -837,7 +1026,13 @@ def test_handle_stream_subscribe_request_carries_cancelled_status_on_push_comple
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 1, "payload": {"text": "partial"}},
+                    {
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "partial"},
+                    },
                 ],
                 "status": "cancelled",
                 "next_seq": 1,
@@ -845,19 +1040,31 @@ def test_handle_stream_subscribe_request_carries_cancelled_status_on_push_comple
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_complete",
+    ]
     assert out[-1]["payload"]["complete"] is True
     assert out[-1]["payload"]["status"] == "cancelled"
     assert out[-1]["payload"]["complete"] is True
     assert out[-1]["payload"]["reason"] == "terminal_status"
-    assert all("event" not in frame["payload"] or frame["payload"]["event"].get("type") != "compat_terminal" for frame in out)
+    assert all(
+        "event" not in frame["payload"]
+        or frame["payload"]["event"].get("type") != "compat_terminal"
+        for frame in out
+    )
 
 
-def test_stream_subscribe_live_and_list_paths_preserve_terminal_status_without_synthesis(monkeypatch):
+def test_stream_subscribe_live_and_list_paths_preserve_terminal_status_without_synthesis(
+    monkeypatch,
+):
     from types import SimpleNamespace
 
     # Compare transport semantics under identical observer timing.
-    monkeypatch.setattr("toas.runtime.session_host_stream_bridge.time", SimpleNamespace(time=lambda: 100.0))
+    monkeypatch.setattr(
+        "toas.runtime.session_host_stream_bridge.time", SimpleNamespace(time=lambda: 100.0)
+    )
     req = {
         "request_id": "req-terminal-parity",
         "op": "stream_subscribe",
@@ -872,7 +1079,13 @@ def test_stream_subscribe_live_and_list_paths_preserve_terminal_status_without_s
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 1, "payload": {"text": "partial"}},
+                    {
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {"text": "partial"},
+                    },
                 ],
                 "status": "cancelled",
                 "next_seq": 1,
@@ -884,7 +1097,11 @@ def test_stream_subscribe_live_and_list_paths_preserve_terminal_status_without_s
     shp._bridge_stream_subscribe_request(req, _daemon, live_frames.append)
 
     assert live_frames == list_frames
-    assert [frame["payload"]["kind"] for frame in live_frames] == ["push_ack", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in live_frames] == [
+        "push_ack",
+        "push_event",
+        "push_complete",
+    ]
     assert live_frames[-1]["payload"] == {
         "kind": "push_complete",
         "run_id": "r-terminal-parity",
@@ -906,21 +1123,28 @@ def test_stream_subscribe_live_and_list_paths_preserve_terminal_status_without_s
                 "emit_batches": 1,
                 "events_emitted": 1,
                 "avg_batch_events": 1.0,
-                "inter_emit_ms": {"sample_count": 0, "p50_ms": None, "p95_ms": None, "max_ms": None},
-                },
-                "transition_summary": {
-                    "resubscribe_attempts": 0,
-                    "recovery_count": 0,
-                    "transport_loss_count": 0,
-                    "transport_recovery_count": 0,
-                    "terminal_count": 1,
-                    "last_kind": "terminal",
-                    "last_reason": "cancelled",
-                    "last_at_ms": 0,
+                "inter_emit_ms": {
+                    "sample_count": 0,
+                    "p50_ms": None,
+                    "p95_ms": None,
+                    "max_ms": None,
                 },
             },
+            "transition_summary": {
+                "resubscribe_attempts": 0,
+                "recovery_count": 0,
+                "transport_loss_count": 0,
+                "transport_recovery_count": 0,
+                "terminal_count": 1,
+                "last_kind": "terminal",
+                "last_reason": "cancelled",
+                "last_at_ms": 0,
+            },
+        },
     }
-    assert all(frame["payload"].get("event", {}).get("type") != "compat_terminal" for frame in live_frames)
+    assert all(
+        frame["payload"].get("event", {}).get("type") != "compat_terminal" for frame in live_frames
+    )
 
 
 def test_handle_stream_subscribe_request_carries_forced_cancelled_run_done_to_completion():
@@ -943,7 +1167,10 @@ def test_handle_stream_subscribe_request_carries_forced_cancelled_run_done_to_co
                         "lane": "run",
                         "phase": "end",
                         "seq": 1,
-                        "payload": {"status": "cancelled", "error": "cancel escalated by operator; forced termination"},
+                        "payload": {
+                            "status": "cancelled",
+                            "error": "cancel escalated by operator; forced termination",
+                        },
                     },
                 ],
                 "status": "cancelled",
@@ -952,7 +1179,11 @@ def test_handle_stream_subscribe_request_carries_forced_cancelled_run_done_to_co
         }
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_complete",
+    ]
     assert out[1]["payload"]["event"]["type"] == "run_done"
     assert out[1]["payload"]["event"]["payload"]["status"] == "cancelled"
     assert out[-1]["payload"]["complete"] is True
@@ -1009,7 +1240,15 @@ def test_handle_stream_subscribe_request_streams_until_terminal_or_timeout(monke
             "request_id": "req-6",
             "ok": True,
             "payload": {
-                "events": [{"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 2, "payload": {"status": "succeeded"}}],
+                "events": [
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 2,
+                        "payload": {"status": "succeeded"},
+                    }
+                ],
                 "next_offset": 2,
                 "next_seq": 2,
             },
@@ -1017,7 +1256,12 @@ def test_handle_stream_subscribe_request_streams_until_terminal_or_timeout(monke
 
     out = shp._handle_stream_subscribe_request(req, _daemon)
     assert calls["n"] == 2
-    assert [frame["payload"]["kind"] for frame in out] == ["push_ack", "push_event", "push_event", "push_complete"]
+    assert [frame["payload"]["kind"] for frame in out] == [
+        "push_ack",
+        "push_event",
+        "push_event",
+        "push_complete",
+    ]
     assert out[-1]["payload"]["complete"] is True
 
 
@@ -1069,40 +1313,45 @@ def test_stream_subscribe_early_exit_idle_deadline_without_upstream_read(monkeyp
             "protocol_version": 1,
             "request_id": "req-early-idle",
             "ok": True,
-                "payload": {
-                    "kind": "push_complete",
-                    "run_id": "r-idle",
-                    "complete": False,
-                    "reason": "idle_timeout",
-                    "observer": {
-                        "kind": "host",
-                        "transport": "open",
-                        "pending_events": 0,
-                        "upstream_reads": 0,
+            "payload": {
+                "kind": "push_complete",
+                "run_id": "r-idle",
+                "complete": False,
+                "reason": "idle_timeout",
+                "observer": {
+                    "kind": "host",
+                    "transport": "open",
+                    "pending_events": 0,
+                    "upstream_reads": 0,
+                    "events_emitted": 0,
+                    "last_seq": 0,
+                    "elapsed_ms": 200,
+                    "complete_reason": "idle_timeout",
+                    "last_progress_at_ms": None,
+                    "longest_idle_ms": 200,
+                    "pacing": {
+                        "emit_batches": 0,
                         "events_emitted": 0,
-                        "last_seq": 0,
-                        "elapsed_ms": 200,
-                        "complete_reason": "idle_timeout",
-                        "last_progress_at_ms": None,
-                        "longest_idle_ms": 200,
-                        "pacing": {
-                            "emit_batches": 0,
-                            "events_emitted": 0,
-                            "avg_batch_events": None,
-                            "inter_emit_ms": {"sample_count": 0, "p50_ms": None, "p95_ms": None, "max_ms": None},
-                            },
-                            "transition_summary": {
-                                "resubscribe_attempts": 0,
-                                "recovery_count": 0,
-                                "transport_loss_count": 0,
-                                "transport_recovery_count": 0,
-                                "terminal_count": 0,
-                                "last_kind": "timeout",
-                                "last_reason": "subscribe_timeout",
-                                "last_at_ms": 200,
-                            },
+                        "avg_batch_events": None,
+                        "inter_emit_ms": {
+                            "sample_count": 0,
+                            "p50_ms": None,
+                            "p95_ms": None,
+                            "max_ms": None,
                         },
+                    },
+                    "transition_summary": {
+                        "resubscribe_attempts": 0,
+                        "recovery_count": 0,
+                        "transport_loss_count": 0,
+                        "transport_recovery_count": 0,
+                        "terminal_count": 0,
+                        "last_kind": "timeout",
+                        "last_reason": "subscribe_timeout",
+                        "last_at_ms": 200,
+                    },
                 },
+            },
         }
     ]
 
@@ -1143,19 +1392,24 @@ def test_stream_subscribe_early_exit_request_deadline_without_upstream_read(monk
                 "emit_batches": 0,
                 "events_emitted": 0,
                 "avg_batch_events": None,
-                "inter_emit_ms": {"sample_count": 0, "p50_ms": None, "p95_ms": None, "max_ms": None},
-                },
-                "transition_summary": {
-                    "resubscribe_attempts": 0,
-                    "recovery_count": 0,
-                    "transport_loss_count": 0,
-                    "transport_recovery_count": 0,
-                    "terminal_count": 0,
-                    "last_kind": "timeout",
-                    "last_reason": "subscribe_timeout",
-                    "last_at_ms": 49,
+                "inter_emit_ms": {
+                    "sample_count": 0,
+                    "p50_ms": None,
+                    "p95_ms": None,
+                    "max_ms": None,
                 },
             },
+            "transition_summary": {
+                "resubscribe_attempts": 0,
+                "recovery_count": 0,
+                "transport_loss_count": 0,
+                "transport_recovery_count": 0,
+                "terminal_count": 0,
+                "last_kind": "timeout",
+                "last_reason": "subscribe_timeout",
+                "last_at_ms": 49,
+            },
+        },
     }
 
 
@@ -1196,6 +1450,7 @@ def test_handle_stream_subscribe_request_upstream_error_after_progress_completes
 
 # --- _host_wire_log_path env override (line 38) ---
 
+
 def test_host_wire_log_path_uses_env_override(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_STDIO_WIRE_LOG", "/tmp/custom-wire.log")
     assert shp._host_wire_log_path() == Path("/tmp/custom-wire.log")
@@ -1224,6 +1479,7 @@ def test_subscribe_deadline_cap_defaults_to_health_profile(monkeypatch):
 
 # --- _host_wire_log disabled early return (line 44) ---
 
+
 def test_host_wire_log_returns_early_when_disabled(monkeypatch, tmp_path):
     monkeypatch.setenv("TOAS_HOST_STDIO_WIRE_LOG_ENABLED", "0")
     monkeypatch.setenv("TOAS_HOST_STDIO_WIRE_LOG", str(tmp_path / "wire.log"))
@@ -1250,7 +1506,9 @@ def test_host_diag_log_is_opt_in_by_default(monkeypatch, tmp_path, caplog):
 def test_host_diag_log_path_uses_default_location(monkeypatch, tmp_path):
     monkeypatch.delenv("TOAS_HOST_STDIO_DIAG_LOG", raising=False)
     monkeypatch.chdir(tmp_path)
-    assert shp._host_diag_log_path() == tmp_path / ".toas" / f"host-stdio-diag.{shp.os.getpid()}.log"
+    assert (
+        shp._host_diag_log_path() == tmp_path / ".toas" / f"host-stdio-diag.{shp.os.getpid()}.log"
+    )
 
 
 def test_host_diag_log_writes_when_explicitly_enabled(monkeypatch, tmp_path):
@@ -1265,12 +1523,14 @@ def test_host_diag_log_writes_when_explicitly_enabled(monkeypatch, tmp_path):
 
 # --- _host_diag_log_path env override (line 62) ---
 
+
 def test_host_diag_log_path_uses_env_override(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_STDIO_DIAG_LOG", "/tmp/custom-diag.log")
     assert shp._host_diag_log_path() == Path("/tmp/custom-diag.log")
 
 
 # --- _subscribe_deadline_cap_s edge branches (lines 88, 90-91) ---
+
 
 def test_subscribe_deadline_cap_s_returns_default_for_zero_or_negative(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S", "0")
@@ -1286,13 +1546,16 @@ def test_subscribe_deadline_cap_s_returns_default_for_non_numeric(monkeypatch):
 
 # --- _missing_request_handler (line 116) ---
 
+
 def test_missing_request_handler_raises():
     import pytest
+
     with pytest.raises(RuntimeError, match="not configured"):
         shp._missing_request_handler({})
 
 
 # --- PermissionError branch in serve_session_host (line 129) ---
+
 
 def test_serve_session_host_ignores_permission_error_and_keeps_looping(monkeypatch):
     monkeypatch.delenv("TOAS_HOST_STDIO_JSON", raising=False)
@@ -1313,6 +1576,7 @@ def test_serve_session_host_ignores_permission_error_and_keeps_looping(monkeypat
 
 # --- _ignore_owner_check path and PermissionError in _build_sync_host_io (lines 143, 148) ---
 
+
 def test_owner_alive_returns_ignored_when_check_disabled(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_IGNORE_OWNER_CHECK", "1")
     io = shp._build_sync_host_io(owner_pid=99, sleep_s=0.01)
@@ -1332,6 +1596,7 @@ def test_owner_alive_returns_permission_on_permission_error(monkeypatch):
 
 # --- _write_encoded_stdout fd-write path (lines 171-172) ---
 
+
 def test_write_encoded_stdout_uses_os_write_by_default(monkeypatch):
     monkeypatch.delenv("TOAS_HOST_STDIO_OS_WRITE", raising=False)
     written = []
@@ -1341,6 +1606,7 @@ def test_write_encoded_stdout_uses_os_write_by_default(monkeypatch):
 
 
 # --- BrokenPipeError in _serve_loop_sync (lines 201-203) ---
+
 
 def test_serve_loop_sync_exits_on_broken_pipe(monkeypatch):
     state = {"n": 0}
@@ -1356,7 +1622,9 @@ def test_serve_loop_sync_exits_on_broken_pipe(monkeypatch):
             return b'{"id":"x"}\n'
 
     monkeypatch.setattr(shp.sys, "stdin", type("_Stdin", (), {"buffer": _In()})())
-    monkeypatch.setattr(shp, "_handle_stdio_json_request_line", lambda _line, **_kw: {"id": "x", "ok": True})
+    monkeypatch.setattr(
+        shp, "_handle_stdio_json_request_line", lambda _line, **_kw: {"id": "x", "ok": True}
+    )
     monkeypatch.setattr(shp, "encode_message", lambda _obj: b"out\n")
 
     io = shp.HostIo(
@@ -1372,6 +1640,7 @@ def test_serve_loop_sync_exits_on_broken_pipe(monkeypatch):
 
 
 # --- stream_subscribe with stream_emit_fn (lines 253-266) ---
+
 
 def test_handle_stdio_json_request_line_stream_subscribe_with_emit_fn_starts_thread(monkeypatch):
     import threading
@@ -1416,7 +1685,13 @@ def test_handle_stdio_json_request_line_stream_subscribe_without_emit_fn_returns
             "ok": True,
             "payload": {
                 "events": [
-                    {"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 1, "payload": {"status": "succeeded"}},
+                    {
+                        "type": "llm_done",
+                        "lane": "llm_answer",
+                        "phase": "end",
+                        "seq": 1,
+                        "payload": {"status": "succeeded"},
+                    },
                 ],
             },
         }

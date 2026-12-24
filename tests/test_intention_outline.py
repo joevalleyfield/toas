@@ -158,7 +158,9 @@ def test_extract_intention_tail_handles_fenced_unfenced_and_tool_fences() -> Non
 def test_extract_intention_tail_unavailable_edge_cases() -> None:
     assert extract_intention_tail("   \n").status == "unavailable"
     assert extract_intention_tail("```yaml\n- operation: pwd\n```\n").reason == "tool_fence_only"
-    assert extract_intention_tail("Plain paragraph with no bullets.").reason == "no_trailing_bullets"
+    assert (
+        extract_intention_tail("Plain paragraph with no bullets.").reason == "no_trailing_bullets"
+    )
     # Non-bullet line inside trailing md fence, and blank-only md fence
     non_bullet_fence = extract_intention_tail("Intro\n\n```md\nnot a bullet\n```\n")
     assert non_bullet_fence.status == "unavailable"
@@ -237,7 +239,9 @@ Second pass.
     assert empty["text"] == "outline: no messages"
 
 
-def test_outline_cli_and_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_outline_cli_and_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     session = tmp_path / "session.md"
     session.write_text(SAMPLE_TRANSCRIPT, encoding="utf-8")
 

@@ -52,7 +52,9 @@ def _shell_limits(
     shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     commands = SHELL_ALLOWED if shell_allowed_commands is None else shell_allowed_commands
-    allowed = ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
+    allowed = (
+        ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
+    )
     return (
         "exec/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use "
         f"shell.assistant_timeout_s; allowed commands (shell.allowed_commands): {allowed}"
@@ -65,7 +67,7 @@ def _load_template(name: str) -> str:
         marker = "\n---\n"
         end = raw.find(marker, 4)
         if end != -1:
-            return raw[end + len(marker):].strip()
+            return raw[end + len(marker) :].strip()
     return raw.strip()
 
 
@@ -80,8 +82,8 @@ _TOOL_SHAPE_HINTS: dict[str, str] = {
         "    show_line_numbers: true"
     ),
     "search": "- operation: search\n  arguments:\n    query: TODO\n    path: .",
-    "find": "- operation: find\n  arguments:\n    pattern: \"*.py\"\n    path: .",
-    "exec": "- operation: exec\n  arguments:\n    argv: [\"pwd\"]",
+    "find": '- operation: find\n  arguments:\n    pattern: "*.py"\n    path: .',
+    "exec": '- operation: exec\n  arguments:\n    argv: ["pwd"]',
     "shell_script": (
         "- operation: shell_script\n"
         "  arguments:\n"
@@ -131,18 +133,18 @@ _TOOL_SHAPE_HINTS: dict[str, str] = {
     "capture_task_thread": (
         "- operation: capture_task_thread\n"
         "  arguments:\n"
-        "    title: \"refactor session path resolution\"\n"
-        "    kind: \"cleanup\"\n"
-        "    evidence: \"duplicate logic in cli.py and operator_api.py\"\n"
+        '    title: "refactor session path resolution"\n'
+        '    kind: "cleanup"\n'
+        '    evidence: "duplicate logic in cli.py and operator_api.py"\n'
         "    active_task_id: 677\n"
-        "    scope_hint: \"micro\""
+        '    scope_hint: "micro"'
     ),
     "claim": (
         "- operation: claim\n"
         "  arguments:\n"
         "    action: set\n"
         "    claim_id: coordinate_order\n"
-        "    text: \"dataset_b stores (lat, lon) while dataset_a stores (lon, lat)\""
+        '    text: "dataset_b stores (lat, lon) while dataset_a stores (lon, lat)"'
     ),
     "skill": "- operation: skill\n  arguments:\n    name: record-task",
     "activate_skill": "- operation: skill\n  arguments:\n    name: record-task",
@@ -150,7 +152,7 @@ _TOOL_SHAPE_HINTS: dict[str, str] = {
         "- operation: delegate_skill\n"
         "  arguments:\n"
         "    name: code-review\n"
-        "    task: \"Review src/app.py for error-handling gaps\"\n"
+        '    task: "Review src/app.py for error-handling gaps"\n'
         "    context_files:\n"
         "      - path: src/app.py\n"
         "        start_line: 1\n"
@@ -177,7 +179,9 @@ def _visible_tool_names(profile: str, hidden_tools: tuple[str, ...]) -> list[str
     return [name for name in _profile_tool_names(profile) if name not in hidden]
 
 
-def visible_tool_names(*, profile: str = "core", hidden_tools: tuple[str, ...] = ()) -> tuple[str, ...]:
+def visible_tool_names(
+    *, profile: str = "core", hidden_tools: tuple[str, ...] = ()
+) -> tuple[str, ...]:
     """Return effective registry tool names for prompt composition."""
     return tuple(_visible_tool_names(profile, hidden_tools))
 
@@ -202,12 +206,18 @@ def resolve_effective_tool_visibility(
         return EffectiveToolVisibility(tools=visible, lane="text-callable")
     visible_set = set(visible)
     if lane == "native":
-        tools = visible if capability.native_tools is None else tuple(
-            name for name in dict.fromkeys(capability.native_tools) if name in visible_set
+        tools = (
+            visible
+            if capability.native_tools is None
+            else tuple(
+                name for name in dict.fromkeys(capability.native_tools) if name in visible_set
+            )
         )
         return EffectiveToolVisibility(tools=tools, lane="native")
     if capability.native_tools is not None:
-        tools = tuple(name for name in dict.fromkeys(capability.native_tools) if name in visible_set)
+        tools = tuple(
+            name for name in dict.fromkeys(capability.native_tools) if name in visible_set
+        )
         return EffectiveToolVisibility(tools=tools, lane="native")
     if capability.native_echo:
         tools = tuple(name for name in ("echo",) if name in visible_set)
@@ -220,7 +230,7 @@ def _render_python_toolset_signatures(tools: tuple[str, ...]) -> list[str]:
         "### TOAS TOOL DEFINITIONS",
         "",
         "Call declarative TOAS tools inside a `python exec toolset=toas` fence using keyword arguments "
-        "(optional `intent=\"...\"`, or `ref(\"<block_id>\")` to reuse a prior inert block):",
+        '(optional `intent="..."`, or `ref("<block_id>")` to reuse a prior inert block):',
         "",
         "```python inert",
     ]
@@ -252,10 +262,14 @@ def render_python_toolset_definitions(
     if "skill" in tools or "activate_skill" in tools:
         from .skills import render_skills_catalog
 
-        hint = (
-            'Activate a skill on-demand using `/skill <name>` or `toas.skill(name="<name>")` inside `python exec toolset=toas`.'
+        hint = 'Activate a skill on-demand using `/skill <name>` or `toas.skill(name="<name>")` inside `python exec toolset=toas`.'
+        lines.extend(
+            [
+                "",
+                "Available Skills:",
+                render_skills_catalog(advertisement=skill_advertisement, activation_hint=hint),
+            ]
         )
-        lines.extend(["", "Available Skills:", render_skills_catalog(advertisement=skill_advertisement, activation_hint=hint)])
     return "\n".join(lines)
 
 
@@ -317,7 +331,9 @@ def render_tool_definitions(
     if "skill" in tools or "activate_skill" in tools:
         from .skills import render_skills_catalog
 
-        lines.extend(["", "Available Skills:", render_skills_catalog(advertisement=skill_advertisement)])
+        lines.extend(
+            ["", "Available Skills:", render_skills_catalog(advertisement=skill_advertisement)]
+        )
     return "\n".join(lines)
 
 
@@ -334,8 +350,7 @@ def render_capability_overview(
         for name in visible_tools
     )
     shape_lines = "\n".join(
-        f"`{name}` example:\n```yaml\n{_tool_shape_hint(name)}\n```"
-        for name in visible_tools
+        f"`{name}` example:\n```yaml\n{_tool_shape_hint(name)}\n```" for name in visible_tools
     )
     avoid_terms = ", ".join(f"`{term}`" for term in policy.avoid_terms)
 
@@ -361,31 +376,86 @@ Task Capture Policy (when using `capture_task_thread`):
 
 
 _REPO_WORK_CAPABILITY_LINES: tuple[tuple[frozenset[str], tuple[str, ...]], ...] = (
-    (frozenset({"read_file"}), (
-        "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
-        "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
-        "`max_lines`/`max_bytes`/`max_line_length` on the call envelope, and optionally numbered with `arguments.show_line_numbers`.",
-    )),
-    (frozenset({"search"}), ("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.",)),
-    (frozenset({"find"}), ("- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).",)),
-    (frozenset({"exec", "shell_script"}), (
-        "- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).",
-        "- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.",
-    )),
-    (frozenset({"shell_script"}), ("- `shell_script` for bounded multiline/pipeline shell text (`arguments.script`).",)),
-    (frozenset({"replace_block"}), ("- `replace_block` for targeted text replacements (`arguments.path`, `arguments.search_block`, `arguments.replacement_block`).",)),
-    (frozenset({"apply_patch"}), ("- `apply_patch` for structured multi-file edits (`arguments.patch`); strict context matching, no silent relocation on mismatch.",)),
-    (frozenset({"code_survey"}), ("- `code_survey` for ranked module/function/class size diagnostics (`arguments.path`, optional `arguments.top_n`).",)),
-    (frozenset({"write_file"}), ("- `write_file` for explicit file creation, append, or overwrite (`arguments.path`, `arguments.content`, optional `arguments.append`, optional `arguments.force`).",)),
-    (frozenset({"write_file", "replace_range", "replace_block", "apply_patch"}), (
-        "- file-writing tools honor `tool_writes.newline_style`: `auto` preserves an existing file's newline style and defaults new files to LF; `lf` and `crlf` force those styles.",
-    )),
-    (frozenset({"capture_task_thread"}), ("- `capture_task_thread` for synchronously deferring side threads, cleanup, blockers, or missing tests (`arguments.title`, `arguments.kind`).",)),
-    (frozenset({"claim"}), ("- `claim` for proposing, updating, or retiring a model-attributed branch claim (`arguments.action` `set`|`retire`, `arguments.claim_id`, `arguments.text` for `set`; never modifies operator claims).",)),
-    (frozenset({"capability_help"}), (
-        "- `capability_help` for compact on-demand tool/policy detail by topic or tool name (`arguments.topic`).",
-        "- if argument shape is uncertain before first callable action, run `capability_help` first (for example topic `shell`).",
-    )),
+    (
+        frozenset({"read_file"}),
+        (
+            "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
+            "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
+            "`max_lines`/`max_bytes`/`max_line_length` on the call envelope, and optionally numbered with `arguments.show_line_numbers`.",
+        ),
+    ),
+    (
+        frozenset({"search"}),
+        (
+            "- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.",
+        ),
+    ),
+    (
+        frozenset({"find"}),
+        (
+            "- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).",
+        ),
+    ),
+    (
+        frozenset({"exec", "shell_script"}),
+        (
+            "- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).",
+            "- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.",
+        ),
+    ),
+    (
+        frozenset({"shell_script"}),
+        ("- `shell_script` for bounded multiline/pipeline shell text (`arguments.script`).",),
+    ),
+    (
+        frozenset({"replace_block"}),
+        (
+            "- `replace_block` for targeted text replacements (`arguments.path`, `arguments.search_block`, `arguments.replacement_block`).",
+        ),
+    ),
+    (
+        frozenset({"apply_patch"}),
+        (
+            "- `apply_patch` for structured multi-file edits (`arguments.patch`); strict context matching, no silent relocation on mismatch.",
+        ),
+    ),
+    (
+        frozenset({"code_survey"}),
+        (
+            "- `code_survey` for ranked module/function/class size diagnostics (`arguments.path`, optional `arguments.top_n`).",
+        ),
+    ),
+    (
+        frozenset({"write_file"}),
+        (
+            "- `write_file` for explicit file creation, append, or overwrite (`arguments.path`, `arguments.content`, optional `arguments.append`, optional `arguments.force`).",
+        ),
+    ),
+    (
+        frozenset({"write_file", "replace_range", "replace_block", "apply_patch"}),
+        (
+            "- file-writing tools honor `tool_writes.newline_style`: `auto` preserves an existing file's newline style and defaults new files to LF; `lf` and `crlf` force those styles.",
+        ),
+    ),
+    (
+        frozenset({"capture_task_thread"}),
+        (
+            "- `capture_task_thread` for synchronously deferring side threads, cleanup, blockers, or missing tests (`arguments.title`, `arguments.kind`).",
+        ),
+    ),
+    (
+        frozenset({"claim"}),
+        (
+            "- `claim` for proposing, updating, or retiring a model-attributed branch claim (`arguments.action` `set`|`retire`, `arguments.claim_id`, `arguments.text` for `set`; never modifies operator claims).",
+        ),
+    ),
+    (
+        frozenset({"capability_help"}),
+        (
+            "- `capability_help` for compact on-demand tool/policy detail by topic or tool name (`arguments.topic`).",
+            "- if argument shape is uncertain before first callable action, run `capability_help` first (for example topic `shell`).",
+        ),
+    ),
 )
 
 
@@ -401,7 +471,9 @@ def render_capability_repo_work(
         if tools_set & visible
         for line in group
     ]
-    lines.append("- transcript/history inspection through transcript projection, LLM-input projection, and history/head controls.")
+    lines.append(
+        "- transcript/history inspection through transcript projection, LLM-input projection, and history/head controls."
+    )
     template = _load_template("repo-work_v1")
     return template.format(capability_lines="\n".join(lines))
 

@@ -28,7 +28,9 @@ class EnvelopeMessage:
             raise ValueError("ts must be a non-empty string")
         if not isinstance(self.payload, dict):
             raise ValueError("payload must be an object")
-        if self.cancel_of is not None and (not isinstance(self.cancel_of, str) or not self.cancel_of.strip()):
+        if self.cancel_of is not None and (
+            not isinstance(self.cancel_of, str) or not self.cancel_of.strip()
+        ):
             raise ValueError("cancel_of must be null or a non-empty string")
 
 
@@ -54,4 +56,3 @@ def envelope_message_from_dict(raw: dict[str, Any]) -> EnvelopeMessage:
         final=bool(raw.get("final", False)),
         cancel_of=raw.get("cancel_of"),
     )
-

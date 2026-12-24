@@ -134,4 +134,3 @@ def run_skill_specialize(
 ) -> None:
     out = operator_skill_specialize(name=name)
     print_fn(out.text)
-

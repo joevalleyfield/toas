@@ -31,7 +31,9 @@ def test_guard_live_repo_session_write_rejects_path_open_style(tmp_path, monkeyp
     protected.parent.mkdir(parents=True, exist_ok=True)
 
     with pytest.raises(AssertionError, match="mode=a"):
-        conftest._guard_live_repo_session_write(Path(".toas/session.md"), protected=protected, mode="a")
+        conftest._guard_live_repo_session_write(
+            Path(".toas/session.md"), protected=protected, mode="a"
+        )
 
 
 def test_guard_live_repo_session_write_ignores_non_write_modes(tmp_path, monkeypatch):
@@ -39,7 +41,9 @@ def test_guard_live_repo_session_write_ignores_non_write_modes(tmp_path, monkeyp
     protected = (tmp_path / ".toas" / "session.md").resolve()
 
     conftest._guard_live_repo_session_write(".toas/session.md", protected=protected, mode="r")
-    conftest._guard_live_repo_session_write(Path(".toas/session.md"), protected=protected, mode="rb")
+    conftest._guard_live_repo_session_write(
+        Path(".toas/session.md"), protected=protected, mode="rb"
+    )
     conftest._guard_live_repo_session_write(builtins.open, protected=protected, mode="r")
 
 
@@ -76,5 +80,3 @@ def test_isolate_user_config_cleans_isolated_dir(tmp_path):
 
     assert not (test_home / "sample.txt").exists()
     assert not (test_home / "subdir").exists()
-
-

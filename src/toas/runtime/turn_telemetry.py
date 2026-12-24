@@ -1,4 +1,5 @@
 """Turn telemetry, ID allocation, and status decoration formatting for transcript projections."""
+
 from __future__ import annotations
 
 import re
@@ -15,7 +16,9 @@ _RESULT_HEADER_RE = re.compile(r"^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$")
 _RESULT_STATUS_RE = re.compile(r"^\[(OK|ERROR|FAIL|CANCELLED|BLOCKED)\](?:\s+.*)?$")
 _RESULT_SPILLED_RE = re.compile(r"^Output exceeded threshold(?:\s+.*)?$")
 _RESULT_SECTION_LABEL_RE = re.compile(r"^(?:stdout|stderr|preview|partial matches):\s*$")
-_RESULT_FOOTER_RE = re.compile(r"^\[(?:\d+\s+lines\s+remaining\.|Output\s+truncated|Exit\s+code:).*\]$")
+_RESULT_FOOTER_RE = re.compile(
+    r"^\[(?:\d+\s+lines\s+remaining\.|Output\s+truncated|Exit\s+code:).*\]$"
+)
 _RESULT_HINT_RE = re.compile(r"^next valid shape:\s*$")
 _CODE_FENCE_OPEN_RE = re.compile(r"^(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _CODE_FENCE_CLOSE_RE = re.compile(r"^(?P<fence>`{3,}|~{3,})[ \t]*$")
@@ -186,7 +189,9 @@ def calibrate_token_estimator_ratio(
             req_msgs = llm_call.get("request_messages")
             if isinstance(req_msgs, list):
                 prompt_text = " ".join(
-                    str(m.get("content", "")) for m in req_msgs if isinstance(m, dict) and m.get("content")
+                    str(m.get("content", ""))
+                    for m in req_msgs
+                    if isinstance(m, dict) and m.get("content")
                 )
 
         # 2. Durable llm_call record or event with payload usage
@@ -204,14 +209,20 @@ def calibrate_token_estimator_ratio(
                             comp_text = str(prev.get("content", "")).strip()
                             prompt_cutoff = prev_i
                             break
-                elif idx > 0 and isinstance(items[idx - 1], dict) and items[idx - 1].get("role") == "assistant":
+                elif (
+                    idx > 0
+                    and isinstance(items[idx - 1], dict)
+                    and items[idx - 1].get("role") == "assistant"
+                ):
                     comp_text = str(items[idx - 1].get("content", "")).strip()
                     prompt_cutoff = idx - 1
 
                 msgs = payload.get("messages")
                 if isinstance(msgs, list):
                     prompt_text = " ".join(
-                        str(m.get("content", "")) for m in msgs if isinstance(m, dict) and m.get("content")
+                        str(m.get("content", ""))
+                        for m in msgs
+                        if isinstance(m, dict) and m.get("content")
                     )
 
         if usage is None:
@@ -230,7 +241,12 @@ def calibrate_token_estimator_ratio(
             prompt_parts: list[str] = []
             for prev_idx in range(prompt_cutoff):
                 prev_item = items[prev_idx]
-                if isinstance(prev_item, dict) and prev_item.get("role") in {"user", "assistant", "system", "result"}:
+                if isinstance(prev_item, dict) and prev_item.get("role") in {
+                    "user",
+                    "assistant",
+                    "system",
+                    "result",
+                }:
                     c = prev_item.get("content")
                     if c:
                         prompt_parts.append(str(c))
@@ -277,7 +293,7 @@ def estimate_tokens(
         length = len(text)
         return max(1, int(round(length / rate))) if length else 0
     if clean_h.startswith("words:"):
-        rate_str = clean_h[len("words:"):].strip()
+        rate_str = clean_h[len("words:") :].strip()
         try:
             rate = float(rate_str)
         except ValueError:
@@ -288,7 +304,7 @@ def estimate_tokens(
         return max(1, int(round(words / rate))) if words else 0
     rate = 4.0
     if clean_h.startswith("chars:"):
-        rate_str = clean_h[len("chars:"):].strip()
+        rate_str = clean_h[len("chars:") :].strip()
         try:
             rate = float(rate_str)
         except ValueError:
@@ -367,7 +383,7 @@ def compute_cumulative_tokens(
 
     if anchor_idx >= 0:
         total = anchor_tokens
-        for item in all_items[anchor_idx + 1:]:
+        for item in all_items[anchor_idx + 1 :]:
             if isinstance(item, dict):
                 role = item.get("role")
                 kind = item.get("kind")

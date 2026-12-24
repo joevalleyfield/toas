@@ -34,7 +34,13 @@ class _CliStub:
         return None
 
     @staticmethod
-    def run_session_continue(*, predecessor_path=None, accepted_name=None, ignore_preceding_graph=False, exclude_tail=False):
+    def run_session_continue(
+        *,
+        predecessor_path=None,
+        accepted_name=None,
+        ignore_preceding_graph=False,
+        exclude_tail=False,
+    ):
         return None
 
     @staticmethod
@@ -55,9 +61,13 @@ def test_run_op_capture_stdout_step_and_history():
 
     out = run_op_capture_stdout("step", {}, cli_module=_CliStub, capture_stdout=_capture)
     assert out == "ok\n"
-    out = run_op_capture_stdout("step", {"max_turns": 4}, cli_module=_CliStub, capture_stdout=_capture)
+    out = run_op_capture_stdout(
+        "step", {"max_turns": 4}, cli_module=_CliStub, capture_stdout=_capture
+    )
     assert out == "ok\n"
-    out = run_op_capture_stdout("history", {"limit": 3}, cli_module=_CliStub, capture_stdout=_capture)
+    out = run_op_capture_stdout(
+        "history", {"limit": 3}, cli_module=_CliStub, capture_stdout=_capture
+    )
     assert out == "ok\n"
     out = run_op_capture_stdout(
         "history",
@@ -188,6 +198,7 @@ def test_request_workdir_normalizes_msys_path_on_windows(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     windows_named_dir = tmp_path / r"C:\repo"
     windows_named_dir.mkdir(parents=True, exist_ok=True)
+
     class _OsStub:
         name = "nt"
 

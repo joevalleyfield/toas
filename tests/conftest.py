@@ -243,7 +243,16 @@ def fake_shell_subprocess():
     from toas import tools
     from toas.tools_cluster import shell_ops
 
-    def _fake(argv, *, cwd, timeout_s=None, env=None, stream_stdout_override=None, tool_name="exec", input=None):
+    def _fake(
+        argv,
+        *,
+        cwd,
+        timeout_s=None,
+        env=None,
+        stream_stdout_override=None,
+        tool_name="exec",
+        input=None,
+    ):
         if isinstance(argv, shell_ops.PreparedLaunch):
             argv = argv.requested_argv
         return {
@@ -335,4 +344,3 @@ def isolate_user_config(monkeypatch: pytest.MonkeyPatch, _isolated_user_home: Pa
     monkeypatch.setenv("XDG_CONFIG_HOME", str(_isolated_user_home / ".config"))
     yield
     _clean_isolated_user_home(_isolated_user_home)
-

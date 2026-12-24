@@ -23,7 +23,11 @@ def parse_model_selection(content: str) -> dict | None:
         fields = dict(part.split("=", 1) for part in parts)
     except ValueError:
         return None
-    if len(fields) != len(parts) or set(fields) not in ({"target"}, {"target", "endpoint", "model"}) or not all(fields.values()):
+    if (
+        len(fields) != len(parts)
+        or set(fields) not in ({"target"}, {"target", "endpoint", "model"})
+        or not all(fields.values())
+    ):
         return None
     target = fields.pop("target")
     llm: dict = {"target": target}
@@ -53,9 +57,18 @@ def discovered_model_selection(config: OperatorConfig, endpoint_id: str, model: 
     if model in endpoint.models or not matches:
         matches = [model]
     if len(matches) > 1:
-        raise ValueError(f"model is not uniquely identified in {endpoint_id}: {model}\nuse /models known {endpoint_id} for selection commands")
+        raise ValueError(
+            f"model is not uniquely identified in {endpoint_id}: {model}\nuse /models known {endpoint_id} for selection commands"
+        )
     model_id = matches[0]
-    existing = next((item for item in config.llm.targets if item.endpoint == endpoint_id and item.model == model_id), None)
+    existing = next(
+        (
+            item
+            for item in config.llm.targets
+            if item.endpoint == endpoint_id and item.model == model_id
+        ),
+        None,
+    )
     target_id = existing.id if existing else _target_id_for_model(endpoint_id, model_id)
     base_id = target_id
     suffix = 2
@@ -64,24 +77,45 @@ def discovered_model_selection(config: OperatorConfig, endpoint_id: str, model: 
         suffix += 1
     fields: dict
     if existing is None:
-        fields = {"config_update": {"llm": {"target": target_id, "targets": {target_id: {"endpoint": endpoint_id, "model": model_id}}}}}
+        fields = {
+            "config_update": {
+                "llm": {
+                    "target": target_id,
+                    "targets": {target_id: {"endpoint": endpoint_id, "model": model_id}},
+                }
+            }
+        }
     else:
-        fields = {"policy_update": {"key": "llm.target", "scope": "session", "action": "set", "value": target_id}}
+        fields = {
+            "policy_update": {
+                "key": "llm.target",
+                "scope": "session",
+                "action": "set",
+                "value": target_id,
+            }
+        }
     fields["content"] = render_model_selection(target_id, endpoint=endpoint_id, model=model_id)
     return fields
 
 
-def recover_legacy_model_selection(events: list[dict], args: list[str], acknowledgment: str, source_id: str | None = None) -> dict | None:
+def recover_legacy_model_selection(
+    events: list[dict], args: list[str], acknowledgment: str, source_id: str | None = None
+) -> dict | None:
     """Recover an omitted API model ID only from a matching immutable outcome."""
     results = {
-        event.get("related_to") for event in events
-        if event.get("kind") == "command_result" and event["payload"].get("ok") is True
+        event.get("related_to")
+        for event in events
+        if event.get("kind") == "command_result"
+        and event["payload"].get("ok") is True
         and event["payload"].get("content") == acknowledgment
     }
     sources = {
-        event.get("related_to") for event in events
-        if event.get("kind") == "command_request" and event["payload"].get("id") in results
-        and event["payload"].get("command") == "model" and event["payload"].get("args") == ["select", *args]
+        event.get("related_to")
+        for event in events
+        if event.get("kind") == "command_request"
+        and event["payload"].get("id") in results
+        and event["payload"].get("command") == "model"
+        and event["payload"].get("args") == ["select", *args]
     }
     if source_id in sources:
         sources = {source_id}
@@ -100,8 +134,12 @@ def recover_legacy_model_selection(events: list[dict], args: list[str], acknowle
                 routes.add((target, entry["endpoint"], entry["model"]))
     selected_targets.update(target for target, _, _ in routes)
     if len(routes) > 1 or len(selected_targets) > 1:
-        raise ValueError("legacy model selection is ambiguous; repeat /model select with the exact API model ID")
+        raise ValueError(
+            "legacy model selection is ambiguous; repeat /model select with the exact API model ID"
+        )
     if routes:
         target, endpoint, model = routes.pop()
-        return {"llm": {"target": target, "targets": {target: {"endpoint": endpoint, "model": model}}}}
+        return {
+            "llm": {"target": target, "targets": {target: {"endpoint": endpoint, "model": model}}}
+        }
     return {"llm": {"target": selected_targets.pop()}} if selected_targets else None

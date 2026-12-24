@@ -1,4 +1,5 @@
 """Operator commands for extraction, replay, queueing, and healing."""
+
 from __future__ import annotations
 
 import re
@@ -35,7 +36,10 @@ def render_extract_salvageable_sources(sources: list[dict]) -> str:
     """Render salvageable YAML literal blocks overview."""
     lines = [
         "salvageable YAML source fences from latest assistant message:",
-        *[f"#s{s['index']} unindented {', '.join(s['keys'])} literal{'s' if len(s['keys']) > 1 else ''}" for s in sources],
+        *[
+            f"#s{s['index']} unindented {', '.join(s['keys'])} literal{'s' if len(s['keys']) > 1 else ''}"
+            for s in sources
+        ],
     ]
     return "\n".join(lines)
 
@@ -51,11 +55,16 @@ def render_extract_coalescible_sources(sources: list[dict]) -> str:
 
 def render_replay_candidates_list(items: list[tuple[int, str, str, str]]) -> str:
     """Render multiple replay candidates with header and usage footer."""
-    return "\n".join([
-        "replay candidates:",
-        *[f"{n}. {preview} [#{intent_id}] [{status}]" for n, preview, intent_id, status in items],
-        "execute with: /replay --index <n|rN>",
-    ])
+    return "\n".join(
+        [
+            "replay candidates:",
+            *[
+                f"{n}. {preview} [#{intent_id}] [{status}]"
+                for n, preview, intent_id, status in items
+            ],
+            "execute with: /replay --index <n|rN>",
+        ]
+    )
 
 
 from .replay_queue_edges import (
@@ -106,10 +115,14 @@ _COALESCE_YAML_FENCE_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
 _HEAL_USAGE = "usage: /heal search_indent=N | /heal POSITION:search_indent=N [...]"
 
 
-def _result_node(content: str, *, context: OperatorCommandContext, source: str = "command.replay", **fields: Any) -> dict:
+def _result_node(
+    content: str, *, context: OperatorCommandContext, source: str = "command.replay", **fields: Any
+) -> dict:
     fenced = "\n" in content
     node_source = source if fenced else "command.operator"
-    return build_command_result_node(content, context=context, source=node_source, fenced=fenced, **fields)
+    return build_command_result_node(
+        content, context=context, source=node_source, fenced=fenced, **fields
+    )
 
 
 def _format_intent_id(index: int) -> str:
@@ -181,7 +194,11 @@ def _repair_unindented_yaml_literal(block: str) -> tuple[str, tuple[str, ...]] |
             current = lines[body_end]
             current_text = current.rstrip("\r\n")
             current_indent = len(current_text) - len(current_text.lstrip(" "))
-            if current_text.strip() and current_indent <= owner_indent and _YAML_MAPPING_OR_ITEM_RE.match(current_text.lstrip(" ")):
+            if (
+                current_text.strip()
+                and current_indent <= owner_indent
+                and _YAML_MAPPING_OR_ITEM_RE.match(current_text.lstrip(" "))
+            ):
                 break
             body_end += 1
         body = lines[body_start:body_end]
@@ -225,11 +242,17 @@ def _coalescible_yaml_sources(content: str) -> list[dict]:
     def finish_active() -> None:
         if len(active) < 2:
             return
-        sources.append({"index": len(sources) + 1, "plan": [call for item in active for call in item["plan"]], "count": len(active)})
+        sources.append(
+            {
+                "index": len(sources) + 1,
+                "plan": [call for item in active for call in item["plan"]],
+                "count": len(active),
+            }
+        )
 
     for match in _COALESCE_YAML_FENCE_RE.finditer(content):
         plan = _validated_plan_from_yaml(match.group(1))
-        adjacent = bool(active) and not content[previous_end:match.start()].strip()
+        adjacent = bool(active) and not content[previous_end : match.start()].strip()
         if plan is None or len(plan) != 1:
             finish_active()
             active = []
@@ -336,7 +359,9 @@ def _handle_extract_yaml_source(
     ]
 
 
-def _handle_extract_salvage(args: list[str], *, step_mod: Any = None, context: OperatorCommandContext) -> list[dict]:
+def _handle_extract_salvage(
+    args: list[str], *, step_mod: Any = None, context: OperatorCommandContext
+) -> list[dict]:
     return _handle_extract_yaml_source(
         args,
         usage=_EXTRACT_SALVAGE_USAGE,
@@ -351,7 +376,9 @@ def _handle_extract_salvage(args: list[str], *, step_mod: Any = None, context: O
     )
 
 
-def _handle_extract_coalesce(args: list[str], *, step_mod: Any = None, context: OperatorCommandContext) -> list[dict]:
+def _handle_extract_coalesce(
+    args: list[str], *, step_mod: Any = None, context: OperatorCommandContext
+) -> list[dict]:
     return _handle_extract_yaml_source(
         args,
         usage=_EXTRACT_COALESCE_USAGE,
@@ -394,12 +421,18 @@ def handle_extract_command(
         return _handle_extract_coalesce(args[1:], step_mod=step_mod, context=context)
     extract_selection, verbose, projection_shape_override = _parse_extract_selection(args)
     target_message, target_message_index = _latest_assistant_target(context.working)
-    projection_shape = projection_shape_override or getattr(context.config.extraction, "projection_shape", "auto")
+    projection_shape = projection_shape_override or getattr(
+        context.config.extraction, "projection_shape", "auto"
+    )
 
     if projection_shape == "original":
-        original = resolve_original_staged_view(context.working, context.events, target_index=target_message_index - 1)
+        original = resolve_original_staged_view(
+            context.working, context.events, target_index=target_message_index - 1
+        )
         if original is None:
-            raise ValueError("no durable pre-conversion assistant turn found in history for --shape original")
+            raise ValueError(
+                "no durable pre-conversion assistant turn found in history for --shape original"
+            )
         candidates = [{"kind": "original_staged", "preview": original, "adopt": original}]
         skipped: list[str] = []
     else:
@@ -429,7 +462,9 @@ def handle_extract_command(
         raise ValueError(f"index out of range: {extract_selection}")
     chosen_candidate = candidates[extract_selection - 1]
     if verbose:
-        chosen = chosen_candidate.get("adopt_verbose", chosen_candidate.get("adopt", chosen_candidate["preview"]))
+        chosen = chosen_candidate.get(
+            "adopt_verbose", chosen_candidate.get("adopt", chosen_candidate["preview"])
+        )
     else:
         chosen = chosen_candidate.get("adopt", chosen_candidate["preview"])
     return [{"role": "user", "content": chosen, "provenance": {"source": "adopted"}}]
@@ -494,9 +529,13 @@ def _execute_call_for_queue(
             env_modifiers=step_mod.resolve_effective_env_modifiers(context.working),
         )
     try:
-        shell_allowed_commands = step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events)
+        shell_allowed_commands = step_mod.resolve_effective_shell_allowed(
+            context.working, context.config, context.events
+        )
     except TypeError:
-        shell_allowed_commands = step_mod.resolve_effective_shell_allowed(context.working, context.config)
+        shell_allowed_commands = step_mod.resolve_effective_shell_allowed(
+            context.working, context.config
+        )
     return step_mod._execute_plan(
         [call],
         origin_role=context.frontier_role,
@@ -525,7 +564,9 @@ def _normalized_queue_entries(queue: dict) -> list[dict]:
     return [dict(entry) for entry in entries if isinstance(entry, dict)]
 
 
-def _cancel_queue_remaining(queue: dict, *, plan: list, entries: list[dict], next_index: int) -> dict:
+def _cancel_queue_remaining(
+    queue: dict, *, plan: list, entries: list[dict], next_index: int
+) -> dict:
     for i in range(next_index, len(plan)):
         entries.append(_entry_for_call(i, plan[i], status="cancelled"))
     queue["entries"] = entries
@@ -572,7 +613,9 @@ def _run_queue_until_boundary(
     if action == "cancel":
         queue = _cancel_queue_remaining(queue, plan=plan, entries=entries, next_index=next_index)
         content = f"replay queue cancelled: {_queue_summary(queue)}"
-        out_nodes.append(_result_node(content, context=context, source="command.queue", queue_update=queue))
+        out_nodes.append(
+            _result_node(content, context=context, source="command.queue", queue_update=queue)
+        )
         return out_nodes, queue
 
     if action == "skip":
@@ -598,7 +641,9 @@ def _run_queue_until_boundary(
             queue["next_index"] = next_index
             out_nodes.append(
                 _result_node(
-                    _render_queue_boundary_message(queue=queue, plan=plan, call=call, next_index=next_index),
+                    _render_queue_boundary_message(
+                        queue=queue, plan=plan, call=call, next_index=next_index
+                    ),
                     context=context,
                     source="command.queue",
                     queue_update=queue,
@@ -611,10 +656,14 @@ def _run_queue_until_boundary(
             queue["status"] = "failed"
             queue["next_index"] = next_index + 1
             content = f"replay queue failed: {_queue_summary(queue)}"
-            out_nodes.append(_result_node(content, context=context, source="command.queue", queue_update=queue))
+            out_nodes.append(
+                _result_node(content, context=context, source="command.queue", queue_update=queue)
+            )
             return out_nodes, queue
 
-        ran_status = "approved" if approve_index is not None and next_index == approve_index else "ran"
+        ran_status = (
+            "approved" if approve_index is not None and next_index == approve_index else "ran"
+        )
         entries.append(_entry_for_call(next_index, call, status=ran_status))
         next_index += 1
         queue["entries"] = entries
@@ -622,7 +671,9 @@ def _run_queue_until_boundary(
 
     queue["status"] = "completed"
     content = f"replay queue completed: {_queue_summary(queue)}"
-    out_nodes.append(_result_node(content, context=context, source="command.queue", queue_update=queue))
+    out_nodes.append(
+        _result_node(content, context=context, source="command.queue", queue_update=queue)
+    )
     return out_nodes, queue
 
 
@@ -668,7 +719,14 @@ def _candidate_execution_status(index: int, *, context: OperatorCommandContext) 
 
 
 def _render_queue_boundary_message(*, queue: dict, plan: list, call: dict, next_index: int) -> str:
-    return render_template("replay", "queue_blocked", step=next_index + 1, total=len(plan), tool_name=call.get("tool_name", ""), queue_id=queue.get("id", ""))
+    return render_template(
+        "replay",
+        "queue_blocked",
+        step=next_index + 1,
+        total=len(plan),
+        tool_name=call.get("tool_name", ""),
+        queue_id=queue.get("id", ""),
+    )
 
 
 def _render_replay_candidates(
@@ -681,7 +739,13 @@ def _render_replay_candidates(
     if len(replay_candidates) == 1 and not dry_run:
         only = replay_candidates[0]
         status = _candidate_execution_status(only["index"], context=context)
-        content = render_template("replay", "replay_candidate_single", preview=only["preview"], intent_id=_format_replay_intent_id(1), status=status)
+        content = render_template(
+            "replay",
+            "replay_candidate_single",
+            preview=only["preview"],
+            intent_id=_format_replay_intent_id(1),
+            status=status,
+        )
         return [_result_node(content, context=context)]
 
     items = [
@@ -697,9 +761,17 @@ def _render_replay_candidates(
     return [_result_node(content, context=context)]
 
 
-def _execute_replay_choice(chosen: dict, *, dry_run: bool, step_mod: Any, context: OperatorCommandContext) -> list[dict]:
+def _execute_replay_choice(
+    chosen: dict, *, dry_run: bool, step_mod: Any, context: OperatorCommandContext
+) -> list[dict]:
     if dry_run:
-        content = render_template("replay", "replay_dry_run", choice_index=chosen["choice_index"], preview=chosen["preview"], index=chosen["index"])
+        content = render_template(
+            "replay",
+            "replay_dry_run",
+            choice_index=chosen["choice_index"],
+            preview=chosen["preview"],
+            index=chosen["index"],
+        )
         return [_result_node(content, context=context)]
 
     if len(chosen["plan"]) > 1:
@@ -711,7 +783,9 @@ def _execute_replay_choice(chosen: dict, *, dry_run: bool, step_mod: Any, contex
             "plan": chosen["plan"],
             "entries": [],
         }
-        executed_nodes, _ = _run_queue_until_boundary(queue, step_mod=step_mod, context=context, action="resume")
+        executed_nodes, _ = _run_queue_until_boundary(
+            queue, step_mod=step_mod, context=context, action="resume"
+        )
     else:
         execute = cast(Callable[[list[dict], list[dict]], object], context.execute)
         executed_nodes = step_mod._as_nodes(execute(context.working, chosen["plan"]))
@@ -723,7 +797,9 @@ def _execute_replay_choice(chosen: dict, *, dry_run: bool, step_mod: Any, contex
     return executed_nodes
 
 
-def _handle_replay_queue_action(queue_action: tuple[str, str], *, step_mod: Any, context: OperatorCommandContext) -> list[dict]:
+def _handle_replay_queue_action(
+    queue_action: tuple[str, str], *, step_mod: Any, context: OperatorCommandContext
+) -> list[dict]:
     action, queue_id = queue_action
     queue = _latest_queue_state(queue_id, context=context)
     if queue is None:
@@ -734,7 +810,9 @@ def _handle_replay_queue_action(queue_action: tuple[str, str], *, step_mod: Any,
     if action not in {"resume", "approve", "skip", "cancel"}:
         raise ValueError(_REPLAY_QUEUE_USAGE)
 
-    out_nodes, _ = _run_queue_until_boundary(queue, step_mod=step_mod, context=context, action=action)
+    out_nodes, _ = _run_queue_until_boundary(
+        queue, step_mod=step_mod, context=context, action=action
+    )
     for node in out_nodes:
         if isinstance(node, dict):
             node["replay_queue"] = {"id": queue_id, "action": action}
@@ -750,7 +828,9 @@ def _resolve_default_queue_id(*, context: OperatorCommandContext) -> str:
     if not active_ids:
         raise ValueError("no active replay queue found; run /replay --index <n> first")
     if len(active_ids) > 1:
-        raise ValueError("multiple active replay queues; specify queue id (for example: /queue q2 approve)")
+        raise ValueError(
+            "multiple active replay queues; specify queue id (for example: /queue q2 approve)"
+        )
     return active_ids[0]
 
 
@@ -815,7 +895,11 @@ def handle_replay_command(
         raise ValueError(f"index out of range: {replay_selection}")
     chosen = dict(replay_candidates[replay_selection - 1])
     chosen["choice_index"] = replay_selection
-    if context.already_executed_indices and chosen["index"] in context.already_executed_indices and not force:
+    if (
+        context.already_executed_indices
+        and chosen["index"] in context.already_executed_indices
+        and not force
+    ):
         raise ValueError("target already has tool_request records; rerun with --force")
     return _execute_replay_choice(chosen, dry_run=dry_run, step_mod=step_mod, context=context)
 
@@ -866,7 +950,9 @@ def handle_heal_command(
     plan = candidates[-1]["plan"]
     if repairs[0][0] is None:
         if len(plan) != 1:
-            raise ValueError("latest callable frontier has multiple operations; indexed heal required")
+            raise ValueError(
+                "latest callable frontier has multiple operations; indexed heal required"
+            )
         repairs = [(1, repairs[0][1])]
     healed_calls = []
     for position, search_indent in repairs:
@@ -893,8 +979,36 @@ def handle_heal_command(
 def get_replay_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return command descriptors for replay, extraction, queue, and heal commands."""
     return (
-        OperatorCommandDescriptor("extract", "extract callable actions from assistant response", _EXTRACT_USAGE, "replay", handle_extract_command, source="command.extract"),
-        OperatorCommandDescriptor("replay", "replay or preview execution of prior callable messages", _REPLAY_USAGE, "replay", handle_replay_command, source="command.replay"),
-        OperatorCommandDescriptor("queue", "inspect or advance blocked/paused replay queues", _QUEUE_USAGE, "replay", handle_queue_command, source="command.queue"),
-        OperatorCommandDescriptor("heal", "heal and execute unindented replace_block operations from latest callable frontier", _HEAL_USAGE, "replay", handle_heal_command, source="command.replay"),
+        OperatorCommandDescriptor(
+            "extract",
+            "extract callable actions from assistant response",
+            _EXTRACT_USAGE,
+            "replay",
+            handle_extract_command,
+            source="command.extract",
+        ),
+        OperatorCommandDescriptor(
+            "replay",
+            "replay or preview execution of prior callable messages",
+            _REPLAY_USAGE,
+            "replay",
+            handle_replay_command,
+            source="command.replay",
+        ),
+        OperatorCommandDescriptor(
+            "queue",
+            "inspect or advance blocked/paused replay queues",
+            _QUEUE_USAGE,
+            "replay",
+            handle_queue_command,
+            source="command.queue",
+        ),
+        OperatorCommandDescriptor(
+            "heal",
+            "heal and execute unindented replace_block operations from latest callable frontier",
+            _HEAL_USAGE,
+            "replay",
+            handle_heal_command,
+            source="command.replay",
+        ),
     )

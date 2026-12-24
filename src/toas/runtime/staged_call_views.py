@@ -71,19 +71,29 @@ def _indent_prefix(value: Any, *, default: str = "") -> str:
 def _apply_indent(text: str, indent: str) -> str:
     if not text or not indent:
         return text
-    return "".join(indent + line if line.strip() else line for line in text.splitlines(keepends=True))
+    return "".join(
+        indent + line if line.strip() else line for line in text.splitlines(keepends=True)
+    )
 
 
 def _replace_block_warnings(path: str, args: dict[str, Any], *, hunk_count: int) -> list[str]:
     warnings: list[str] = []
-    if args.get("search_indent") not in {None, "", 0} or args.get("replacement_indent") not in {None, "", 0}:
+    if args.get("search_indent") not in {None, "", 0} or args.get("replacement_indent") not in {
+        None,
+        "",
+        0,
+    }:
         warnings.append(f"{path}: search_indent/replacement_indent baked into diff lines")
     expected_count = args.get("expected_count", 1)
     if expected_count != 1:
-        warnings.append(f"{path}: expected_count={expected_count} dropped (apply_patch replaces first match)")
+        warnings.append(
+            f"{path}: expected_count={expected_count} dropped (apply_patch replaces first match)"
+        )
     match_mode = args.get("match_mode", "default")
     if match_mode != "default":
-        warnings.append(f"{path}: match_mode={match_mode!r} dropped (apply_patch uses line/indent matching)")
+        warnings.append(
+            f"{path}: match_mode={match_mode!r} dropped (apply_patch uses line/indent matching)"
+        )
     if "ensure_trailing_newline" in args:
         warnings.append(
             f"{path}: ensure_trailing_newline={args['ensure_trailing_newline']!r} dropped "
@@ -91,7 +101,9 @@ def _replace_block_warnings(path: str, args: dict[str, Any], *, hunk_count: int)
         )
     search, replacement = str(args["search_block"]), str(args["replacement_block"])
     if (search and not search.endswith("\n")) or (replacement and not replacement.endswith("\n")):
-        warnings.append(f"{path}: trailing-newline boundary approximated (apply_patch operates on whole lines)")
+        warnings.append(
+            f"{path}: trailing-newline boundary approximated (apply_patch operates on whole lines)"
+        )
     if hunk_count > 1:
         warnings.append(f"{path}: multi-hunk diff elided interior unchanged lines")
     return warnings
@@ -108,16 +120,38 @@ def _build_patch_body(old_lines: list[str], new_lines: list[str]) -> tuple[list[
 def _replace_block_to_apply_patch(call: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     raw_args = call.get("args")
     args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
-    path, search, replacement = args.get("path"), args.get("search_block"), args.get("replacement_block")
-    if not isinstance(path, str) or not path or not isinstance(search, str) or not search or not isinstance(replacement, str):
-        return call, ["replace_block kept unconverted (missing path/search_block/replacement_block)"]
+    path, search, replacement = (
+        args.get("path"),
+        args.get("search_block"),
+        args.get("replacement_block"),
+    )
+    if (
+        not isinstance(path, str)
+        or not path
+        or not isinstance(search, str)
+        or not search
+        or not isinstance(replacement, str)
+    ):
+        return call, [
+            "replace_block kept unconverted (missing path/search_block/replacement_block)"
+        ]
 
     search_indent = _indent_prefix(args.get("search_indent"))
     replacement_indent = _indent_prefix(args.get("replacement_indent"), default=search_indent)
-    old_lines = _apply_indent(search, search_indent).replace("\r\n", "\n").replace("\r", "\n").splitlines()
-    new_lines = _apply_indent(replacement, replacement_indent).replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    old_lines = (
+        _apply_indent(search, search_indent).replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    )
+    new_lines = (
+        _apply_indent(replacement, replacement_indent)
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .splitlines()
+    )
     body_lines, hunk_count = _build_patch_body(old_lines, new_lines)
-    patch_text = "\n".join(["*** Begin Patch", f"*** Update File: {path}", *body_lines, "*** End Patch"]) + "\n"
+    patch_text = (
+        "\n".join(["*** Begin Patch", f"*** Update File: {path}", *body_lines, "*** End Patch"])
+        + "\n"
+    )
     converted: dict[str, Any] = {
         "tool_name": "apply_patch",
         "args": {"patch": patch_text},
@@ -159,7 +193,9 @@ def render_plan_view(plan: list[dict[str, Any]], *, view: str) -> ViewRenderResu
         return ViewRenderResult(text=_render_yaml_plan(plan))
     if normalized == "diff":
         return _render_diff_plan(plan)
-    raise ValueError(f"unsupported staged-call view: {view!r} (expected one of {', '.join(ACTIVE_PLAN_VIEWS)})")
+    raise ValueError(
+        f"unsupported staged-call view: {view!r} (expected one of {', '.join(ACTIVE_PLAN_VIEWS)})"
+    )
 
 
 def format_view_warnings(warnings: tuple[str, ...]) -> str:
@@ -171,7 +207,8 @@ def detect_staged_turn_view(content: str) -> str | None:
     """Detect the active staged-call view currently rendered in *content*."""
     fences = scan_markdown_fences(content)
     has_diff_block = any(
-        fence.info_tokens and fence.info_tokens[0].lower() == "diff"
+        fence.info_tokens
+        and fence.info_tokens[0].lower() == "diff"
         and any(tok.startswith("block_id=") for tok in fence.info_tokens[1:])
         for fence in fences
     )
@@ -180,10 +217,16 @@ def detect_staged_turn_view(content: str) -> str | None:
     for fence in fences:
         activation = classify_fence_activation(fence)
         if is_toolset_fence(activation) and activation.language == "python":
-            if has_diff_block and ".apply_patch(" in fence.body and ".replace_block(" not in fence.body:
+            if (
+                has_diff_block
+                and ".apply_patch(" in fence.body
+                and ".replace_block(" not in fence.body
+            ):
                 return "diff"
             return "python"
-        if activation.status == "active" and any(verb in {"write", "replace"} for verb in activation.verbs):
+        if activation.status == "active" and any(
+            verb in {"write", "replace"} for verb in activation.verbs
+        ):
             return "mixed"
         if activation.status == "active" and activation.language == "json":
             has_json_exec = True
@@ -216,7 +259,9 @@ def _is_staged_call_fence(fence: MarkdownFence) -> bool:
 def _extract_preserved_prefix(content: str) -> list[str]:
     """Preserve non-callable leading content (``[READY]`` header and prose) across flips."""
     fences = scan_markdown_fences(content)
-    first_staged = next((fence.opening_offset for fence in fences if _is_staged_call_fence(fence)), len(content))
+    first_staged = next(
+        (fence.opening_offset for fence in fences if _is_staged_call_fence(fence)), len(content)
+    )
     leading = content[:first_staged].strip()
     return [leading] if leading else []
 
@@ -262,8 +307,10 @@ def _select_original_candidate(
     if llm_backed:
         return llm_backed[-1]
     generated = [
-        cand for cand in candidates
-        if isinstance(cand.get("provenance"), dict) and cand["provenance"].get("source") == "llm_generated"
+        cand
+        for cand in candidates
+        if isinstance(cand.get("provenance"), dict)
+        and cand["provenance"].get("source") == "llm_generated"
     ]
     return generated[-1] if generated else candidates[-1]
 
@@ -278,7 +325,8 @@ def _match_prefix_frontier(
             child["id"]
             for pid in frontier
             for child in children_by_parent.get(pid, ())
-            if child.get("role") == msg.get("role") and str(child.get("content", "")).strip() == str(msg.get("content", "")).strip()
+            if child.get("role") == msg.get("role")
+            and str(child.get("content", "")).strip() == str(msg.get("content", "")).strip()
         ]
         if not frontier:
             break
@@ -293,7 +341,10 @@ def resolve_original_staged_view(
 ) -> str | None:
     """Locate the durable pre-conversion staged assistant turn in *events*."""
     idx = (
-        next((i for i in range(len(working) - 1, -1, -1) if working[i].get("role") == "assistant"), None)
+        next(
+            (i for i in range(len(working) - 1, -1, -1) if working[i].get("role") == "assistant"),
+            None,
+        )
         if target_index is None
         else target_index
     )
@@ -313,7 +364,9 @@ def resolve_original_staged_view(
     children_by_parent: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
     for ev in durable:
         parent = ev.get("parent")
-        parent_key = None if not isinstance(parent, str) or parent == _VIRTUAL_ROOT_SENTINEL_ID else parent
+        parent_key = (
+            None if not isinstance(parent, str) or parent == _VIRTUAL_ROOT_SENTINEL_ID else parent
+        )
         children_by_parent[parent_key].append(ev)
 
     short_prefix = _short_id_prefix(working[idx].get("marker"))
@@ -323,14 +376,24 @@ def resolve_original_staged_view(
         for child in children_by_parent.get(pid, ())
         if child.get("role") == "assistant"
     ]
-    chosen = _select_original_candidate(assistant_children, short_prefix=short_prefix, llm_call_ids=llm_call_ids)
+    chosen = _select_original_candidate(
+        assistant_children, short_prefix=short_prefix, llm_call_ids=llm_call_ids
+    )
     if chosen is None and short_prefix:
-        by_short = [ev for ev in durable if ev.get("role") == "assistant" and ev["id"].startswith(short_prefix)]
-        chosen = _select_original_candidate(by_short, short_prefix=short_prefix, llm_call_ids=llm_call_ids)
+        by_short = [
+            ev
+            for ev in durable
+            if ev.get("role") == "assistant" and ev["id"].startswith(short_prefix)
+        ]
+        chosen = _select_original_candidate(
+            by_short, short_prefix=short_prefix, llm_call_ids=llm_call_ids
+        )
     return str(chosen["content"]) if chosen is not None else None
 
 
-def _choose_next_view(current_view: str | None, *, content: str, original_content: str | None) -> str:
+def _choose_next_view(
+    current_view: str | None, *, content: str, original_content: str | None
+) -> str:
     active_cycle = _CYCLE_ORDER[:-1]
     if original_content is not None and content.strip() == original_content.strip():
         if current_view in active_cycle:
@@ -354,7 +417,9 @@ def flip_staged_turn_content(
     cleaned = target_view.strip().lower() if target_view is not None else ""
     requested = None if cleaned in {"", "next"} else cleaned
     if requested is not None and requested not in STAGED_CALL_VIEWS:
-        raise ValueError(f"unsupported view: {target_view!r} (expected one of {', '.join(STAGED_CALL_VIEWS)})")
+        raise ValueError(
+            f"unsupported view: {target_view!r} (expected one of {', '.join(STAGED_CALL_VIEWS)})"
+        )
 
     previous_view = detect_staged_turn_view(content)
     original_content = (
@@ -369,25 +434,41 @@ def flip_staged_turn_content(
     )
     if chosen_view == "original":
         if original_content is None:
-            raise ValueError("no durable pre-conversion assistant turn found in history for original view")
-        return FlipViewResult(view="original", previous_view=previous_view, content=original_content)
+            raise ValueError(
+                "no durable pre-conversion assistant turn found in history for original view"
+            )
+        return FlipViewResult(
+            view="original", previous_view=previous_view, content=original_content
+        )
 
     plan = _extract_turn_plan(content)
     rendered = render_plan_view(plan, view=chosen_view)
     prefix = _extract_preserved_prefix(content)
     new_content = "\n\n".join([*prefix, rendered.text]) if prefix else rendered.text
-    return FlipViewResult(view=chosen_view, previous_view=previous_view, content=new_content, warnings=rendered.warnings)
+    return FlipViewResult(
+        view=chosen_view,
+        previous_view=previous_view,
+        content=new_content,
+        warnings=rendered.warnings,
+    )
 
 
 def _select_target_turn_index(
-    turns: list[dict[str, Any]], header_lines: list[int], total_lines: int, *, cursor_line: int | None,
+    turns: list[dict[str, Any]],
+    header_lines: list[int],
+    total_lines: int,
+    *,
+    cursor_line: int | None,
 ) -> int:
     if cursor_line is not None:
         for idx, msg in enumerate(turns):
             start = header_lines[idx]
             end = header_lines[idx + 1] - 1 if idx + 1 < len(header_lines) else total_lines
             if start <= cursor_line <= end:
-                if msg.get("role") == "assistant" or resolve_disallow_context(turns, idx) is not None:
+                if (
+                    msg.get("role") == "assistant"
+                    or resolve_disallow_context(turns, idx) is not None
+                ):
                     return idx
     if turns and resolve_disallow_context(turns, len(turns) - 1) is not None:
         return len(turns) - 1
@@ -397,9 +478,13 @@ def _select_target_turn_index(
     raise ValueError("no assistant turn found in transcript")
 
 
-def _turn_body_line_range(lines: list[str], header_lines: list[int], turn_idx: int) -> tuple[int, int]:
+def _turn_body_line_range(
+    lines: list[str], header_lines: list[int], turn_idx: int
+) -> tuple[int, int]:
     header_line = header_lines[turn_idx]
-    next_header_line = header_lines[turn_idx + 1] if turn_idx + 1 < len(header_lines) else len(lines) + 1
+    next_header_line = (
+        header_lines[turn_idx + 1] if turn_idx + 1 < len(header_lines) else len(lines) + 1
+    )
     body_start = header_line + 1
     body_end = next_header_line - 1
     if body_start <= body_end and not lines[body_start - 1].strip():
@@ -461,13 +546,25 @@ def _load_flip_transcript(opts: _FlipViewCliOptions, stdin_text: str | None) -> 
 
 
 def _flip_turn_at_index(
-    turns: list[dict[str, Any]], turn_idx: int, *, target_view: str | None, events: list[dict[str, Any]],
+    turns: list[dict[str, Any]],
+    turn_idx: int,
+    *,
+    target_view: str | None,
+    events: list[dict[str, Any]],
 ) -> FlipViewResult:
     disallow_ctx = resolve_disallow_context(turns, turn_idx)
     if disallow_ctx is not None:
-        chosen, prev, content = flip_disallow_turn_content(str(turns[turn_idx]["content"]), target_view=target_view, context=disallow_ctx)
+        chosen, prev, content = flip_disallow_turn_content(
+            str(turns[turn_idx]["content"]), target_view=target_view, context=disallow_ctx
+        )
         return FlipViewResult(view=chosen, previous_view=prev, content=content)
-    return flip_staged_turn_content(str(turns[turn_idx]["content"]), target_view=target_view, working=turns, events=events, target_index=turn_idx)
+    return flip_staged_turn_content(
+        str(turns[turn_idx]["content"]),
+        target_view=target_view,
+        working=turns,
+        events=events,
+        target_index=turn_idx,
+    )
 
 
 def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
@@ -479,13 +576,26 @@ def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
     turns = parse_transcript_document(text).main_turns
     lines = text.splitlines()
     header_lines = _scan_turn_header_lines(text)
-    turn_idx = _select_target_turn_index(turns, header_lines, max(1, len(lines)), cursor_line=opts.cursor_line)
+    turn_idx = _select_target_turn_index(
+        turns, header_lines, max(1, len(lines)), cursor_line=opts.cursor_line
+    )
     body_start, body_end = _turn_body_line_range(lines, header_lines, turn_idx)
     result = _flip_turn_at_index(turns, turn_idx, target_view=opts.view, events=events)
     if opts.as_json:
-        return json.dumps({
-            "view": result.view, "previous_view": result.previous_view, "content": result.content,
-            "warnings": list(result.warnings), "turn_index": turn_idx + 1,
-            "body_start_line": body_start, "body_end_line": body_end,
-        }, indent=2)
-    return f"{format_view_warnings(result.warnings)}\n\n{result.content}" if result.warnings else result.content
+        return json.dumps(
+            {
+                "view": result.view,
+                "previous_view": result.previous_view,
+                "content": result.content,
+                "warnings": list(result.warnings),
+                "turn_index": turn_idx + 1,
+                "body_start_line": body_start,
+                "body_end_line": body_end,
+            },
+            indent=2,
+        )
+    return (
+        f"{format_view_warnings(result.warnings)}\n\n{result.content}"
+        if result.warnings
+        else result.content
+    )

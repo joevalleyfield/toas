@@ -127,13 +127,21 @@ def test_write_surface_select_record():
 
 
 def test_write_records_with_source_message_id():
-    cmd = write_command_context_record("events.jsonl", cwd="/tmp", source_message_id="msg-1", append_nodes_fn=_capturing_append)
+    cmd = write_command_context_record(
+        "events.jsonl", cwd="/tmp", source_message_id="msg-1", append_nodes_fn=_capturing_append
+    )
     assert cmd["related_to"] == "msg-1"
 
-    ws = write_workspace_scope_record("events.jsonl", mode="strict", roots=["/tmp"], source_message_id="msg-1", append_nodes_fn=_capturing_append)
+    ws = write_workspace_scope_record(
+        "events.jsonl",
+        mode="strict",
+        roots=["/tmp"],
+        source_message_id="msg-1",
+        append_nodes_fn=_capturing_append,
+    )
     assert ws["related_to"] == "msg-1"
 
-    cfg = write_config_override_record("events.jsonl", {"a": 1}, source_message_id="msg-1", append_nodes_fn=_capturing_append)
+    cfg = write_config_override_record(
+        "events.jsonl", {"a": 1}, source_message_id="msg-1", append_nodes_fn=_capturing_append
+    )
     assert cfg["related_to"] == "msg-1"
-
-

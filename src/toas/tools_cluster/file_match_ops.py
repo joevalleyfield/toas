@@ -219,7 +219,10 @@ def _full_block_indent_shift(search_block: str, content: str) -> int | None:
         delta = candidate_indent - search_indent
         if delta <= 0:
             continue
-        if all(_leading_space_count(line) - _leading_space_count(search_lines[idx]) == delta for idx, line in enumerate(candidate)):
+        if all(
+            _leading_space_count(line) - _leading_space_count(search_lines[idx]) == delta
+            for idx, line in enumerate(candidate)
+        ):
             return delta
     return None
 
@@ -251,8 +254,14 @@ def replace_block_mismatch_diagnostics(content: str, search_block: str) -> str:
 
     candidate = best_equal_length_region(content, search_block, deadline=deadline)
     if candidate is not None:
-        window_start = 0 if candidate["start"] <= 0 else content.rfind("\n", 0, candidate["start"]) + 1
-        window_end = len(content) if candidate["end"] >= len(content) else content.find("\n", candidate["end"]) + 1
+        window_start = (
+            0 if candidate["start"] <= 0 else content.rfind("\n", 0, candidate["start"]) + 1
+        )
+        window_end = (
+            len(content)
+            if candidate["end"] >= len(content)
+            else content.find("\n", candidate["end"]) + 1
+        )
         window_text = content[window_start:window_end]
         start_line = content.count("\n", 0, window_start) + 1
         end_line = start_line + max(0, window_text.rstrip("\n").count("\n"))

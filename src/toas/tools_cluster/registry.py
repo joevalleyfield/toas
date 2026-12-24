@@ -46,9 +46,13 @@ _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
 _SCRIPT_TOOLS = {"shell_script", "python_script", "powershell_script", "interpreter_script"}
 SCRIPT_STREAMS: ContextVar[str | None] = ContextVar("script_streams", default=None)
 SCRIPT_SECTIONS: ContextVar[str | None] = ContextVar("script_sections", default=None)
-SCRIPT_DEFAULT_SECTIONS: ContextVar[str | None] = ContextVar("script_default_sections", default=None)
+SCRIPT_DEFAULT_SECTIONS: ContextVar[str | None] = ContextVar(
+    "script_default_sections", default=None
+)
 SCRIPT_WORKSPACE_ROOT: ContextVar[Path | None] = ContextVar("script_workspace_root", default=None)
-_ROLE_SECTIONS_POLICY: ContextVar[tuple[str, str, bool] | None] = ContextVar("role_sections_policy", default=None)
+_ROLE_SECTIONS_POLICY: ContextVar[tuple[str, str, bool] | None] = ContextVar(
+    "role_sections_policy", default=None
+)
 
 
 @contextmanager
@@ -102,9 +106,7 @@ def validate_call(registry: Mapping[str, ToolSpec], call: dict) -> tuple[ToolSpe
 
     missing = [name for name in tool.required_args if name not in args]
     if missing:
-        raise RuntimeError(
-            f"invalid arguments for tool {tool.name}: missing {', '.join(missing)}"
-        )
+        raise RuntimeError(f"invalid arguments for tool {tool.name}: missing {', '.join(missing)}")
 
     return tool, args
 
@@ -122,7 +124,9 @@ def parse_spill_controls(args: Mapping[str, Any], *, tool_name: str) -> dict[str
         minimum = 0 if name in _NON_NEGATIVE_CONTROLS else 1
         qualifier = "non-negative" if minimum == 0 else "positive"
         if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: {name} must be a {qualifier} int")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: {name} must be a {qualifier} int"
+            )
     return declared
 
 
@@ -137,7 +141,9 @@ def extract_spill_controls(
         top_val = envelope.get(name)
         arg_val = args.get(name)
         if top_val is not None and arg_val is not None and top_val != arg_val:
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: conflicting spill control key: {name}")
+            raise RuntimeError(
+                f"invalid arguments for tool {tool_name}: conflicting spill control key: {name}"
+            )
         val = top_val if top_val is not None else arg_val
         if val is not None:
             raw[name] = val
@@ -163,11 +169,17 @@ def _resolve_show_silent(
 ) -> bool:
     explicit = args.get("show_silent")
     if explicit is None:
-        return bool(default_show_silent) if (tool_name == "shell_script" and sections == "xtrace") else False
+        return (
+            bool(default_show_silent)
+            if (tool_name == "shell_script" and sections == "xtrace")
+            else False
+        )
     if not isinstance(explicit, bool):
         raise RuntimeError("invalid script show_silent: expected a bool")
     if tool_name != "shell_script":
-        raise RuntimeError("invalid script show_silent: show_silent is only supported for shell_script")
+        raise RuntimeError(
+            "invalid script show_silent: show_silent is only supported for shell_script"
+        )
     if sections != "xtrace":
         raise RuntimeError("invalid script show_silent: show_silent requires sections=xtrace")
     return explicit
@@ -182,7 +194,11 @@ def script_output_settings(
     default_show_silent: bool = False,
 ) -> dict[str, Any]:
     explicit_sections = args.get("sections")
-    fallback_sections = default_sections if (tool_name == "shell_script" and default_sections is not None) else "auto"
+    fallback_sections = (
+        default_sections
+        if (tool_name == "shell_script" and default_sections is not None)
+        else "auto"
+    )
     sections = fallback_sections if explicit_sections is None else explicit_sections
     if sections not in ("auto", "off", "xtrace"):
         raise RuntimeError("invalid script sections: expected one of auto, off, xtrace")
@@ -196,7 +212,9 @@ def script_output_settings(
     streams = args.get("streams")
     if sections == "xtrace":
         if streams == "separate":
-            raise RuntimeError("sections=xtrace requires combined streams; cannot use streams=separate")
+            raise RuntimeError(
+                "sections=xtrace requires combined streams; cannot use streams=separate"
+            )
         if streams is None:
             streams = "combined"
     elif streams is None:
@@ -209,14 +227,19 @@ def script_output_settings(
     if streams == "combined" and (call.get("err") or args.get("err")):
         raise RuntimeError("combined streams cannot use err=; use out= for the combined output")
     show_silent = _resolve_show_silent(
-        args, tool_name=tool_name, sections=sections, default_show_silent=default_show_silent,
+        args,
+        tool_name=tool_name,
+        sections=sections,
+        default_show_silent=default_show_silent,
     )
     return {"streams": streams, "sections": sections, "max_blocks": cap, "show_silent": show_silent}
 
 
 def script_stream_text(value: str) -> str:
     # Section and xtrace bodies are importable text; preserve whitespace around markers.
-    if SCRIPT_STREAMS.get() is not None and ("::toas:section" in value or "::toas:xtrace:" in value):
+    if SCRIPT_STREAMS.get() is not None and (
+        "::toas:section" in value or "::toas:xtrace:" in value
+    ):
         return value
     return value.strip()
 
@@ -237,13 +260,19 @@ def record_script_output_settings(
         if "cwd" in result:
             root = (workspace_root or SCRIPT_WORKSPACE_ROOT.get() or Path.cwd()).resolve()
             try:
-                result["script_rel_cwd"] = Path(result["cwd"]).resolve().relative_to(root).as_posix()
+                result["script_rel_cwd"] = (
+                    Path(result["cwd"]).resolve().relative_to(root).as_posix()
+                )
             except (OSError, ValueError):
                 pass
         from .xtrace_pipelines import extract_script_pipelines
 
         script_text = args.get("script") if isinstance(args.get("script"), str) else None
-        if script_text is None and isinstance(result.get("script_path"), str) and Path(result["script_path"]).is_file():
+        if (
+            script_text is None
+            and isinstance(result.get("script_path"), str)
+            and Path(result["script_path"]).is_file()
+        ):
             script_text = Path(result["script_path"]).read_text(encoding="utf-8")
         if script_text:
             pipelines = extract_script_pipelines(script_text)
@@ -258,7 +287,11 @@ def record_script_output_settings(
 def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
     tool, args = validate_call(registry, call)
     if not tool.spill_controls:
-        unsupported = [name for name in SPILL_CONTROLS if call.get(name) is not None or args.get(name) is not None]
+        unsupported = [
+            name
+            for name in SPILL_CONTROLS
+            if call.get(name) is not None or args.get(name) is not None
+        ]
         if unsupported:
             raise RuntimeError(
                 f"invalid arguments for tool {tool.name}: spill controls not supported ({', '.join(unsupported)})"
@@ -268,8 +301,14 @@ def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
     runner_args = {key: value for key, value in args.items() if key not in SPILL_CONTROLS}
     if tool.name in _SCRIPT_TOOLS:
         workdir = SCRIPT_WORKSPACE_ROOT.get()
-        default_sections = resolve_default_shell_sections("assistant", workdir=workdir) if tool.name == "shell_script" else None
-        default_show_silent = resolve_default_show_silent(workdir=workdir) if tool.name == "shell_script" else False
+        default_sections = (
+            resolve_default_shell_sections("assistant", workdir=workdir)
+            if tool.name == "shell_script"
+            else None
+        )
+        default_show_silent = (
+            resolve_default_show_silent(workdir=workdir) if tool.name == "shell_script" else False
+        )
         settings = script_output_settings(
             args,
             call,

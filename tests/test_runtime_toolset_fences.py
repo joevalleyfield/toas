@@ -38,7 +38,9 @@ from toas.step import step
         ("json exec toolsets=toas", ("toas",)),
     ],
 )
-def test_toolset_fence_activation_accepts_canonical_and_alias_forms(header: str, expected_toolsets: tuple[str, ...]):
+def test_toolset_fence_activation_accepts_canonical_and_alias_forms(
+    header: str, expected_toolsets: tuple[str, ...]
+):
     fence = scan_markdown_fences(f"```{header}\n\n```")[0]
     activation = classify_fence_activation(fence)
     assert activation.status == "active"
@@ -54,7 +56,10 @@ def test_toolset_fence_activation_accepts_canonical_and_alias_forms(header: str,
         ("python exec toolset=toas,", "toolset value is empty"),
         ("python exec toolset=unknown", "toolset is not registered"),
         ("bash exec toolset=toas", "toolset fence is not supported for language bash"),
-        ("python exec toolset=toas cwd=src", "toolset python fence does not accept header attribute(s): cwd"),
+        (
+            "python exec toolset=toas cwd=src",
+            "toolset python fence does not accept header attribute(s): cwd",
+        ),
     ],
 )
 def test_toolset_fence_activation_rejects_invalid_headers(header: str, expected_reason: str):
@@ -108,19 +113,24 @@ def test_python_toolset_fence_parses_calls_intent_and_refs(tmp_path):
         ("   \n# comment only\n", "is empty"),
         ("for x in [1]:\n    toas.echo(text=str(x))\n", "declarative literal calls only"),
         ('read_file(path="a.py")\n', "<toolset>.<tool>(...) syntax"),
-        ('github.get_issue(number=1)\n', "toolset 'github' is not declared"),
+        ("github.get_issue(number=1)\n", "toolset 'github' is not declared"),
         ('toas.read_file("a.py")\n', "require keyword arguments"),
         ('toas.read_file(**{"path": "a.py"})\n', "require keyword arguments"),
-        ('toas.read_file(path=ref())\n', "single non-empty string block_id"),
+        ("toas.read_file(path=ref())\n", "single non-empty string block_id"),
         ('toas.read_file(path=ref("missing_id"))\n', "ref target 'missing_id' was not found"),
         ("toas.read_file(path=1 + 2)\n", "declarative literal arguments or ref(...) only"),
         ('toas.read_file(path="a.py", intent="")\n', "intent must be a non-empty string"),
         ('toas.read_file(path="a.py", intent="a", intention="b")\n', "duplicate intent argument"),
-        ('toas.read_file(path="a.py", continue_on_error="true")\n', "continue_on_error must be a boolean"),
+        (
+            'toas.read_file(path="a.py", continue_on_error="true")\n',
+            "continue_on_error must be a boolean",
+        ),
         ("toas.read_file(path='a.py')\n", None),
     ],
 )
-def test_python_toolset_fence_diagnostics_never_fall_through_to_subprocess(body: str, expected_error: str | None):
+def test_python_toolset_fence_diagnostics_never_fall_through_to_subprocess(
+    body: str, expected_error: str | None
+):
     content = f"```python exec toolset=toas\n{body}```\n"
     fence = scan_markdown_fences(content)[0]
     activation = classify_fence_activation(fence)
@@ -159,7 +169,9 @@ def test_multi_toolset_python_fence_and_action_plan_preserve_per_request_toolset
         {"tool_name": "read_file", "args": {"path": "README.md", "end_line": 5}, "toolset": "toas"},
         {"tool_name": "get_issue", "args": {"repo": "tim/toas", "number": 7}, "toolset": "github"},
     ]
-    action_plan = ActionPlan.from_normalized_plan(plan, toolset=activation.toolset, language_fence=False)
+    action_plan = ActionPlan.from_normalized_plan(
+        plan, toolset=activation.toolset, language_fence=False
+    )
     assert [req.toolset for req in action_plan.requests] == ["toas", "github"]
     assert action_plan.language_fence is False
     assert action_plan.as_normalized_plan()[1]["toolset"] == "github"
@@ -185,7 +197,9 @@ def test_yaml_and_json_exec_toolset_edge_cases():
     assert parse_toolset_fence_plan(plain_py, classify_fence_activation(plain_py)) == (None, None)
 
     # Unrecognized language with active toolsets returns (None, None)
-    fake_activation = fence_activation.FenceActivation("active", "ruby", "explicit-exec", "test", verbs=frozenset({"exec"}), toolset="toas")
+    fake_activation = fence_activation.FenceActivation(
+        "active", "ruby", "explicit-exec", "test", verbs=frozenset({"exec"}), toolset="toas"
+    )
     assert parse_toolset_fence_plan(plain_py, fake_activation) == (None, None)
 
 
@@ -239,7 +253,9 @@ def test_python_toolset_step_read_to_replace_and_yaml_free_recovery(tmp_path, mo
     assert len(extract_staged_plan(recovery_turn)) == 1
 
     # 4. Fixing the failed op promotes the staged python remainder as python exec toolset=toas (still no YAML!)
-    fixed_turn = f"{failing_batch}\n## TOAS:USER\n{recovery_turn.replace('missing.py', 'sample.py')}\n"
+    fixed_turn = (
+        f"{failing_batch}\n## TOAS:USER\n{recovery_turn.replace('missing.py', 'sample.py')}\n"
+    )
     _, recovered_out = step(fixed_turn, events2)
     promoted_text = "\n".join(node["content"] for node in recovered_out)
     assert "```python exec toolset=toas" in promoted_text
@@ -284,11 +300,16 @@ def test_render_plan_recovery_python_toolset_format_and_code_fences_prompt():
 def test_python_toolset_recovery_preserves_normalized_controls_and_literals():
     plan = [
         {
-            "tool_name": "read_file", "args": {"path": "a.py", "show_line_numbers": False},
-            "intention": "inspect", "max_lines": 1, "spill_mode": "tail", "continue_on_error": False,
+            "tool_name": "read_file",
+            "args": {"path": "a.py", "show_line_numbers": False},
+            "intention": "inspect",
+            "max_lines": 1,
+            "spill_mode": "tail",
+            "continue_on_error": False,
         },
         {
-            "tool_name": "exec", "args": {"argv": ["cat"], "input": "````\nlast", "timeout_s": None},
+            "tool_name": "exec",
+            "args": {"argv": ["cat"], "input": "````\nlast", "timeout_s": None},
             "continue_on_error": True,
         },
     ]
@@ -354,16 +375,23 @@ def test_body_marker_toolset_fences_and_yaml_write_non_execution():
     assert candidates[3]["value"] == [
         {
             "tool_name": "write_file",
-            "args": {"path": "plan.yaml", "content": "tool_name: echo\nargs:\n  text: must-only-write\n"},
+            "args": {
+                "path": "plan.yaml",
+                "content": "tool_name: echo\nargs:\n  text: must-only-write\n",
+            },
         }
     ]
 
 
-def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recovery(tmp_path, monkeypatch):
+def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recovery(
+    tmp_path, monkeypatch
+):
     from toas.runtime.plan_recovery_projection import resolve_recovery_plan_parts
 
     monkeypatch.chdir(tmp_path)
-    patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
+    patch_no_nl = (
+        "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
+    )
     plan = [
         {
             "tool_name": "replace_block",
@@ -384,34 +412,57 @@ def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recover
         },
         {
             "tool_name": "replace_block",
-            "args": {"path": "src/inline.py", "search_block": "x = 1", "replacement_block": "x = 2"},
+            "args": {
+                "path": "src/inline.py",
+                "search_block": "x = 1",
+                "replacement_block": "x = 2",
+            },
         },
         {"tool_name": "apply_patch", "args": {"patch": patch_no_nl}},
     ]
     rendered = render_python_toolset_calls(plan, extract_blocks=True, existing_block_ids=("b1",))
     # Existing block_id b1 is skipped; diff preview runs with 4-space search/replacement indent.
-    assert "```diff inert preview=replace_block\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,2 @@\n     def f():\n-        return 1\n+        return 2\n```" in rendered
+    assert (
+        "```diff inert preview=replace_block\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,2 @@\n     def f():\n-        return 1\n+        return 2\n```"
+        in rendered
+    )
     assert "```python inert block_id=b2\n" in rendered
     assert "```python inert block_id=b3 trailing_newline=false\n" in rendered
     # Identical text differing only in trailing newline emits no empty diff preview.
     assert "--- a/src/same.py" not in rendered
     # Single-line replace_block stays inline without blocks or diff preview.
-    assert "toas.replace_block(path='src/inline.py', search_block='x = 1', replacement_block='x = 2')" in rendered
+    assert (
+        "toas.replace_block(path='src/inline.py', search_block='x = 1', replacement_block='x = 2')"
+        in rendered
+    )
     assert "```diff inert block_id=b6 trailing_newline=false\n" in rendered
     assert parse_fence_plan(scan_markdown_fences(rendered)[-1], content=rendered) == plan
     # Partial/non-str replace_block args safely skip diff preview.
-    partial_rendered = render_python_toolset_calls([{"tool_name": "replace_block", "args": {"path": "src/x.py"}}], extract_blocks=True)
+    partial_rendered = render_python_toolset_calls(
+        [{"tool_name": "replace_block", "args": {"path": "src/x.py"}}], extract_blocks=True
+    )
     assert "diff inert" not in partial_rendered
 
     # Explicit trailing_newline=true and invalid trailing_newline=bad diagnostics.
     valid_true = rendered.replace("trailing_newline=false", "trailing_newline=true", 1)
-    assert parse_fence_plan(scan_markdown_fences(valid_true)[-1], content=valid_true)[0]["args"]["replacement_block"] == "def f():\n    return 2\n"
+    assert (
+        parse_fence_plan(scan_markdown_fences(valid_true)[-1], content=valid_true)[0]["args"][
+            "replacement_block"
+        ]
+        == "def f():\n    return 2\n"
+    )
     bad_attr = rendered.replace("trailing_newline=false", "trailing_newline=maybe", 1)
-    _, bad_err = parse_toolset_fence_plan(scan_markdown_fences(bad_attr)[-1], classify_fence_activation(scan_markdown_fences(bad_attr)[-1]), content=bad_attr)
+    _, bad_err = parse_toolset_fence_plan(
+        scan_markdown_fences(bad_attr)[-1],
+        classify_fence_activation(scan_markdown_fences(bad_attr)[-1]),
+        content=bad_attr,
+    )
     assert bad_err == "invalid trailing_newline value 'maybe' on block 'b3'"
 
     # Slicing carries referenced block_id= blocks (preserving trailing_newline=false) and omits auxiliary previews.
-    sliced = render_python_toolset_slice(scan_markdown_fences(rendered)[-1], content=rendered, start=0, end=1)
+    sliced = render_python_toolset_slice(
+        scan_markdown_fences(rendered)[-1], content=rendered, start=0, end=1
+    )
     assert "preview=replace_block" not in sliced
     assert "block_id=b2" in sliced and "block_id=b3 trailing_newline=false" in sliced
     assert parse_fence_plan(scan_markdown_fences(sliced)[-1], content=sliced) == [plan[0]]
@@ -421,8 +472,24 @@ def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recover
         frontier_content=rendered,
         own_plan=plan,
         failed_index=3,
-        results=[{"ok": True}, {"ok": True}, {"ok": True}, {"tool_name": "apply_patch", "applied_hunks": [{"kind": "update"}], "unapplied_patch": patch_no_nl}],
-        plan_call=type("PlanCall", (), {"candidate": {"position": scan_markdown_fences(rendered)[-1].opening_offset}, "following_candidates": []})(),
+        results=[
+            {"ok": True},
+            {"ok": True},
+            {"ok": True},
+            {
+                "tool_name": "apply_patch",
+                "applied_hunks": [{"kind": "update"}],
+                "unapplied_patch": patch_no_nl,
+            },
+        ],
+        plan_call=type(
+            "PlanCall",
+            (),
+            {
+                "candidate": {"position": scan_markdown_fences(rendered)[-1].opening_offset},
+                "following_candidates": [],
+            },
+        )(),
     )
     assert parts.retry_content is not None
     assert "```diff inert block_id=b1 trailing_newline=false\n" in parts.retry_content
@@ -440,4 +507,9 @@ def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recover
     assert target.read_text(encoding="utf-8") == "alpha\ngamma\n"
     bad_verb_text = verb_ok.replace("b9 trailing_newline=false", "b9 trailing_newline=bad")
     bad_verb_fence = scan_markdown_fences(bad_verb_text)[-1]
-    assert diagnose_executable_fence(bad_verb_fence, classify_fence_activation(bad_verb_fence), content=bad_verb_text) == "invalid trailing_newline value 'bad' on block 'b9'"
+    assert (
+        diagnose_executable_fence(
+            bad_verb_fence, classify_fence_activation(bad_verb_fence), content=bad_verb_text
+        )
+        == "invalid trailing_newline value 'bad' on block 'b9'"
+    )

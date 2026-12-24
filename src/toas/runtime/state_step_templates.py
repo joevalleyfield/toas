@@ -167,9 +167,7 @@ def normalize_projection_spec(
 
     valid_diffs = {"none", "step", "cumulative"}
     if clean_diffs not in valid_diffs:
-        raise ValueError(
-            f"invalid diffs value: {diffs!r}; expected one of {sorted(valid_diffs)}"
-        )
+        raise ValueError(f"invalid diffs value: {diffs!r}; expected one of {sorted(valid_diffs)}")
 
     return clean_snapshots, clean_diffs
 
@@ -270,7 +268,10 @@ def _normalize_resolved_tools(
     from ..tools import REGISTRY, tool_definitions
 
     base = dict(base_tools or {})
-    proto_str = base.get("protocol") or "TOAS batch calls; validate and execute only on a later explicit step"
+    proto_str = (
+        base.get("protocol")
+        or "TOAS batch calls; validate and execute only on a later explicit step"
+    )
 
     if isinstance(tools_val, list):
         tools_val = {"available": tools_val, "protocol": proto_str}
@@ -292,7 +293,8 @@ def _normalize_resolved_tools(
         return merged
 
     is_tool_map = bool(tools_val) and all(
-        isinstance(v, dict) and ("required_args" in v or "description" in v or "arg_types" in v or k in REGISTRY)
+        isinstance(v, dict)
+        and ("required_args" in v or "description" in v or "arg_types" in v or k in REGISTRY)
         for k, v in tools_val.items()
     )
     if is_tool_map:
@@ -348,7 +350,9 @@ def _resolve_protocol_turn_dict(
     has_turn_instructions = isinstance(parsed.get("instructions"), str)
     if protocol is None and has_turn_instructions:
         resolved["instructions"] = parsed["instructions"]
-    elif has_turn_instructions and (not isinstance(protocol, dict) or "instructions" not in protocol):
+    elif has_turn_instructions and (
+        not isinstance(protocol, dict) or "instructions" not in protocol
+    ):
         resolved["instructions"] = parsed["instructions"]
     return resolved
 
@@ -416,9 +420,7 @@ def expand_state_turn_protocol(
     resolved = resolve_state_turn_protocol(target, turns=turns)
     tools = resolved.get("tools")
     tools_val = (
-        tools["definitions"]
-        if isinstance(tools, dict) and "definitions" in tools
-        else tools
+        tools["definitions"] if isinstance(tools, dict) and "definitions" in tools else tools
     )
     expanded = {
         "handle": resolved.get("handle") or "toas.state-step/1",
@@ -445,7 +447,9 @@ def render_state_template(
     expanded_protocol = expand_state_turn_protocol(protocol)
     resolved_format = format if format is not None else data.get("format", "markdown")
     return render_state_turn_parts(
-        StateTurnBodySpec(state=copy.deepcopy(state), observation=observation, protocol=expanded_protocol),
+        StateTurnBodySpec(
+            state=copy.deepcopy(state), observation=observation, protocol=expanded_protocol
+        ),
         fmt=resolved_format,
     )
 

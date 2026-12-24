@@ -12,9 +12,9 @@ from .async_activity_store_api import _RUNS, AsyncRun
 from .async_activity_store_impl import _RUNS_LOCK, _TERMINAL_RUN_STATUSES
 
 _ACTIVE_SHELL_RUN: ContextVar[AsyncRun | None] = ContextVar("TOAS_ACTIVE_SHELL_RUN", default=None)
-_ACTIVE_EXECUTION_LIMIT: ContextVar[tuple[Callable[[], float | None], Callable[[], bool]] | None] = ContextVar(
-    "TOAS_ACTIVE_EXECUTION_LIMIT", default=None
-)
+_ACTIVE_EXECUTION_LIMIT: ContextVar[
+    tuple[Callable[[], float | None], Callable[[], bool]] | None
+] = ContextVar("TOAS_ACTIVE_EXECUTION_LIMIT", default=None)
 _WAIT_POLL_SLICE_S = 0.05
 
 
@@ -37,7 +37,9 @@ class LiveShellTimeLimit:
         self._lock = threading.Lock()
         self._started_at = clock()
         self._initial_timeout_s = timeout_s
-        self._deadline: float | None = None if timeout_s is None else self._started_at + float(timeout_s)
+        self._deadline: float | None = (
+            None if timeout_s is None else self._started_at + float(timeout_s)
+        )
         self._adjusted = False
         self._timed_out = False
         self._finished = False
@@ -74,17 +76,27 @@ class LiveShellTimeLimit:
     def adjust(self, action: str) -> dict[str, Any]:
         with self._lock:
             now = self._clock()
-            if self._timed_out or (not self._finished and self._deadline is not None and now >= self._deadline):
+            if self._timed_out or (
+                not self._finished and self._deadline is not None and now >= self._deadline
+            ):
                 return {"outcome": "already_timed_out", "unlimited": False, "remaining_s": 0.0}
             if self._finished:
-                return {"outcome": "already_finished", "unlimited": self._deadline is None, "remaining_s": None}
+                return {
+                    "outcome": "already_finished",
+                    "unlimited": self._deadline is None,
+                    "remaining_s": None,
+                }
             if action == "double":
                 if self._deadline is None:
                     return {"outcome": "no_time_limit", "unlimited": True, "remaining_s": None}
                 new_remaining = (self._deadline - now) * 2.0
                 self._deadline = now + new_remaining
                 self._adjusted = True
-                return {"outcome": "doubled", "unlimited": False, "remaining_s": round(new_remaining, 2)}
+                return {
+                    "outcome": "doubled",
+                    "unlimited": False,
+                    "remaining_s": round(new_remaining, 2),
+                }
             already_unlimited = self._deadline is None
             self._deadline = None
             self._adjusted = True
@@ -137,7 +149,9 @@ def register_live_shell_time_limit(timeout_s: int | float | None) -> LiveShellTi
     if limit is not None:
         remaining_fn, limit_cancelled = limit
         if (rem := remaining_fn()) is not None:
-            effective_timeout = rem if effective_timeout is None else min(float(effective_timeout), max(0.0, rem))
+            effective_timeout = (
+                rem if effective_timeout is None else min(float(effective_timeout), max(0.0, rem))
+            )
         cancel_fns.append(limit_cancelled)
     controller = LiveShellTimeLimit(
         timeout_s=effective_timeout,

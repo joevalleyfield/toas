@@ -1,4 +1,5 @@
 """Source-preserving retry and staged-remainder projections for mixed plans."""
+
 from __future__ import annotations
 
 import json
@@ -72,13 +73,19 @@ def authored_fence_with_context(
     result = authored
     if activation.has_replace:
         if activation.search:
-            ref_blocks = referenced_block_fences(content, [activation.search], exclude_offset=fence.opening_offset)
+            ref_blocks = referenced_block_fences(
+                content, [activation.search], exclude_offset=fence.opening_offset
+            )
             if ref_blocks:
                 result = "\n\n".join([*ref_blocks, authored])
         else:
             all_fences = scan_markdown_fences(content) if fences is None else fences
             prev = next(
-                (all_fences[i - 1] for i, item in enumerate(all_fences) if i > 0 and item.opening_offset == fence.opening_offset),
+                (
+                    all_fences[i - 1]
+                    for i, item in enumerate(all_fences)
+                    if i > 0 and item.opening_offset == fence.opening_offset
+                ),
                 None,
             )
             if (
@@ -92,10 +99,14 @@ def authored_fence_with_context(
     return result
 
 
-def _fence_at_offset(content: str, offset: int | None) -> tuple[MarkdownFence, FenceActivation] | None:
+def _fence_at_offset(
+    content: str, offset: int | None
+) -> tuple[MarkdownFence, FenceActivation] | None:
     if offset is None:
         return None
-    fence = next((item for item in scan_markdown_fences(content) if item.opening_offset == offset), None)
+    fence = next(
+        (item for item in scan_markdown_fences(content) if item.opening_offset == offset), None
+    )
     return (fence, classify_fence_activation(fence)) if fence is not None else None
 
 
@@ -110,7 +121,11 @@ def _authored_fence_retry(
         return None
     candidate_text = authored_fence_with_context(fence, activation, content=content)
     candidate_fence = scan_markdown_fences(candidate_text)[-1]
-    return candidate_text if parse_fence_plan(candidate_fence, content=candidate_text) == own_plan else None
+    return (
+        candidate_text
+        if parse_fence_plan(candidate_fence, content=candidate_text) == own_plan
+        else None
+    )
 
 
 def _resolve_fence_retry_content(
@@ -125,16 +140,23 @@ def _resolve_fence_retry_content(
         return None
     fence, activation = matched
     if is_toolset_fence(activation) and activation.language == "python":
-        return render_python_toolset_slice(fence, content=frontier_content, start=failed_index, end=failed_index + 1)
+        return render_python_toolset_slice(
+            fence, content=frontier_content, start=failed_index, end=failed_index + 1
+        )
     if len(own_plan) == 1:
-        authored = _authored_fence_retry(fence, activation, content=frontier_content, own_plan=own_plan)
+        authored = _authored_fence_retry(
+            fence, activation, content=frontier_content, own_plan=own_plan
+        )
         if authored is not None:
             return authored
     if activation.language in {"json", "yaml"}:
         # A structured fence can represent many calls. Reparse the isolated
         # operation with its original toolset before making it executable.
-        dumped = (json.dumps([retry_call], indent=2) if activation.language == "json"
-                  else yaml.safe_dump([retry_call], sort_keys=False).rstrip())
+        dumped = (
+            json.dumps([retry_call], indent=2)
+            if activation.language == "json"
+            else yaml.safe_dump([retry_call], sort_keys=False).rstrip()
+        )
         ticks = sized_backtick_fence(dumped)
         rendered = f"{ticks}{fence.info_string}\n{dumped}\n{ticks}"
         if parse_fence_plan(scan_markdown_fences(rendered)[0], content=rendered) == [retry_call]:
@@ -158,14 +180,25 @@ def resolve_failed_candidate_retry(
     retry_content: str | None = None
     if partial_apply_patch:
         if matched is not None and is_toolset_fence(matched[1]) and matched[1].language == "python":
-            retry_content = render_python_toolset_calls([retry_call], staged=False, extract_blocks=True)
+            retry_content = render_python_toolset_calls(
+                [retry_call], staged=False, extract_blocks=True
+            )
         return failed_source, retry_content
-    authored = extract_plan_source(frontier_content, plan=source.plan, source_position=source.position, isolate_flow=isolate_flow)
+    authored = extract_plan_source(
+        frontier_content,
+        plan=source.plan,
+        source_position=source.position,
+        isolate_flow=isolate_flow,
+    )
     if authored is not None:
         failed_source = authored.operation_sources[source.start]
     else:
         retry_content = _resolve_fence_retry_content(
-            matched, frontier_content=frontier_content, own_plan=source.plan, failed_index=source.start, retry_call=retry_call
+            matched,
+            frontier_content=frontier_content,
+            own_plan=source.plan,
+            failed_index=source.start,
+            retry_call=retry_call,
         )
     return failed_source, retry_content
 
@@ -188,7 +221,9 @@ def _segment_python_fence(frontier_content: str, seg: RemainderSegment) -> Markd
     return None
 
 
-def _render_yaml_remainder(frontier_content: str, segments: list[RemainderSegment], remainder: list[dict[str, Any]]) -> str | None:
+def _render_yaml_remainder(
+    frontier_content: str, segments: list[RemainderSegment], remainder: list[dict[str, Any]]
+) -> str | None:
     from .frontier_resolution import extract_plan_source, extract_staged_plan
 
     yaml_spans: list[str] = []
@@ -233,8 +268,14 @@ def resolve_remainder_source(
     return _render_yaml_remainder(frontier_content, segments, remainder)
 
 
-def _partial_patch_retry(retry_call: dict[str, Any], failed_result: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    payload = failed_result.get("payload") if isinstance(failed_result.get("payload"), dict) else failed_result
+def _partial_patch_retry(
+    retry_call: dict[str, Any], failed_result: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
+    payload = (
+        failed_result.get("payload")
+        if isinstance(failed_result.get("payload"), dict)
+        else failed_result
+    )
     if not (
         isinstance(payload, dict)
         and payload.get("tool_name") == "apply_patch"
@@ -243,7 +284,10 @@ def _partial_patch_retry(retry_call: dict[str, Any], failed_result: dict[str, An
         and bool(payload["unapplied_patch"])
     ):
         return retry_call, False
-    return {**retry_call, "args": {**(retry_call.get("args") or {}), "patch": payload["unapplied_patch"]}}, True
+    return {
+        **retry_call,
+        "args": {**(retry_call.get("args") or {}), "patch": payload["unapplied_patch"]},
+    }, True
 
 
 def _build_remainder_segments(
@@ -261,7 +305,8 @@ def _build_remainder_segments(
         segments.append(RemainderSegment(own_plan, remainder_start, candidate_pos))
     segments.extend(
         RemainderSegment(cand["value"], 0, cand.get("position"))
-        for cand in (following or ()) if cand["value"]
+        for cand in (following or ())
+        if cand["value"]
     )
     return segments
 
@@ -276,14 +321,28 @@ def resolve_recovery_plan_parts(
 ) -> RecoveryPlanParts:
     """Compute retry call, combined remainder, and source-preserving snippets for one failure."""
     remainder_start = (
-        len(results) if (len(results) > failed_index + 1 and own_plan[failed_index].get("continue_on_error")) else failed_index + 1
+        len(results)
+        if (len(results) > failed_index + 1 and own_plan[failed_index].get("continue_on_error"))
+        else failed_index + 1
     )
     own_remainder = own_plan[remainder_start:]
-    remainder = [*own_remainder, *(call for cand in ((plan_call.following_candidates if plan_call else None) or ()) for call in cand["value"])]
+    remainder = [
+        *own_remainder,
+        *(
+            call
+            for cand in ((plan_call.following_candidates if plan_call else None) or ())
+            for call in cand["value"]
+        ),
+    ]
     retry_call, partial_patch = _partial_patch_retry(own_plan[failed_index], results[failed_index])
     failed_source, retry_content = resolve_failed_candidate_retry(
-        frontier_content=frontier_content, retry_call=retry_call,
-        source=RemainderSegment(own_plan, failed_index, plan_call.candidate.get("position") if plan_call and plan_call.candidate else None),
+        frontier_content=frontier_content,
+        retry_call=retry_call,
+        source=RemainderSegment(
+            own_plan,
+            failed_index,
+            plan_call.candidate.get("position") if plan_call and plan_call.candidate else None,
+        ),
         partial_apply_patch=partial_patch,
     )
     return RecoveryPlanParts(
@@ -294,11 +353,15 @@ def resolve_recovery_plan_parts(
         resolve_remainder_source(
             frontier_content,
             segments=_build_remainder_segments(
-                own_plan=own_plan, own_remainder=own_remainder, remainder_start=remainder_start,
+                own_plan=own_plan,
+                own_remainder=own_remainder,
+                remainder_start=remainder_start,
                 plan_call=plan_call,
             ),
             retry_text=retry_content or failed_source,
-        ) if remainder else None,
+        )
+        if remainder
+        else None,
     )
 
 
@@ -314,7 +377,9 @@ def _mixed_plan_remainder_body(
 
     plan = candidate["value"]
     source = extract_plan_source(content, plan=plan, source_position=candidate["position"])
-    authored = "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
+    authored = (
+        "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
+    )
     try:
         authored_plan = normalize_tool_plan(yaml.safe_load(authored))[0]
     except yaml.YAMLError:
@@ -339,9 +404,18 @@ def render_mixed_turn_retry_content(
     from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 
     pos = candidate["position"] or 0
-    fence = next((item for item in scan_markdown_fences(content) if item.opening_offset <= pos < item.closing_offset), None)
+    fence = next(
+        (
+            item
+            for item in scan_markdown_fences(content)
+            if item.opening_offset <= pos < item.closing_offset
+        ),
+        None,
+    )
     start = fence.opening_offset if fence is not None else content.rfind("\n", 0, pos) + 1
-    in_overlay = any(overlay.start() < start < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(content))
+    in_overlay = any(
+        overlay.start() < start < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(content)
+    )
     if fence is not None:
         suffix = content[fence.closing_line_end :].strip()
     elif recovery_content is not None and candidate["position"] is not None:
@@ -356,7 +430,10 @@ def render_mixed_turn_retry_content(
         body = content[start:].strip()
     else:
         body = _mixed_plan_remainder_body(
-            content=content, candidate=candidate, failed_index=failed_index, suffix=suffix,
+            content=content,
+            candidate=candidate,
+            failed_index=failed_index,
+            suffix=suffix,
         )
     if preserve_staged:
         body = preserve_staged_retry_source(content, body)
@@ -372,11 +449,17 @@ def preserve_staged_retry_source(content: str, retry_body: str) -> str:
     python_stage = _find_staged_python_toolset_fence(content)
     if python_stage is not None and extract_staged_python_toolset_plan(content):
         fence = python_stage[0]
-        authored = content[fence.opening_offset:fence.closing_line_end].rstrip("\r\n")
-        recovered = python_toolset_self_contained_fence(fence, content, skip_ids=_block_ids_in_text(retry_body))
+        authored = content[fence.opening_offset : fence.closing_line_end].rstrip("\r\n")
+        recovered = python_toolset_self_contained_fence(
+            fence, content, skip_ids=_block_ids_in_text(retry_body)
+        )
         if authored in retry_body:
             recovered = recovered.removesuffix(authored).rstrip()
     else:
-        fence = next(item for item in scan_visible_staged_fences(content) if item.info_string == "yaml staged")
-        recovered = content[fence.opening_offset:fence.closing_line_end].rstrip("\r\n")
+        fence = next(
+            item
+            for item in scan_visible_staged_fences(content)
+            if item.info_string == "yaml staged"
+        )
+        recovered = content[fence.opening_offset : fence.closing_line_end].rstrip("\r\n")
     return f"{retry_body}\n\n{recovered}".rstrip()

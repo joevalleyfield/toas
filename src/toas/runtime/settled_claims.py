@@ -1,4 +1,5 @@
 """Branch claims (operator-confirmed and model-proposed) and their projection."""
+
 from __future__ import annotations
 
 import json
@@ -30,7 +31,9 @@ class ClaimBranchState:
     pending_deltas: list[dict] = field(default_factory=list)
 
 
-_CLAIM_BRANCH_STATE: ContextVar[ClaimBranchState | None] = ContextVar("toas_claim_branch_state", default=None)
+_CLAIM_BRANCH_STATE: ContextVar[ClaimBranchState | None] = ContextVar(
+    "toas_claim_branch_state", default=None
+)
 
 
 @contextmanager
@@ -57,13 +60,12 @@ def fold_settled_claims(
     pending_deltas: Sequence[dict] = (),
 ) -> dict[str, SettledClaim]:
     positions = {
-        node["id"]: index
-        for index, node in enumerate(working)
-        if isinstance(node.get("id"), str)
+        node["id"]: index for index, node in enumerate(working) if isinstance(node.get("id"), str)
     }
     deltas = sorted(
         (
-            event for event in events
+            event
+            for event in events
             if event.get("kind") == "claim_delta" and event.get("related_to") in positions
         ),
         key=lambda event: positions[event["related_to"]],
@@ -94,7 +96,9 @@ def _valid_claim_command(action: str, claim_id: str, text: str, words: list[str]
 
 
 def handle_claim_command(
-    args: list[str], context: OperatorCommandContext, _step_mod: object,
+    args: list[str],
+    context: OperatorCommandContext,
+    _step_mod: object,
 ) -> str | tuple[str, dict]:
     if context.frontier_role != "control":
         return "[ERROR] /claim requires a TOAS:CONTROL turn"
@@ -107,7 +111,9 @@ def handle_claim_command(
 
     state = _CLAIM_BRANCH_STATE.get()
     pending = state.pending_deltas if state is not None else ()
-    existing = fold_settled_claims(context.working, context.events, pending_deltas=pending).get(claim_id)
+    existing = fold_settled_claims(context.working, context.events, pending_deltas=pending).get(
+        claim_id
+    )
     if action in {"retire", "promote"} and existing is None:
         return f"[ERROR] no active claim: {claim_id}"
     if action == "promote":
@@ -116,7 +122,12 @@ def handle_claim_command(
             return f"Settled claim already operator-confirmed: {claim_id}"
         text = existing.text
 
-    payload = {"action": action, "claim_id": claim_id, "text": text or None, "authority": "operator"}
+    payload = {
+        "action": action,
+        "claim_id": claim_id,
+        "text": text or None,
+        "authority": "operator",
+    }
     if state is not None:
         state.pending_deltas.append(payload)
     outcomes = {"set": "pinned", "retire": "retired", "promote": "promoted"}
@@ -125,7 +136,9 @@ def handle_claim_command(
 
 def _validate_claim_tool_args(args: dict) -> tuple[str, str, str | None]:
     if "authority" in args:
-        raise RuntimeError("invalid arguments for tool claim: authority is fixed to model and cannot be set")
+        raise RuntimeError(
+            "invalid arguments for tool claim: authority is fixed to model and cannot be set"
+        )
     action = args.get("action")
     if not isinstance(action, str) or action.strip().lower() not in CLAIM_TOOL_ACTIONS:
         raise RuntimeError(
@@ -139,16 +152,24 @@ def _validate_claim_tool_args(args: dict) -> tuple[str, str, str | None]:
     raw_text = args.get("text")
     text = raw_text.strip() if isinstance(raw_text, str) else ""
     if normalized_action == "set" and not text:
-        raise RuntimeError("invalid arguments for tool claim: text must be a non-empty string for action 'set'")
+        raise RuntimeError(
+            "invalid arguments for tool claim: text must be a non-empty string for action 'set'"
+        )
     if normalized_action == "retire" and raw_text is not None and text:
-        raise RuntimeError("invalid arguments for tool claim: text is not allowed for action 'retire'")
+        raise RuntimeError(
+            "invalid arguments for tool claim: text is not allowed for action 'retire'"
+        )
     return normalized_action, claim_id, text or None
 
 
 def run_claim_tool(args: dict) -> dict:
     action, claim_id, text = _validate_claim_tool_args(args)
     state = _CLAIM_BRANCH_STATE.get()
-    active = fold_settled_claims(state.working, state.events, pending_deltas=state.pending_deltas) if state is not None else {}
+    active = (
+        fold_settled_claims(state.working, state.events, pending_deltas=state.pending_deltas)
+        if state is not None
+        else {}
+    )
     existing = active.get(claim_id)
     if existing is not None and existing.authority == "operator":
         verb = "overwrite" if action == "set" else "retire"
@@ -174,12 +195,18 @@ def _result_claim_delta(node: dict) -> dict | None:
     if isinstance(node.get("claim_delta"), dict):
         return node["claim_delta"]
     payload = node.get("payload")
-    if isinstance(payload, dict) and payload.get("ok") is not False and isinstance(payload.get("claim_delta"), dict):
+    if (
+        isinstance(payload, dict)
+        and payload.get("ok") is not False
+        and isinstance(payload.get("claim_delta"), dict)
+    ):
         return payload["claim_delta"]
     return None
 
 
-def append_claim_deltas(*, events_path: Path, source_message_id: str | None, result_nodes: Sequence[dict]) -> None:
+def append_claim_deltas(
+    *, events_path: Path, source_message_id: str | None, result_nodes: Sequence[dict]
+) -> None:
     records = [
         {"kind": "claim_delta", "related_to": source_message_id, "payload": delta}
         for node in result_nodes
@@ -199,10 +226,15 @@ def project_settled_claims(
     if mode == "off" or not messages:
         return messages
     frontier = messages[-1]
-    if frontier.get("role") not in {"user", "tool"} and frontier.get("type") != "function_call_output":
+    if (
+        frontier.get("role") not in {"user", "tool"}
+        and frontier.get("type") != "function_call_output"
+    ):
         return messages
     claims = fold_settled_claims(working, events)
-    operator_claims = {cid: claim.text for cid, claim in claims.items() if claim.authority == "operator"}
+    operator_claims = {
+        cid: claim.text for cid, claim in claims.items() if claim.authority == "operator"
+    }
     model_claims = (
         {cid: claim.text for cid, claim in claims.items() if claim.authority == "model"}
         if mode == "all"
@@ -212,13 +244,15 @@ def project_settled_claims(
     if operator_claims:
         op_block = render_fenced_output(
             content=json.dumps(operator_claims, ensure_ascii=False),
-            kind="view", source="projection.settled_claims",
+            kind="view",
+            source="projection.settled_claims",
         )
         sections.append(f"Operator-confirmed claims for this branch\n{op_block}")
     if model_claims:
         model_block = render_fenced_output(
             content=json.dumps(model_claims, ensure_ascii=False),
-            kind="view", source="projection.model_claims",
+            kind="view",
+            source="projection.model_claims",
         )
         sections.append(f"Model-proposed claims for this branch (unconfirmed)\n{model_block}")
     if not sections:

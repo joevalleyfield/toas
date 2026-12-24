@@ -1,4 +1,5 @@
 """Presentation template loading with workspace-level overrides and consolidated domain catalogs."""
+
 from __future__ import annotations
 
 import contextvars
@@ -10,8 +11,8 @@ import yaml
 
 from .loader import normalize_asset_ref
 
-_ACTIVE_PRESENTATION_CONTEXT: contextvars.ContextVar[tuple[tuple[str, ...], str | None]] = contextvars.ContextVar(
-    "_ACTIVE_PRESENTATION_CONTEXT", default=((), None)
+_ACTIVE_PRESENTATION_CONTEXT: contextvars.ContextVar[tuple[tuple[str, ...], str | None]] = (
+    contextvars.ContextVar("_ACTIVE_PRESENTATION_CONTEXT", default=((), None))
 )
 
 
@@ -68,8 +69,14 @@ def _cached_load_presentation_catalog(
         if unified_file.is_file():
             try:
                 parsed = yaml.safe_load(unified_file.read_text(encoding="utf-8"))
-                if isinstance(parsed, dict) and norm_family in parsed and isinstance(parsed[norm_family], dict):
-                    catalog.update({str(k): str(v).rstrip("\r\n") for k, v in parsed[norm_family].items()})
+                if (
+                    isinstance(parsed, dict)
+                    and norm_family in parsed
+                    and isinstance(parsed[norm_family], dict)
+                ):
+                    catalog.update(
+                        {str(k): str(v).rstrip("\r\n") for k, v in parsed[norm_family].items()}
+                    )
             except Exception:
                 pass
 
@@ -148,7 +155,9 @@ def list_presentation_templates(
         workspace_roots = ctx_roots
         command_cwd = ctx_cwd
 
-    families = [family] if family is not None else ["config", "models", "replay", "shell", "workspace"]
+    families = (
+        [family] if family is not None else ["config", "models", "replay", "shell", "workspace"]
+    )
     refs: set[str] = set()
 
     for fam in families:

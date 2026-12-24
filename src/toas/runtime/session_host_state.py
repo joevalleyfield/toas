@@ -30,7 +30,9 @@ def session_host_record_path(*, workdir: Path) -> Path:
 def write_session_host_record(*, workdir: Path, record: SessionHostRecord) -> Path:
     path = session_host_record_path(workdir=workdir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(record), ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(asdict(record), ensure_ascii=True, indent=2) + "\n", encoding="utf-8"
+    )
     return path
 
 
@@ -104,9 +106,8 @@ def ensure_session_host_record(
 ) -> SessionHostRecord:
     existing = read_session_host_record(workdir=workdir)
     owner_mismatch = existing is not None and existing.owner_pid != owner_pid
-    owner_identity_mismatch = (
-        existing is not None
-        and (existing.owner_kind != owner_kind or existing.owner_id != owner_id)
+    owner_identity_mismatch = existing is not None and (
+        existing.owner_kind != owner_kind or existing.owner_id != owner_id
     )
     if (
         existing is not None
@@ -116,7 +117,9 @@ def ensure_session_host_record(
     ):
         return existing
     now_s = time.time() if now_s is None else now_s
-    spawn_host_fn = spawn_host_fn or (lambda wd, opid: spawn_session_host(workdir=wd, owner_pid=opid))
+    spawn_host_fn = spawn_host_fn or (
+        lambda wd, opid: spawn_session_host(workdir=wd, owner_pid=opid)
+    )
     host_pid = spawn_host_fn(workdir, owner_pid)
     record = SessionHostRecord(
         host_id=f"h-{uuid.uuid4().hex[:12]}",

@@ -88,47 +88,93 @@ SHELL_GRANT_FORM_LINES = (
 )
 
 SLASH_COMMANDS = [
-    ("pwd",       "/pwd",                                       "print current working directory"),
-    ("cd",        "/cd <path>|-",                               "change working directory (- returns to previous)"),
-    ("workspace", "/workspace [add|remove|reset|mode]",         "inspect or modify workspace roots and mode"),
-    ("session",   "/session [show|slot <n>|name <id>|path <relative_path>]", "inspect or set transcript working-file location"),
-    ("lens",      "/lens [list|packet [--folded] [--mode <manual|auto_frontier|auto_signals|auto>] [--expand <ids_csv>]|doctor|set <title> <distillation> <source_ids_csv> [use_when]|set --title <title> --source <ids_csv> [--distillation <text>] [--use-when <text>]|remove <title>|reset]", "inspect or modify durable context lens artifacts"),
-    ("claim",     CLAIM_USAGE.removeprefix("usage: "),            "pin, correct, promote, or retire a branch claim (TOAS:CONTROL only)"),
-    ("prompt",    "/prompt [ref_or_prefix]",                    "browse or render prompt assets (fragments and templates; leaf renders, non-leaf lists children)"),
-    ("prompts",   "/prompts [prefix]",                          "compat alias for /prompt"),
-    ("endpoint",  "/endpoint [id]",                             "select endpoint intent in transcript state or list endpoints"),
-    ("endpoints", "/endpoints",                                 "inspect configured endpoint definitions"),
-    ("model",     "/model | targets | select <target>",             "inspect or select a named model target"),
-    ("models",    "/models [live|known|refresh] <endpoint>",        "observe, inspect, or refresh endpoint model catalogs"),
-    ("env",       "/env [set <KEY> <VALUE> | unset <KEY>]",     "set/unset transcript-scoped env modifiers"),
-    ("shell",     SHELL_USAGE,                               "inspect or modify shell grants across transcript/config lanes"),
-    ("outline",   "/outline",                                   "show numbered transcript structure with callable annotations"),
+    ("pwd", "/pwd", "print current working directory"),
+    ("cd", "/cd <path>|-", "change working directory (- returns to previous)"),
+    (
+        "workspace",
+        "/workspace [add|remove|reset|mode]",
+        "inspect or modify workspace roots and mode",
+    ),
+    (
+        "session",
+        "/session [show|slot <n>|name <id>|path <relative_path>]",
+        "inspect or set transcript working-file location",
+    ),
+    (
+        "lens",
+        "/lens [list|packet [--folded] [--mode <manual|auto_frontier|auto_signals|auto>] [--expand <ids_csv>]|doctor|set <title> <distillation> <source_ids_csv> [use_when]|set --title <title> --source <ids_csv> [--distillation <text>] [--use-when <text>]|remove <title>|reset]",
+        "inspect or modify durable context lens artifacts",
+    ),
+    (
+        "claim",
+        CLAIM_USAGE.removeprefix("usage: "),
+        "pin, correct, promote, or retire a branch claim (TOAS:CONTROL only)",
+    ),
+    (
+        "prompt",
+        "/prompt [ref_or_prefix]",
+        "browse or render prompt assets (fragments and templates; leaf renders, non-leaf lists children)",
+    ),
+    ("prompts", "/prompts [prefix]", "compat alias for /prompt"),
+    ("endpoint", "/endpoint [id]", "select endpoint intent in transcript state or list endpoints"),
+    ("endpoints", "/endpoints", "inspect configured endpoint definitions"),
+    ("model", "/model | targets | select <target>", "inspect or select a named model target"),
+    (
+        "models",
+        "/models [live|known|refresh] <endpoint>",
+        "observe, inspect, or refresh endpoint model catalogs",
+    ),
+    ("env", "/env [set <KEY> <VALUE> | unset <KEY>]", "set/unset transcript-scoped env modifiers"),
+    ("shell", SHELL_USAGE, "inspect or modify shell grants across transcript/config lanes"),
+    ("outline", "/outline", "show numbered transcript structure with callable annotations"),
     (
         "compact",
         "/compact [--verbose]",
         "emit an LLM-generated handoff for adoption into the transcript (--verbose includes the prompt). "
         "After adoption, run `toas session continue --name <session_name>` to create a successor.",
     ),
-    ("concept-graph", "/concept-graph",                          "append an LLM-generated concept graph to the transcript"),
-    ("abridge",   "/abridge [--dry-run] [--threshold <n>]",     "mechanically collapse RESULT blocks above a character threshold"),
-    ("extract",   "/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]", "preview/adopt valid callable content, flip staged tool-call views, salvage malformed YAML literals, or coalesce adjacent YAML plans from the latest assistant message"),
-    ("run",        RUN_USAGE,   "run selected assistant source with user shell authority. --bounded authorizes commands once within assistant workspace and timeout limits"),
-    ("stage",      STAGE_USAGE, "quietly stage a source reference for a later explicit run"),
+    ("concept-graph", "/concept-graph", "append an LLM-generated concept graph to the transcript"),
+    (
+        "abridge",
+        "/abridge [--dry-run] [--threshold <n>]",
+        "mechanically collapse RESULT blocks above a character threshold",
+    ),
+    (
+        "extract",
+        "/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]",
+        "preview/adopt valid callable content, flip staged tool-call views, salvage malformed YAML literals, or coalesce adjacent YAML plans from the latest assistant message",
+    ),
+    (
+        "run",
+        RUN_USAGE,
+        "run selected assistant source with user shell authority. --bounded authorizes commands once within assistant workspace and timeout limits",
+    ),
+    ("stage", STAGE_USAGE, "quietly stage a source reference for a later explicit run"),
     (
         "replay",
         "/replay [--dry-run] [--index <n|rN>] [--force] "
         "[--resume <queue_id>|--approve <queue_id>|--skip <queue_id>|--cancel <queue_id>]",
         "re-execute callable intent from historical messages (with queued mixed-authorization controls)",
     ),
-    ("queue",     "/queue [<queue_id>] [resume|approve|skip|cancel]", "continue the active replay queue (default action: approve)"),
-    ("config",    "/config [show] [--sources] | values|set|unset|restore|load|save | /config endpoint ... | /config target ... | /config secret ...", "inspect or manage config lanes"),
-    ("skill",     "/skill <name> [args]",                       "activate an agent skill into the transcript"),
-    ("skills",    "/skills",                                    "list discovered skill aliases and summaries"),
-    ("step",      "/step [N]",                                  "advance execution by up to N turns (default: 1) until quiescence"),
-    ("help",      "/help",                                      "show available CLI commands, slash commands, tools, and config keys"),
+    (
+        "queue",
+        "/queue [<queue_id>] [resume|approve|skip|cancel]",
+        "continue the active replay queue (default action: approve)",
+    ),
+    (
+        "config",
+        "/config [show] [--sources] | values|set|unset|restore|load|save | /config endpoint ... | /config target ... | /config secret ...",
+        "inspect or manage config lanes",
+    ),
+    ("skill", "/skill <name> [args]", "activate an agent skill into the transcript"),
+    ("skills", "/skills", "list discovered skill aliases and summaries"),
+    ("step", "/step [N]", "advance execution by up to N turns (default: 1) until quiescence"),
+    ("help", "/help", "show available CLI commands, slash commands, tools, and config keys"),
 ]
 INERT_REGION_START = "[[inert]]"
 INERT_REGION_END = "[[/inert]]"
+
+
 def render_session_help() -> str:
     lines: list[str] = [
         "help (compact):",
@@ -163,12 +209,16 @@ def render_session_help_full() -> str:
             allowed = ", ".join(sorted(SHELL_ALLOWED))
             lines.append(f"  {name}  (args: {args_str})")
             lines.append(f"    allowed commands (shell.allowed_commands): {allowed}")
-            lines.append("    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
+            lines.append(
+                "    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s"
+            )
             lines.append("    limits: workspace-bounded")
         else:
             lines.append(f"  {name}  (args: {args_str})")
     lines.append("  callable aliases: operation/tool_name, arguments/args/params, intent/intention")
-    lines.append("  use a single operation by default; use a YAML list for tightly coupled multi-file updates")
+    lines.append(
+        "  use a single operation by default; use a YAML list for tightly coupled multi-file updates"
+    )
 
     lines.append("")
     lines.append("Common goals:")
@@ -281,15 +331,21 @@ def render_help_cli() -> str:
     lines.append("- toas host [serve|stop]")
     lines.append("- toas transport [serve|stop] (alias: host)")
     lines.append("- toas heads")
-    lines.append("- toas graph [--projection temporal|consequence]  show the selected history graph as a topology view")
+    lines.append(
+        "- toas graph [--projection temporal|consequence]  show the selected history graph as a topology view"
+    )
     lines.append("- toas transcript [head_id]")
     lines.append("- toas llm-input [head_id]")
     lines.append("- toas prompt <kind>/<version>")
     lines.append("- toas prompts [prefix]")
     lines.append("- toas skill <name>")
     lines.append("- toas skills [filter]")
-    lines.append("- toas history [limit]  show the current root-to-head lineage as a bounded window")
-    lines.append("- history view chooser: /help history  choose among durable-state projections by inspection question")
+    lines.append(
+        "- toas history [limit]  show the current root-to-head lineage as a bounded window"
+    )
+    lines.append(
+        "- history view chooser: /help history  choose among durable-state projections by inspection question"
+    )
     return "\n".join(lines)
 
 
@@ -299,6 +355,7 @@ def render_help_config(query: str | None = None) -> str:
 
 def render_help_topic(query: str) -> str | None:
     return _render_plain_help_asset(query)
+
 
 _RESULT_BLOCK_RE = re.compile(
     r"(?ms)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?\n\n(.*?)(?=\n#{2,3} (?:TOAS:(?:SYSTEM|USER|ASSISTANT)|RESULT)(?:[ \t]+[^\r\n]*)?\n|\Z)"
@@ -334,7 +391,9 @@ def _render_outline(working: list[dict]) -> str:
         if role == "ASSISTANT":
             loose_command, _ = _extract_loose_command(content)
         plan, _ = extract_plan_with_status(content, yaml_position="any")
-        if plan is not None and not (role == "ASSISTANT" and loose_command is not None and _plan_is_single_shell(plan)):
+        if plan is not None and not (
+            role == "ASSISTANT" and loose_command is not None and _plan_is_single_shell(plan)
+        ):
             annotations.append("tool_plan")
         shell_command = _extract_user_shell_command(content)
         if shell_command is not None:
@@ -371,10 +430,7 @@ def _compact_result_blocks(transcript: str, *, threshold: int) -> tuple[str, lis
         original = match.group(1)
         stripped = original.strip()
         size = len(stripped)
-        should_collapse = (
-            size > threshold
-            and not _COLLAPSED_RESULT_RE.fullmatch(stripped)
-        )
+        should_collapse = size > threshold and not _COLLAPSED_RESULT_RE.fullmatch(stripped)
         if should_collapse:
             collapsed = f"[RESULT: {size} chars, collapsed]"
             out.append("### RESULT\n\n" + collapsed)
@@ -409,7 +465,7 @@ def _render_prompt_browse_commands(prefix: str | None = None) -> str:
         if not ref.startswith(f"{normalized_prefix}/"):
             continue
 
-        suffix = ref[len(normalized_prefix) + 1:]
+        suffix = ref[len(normalized_prefix) + 1 :]
         if "/" in suffix:
             commands.add(f"/prompt {normalized_prefix}/{suffix.split('/', 1)[0]}")
         else:
@@ -498,6 +554,7 @@ def resolve_effective_shell_stream_stdout(
     env_modifiers: dict[str, str | None] | None = None,
 ) -> bool:
     from .runtime.policy import PolicyResolver
+
     enabled, _ = PolicyResolver().resolve_stdout_stream(config, env_modifiers=env_modifiers)
     return enabled
 
@@ -507,6 +564,7 @@ def resolve_effective_shell_stream_stdout_with_source(
     env_modifiers: dict[str, str | None] | None = None,
 ) -> tuple[bool, str]:
     from .runtime.policy import PolicyResolver
+
     return PolicyResolver().resolve_stdout_stream(config, env_modifiers=env_modifiers)
 
 
@@ -524,8 +582,11 @@ def _resolve_shell_grants_with_sources(
         next((m.get("id") for m in reversed(working) if m.get("id")), None) if working else None
     )
     projected_events = transcript_shell_policy_events(working, events or [])
-    if working and resolved_head_id is None and lineage_ids is None and any(
-        event.get("role") and event.get("id") for event in projected_events
+    if (
+        working
+        and resolved_head_id is None
+        and lineage_ids is None
+        and any(event.get("role") and event.get("id") for event in projected_events)
     ):
         lineage_ids = set()
     resolved = PolicyResolver().resolve_shell_grants(
@@ -543,10 +604,11 @@ def _resolve_shell_grants_with_sources(
     )
 
 
-def resolve_effective_shell_allowed(working: list[dict], config: OperatorConfig, events: list[dict] | None = None) -> tuple[str, ...]:
+def resolve_effective_shell_allowed(
+    working: list[dict], config: OperatorConfig, events: list[dict] | None = None
+) -> tuple[str, ...]:
     effective, _, _, _, _ = _resolve_shell_grants_with_sources(working, config, events)
     return effective
-
 
 
 def render_shell_policy_view(
@@ -612,9 +674,13 @@ def _as_nodes(result) -> list[dict]:
     return [result]
 
 
-def _render_executed_result(result: dict, *, origin_role: str, origin_kind: str = "tool_call") -> dict:
+def _render_executed_result(
+    result: dict, *, origin_role: str, origin_kind: str = "tool_call"
+) -> dict:
     content = shape_result_content(result, collect_spill_telemetry=True)
-    node = make_result_node(content, origin_role=origin_role, origin_kind=origin_kind, payload=result)
+    node = make_result_node(
+        content, origin_role=origin_role, origin_kind=origin_kind, payload=result
+    )
     observations = list(result_spill_telemetry(result))
     if observations:
         node["_spill_telemetry"] = observations
@@ -699,7 +765,11 @@ def _execute_plan_user_context(
                     command = args.get("command")
                     if not isinstance(command, str) or not command.strip():
                         argv = args.get("argv")
-                        if isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv):
+                        if (
+                            isinstance(argv, list)
+                            and argv
+                            and all(isinstance(part, str) and part for part in argv)
+                        ):
                             command = shlex.join(argv)
                     if isinstance(command, str) and command.strip():
                         shell_args["command"] = command
@@ -719,21 +789,25 @@ def _execute_plan_user_context(
                 break
             continue
 
-        plan_results = execute_non_shell([call]) if execute_non_shell is not None else _execute_plan(
-            [call],
-            origin_role=origin_role,
-            command_cwd=command_cwd,
-            # Direct-user action intent is intentionally unbounded across
-            # capabilities. Keep validation and OS permissions in the shared
-            # executor, but do not inherit assistant workspace bounds merely
-            # because this call is not a process operation.
-            workspace_mode="unbounded",
-            workspace_roots=workspace_roots,
-            env_modifiers=env_modifiers,
-            shell_allowed_commands=tuple(sorted(SHELL_ALLOWED)),
-            stream_stdout_enabled=stream_stdout_enabled,
-            assistant_timeout_s=None,
-            assistant_timeout_source="direct-user",
+        plan_results = (
+            execute_non_shell([call])
+            if execute_non_shell is not None
+            else _execute_plan(
+                [call],
+                origin_role=origin_role,
+                command_cwd=command_cwd,
+                # Direct-user action intent is intentionally unbounded across
+                # capabilities. Keep validation and OS permissions in the shared
+                # executor, but do not inherit assistant workspace bounds merely
+                # because this call is not a process operation.
+                workspace_mode="unbounded",
+                workspace_roots=workspace_roots,
+                env_modifiers=env_modifiers,
+                shell_allowed_commands=tuple(sorted(SHELL_ALLOWED)),
+                stream_stdout_enabled=stream_stdout_enabled,
+                assistant_timeout_s=None,
+                assistant_timeout_source="direct-user",
+            )
         )
         nodes.extend(plan_results)
         if plan_results and _result_node_failed(plan_results[-1]) and not call_continue_on_error:
@@ -747,11 +821,19 @@ def _result_node_failed(node: dict) -> bool:
 
 
 def _plan_contains_shell(plan: list[dict]) -> bool:
-    return any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan if isinstance(call, dict))
+    return any(
+        call.get("tool_name") in {"exec", "shell", "shell_script"}
+        for call in plan
+        if isinstance(call, dict)
+    )
 
 
 def _plan_is_single_shell(plan: list[dict]) -> bool:
-    return len(plan) == 1 and isinstance(plan[0], dict) and plan[0].get("tool_name") in {"exec", "shell"}
+    return (
+        len(plan) == 1
+        and isinstance(plan[0], dict)
+        and plan[0].get("tool_name") in {"exec", "shell"}
+    )
 
 
 def _assistant_results_include_shell_block(results: list[dict]) -> bool:
@@ -826,19 +908,44 @@ def _execute_user_shell(
     effective_env = dict(env_modifiers or {})
 
     def launch(call: dict) -> dict:
-        from .tools_cluster.script_artifact import finalize_user_script_result, user_script_execution_context
+        from .tools_cluster.script_artifact import (
+            finalize_user_script_result,
+            user_script_execution_context,
+        )
 
         if spill_controls is None:
-            result = execute_shell_call(call["args"], context="user", base_cwd=base_cwd, env_overrides=effective_env)
-            finalize_user_script_result(result, shell_args=shell_args, settings=None, base_cwd=base_cwd, script_path=script_path)
+            result = execute_shell_call(
+                call["args"], context="user", base_cwd=base_cwd, env_overrides=effective_env
+            )
+            finalize_user_script_result(
+                result,
+                shell_args=shell_args,
+                settings=None,
+                base_cwd=base_cwd,
+                script_path=script_path,
+            )
             return result
         with user_script_execution_context(
-            call, origin_role=origin_role, base_cwd=base_cwd, env_overrides=effective_env, script_path=script_path,
+            call,
+            origin_role=origin_role,
+            base_cwd=base_cwd,
+            env_overrides=effective_env,
+            script_path=script_path,
         ) as (settings, launch_env):
             result = execute_shell_call(
-                call["args"], context="user", base_cwd=base_cwd, env_overrides=launch_env, spill_controls=spill_controls,
+                call["args"],
+                context="user",
+                base_cwd=base_cwd,
+                env_overrides=launch_env,
+                spill_controls=spill_controls,
             )
-        finalize_user_script_result(result, shell_args=shell_args, settings=settings, base_cwd=base_cwd, script_path=script_path)
+        finalize_user_script_result(
+            result,
+            shell_args=shell_args,
+            settings=settings,
+            base_cwd=base_cwd,
+            script_path=script_path,
+        )
         return result
 
     call = {
@@ -860,9 +967,7 @@ def _execute_user_shell(
         default_process_env=current_environment_overrides(),
         protected_paths=protected_paths,
     )
-    return [
-        _render_executed_result(result, origin_role=origin_role, origin_kind="user_shell")
-    ]
+    return [_render_executed_result(result, origin_role=origin_role, origin_kind="user_shell")]
 
 
 def _annotate_branch_parent(
@@ -889,7 +994,11 @@ def _generation_guard_result(
 ) -> dict | None:
     selected_endpoint = resolve_selected_endpoint(working)
     available_endpoints = _available_endpoints(config)
-    if selected_endpoint is not None and available_endpoints and selected_endpoint not in available_endpoints:
+    if (
+        selected_endpoint is not None
+        and available_endpoints
+        and selected_endpoint not in available_endpoints
+    ):
         lines = [
             f"chosen endpoint unavailable: {selected_endpoint}",
             "pick one of:",

@@ -1,4 +1,5 @@
 """Bounded per-file runner for retained pure-VimScript Vader unit specs."""
+
 from __future__ import annotations
 
 import argparse
@@ -103,7 +104,9 @@ def run_vader_spec(
             status="TIMEOUT",
             elapsed_s=elapsed_s,
             returncode=None,
-            output=_extract_vader_summary(out.decode("utf-8", errors="replace") if isinstance(out, bytes) else out),
+            output=_extract_vader_summary(
+                out.decode("utf-8", errors="replace") if isinstance(out, bytes) else out
+            ),
         )
 
     elapsed_s = time.monotonic() - t0
@@ -149,11 +152,23 @@ def run_vader_suite(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run retained TOAS Vim Vader specs per-file with strict timeouts.")
-    parser.add_argument("specs", nargs="*", help="Optional .vader spec paths (defaults to all tests/vim/*.vader).")
-    parser.add_argument("--vim-bin", default=None, help="Vim executable (defaults to TOAS_TEST_VIM_BIN or 'vim').")
-    parser.add_argument("--vader-dir", default=None, help="Path to vader.vim checkout (defaults to TOAS_VADER_DIR or tests/vendor/vader.vim).")
-    parser.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S, help="Per-file timeout in seconds.")
+    parser = argparse.ArgumentParser(
+        description="Run retained TOAS Vim Vader specs per-file with strict timeouts."
+    )
+    parser.add_argument(
+        "specs", nargs="*", help="Optional .vader spec paths (defaults to all tests/vim/*.vader)."
+    )
+    parser.add_argument(
+        "--vim-bin", default=None, help="Vim executable (defaults to TOAS_TEST_VIM_BIN or 'vim')."
+    )
+    parser.add_argument(
+        "--vader-dir",
+        default=None,
+        help="Path to vader.vim checkout (defaults to TOAS_VADER_DIR or tests/vendor/vader.vim).",
+    )
+    parser.add_argument(
+        "--timeout-s", type=float, default=DEFAULT_TIMEOUT_S, help="Per-file timeout in seconds."
+    )
     args = parser.parse_args(argv)
 
     root = repo_root()
@@ -194,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
             print(res.output, file=sys.stderr)
 
     passed = len(results) - len(failures)
-    print(f"\nVader summary: {passed}/{len(results)} passed in {total_s:.2f}s (timeout={args.timeout_s:.1f}s/file)")
+    print(
+        f"\nVader summary: {passed}/{len(results)} passed in {total_s:.2f}s (timeout={args.timeout_s:.1f}s/file)"
+    )
     return 0 if not failures else 1
 
 

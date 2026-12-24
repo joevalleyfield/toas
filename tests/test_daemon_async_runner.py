@@ -33,7 +33,7 @@ def test_debug_log_emits_when_debug_enabled(caplog):
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.async_step_runtime_worker"):
         dar._debug_log({"kind": "demo", "value": object()})
 
-    assert any("\"kind\": \"demo\"" in record.message for record in caplog.records)
+    assert any('"kind": "demo"' in record.message for record in caplog.records)
 
 
 def test_emit_tool_events_from_line_skips_prompt_progress_when_disabled():
@@ -89,7 +89,9 @@ def test_stream_process_output_emits_tool_events_without_raw_llm_delta():
 
     run = AsyncRun(run_id="r1", workdir="/tmp", process=_DummyProc())  # type: ignore[arg-type]
     seen_lines = []
-    dar.stream_process_output(run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line))
+    dar.stream_process_output(
+        run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line)
+    )
     assert run.output == "hello\n[OK] shell: ok\n"
     assert not any(e["type"] == "llm_delta" for e in run.events)
     assert seen_lines
@@ -123,10 +125,15 @@ def test_stream_process_output_emits_explicit_tool_progress_for_result_marker():
         ),
     )
     assert not any(e["type"] == "llm_delta" for e in run.events)
-    assert any(e["type"] == "tool_progress" and e["payload"].get("stage") == "result_block" for e in run.events)
+    assert any(
+        e["type"] == "tool_progress" and e["payload"].get("stage") == "result_block"
+        for e in run.events
+    )
     # Tool text deltas may be buffered/coalesced and are no longer guaranteed
     # to emit as one event per source line in this path.
-    assert any(e["type"] == "tool_done" and e["payload"].get("operation") == "shell" for e in run.events)
+    assert any(
+        e["type"] == "tool_done" and e["payload"].get("operation") == "shell" for e in run.events
+    )
 
 
 def test_stream_process_output_no_stdout_is_noop():
@@ -155,7 +162,9 @@ def test_stream_process_output_emits_pending_line_without_newline():
 
     seen_lines = []
     run = AsyncRun(run_id="r1", workdir="/tmp", process=_DummyProc())  # type: ignore[arg-type]
-    dar.stream_process_output(run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line))
+    dar.stream_process_output(
+        run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line)
+    )
     assert seen_lines == ["partial"]
 
 
@@ -177,7 +186,9 @@ def test_stream_process_output_ignores_pending_when_terminal_already_emitted():
     seen_lines = []
     run = AsyncRun(run_id="r1", workdir="/tmp", process=_DummyProc())  # type: ignore[arg-type]
     run.terminal_event_emitted = True
-    dar.stream_process_output(run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line))
+    dar.stream_process_output(
+        run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line)
+    )
     assert seen_lines == []
 
 
@@ -211,8 +222,14 @@ def test_wait_for_process_failed_emits_error_and_terminal():
     assert run.status == "failed"
     assert any(e["type"] == "error" for e in run.events)
     assert any(e["type"] == "run_done" for e in run.events)
-    assert any(e["type"] == "error" and e.get("lane") == "run" and e.get("phase") == "end" for e in run.events)
-    assert any(e["type"] == "run_done" and e.get("lane") == "run" and e.get("phase") == "end" for e in run.events)
+    assert any(
+        e["type"] == "error" and e.get("lane") == "run" and e.get("phase") == "end"
+        for e in run.events
+    )
+    assert any(
+        e["type"] == "run_done" and e.get("lane") == "run" and e.get("phase") == "end"
+        for e in run.events
+    )
     assert writes
 
 
@@ -224,7 +241,9 @@ def test_run_in_process_worker_converts_system_exit_into_failed_terminal_run(tmp
         run,
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *args: writes.append(args),
-        runtime_step_fn=lambda: (_ for _ in ()).throw(SystemExit("forced llm failure for surfacing test")),
+        runtime_step_fn=lambda: (_ for _ in ()).throw(
+            SystemExit("forced llm failure for surfacing test")
+        ),
         process_state_lock=threading.Lock(),
     )
 
@@ -242,7 +261,9 @@ def test_wait_for_process_reader_join_is_called():
 
     joined = {"ok": False}
     run = AsyncRun(run_id="r1", workdir="/tmp", process=_Proc())  # type: ignore[arg-type]
-    run.reader_thread = type("R", (), {"join": lambda self, timeout: joined.__setitem__("ok", timeout == 1.0)})()
+    run.reader_thread = type(
+        "R", (), {"join": lambda self, timeout: joined.__setitem__("ok", timeout == 1.0)}
+    )()
     dar.wait_for_process(run, write_run_event_fn=lambda *_a: None)
     assert joined["ok"] is True
 
@@ -262,7 +283,9 @@ def test_wait_for_process_marks_cancelled_after_successful_wait_when_cancel_requ
 
 
 def test_start_async_step_builds_stream_env(monkeypatch, tmp_path):
-    monkeypatch.setattr(dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(
+        dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})()
+    )
     out = dar.start_async_step(
         {"workdir": str(tmp_path)},
         normalize_workdir_fn=lambda p: p,
@@ -276,8 +299,6 @@ def test_start_async_step_builds_stream_env(monkeypatch, tmp_path):
     assert out["stream_policy"]["thinking"] is True
     assert out["stream_policy"]["prompt_progress"] is False
     assert out["run_mode"] == "cold_asyncio"
-
-
 
 
 def test_run_in_process_worker_does_not_parse_stdout_as_tool_stream(tmp_path):
@@ -336,7 +357,9 @@ def test_run_in_process_worker_preserves_typed_cancellation(tmp_path):
         run,
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *args: writes.append(args),
-        runtime_step_fn=lambda: (_ for _ in ()).throw(dar._RunCancelledBrokenPipe("run cancelled by user")),
+        runtime_step_fn=lambda: (_ for _ in ()).throw(
+            dar._RunCancelledBrokenPipe("run cancelled by user")
+        ),
         process_state_lock=threading.Lock(),
     )
     assert run.status == "cancelled"
@@ -380,16 +403,20 @@ def test_run_in_process_worker_exception_path_and_restore_failure(monkeypatch, t
 
 
 def test_start_async_step_uses_stream_fallback_on_discovery_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(
+        dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})()
+    )
 
     def _import(name):
         if name == "toas.step":
             return type("M", (), {})()
         if name == "toas.config":
+
             class _Cfg:
                 @staticmethod
                 def config_from_discovered_paths(**_kwargs):
                     raise RuntimeError("fail")
+
             return _Cfg
         if name == "toas.graph":
             return type("G", (), {})()
@@ -418,10 +445,14 @@ def test_start_async_step_uses_shared_asyncio_runtime_policy(monkeypatch, tmp_pa
         return False
 
     monkeypatch.setattr(dar, "asyncio_runtime_enabled", _policy)
-    monkeypatch.setattr(dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(
+        dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})()
+    )
 
 
-def test_start_async_step_callback_path_emits_reasoning_answer_and_prompt_progress(monkeypatch, tmp_path):
+def test_start_async_step_callback_path_emits_reasoning_answer_and_prompt_progress(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -448,13 +479,17 @@ def test_start_async_step_callback_path_emits_reasoning_answer_and_prompt_progre
     cli_mod = types.SimpleNamespace()
 
     def _step_once(*, options, **_kwargs):
-        options.callbacks.on_llm_prompt_progress(types.SimpleNamespace(total=2, processed=1, cache=0, time_ms=3))
+        options.callbacks.on_llm_prompt_progress(
+            types.SimpleNamespace(total=2, processed=1, cache=0, time_ms=3)
+        )
         options.callbacks.on_llm_reasoning_delta("think-1")
         options.callbacks.on_llm_answer_delta("answer-1")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -485,7 +520,12 @@ def test_start_async_step_callback_path_emits_reasoning_answer_and_prompt_progre
     assert ("llm_reasoning", "llm_reasoning", "delta") in kinds
     assert ("llm_delta", "llm_answer", "delta") in kinds
     prompt_progress_events = [e for e in run.events if e["type"] == "prompt_progress"]
-    assert prompt_progress_events[0]["payload"] == {"processed": 1, "total": 2, "cache": 0, "time_ms": 3}
+    assert prompt_progress_events[0]["payload"] == {
+        "processed": 1,
+        "total": 2,
+        "cache": 0,
+        "time_ms": 3,
+    }
 
 
 def test_start_async_step_projection_callback_emits_internal_seed_projection(monkeypatch, tmp_path):
@@ -520,7 +560,9 @@ def test_start_async_step_projection_callback_emits_internal_seed_projection(mon
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -560,7 +602,9 @@ def test_start_async_step_projection_callback_emits_internal_seed_projection(mon
     assert any(e["type"] == "run_done" and e.get("lane") == "run" for e in run.events)
 
 
-def test_start_async_step_does_not_finalize_while_projection_callback_is_pending(monkeypatch, tmp_path):
+def test_start_async_step_does_not_finalize_while_projection_callback_is_pending(
+    monkeypatch, tmp_path
+):
     projection_ready = threading.Event()
     release_projection = threading.Event()
     result_persisted = threading.Event()
@@ -633,7 +677,11 @@ def test_start_async_step_does_not_finalize_while_projection_callback_is_pending
     assert "projection_delta" in event_types
     assert "projection_done" in event_types
     assert "run_done" in event_types
-    assert event_types.index("projection_delta") < event_types.index("projection_done") < event_types.index("run_done")
+    assert (
+        event_types.index("projection_delta")
+        < event_types.index("projection_done")
+        < event_types.index("run_done")
+    )
     projection_event = next(event for event in run.events if event["type"] == "projection_delta")
     assert projection_event["payload"]["text"] == projection_text
 
@@ -669,7 +717,9 @@ def test_projection_emission_is_rejected_when_terminal_state_overtakes_persisted
     assert run.terminal_event_emitted is True
 
 
-def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persistence(monkeypatch, tmp_path):
+def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persistence(
+    monkeypatch, tmp_path
+):
     import types
 
     import toas.graph as real_graph
@@ -746,7 +796,11 @@ def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persist
         {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 0}
     )
     assert initial["status"] == "running"
-    assert [event["type"] for event in initial["events"]] == ["syncing", "tool_progress", "tool_done"]
+    assert [event["type"] for event in initial["events"]] == [
+        "syncing",
+        "tool_progress",
+        "tool_done",
+    ]
     assert '"kind": "tool_result"' in events_path.read_text(encoding="utf-8")
 
     for _ in range(3):
@@ -845,7 +899,11 @@ def test_reconcile_typed_reasoning_uses_typed_user_command_to_trim_tail():
     run = AsyncRun(run_id="r-reasoning", workdir="/tmp", process=None)
     dar._reconcile_typed_completion(
         run,
-        _completion("I will inspect the cwd.\n$ pwd", reasoning="I will inspect the cwd.\n$ pwd", origin="reasoning_fallback"),
+        _completion(
+            "I will inspect the cwd.\n$ pwd",
+            reasoning="I will inspect the cwd.\n$ pwd",
+            origin="reasoning_fallback",
+        ),
     )
 
     dar._reconcile_typed_projection_nodes(run, [{"role": "user", "content": "$ pwd"}])
@@ -859,10 +917,14 @@ def test_reconcile_visible_typed_reasoning_does_not_synthesize_answer():
     run.meta["reasoning_text_parts"] = ["visible reasoning"]
     dar._reconcile_typed_completion(
         run,
-        _completion("visible reasoning", reasoning="visible reasoning", origin="reasoning_fallback"),
+        _completion(
+            "visible reasoning", reasoning="visible reasoning", origin="reasoning_fallback"
+        ),
     )
 
-    dar._reconcile_typed_projection_nodes(run, [{"role": "assistant", "content": "visible reasoning"}])
+    dar._reconcile_typed_projection_nodes(
+        run, [{"role": "assistant", "content": "visible reasoning"}]
+    )
 
     assert run.meta["allow_reasoning_only_success"] is True
     assert run.meta["suppress_next_assistant_projection"] is True
@@ -876,10 +938,17 @@ def test_reconcile_typed_completion_rejects_invalid_completion_state():
     with pytest.raises(RuntimeError, match="unknown generation content origin"):
         dar._reconcile_typed_completion(run, _completion("answer", origin="mystery"))
     with pytest.raises(RuntimeError, match="differs from typed reasoning"):
-        dar._reconcile_typed_completion(run, _completion("answer", reasoning="thought", origin="reasoning_fallback"))
+        dar._reconcile_typed_completion(
+            run, _completion("answer", reasoning="thought", origin="reasoning_fallback")
+        )
     with run.lock:
         dar._emit_answer_text(run, "")
-    assert dar._typed_projected_command([{"role": "assistant", "content": "$ pwd"}, {"role": "user", "content": None}]) is None
+    assert (
+        dar._typed_projected_command(
+            [{"role": "assistant", "content": "$ pwd"}, {"role": "user", "content": None}]
+        )
+        is None
+    )
 
 
 def test_reconcile_typed_completion_ignores_late_terminal_completion():
@@ -918,13 +987,17 @@ def test_start_async_step_projection_callback_recovers_reasoning_only_answer(mon
 
     def _step_once(*, options, **_kwargs):
         options.callbacks.on_llm_reasoning_delta("thinking only")
-        options.callbacks.on_llm_completion(_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
+        options.callbacks.on_llm_completion(
+            _completion("thinking only", reasoning="thinking only", origin="reasoning_fallback")
+        )
         options.callbacks.on_projection_nodes([{"role": "assistant", "content": "thinking only"}])
         options.callbacks.on_projection_delta("## TOAS:ASSISTANT\n\nthinking only\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -952,17 +1025,30 @@ def test_start_async_step_projection_callback_recovers_reasoning_only_answer(mon
 
     run = created["run"]
     assert run.status == "succeeded"
-    llm_deltas = [e for e in run.events if e["type"] == "llm_delta" and e.get("lane") == "llm_answer"]
+    llm_deltas = [
+        e for e in run.events if e["type"] == "llm_delta" and e.get("lane") == "llm_answer"
+    ]
     assert llm_deltas == []
     projection_events = [e for e in run.events if e["type"] == "projection_delta"]
     assert projection_events
-    assert projection_events[0]["payload"]["text"] == dar._recovery_note_text(visible_reasoning=True)
+    assert projection_events[0]["payload"]["text"] == dar._recovery_note_text(
+        visible_reasoning=True
+    )
     assert run.meta["allow_reasoning_only_success"] is True
-    assert any(e["type"] == "llm_done" and e.get("payload", {}).get("status") == "succeeded" for e in run.events)
-    assert not any(e["type"] == "error" and "missing llm_answer payload" in str(e.get("payload", {}).get("message", "")) for e in run.events)
+    assert any(
+        e["type"] == "llm_done" and e.get("payload", {}).get("status") == "succeeded"
+        for e in run.events
+    )
+    assert not any(
+        e["type"] == "error"
+        and "missing llm_answer payload" in str(e.get("payload", {}).get("message", ""))
+        for e in run.events
+    )
 
 
-def test_start_async_step_projection_callback_preserves_tool_result_with_assistant_marker(monkeypatch, tmp_path):
+def test_start_async_step_projection_callback_preserves_tool_result_with_assistant_marker(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1022,12 +1108,14 @@ def test_start_async_step_projection_callback_preserves_tool_result_with_assista
     assert not any(event["type"] == "llm_delta" for event in run.events)
     projection_events = [event for event in run.events if event["type"] == "projection_delta"]
     assert [event["payload"]["text"] for event in projection_events] == [projection]
-    marker_event, = (event for event in run.events if event["type"] == "marker_decorations")
+    (marker_event,) = (event for event in run.events if event["type"] == "marker_decorations")
     assert marker_event["payload"] == {"markers": markers}
     assert marker_event["seq"] < projection_events[0]["seq"]
 
 
-def test_start_async_step_projection_callback_recovers_reasoning_answer_before_projected_command(monkeypatch, tmp_path):
+def test_start_async_step_projection_callback_recovers_reasoning_answer_before_projected_command(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1067,7 +1155,9 @@ def test_start_async_step_projection_callback_recovers_reasoning_answer_before_p
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1094,16 +1184,23 @@ def test_start_async_step_projection_callback_recovers_reasoning_answer_before_p
     )
 
     run = created["run"]
-    llm_deltas = [e for e in run.events if e["type"] == "llm_delta" and e.get("lane") == "llm_answer"]
+    llm_deltas = [
+        e for e in run.events if e["type"] == "llm_delta" and e.get("lane") == "llm_answer"
+    ]
     assert llm_deltas == []
     projection_events = [e for e in run.events if e["type"] == "projection_delta"]
     assert projection_events
     assert projection_events[0]["payload"]["text"].startswith("## TOAS:USER\n\n$ pwd\n")
-    assert "[WARN] no answer arrived; using already-streamed reasoning as the substantive completion" in projection_events[0]["payload"]["text"]
+    assert (
+        "[WARN] no answer arrived; using already-streamed reasoning as the substantive completion"
+        in projection_events[0]["payload"]["text"]
+    )
     assert run.meta["allow_reasoning_only_success"] is True
 
 
-def test_start_async_step_projection_callback_returns_when_recovery_consumes_all_projection(monkeypatch, tmp_path):
+def test_start_async_step_projection_callback_returns_when_recovery_consumes_all_projection(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1131,13 +1228,17 @@ def test_start_async_step_projection_callback_returns_when_recovery_consumes_all
 
     def _step_once(*, options, **_kwargs):
         options.callbacks.on_llm_reasoning_delta("thinking only")
-        options.callbacks.on_llm_completion(_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
+        options.callbacks.on_llm_completion(
+            _completion("thinking only", reasoning="thinking only", origin="reasoning_fallback")
+        )
         options.callbacks.on_projection_nodes([{"role": "assistant", "content": "thinking only"}])
         options.callbacks.on_projection_delta("## TOAS:ASSISTANT\n\nthinking only\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1166,12 +1267,16 @@ def test_start_async_step_projection_callback_returns_when_recovery_consumes_all
     run = created["run"]
     projection_events = [e for e in run.events if e["type"] == "projection_delta"]
     assert projection_events
-    assert projection_events[0]["payload"]["text"] == dar._recovery_note_text(visible_reasoning=True)
+    assert projection_events[0]["payload"]["text"] == dar._recovery_note_text(
+        visible_reasoning=True
+    )
     assert not any(e["type"] == "llm_delta" and e.get("lane") == "llm_answer" for e in run.events)
     assert run.meta["allow_reasoning_only_success"] is True
 
 
-def test_start_async_step_projection_callback_hidden_command_only_reasoning_preserves_command_projection(monkeypatch, tmp_path):
+def test_start_async_step_projection_callback_hidden_command_only_reasoning_preserves_command_projection(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1198,13 +1303,17 @@ def test_start_async_step_projection_callback_hidden_command_only_reasoning_pres
     cli_mod = types.SimpleNamespace()
 
     def _step_once(*, options, **_kwargs):
-        options.callbacks.on_llm_completion(_completion("$ pwd", reasoning="$ pwd", origin="reasoning_fallback"))
+        options.callbacks.on_llm_completion(
+            _completion("$ pwd", reasoning="$ pwd", origin="reasoning_fallback")
+        )
         options.callbacks.on_projection_nodes([{"role": "user", "content": "$ pwd"}])
         options.callbacks.on_projection_delta("## TOAS:USER\n\n$ pwd\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1247,7 +1356,9 @@ def test_start_async_step_projection_callback_hidden_command_only_reasoning_pres
     assert not any(e["type"] == "llm_delta" and e.get("lane") == "llm_answer" for e in run.events)
 
 
-def test_start_async_step_projection_callback_emits_canonical_answer_projection(monkeypatch, tmp_path):
+def test_start_async_step_projection_callback_emits_canonical_answer_projection(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1279,7 +1390,9 @@ def test_start_async_step_projection_callback_emits_canonical_answer_projection(
 
     cli_mod = types.SimpleNamespace(step_once=_step_once)
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1306,12 +1419,16 @@ def test_start_async_step_projection_callback_emits_canonical_answer_projection(
     )
 
     run = created["run"]
-    projection_events = [e for e in run.events if e["type"] == "projection_delta" and e.get("lane") == "projection"]
+    projection_events = [
+        e for e in run.events if e["type"] == "projection_delta" and e.get("lane") == "projection"
+    ]
     assert len(projection_events) == 1
     assert projection_events[0]["payload"]["text"] == "## TOAS:ASSISTANT\n\nanswer\n"
 
 
-def test_start_async_step_projection_emits_canonical_projection_on_projection_lane(monkeypatch, tmp_path):
+def test_start_async_step_projection_emits_canonical_projection_on_projection_lane(
+    monkeypatch, tmp_path
+):
     class _InlineThread:
         def __init__(self, target=None, daemon=None, **_kwargs):
             self._target = target
@@ -1340,12 +1457,16 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
 
     def _step_once(*, options, **_kwargs):
         options.callbacks.on_llm_answer_delta("```yaml\noperation: pwd\n```")
-        options.callbacks.on_projection_nodes([{"role": "assistant", "projection_replaces_answer": True}])
+        options.callbacks.on_projection_nodes(
+            [{"role": "assistant", "projection_replaces_answer": True}]
+        )
         options.callbacks.on_projection_delta(assistant_projection)
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1388,7 +1509,9 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
 
 def test_start_async_step_asyncio_mode_when_flag_enabled(monkeypatch, tmp_path):
     monkeypatch.setenv("TOAS_DAEMON_ASYNCIO", "1")
-    monkeypatch.setattr(dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(
+        dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})()
+    )
     out = dar.start_async_step(
         {"workdir": str(tmp_path)},
         normalize_workdir_fn=lambda p: p,
@@ -1446,7 +1569,11 @@ def test_start_async_step_asyncio_mode_invokes_asyncio_run(monkeypatch, tmp_path
     monkeypatch.setattr(
         dar.importlib,
         "import_module",
-        lambda name: type("C", (), {"step_once": staticmethod(lambda **_kwargs: None)})() if name == "toas.operator_api" else __import__(name, fromlist=["*"]),
+        lambda name: (
+            type("C", (), {"step_once": staticmethod(lambda **_kwargs: None)})()
+            if name == "toas.operator_api"
+            else __import__(name, fromlist=["*"])
+        ),
     )
 
     dar.start_async_step(
@@ -1469,7 +1596,9 @@ def test_start_async_step_protocol_shape_parity_across_runtime_flag(
     monkeypatch, tmp_path, flag_value, expected_mode
 ):
     monkeypatch.setenv("TOAS_DAEMON_ASYNCIO", flag_value)
-    monkeypatch.setattr(dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(
+        dar.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})()
+    )
     out = dar.start_async_step(
         {"workdir": str(tmp_path)},
         normalize_workdir_fn=lambda p: p,
@@ -1506,7 +1635,11 @@ def test_start_async_step_sync_mode_invokes_sync_worker(monkeypatch, tmp_path):
     monkeypatch.setattr(
         dar.importlib,
         "import_module",
-        lambda name: type("C", (), {"step_once": staticmethod(lambda **_kwargs: None)})() if name == "toas.operator_api" else __import__(name, fromlist=["*"]),
+        lambda name: (
+            type("C", (), {"step_once": staticmethod(lambda **_kwargs: None)})()
+            if name == "toas.operator_api"
+            else __import__(name, fromlist=["*"])
+        ),
     )
     out = dar.start_async_step(
         {"workdir": str(tmp_path)},
@@ -1521,7 +1654,9 @@ def test_start_async_step_sync_mode_invokes_sync_worker(monkeypatch, tmp_path):
     assert called["sync"] == 1
 
 
-def test_run_in_process_worker_emits_terminal_done_without_stream_env_mutation(tmp_path, monkeypatch):
+def test_run_in_process_worker_emits_terminal_done_without_stream_env_mutation(
+    tmp_path, monkeypatch
+):
     run = AsyncRun(run_id="r4", workdir=str(tmp_path), process=None)
     writes = []
     stream_env = {
@@ -1598,7 +1733,9 @@ def test_start_async_step_threads_stream_policy_without_stream_env_mutation(monk
 
     seen = {}
     operator_mod = types.SimpleNamespace(step_once=lambda **kwargs: seen.update(kwargs))
-    operator_config = types.SimpleNamespace(runtime=types.SimpleNamespace(streaming_mode="disabled"))
+    operator_config = types.SimpleNamespace(
+        runtime=types.SimpleNamespace(streaming_mode="disabled")
+    )
     config_mod = types.SimpleNamespace(
         config_from_discovered_paths=lambda **_kwargs: operator_config,
         apply_overrides=lambda _config, _overrides: operator_config,
@@ -1610,7 +1747,10 @@ def test_start_async_step_threads_stream_policy_without_stream_env_mutation(monk
     )
     step_mod = types.SimpleNamespace(
         resolve_effective_env_modifiers=lambda _messages: {},
-        resolve_effective_shell_stream_stdout_with_source=lambda _config, _env_modifiers: (False, "config"),
+        resolve_effective_shell_stream_stdout_with_source=lambda _config, _env_modifiers: (
+            False,
+            "config",
+        ),
     )
 
     def _import(name):
@@ -1704,7 +1844,11 @@ def test_start_async_step_composes_stream_policy_through_generation_runner(
             on_reasoning_delta("think-1")
         if on_prompt_progress is not None:
             on_prompt_progress(PromptProgress(total=4, processed=2, cache=1, time_ms=5))
-        return {"role": "assistant", "content": "answer-1", "response": {"content": "answer-1", "model": "m"}}
+        return {
+            "role": "assistant",
+            "content": "answer-1",
+            "response": {"content": "answer-1", "model": "m"},
+        }
 
     monkeypatch.setattr(dar, "create_and_register_run", _capture_create)
     monkeypatch.setattr(sgr, "generate_assistant_message", _fake_generate)
@@ -1723,7 +1867,9 @@ def test_start_async_step_composes_stream_policy_through_generation_runner(
     event_types = [(e["type"], e.get("lane"), e.get("phase")) for e in run.events]
     assert ("llm_delta", "llm_answer", "delta") in event_types
     assert (("llm_reasoning", "llm_reasoning", "delta") in event_types) is thinking_enabled
-    assert (("prompt_progress", "llm_prompt_progress", "delta") in event_types) is prompt_progress_enabled
+    assert (
+        ("prompt_progress", "llm_prompt_progress", "delta") in event_types
+    ) is prompt_progress_enabled
 
 
 def test_start_async_step_registers_cancel_closer_for_live_stream(monkeypatch, tmp_path):
@@ -1766,7 +1912,11 @@ def test_start_async_step_registers_cancel_closer_for_live_stream(monkeypatch, t
             captured["registered"] = closer
         if on_delta is not None:
             on_delta("answer-1")
-        return {"role": "assistant", "content": "answer-1", "response": {"content": "answer-1", "model": "m"}}
+        return {
+            "role": "assistant",
+            "content": "answer-1",
+            "response": {"content": "answer-1", "model": "m"},
+        }
 
     monkeypatch.setattr(dar, "clear_cancel_closer", _capture_clear)
     monkeypatch.setattr(sgr, "generate_assistant_message", _fake_generate)
@@ -1806,7 +1956,9 @@ def test_run_in_process_worker_terminal_event_ordering_no_post_terminal_delta(tm
 
 
 @pytest.mark.parametrize("late_failure", [False, True])
-def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypatch, tmp_path, late_failure):
+def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(
+    monkeypatch, tmp_path, late_failure
+):
     import toas.runtime.async_activity_store_impl as store
 
     class _InlineThread:
@@ -1849,7 +2001,9 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
     graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [])
 
     def _import(name):
@@ -1902,10 +2056,7 @@ def test_integration_subprocess_path_emits_tool_progress_and_terminal_event(tmp_
             [
                 sys.executable,
                 "-c",
-                "import sys,time; "
-                "print('line-1'); "
-                "time.sleep(0.01); "
-                "print('line-2')",
+                "import sys,time; print('line-1'); time.sleep(0.01); print('line-2')",
             ],
             cwd=tmp_path,
             timeout_s=1,
@@ -1935,7 +2086,9 @@ def test_integration_subprocess_path_emits_tool_progress_and_terminal_event(tmp_
     assert writes
 
 
-def test_run_in_process_worker_finalizes_when_windows_stream_reader_stays_alive(tmp_path, monkeypatch):
+def test_run_in_process_worker_finalizes_when_windows_stream_reader_stays_alive(
+    tmp_path, monkeypatch
+):
     import os
     import types
 
@@ -2023,7 +2176,9 @@ def test_run_in_process_worker_finalizes_when_windows_stream_reader_stays_alive(
     assert writes
 
 
-def test_run_in_process_worker_finalizes_when_posix_stream_reader_stays_alive(tmp_path, monkeypatch):
+def test_run_in_process_worker_finalizes_when_posix_stream_reader_stays_alive(
+    tmp_path, monkeypatch
+):
     import toas.runtime.async_activity_store_impl as store
     from toas.tools_cluster import shell_streaming
     from toas.tools_cluster.shell_ops import run_subprocess
@@ -2151,7 +2306,10 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
     class DummyProcessBroken:
         def wait(self):
             raise dar._RunCancelledBrokenPipe("cancelled")
-    run_cancel = store.AsyncRun(run_id="test-cancel-broken", workdir=str(tmp_path), process=DummyProcessBroken())
+
+    run_cancel = store.AsyncRun(
+        run_id="test-cancel-broken", workdir=str(tmp_path), process=DummyProcessBroken()
+    )
     dar.wait_for_process(run_cancel, write_run_event_fn=lambda *args: None)
     assert run_cancel.status == "cancelled"
     assert run_cancel.returncode == 130
@@ -2160,7 +2318,10 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
     class DummyProcessErr:
         def wait(self):
             raise RuntimeError("some wait error")
-    run_err = store.AsyncRun(run_id="test-proc-err", workdir=str(tmp_path), process=DummyProcessErr())
+
+    run_err = store.AsyncRun(
+        run_id="test-proc-err", workdir=str(tmp_path), process=DummyProcessErr()
+    )
     dar.wait_for_process(run_err, write_run_event_fn=lambda *args: None)
     assert run_err.status == "failed"
     assert "some wait error" in run_err.error
@@ -2172,7 +2333,9 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
 
     # 7. _emit_explicit_tool_stream_event invalid event type and terminal_event_emitted
     run_event = store.AsyncRun(run_id="test-event-errors", workdir=str(tmp_path), process=None)
-    start_ev = dar._emit_explicit_tool_stream_event(run_event, "tool_start", {"operation": "read_file", "index": 1, "total": 2})
+    start_ev = dar._emit_explicit_tool_stream_event(
+        run_event, "tool_start", {"operation": "read_file", "index": 1, "total": 2}
+    )
     assert start_ev is not None
     assert start_ev["type"] == "tool_start"
     assert start_ev["lane"] == "tool"
@@ -2185,7 +2348,9 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
     # 8. _emit_projection_delta_event empty text and terminal_event_emitted
     assert dar._emit_projection_delta_event(run_event, None) is None
     assert dar._emit_projection_delta_event(run_event, "") is None
-    assert dar._emit_projection_delta_event(run_event, "text") is None  # since terminal_event_emitted is True
+    assert (
+        dar._emit_projection_delta_event(run_event, "text") is None
+    )  # since terminal_event_emitted is True
 
     # 9. _RunStdoutProxy write bytes, write after terminal_event_emitted, and flush
     run_proxy = store.AsyncRun(run_id="test-proxy", workdir=str(tmp_path), process=None)
@@ -2248,7 +2413,9 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
 
     def _step_once(*, options, **_kwargs):
         # dict progress
-        options.callbacks.on_llm_prompt_progress({"processed": 1, "total": 2, "cache": 3, "time_ms": 4})
+        options.callbacks.on_llm_prompt_progress(
+            {"processed": 1, "total": 2, "cache": 3, "time_ms": 4}
+        )
         # empty/no payload progress
         options.callbacks.on_llm_prompt_progress({})
         # empty llm answer delta
@@ -2271,9 +2438,16 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
         options.callbacks.on_llm_prompt_progress({"processed": 1})
 
     cli_mod.step_once = _step_once
-    step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {}, resolve_effective_shell_stream_stdout_with_source=lambda _c, _e: (True, "mock"))
-    config_mod = types.SimpleNamespace(config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip")))
-    graph_mod = types.SimpleNamespace(read_log=lambda _p: [], message_view=lambda _e: [], active_config_overrides=lambda _e: {})
+    step_mod = types.SimpleNamespace(
+        resolve_effective_env_modifiers=lambda _v: {},
+        resolve_effective_shell_stream_stdout_with_source=lambda _c, _e: (True, "mock"),
+    )
+    config_mod = types.SimpleNamespace(
+        config_from_discovered_paths=lambda **_k: (_ for _ in ()).throw(RuntimeError("skip"))
+    )
+    graph_mod = types.SimpleNamespace(
+        read_log=lambda _p: [], message_view=lambda _e: [], active_config_overrides=lambda _e: {}
+    )
 
     def _import(name):
         if name == "toas.operator_api":
@@ -2330,7 +2504,10 @@ def test_requested_session_path_uses_host_session_path_payload(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_SESSION_PATH", ".toas/leaked.md")
     from toas.runtime.async_step_runtime_worker import _requested_session_path
 
-    assert _requested_session_path({"host_session_path": ".toas/session-docs.md"}) == ".toas/session-docs.md"
+    assert (
+        _requested_session_path({"host_session_path": ".toas/session-docs.md"})
+        == ".toas/session-docs.md"
+    )
     assert _requested_session_path({}) is None
 
 
@@ -2338,6 +2515,7 @@ def test_append_frontier_debug_logs_when_debug_enabled(caplog):
     import logging
 
     import toas.runtime.step_context_runtime as sct
+
     record = {"kind": "test", "value": 1}
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.step_context_runtime"):
         sct.append_frontier_debug(record)
@@ -2354,13 +2532,19 @@ def test_tool_progress_stream_tag_preserved_through_watch_envelopes_and_subscrib
         store._RUNS[run_id] = run
     try:
         dar._emit_explicit_tool_stream_event(run, "tool_start", {"operation": "shell"})
-        dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "out-1\n", "stream": "stdout"})
-        dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "err-1\n", "stream": "stderr"})
+        dar._emit_explicit_tool_stream_event(
+            run, "tool_progress", {"text": "out-1\n", "stream": "stdout"}
+        )
+        dar._emit_explicit_tool_stream_event(
+            run, "tool_progress", {"text": "err-1\n", "stream": "stderr"}
+        )
         dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "untagged-1\n"})
         dar._emit_explicit_tool_stream_event(run, "tool_done", {"operation": "shell", "ok": True})
         with run.lock:
             run.status = "succeeded"
-            store.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
+            store.emit_stream_event(
+                run, "run_done", {"status": "succeeded"}, lane="run", phase="end"
+            )
             run.terminal_event_emitted = True
 
         watch_resp = store.watch_async_step(
@@ -2374,8 +2558,16 @@ def test_tool_progress_stream_tag_preserved_through_watch_envelopes_and_subscrib
         ]
 
         progress_envelopes = [e for e in watch_resp["envelopes"] if e["kind"] == "tool_progress"]
-        assert [e["payload"].get("stream") for e in progress_envelopes] == ["stdout", "stderr", None]
-        assert [e["payload"].get("text") for e in progress_envelopes] == ["out-1\n", "err-1\n", "untagged-1\n"]
+        assert [e["payload"].get("stream") for e in progress_envelopes] == [
+            "stdout",
+            "stderr",
+            None,
+        ]
+        assert [e["payload"].get("text") for e in progress_envelopes] == [
+            "out-1\n",
+            "err-1\n",
+            "untagged-1\n",
+        ]
 
         frames: list[dict] = []
 
@@ -2391,7 +2583,13 @@ def test_tool_progress_stream_tag_preserved_through_watch_envelopes_and_subscrib
         bridge_stream_subscribe_request(
             {
                 "request_id": "sub-stream-tag-1",
-                "payload": {"run_id": run_id, "offset": 0, "since_seq": 0, "timeout_s": 1.0, "idle_timeout_s": 1.0},
+                "payload": {
+                    "run_id": run_id,
+                    "offset": 0,
+                    "since_seq": 0,
+                    "timeout_s": 1.0,
+                    "idle_timeout_s": 1.0,
+                },
             },
             _handle_runtime,
             frames.append,
@@ -2414,7 +2612,9 @@ def test_tool_progress_stream_tag_preserved_through_watch_envelopes_and_subscrib
             store._RUNS.pop(run_id, None)
 
 
-def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscribe_bridge(tmp_path):
+def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscribe_bridge(
+    tmp_path,
+):
     from toas.runtime import async_activity_store_impl as store
     from toas.runtime.session_host_stream_bridge import bridge_stream_subscribe_request
     from toas.runtime.tool_stream_context import tool_stream_emitter
@@ -2430,7 +2630,11 @@ def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscr
             "sys.stdout.write('alpha-out\\n'); sys.stdout.flush()\n"
             "sys.stderr.write('beta-err\\n'); sys.stderr.flush()\n"
         )
-        with tool_stream_emitter(lambda event_type, payload: dar._emit_explicit_tool_stream_event(run, event_type, payload)):
+        with tool_stream_emitter(
+            lambda event_type, payload: dar._emit_explicit_tool_stream_event(
+                run, event_type, payload
+            )
+        ):
             completed = run_streaming_subprocess(
                 argv=[sys.executable, "-c", script],
                 cwd=tmp_path,
@@ -2443,7 +2647,9 @@ def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscr
 
         with run.lock:
             run.status = "succeeded"
-            store.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
+            store.emit_stream_event(
+                run, "run_done", {"status": "succeeded"}, lane="run", phase="end"
+            )
             run.terminal_event_emitted = True
 
         frames: list[dict] = []
@@ -2459,7 +2665,13 @@ def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscr
         bridge_stream_subscribe_request(
             {
                 "request_id": "sub-real-1",
-                "payload": {"run_id": run_id, "offset": 0, "since_seq": 0, "timeout_s": 1.0, "idle_timeout_s": 1.0},
+                "payload": {
+                    "run_id": run_id,
+                    "offset": 0,
+                    "since_seq": 0,
+                    "timeout_s": 1.0,
+                    "idle_timeout_s": 1.0,
+                },
             },
             _handle_runtime,
             frames.append,

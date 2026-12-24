@@ -22,7 +22,9 @@ def normalize_asset_ref(ref: str) -> str:
 def load_packaged_asset(kind: str, ref: str, *, suffix: str) -> PackagedAsset:
     normalized_kind = normalize_asset_ref(kind)
     normalized_ref = normalize_asset_ref(ref)
-    resource = resources.files("toas").joinpath("assets", normalized_kind, f"{normalized_ref}{suffix}")
+    resource = resources.files("toas").joinpath(
+        "assets", normalized_kind, f"{normalized_ref}{suffix}"
+    )
     try:
         content = resource.read_text(encoding="utf-8")
     except FileNotFoundError as exc:

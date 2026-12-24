@@ -1,4 +1,5 @@
 """In-flight model-call execution, cancellation propagation, and timeout abort for delegated skill workers."""
+
 from __future__ import annotations
 
 import contextvars
@@ -21,7 +22,9 @@ from .shell_time_limit import active_execution_limit
 
 CANCEL_POLL_SLICE_S = 0.05
 _TurnHooks = tuple[int | None, Callable[[Any], None], Callable[[Callable[[], None]], None]]
-TURN_CALL_HOOKS: ContextVar[_TurnHooks | None] = ContextVar("toas_delegated_turn_hooks", default=None)
+TURN_CALL_HOOKS: ContextVar[_TurnHooks | None] = ContextVar(
+    "toas_delegated_turn_hooks", default=None
+)
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,9 @@ class TraceWriter:
             fh.flush()
 
 
-def resolve_trace_writer(workspace_root: Path, run_id: str, persist_trace: bool | None) -> TraceWriter | None:
+def resolve_trace_writer(
+    workspace_root: Path, run_id: str, persist_trace: bool | None
+) -> TraceWriter | None:
     enabled = (workspace_root / ".toas").is_dir() if persist_trace is None else persist_trace
     if not enabled:
         return None
@@ -74,7 +79,11 @@ class _TurnCallState:
 
     def set_closer(self, closer: Callable[[], None]) -> None:
         with self.lock:
-            if self.aborted_reason is None and self.active_run is not None and self.active_run.cancel_requested:
+            if (
+                self.aborted_reason is None
+                and self.active_run is not None
+                and self.active_run.cancel_requested
+            ):
                 self.aborted_reason = "cancelled"
             reason = self.aborted_reason
             self.closer = None if reason is not None else closer
@@ -111,12 +120,17 @@ def _is_timeout_exception(exc: BaseException) -> bool:
         return True
     cause = exc.__cause__
     return type(exc).__name__ == "APITimeoutError" or (
-        cause is not None and (isinstance(cause, TimeoutError) or type(cause).__name__ == "APITimeoutError")
+        cause is not None
+        and (isinstance(cause, TimeoutError) or type(cause).__name__ == "APITimeoutError")
     )
 
 
 def _capture_turn_context(
-    *, remaining_s: float, max_tokens: int | None, state: _TurnCallState, control: WorkerControl,
+    *,
+    remaining_s: float,
+    max_tokens: int | None,
+    state: _TurnCallState,
+    control: WorkerControl,
 ) -> contextvars.Context:
     def _check_abort(_delta: Any = None) -> None:
         if control.cancelled():
@@ -155,7 +169,9 @@ def invoke_worker_model(
     timer = threading.Timer(remaining_s, state.abort_timeout)
     timer.daemon = True
     try:
-        ctx = _capture_turn_context(remaining_s=remaining_s, max_tokens=max_tokens, state=state, control=control)
+        ctx = _capture_turn_context(
+            remaining_s=remaining_s, max_tokens=max_tokens, state=state, control=control
+        )
         timer.start()
         threading.Thread(target=ctx.run, args=(_runner_entry,), daemon=True).start()
         while not done.wait(timeout=min(remaining_s, CANCEL_POLL_SLICE_S)):
@@ -192,7 +208,11 @@ def worker_execution_scope(
     from .. import tools as tools_mod
 
     with ExitStack() as stack:
-        stack.enter_context(tools_mod.workspace_policy(roots=[str(workspace_root)], mode="strict", base=str(workspace_root)))
+        stack.enter_context(
+            tools_mod.workspace_policy(
+                roots=[str(workspace_root)], mode="strict", base=str(workspace_root)
+            )
+        )
         stack.enter_context(
             active_execution_limit(
                 remaining_s_fn=lambda: control.deadline - control.clock(),
@@ -205,16 +225,28 @@ def worker_execution_scope(
                 if (delegation_ctx is not None and delegation_ctx.operator_config is not None)
                 else load_operator_config_for_workdir(parent_workspace_root)
             )
-            working = list(delegation_ctx.working) if delegation_ctx is not None and delegation_ctx.working is not None else []
-            events = list(delegation_ctx.events) if delegation_ctx is not None and delegation_ctx.events is not None else None
+            working = (
+                list(delegation_ctx.working)
+                if delegation_ctx is not None and delegation_ctx.working is not None
+                else []
+            )
+            events = (
+                list(delegation_ctx.events)
+                if delegation_ctx is not None and delegation_ctx.events is not None
+                else None
+            )
             stack.enter_context(
                 tools_mod.shell_allow_policy(
-                    allowed_commands=step_mod.resolve_effective_shell_allowed(working, op_config, events),
+                    allowed_commands=step_mod.resolve_effective_shell_allowed(
+                        working, op_config, events
+                    ),
                 )
             )
             stack.enter_context(
                 tools_mod._executable_grant_policy(
-                    policy=resolve_executable_grant_policy(workspace_root=parent_workspace_root, config=op_config),
+                    policy=resolve_executable_grant_policy(
+                        workspace_root=parent_workspace_root, config=op_config
+                    ),
                     authority="assistant",
                     session_context=tools_mod._EXECUTION_SESSION_CONTEXT.get(),
                 )

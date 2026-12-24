@@ -29,7 +29,9 @@ def test_journal_write_lock_is_reentrant_for_one_event_journal(tmp_path):
     assert (events_path.parent / ".events.jsonl.lock").exists()
 
 
-def test_journal_write_lock_releases_the_thread_lock_when_process_locking_fails(tmp_path, monkeypatch):
+def test_journal_write_lock_releases_the_thread_lock_when_process_locking_fails(
+    tmp_path, monkeypatch
+):
     events_path = tmp_path / ".toas" / "events.jsonl"
     monkeypatch.setattr(
         "toas.graph_journal_lock_edges._process_lock",

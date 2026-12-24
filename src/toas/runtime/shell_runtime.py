@@ -23,6 +23,10 @@ def configured_shell_runtime(workdir: Path) -> tuple[str, ...]:
     if selected is not None:
         return selected
     configured = config_from_discovered_paths(workdir=workdir).runtime.shell_runtime
-    if not isinstance(configured, (tuple, list)) or not all(isinstance(part, str) and part for part in configured):
-        raise RuntimeError("runtime.shell_runtime must be an argv list (empty selects automatic discovery)")
+    if not isinstance(configured, (tuple, list)) or not all(
+        isinstance(part, str) and part for part in configured
+    ):
+        raise RuntimeError(
+            "runtime.shell_runtime must be an argv list (empty selects automatic discovery)"
+        )
     return tuple(configured)

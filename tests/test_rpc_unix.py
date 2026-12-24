@@ -184,7 +184,9 @@ def test_unix_rpc_server_decode_fallback_handles_unparseable_frame():
 
 
 def test_unix_rpc_server_serve_one_requires_started_socket():
-    server = UnixRpcServer(_short_endpoint(), lambda request: make_ok_response(request["request_id"]))
+    server = UnixRpcServer(
+        _short_endpoint(), lambda request: make_ok_response(request["request_id"])
+    )
     with pytest.raises(RuntimeError, match="server not started"):
         server.serve_one()
 
@@ -333,7 +335,9 @@ class _ReadOk:
         self._request_id = request_id
 
     def readline(self) -> bytes:
-        return (f'{{"protocol_version":1,"ok":true,"request_id":"{self._request_id}","payload":{{"x":1}}}}\n').encode()
+        return (
+            f'{{"protocol_version":1,"ok":true,"request_id":"{self._request_id}","payload":{{"x":1}}}}\n'
+        ).encode()
 
     def close(self) -> None:
         return None
