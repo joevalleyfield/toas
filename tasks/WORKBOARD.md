@@ -105,7 +105,6 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
-  - 261224-preserve-run-selection-in-edits Preserve run selection in edits (related `261224-preserve-bounded-run-recovery`, `261223-disallow-frontier-run-and-flipview-ergonomics`, `260831-transcript-source-reference-operations`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -138,7 +137,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261224-preserve-run-selection-in-edits]** Preserve run selection in edits
 - **[T261224-runtime-pre-connect-request-stage-events]** Emit pre-connect request-lifecycle stage events on `stream_subscribe`
 - **[T261224-toas-lsp-frontier-stage-and-surface-progress]** `toas lsp` support for pre-connect stage events and rich runtime surface constructs
 <!-- WORKBOARD:NOW:END -->
@@ -207,9 +205,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
 - **[T261224-toas-lsp-stream-progress-phases]** Wire runtime stream progress phases into `toas lsp`
+- **[T261224-preserve-run-selection-in-edits]** Preserve run selection in edits
 - **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
 - **[T261224-native-lane-error-guidance-and-route-visibility]** Align native-lane error guidance and route visibility
-- **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

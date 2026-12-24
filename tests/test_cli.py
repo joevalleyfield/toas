@@ -6130,3 +6130,96 @@ def test_user_staged_plan_waits_after_failed_action(monkeypatch, capsys, prefix)
     else:
         assert session.read_text(encoding="utf-8") == authored
     assert not any(e.get("kind") == "llm_call" for e in _events_without_message_timestamps(Path(".toas/events.jsonl")))
+
+
+@pytest.mark.parametrize("language", ["json", "yaml", "python"])
+@pytest.mark.parametrize("selector", ["p1", "p1.o2"])
+def test_referenced_retry_executes_only_selected_operations_once(monkeypatch, capsys, language, selector):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    if language == "python":
+        fence = (
+            "```python exec toolset=toas\n"
+            "toas.shell_script(script='printf a >> order')\n"
+            "toas.read_file(path='missing.txt')\n"
+            "toas.shell_script(script='printf b >> order')\n```"
+        )
+    else:
+        calls = [
+            {"tool_name": "shell_script", "args": {"script": "printf a >> order"}},
+            {"tool_name": "read_file", "args": {"path": "missing.txt"}},
+            {"tool_name": "shell_script", "args": {"script": "printf b >> order"}},
+        ]
+        fence = f"```{language} exec toolset=toas\n{json.dumps(calls)}\n```"
+    authored = f"## TOAS:ASSISTANT\n\n{fence}\n\n## TOAS:USER\n\n/run {selector} --bounded\n"
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+    retry = capsys.readouterr().out
+    assert "Retry failed operation" in retry
+    editable = retry.split("Retry failed operation")[1]
+    assert "printf" not in editable
+    assert ("/run p1.o3 --bounded" in editable) == (selector == "p1")
+    Path("fixed.txt").write_text("fixed", encoding="utf-8")
+    session.write_text(authored + "\n" + retry.replace("missing.txt", "fixed.txt"), encoding="utf-8")
+    prefix = journal.read_bytes()
+    submitted = session.read_bytes()
+    cli.run_step()
+    assert "fixed" in capsys.readouterr().out
+    assert session.read_bytes() == submitted
+    assert journal.read_bytes().startswith(prefix)
+    if selector == "p1":
+        assert Path("order").read_text(encoding="utf-8") == "ab"
+    else:
+        assert not Path("order").exists()
+
+
+@pytest.mark.parametrize("staging", ["manual", "auto"])
+@pytest.mark.parametrize("bounded", [False, True])
+def test_disallow_flip_adopts_the_selected_tail_with_its_authority(monkeypatch, tmp_path, capsys, staging, bounded):
+    from toas.runtime.staged_call_views import run_flip_view_cli
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    Path(".toas/config.toml").write_text(
+        f'[shell]\nallowed_commands = []\n[extraction]\nshell_staging = "{staging}"\n', encoding="utf-8",
+    )
+    marker = f"marker-{tmp_path.name}"
+    authored = (
+        "## TOAS:ASSISTANT\n\n"
+        '```json exec\n{"tool_name":"echo","args":{"text":"once"}}\n```\n\n'
+        "```bash exec\nprintf second >> order\n```\n\n"
+        "```bash exec\nprintf third >> order\n```\n\n"
+        f"```bash exec cwd=..\nprintf fourth >> {marker}\n```\n"
+    )
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+    denial = authored + "\n" + capsys.readouterr().out
+    prefix = denial.rsplit("## TOAS:USER", 1)[0] + "## TOAS:USER\n\n"
+
+    def flip(view, transcript):
+        return json.loads(run_flip_view_cli([view, "--stdin", "--json"], stdin_text=transcript))["content"]
+
+    assert flip("run", denial) == "/run p2.."
+    if staging == "manual":
+        with pytest.raises(ValueError, match="edited"):
+            flip("run", denial.replace("script: printf third", "script: printf changed"))
+    view = "bounded" if bounded else "run"
+    selection = flip(view, denial)
+    edit = flip("edit", prefix + selection)
+    assert flip(view, prefix + edit) == selection
+    assert edit.endswith("/run p3.." + (" --bounded" if bounded else ""))
+    session.write_text(prefix + edit.replace("printf second", "printf corrected") + "\n", encoding="utf-8")
+    submitted = session.read_bytes()
+    before = journal.read_bytes()
+    cli.run_step()
+    outcome = capsys.readouterr().out
+    assert ("disallows cwd outside workspace" in outcome) == bounded
+    assert Path("order").read_text(encoding="utf-8") == "correctedthird"
+    assert (tmp_path.parent / marker).exists() != bounded
+    assert session.read_bytes() == submitted
+    assert journal.read_bytes().startswith(before)
+    requests = [json.loads(line) for line in journal.read_bytes()[len(before):].splitlines()]
+    [request] = [record for record in requests if record.get("kind") == "command_request"]
+    assert request["payload"]["args"] == (["p3..", "--bounded"] if bounded else ["p3.."])

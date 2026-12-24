@@ -50,7 +50,7 @@ def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> Ret
             if len(timeouts) > 1:
                 return refusal
             if "timeout_s" in call["args"]:
-                return RetryMaterialization(content)
+                return RetryMaterialization(content) if normalize_tool_plan(yaml.safe_load(content))[0] == [call] else refusal
             if args.flow_style:
                 start = args.end_mark.index - 1
                 insertion = f"timeout_s: {timeout_s}"

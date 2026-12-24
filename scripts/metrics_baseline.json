@@ -307,7 +307,6 @@
     "src/toas/runtime/session_step_edges.py:stitch_frontier_records:R0914": 25,
     "src/toas/runtime/session_step_edges.py:stitch_frontier_records:R1260": 13,
     "src/toas/runtime/source_reference_operations.py:_run:R0914": 16,
-    "src/toas/runtime/source_reference_operations.py:resolve_source_selections:R0914": 23,
     "src/toas/runtime/spill_telemetry.py:aggregate_spill_telemetry:R0912": 32,
     "src/toas/runtime/spill_telemetry.py:aggregate_spill_telemetry:R0914": 41,
     "src/toas/runtime/spill_telemetry.py:aggregate_spill_telemetry:R0915": 105,

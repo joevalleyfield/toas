@@ -130,38 +130,42 @@ def _resolve_fence_retry_content(
         authored = _authored_fence_retry(fence, activation, content=frontier_content, own_plan=own_plan)
         if authored is not None:
             return authored
-    if activation.language == "json":
-        dumped = json.dumps([retry_call], indent=2)
+    if activation.language in {"json", "yaml"}:
+        # A structured fence can represent many calls. Reparse the isolated
+        # operation with its original toolset before making it executable.
+        dumped = (json.dumps([retry_call], indent=2) if activation.language == "json"
+                  else yaml.safe_dump([retry_call], sort_keys=False).rstrip())
         ticks = sized_backtick_fence(dumped)
-        return f"{ticks}json exec\n{dumped}\n{ticks}"
+        rendered = f"{ticks}{fence.info_string}\n{dumped}\n{ticks}"
+        if parse_fence_plan(scan_markdown_fences(rendered)[0], content=rendered) == [retry_call]:
+            return rendered
     return None
 
 
 def resolve_failed_candidate_retry(
     *,
     frontier_content: str,
-    own_plan: list[dict[str, Any]],
-    failed_index: int,
+    source: RemainderSegment,
     retry_call: dict[str, Any],
-    candidate_pos: int | None,
     partial_apply_patch: bool,
+    isolate_flow: bool = True,
 ) -> tuple[str | None, str | None]:
     """Return ``(failed_yaml_source, retry_fence_content)`` for one failed candidate."""
     from .frontier_resolution import extract_plan_source
 
-    matched = _fence_at_offset(frontier_content, candidate_pos)
+    matched = _fence_at_offset(frontier_content, source.position)
     failed_source: str | None = None
     retry_content: str | None = None
     if partial_apply_patch:
         if matched is not None and is_toolset_fence(matched[1]) and matched[1].language == "python":
             retry_content = render_python_toolset_calls([retry_call], staged=False, extract_blocks=True)
         return failed_source, retry_content
-    source = extract_plan_source(frontier_content, plan=own_plan, source_position=candidate_pos, isolate_flow=True)
-    if source is not None:
-        failed_source = source.operation_sources[failed_index]
+    authored = extract_plan_source(frontier_content, plan=source.plan, source_position=source.position, isolate_flow=isolate_flow)
+    if authored is not None:
+        failed_source = authored.operation_sources[source.start]
     else:
         retry_content = _resolve_fence_retry_content(
-            matched, frontier_content=frontier_content, own_plan=own_plan, failed_index=failed_index, retry_call=retry_call
+            matched, frontier_content=frontier_content, own_plan=source.plan, failed_index=source.start, retry_call=retry_call
         )
     return failed_source, retry_content
 
@@ -278,9 +282,8 @@ def resolve_recovery_plan_parts(
     remainder = [*own_remainder, *(call for cand in ((plan_call.following_candidates if plan_call else None) or ()) for call in cand["value"])]
     retry_call, partial_patch = _partial_patch_retry(own_plan[failed_index], results[failed_index])
     failed_source, retry_content = resolve_failed_candidate_retry(
-        frontier_content=frontier_content, own_plan=own_plan, failed_index=failed_index,
-        retry_call=retry_call,
-        candidate_pos=plan_call.candidate.get("position") if plan_call and plan_call.candidate else None,
+        frontier_content=frontier_content, retry_call=retry_call,
+        source=RemainderSegment(own_plan, failed_index, plan_call.candidate.get("position") if plan_call and plan_call.candidate else None),
         partial_apply_patch=partial_patch,
     )
     return RecoveryPlanParts(

@@ -657,6 +657,10 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
         "Retry failed operation (edit directly, then step):\n\n"
         "```bash exec\nchezmoi status\n```\n"
     )
+    with pytest.raises(ValueError, match="edited"):
+        run_flip_view_cli(["run", "--stdin"], stdin_text=multi + "\n```bash exec\nprintf extra\n```\n")
+    flattened = multi.replace("delta.p2.o1", "delta.p1.o2")
+    assert run_flip_view_cli(["run", "--stdin"], stdin_text=flattened) == "/run p2.."
     as_run = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=multi))
     assert as_run["content"] == "/run p2.."
     as_edit = run_flip_view_cli(["edit", "--stdin"], stdin_text=multi.rsplit("Retry", 1)[0] + "/run p2..\n")
@@ -677,6 +681,7 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
     assert _parse_run_line("not a run") is None
     assert _parse_run_line("/runner") is None
     assert _parse_run_line("/run p1 extra") is None
+    assert _parse_run_line("/run --bounded --bounded") is None
     assert resolve_disallow_context([{"role": "user", "content": "/run"}], 0) is None
     assert resolve_disallow_context(
         [
@@ -703,8 +708,42 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
         2,
     ) is None
 
-    # Non-fence candidate (e.g. missing fence offset) raises clearly in _render_candidate_edit.
-    from toas.runtime.disallow_frontier_views import _render_candidate_edit
-
+    unsupported = multi.replace("```bash exec\nchezmoi status\n```", "```bash write path=probe.sh exec\nchezmoi status\n```")
     with pytest.raises(ValueError, match="unable to expand blocked operation"):
-        _render_candidate_edit("no fence here", [{"position": 0, "value": []}], selector="p1")
+        run_flip_view_cli(["edit", "--stdin"], stdin_text=unsupported.rsplit("Retry", 1)[0] + "/run p2.o2\n")
+
+
+@pytest.mark.parametrize(("selector", "start", "suffix"), [
+    ("", "one", "/run p1.o2.. --bounded"),
+    ("p1", "one", "/run p1.o2 --bounded"),
+    ("p1..", "one", "/run p1.o2.. --bounded"),
+    ("o2", "two", ""),
+    ("o-1..", "two", "/run p2.. --bounded"),
+    ("p-3.o1..", "one", "/run p1.o2.. --bounded"),
+    ("p2", "three", ""),
+    ("p2..", "three", "/run p3 --bounded"),
+    ("p3.o1", "four", ""),
+])
+def test_disallow_edit_round_trip_preserves_exact_selection(selector, start, suffix):
+    prefix = (
+        "## TOAS:ASSISTANT [delta]\n\n"
+        '```json exec\n[{"tool_name":"echo","args":{"text":"one"}},{"tool_name":"echo","args":{"text":"two"}}]\n```\n\n'
+        "```bash exec\nprintf three\n```\n\n```yaml\n- tool_name: echo\n  args: {text: four}\n```\n\n"
+        "## TOAS:USER\n\n### RESULT [delta.p2.o1 ERROR shell_script]\n\n"
+        "[ERROR] shell_script: tool shell_script disallows command: printf (override needed)\n\n## TOAS:USER\n\n"
+    )
+
+    def flip(view, body):
+        return json.loads(run_flip_view_cli([view, "--stdin", "--json"], stdin_text=prefix + body + "\n"))["content"]
+
+    run = f"/run {selector}".strip()
+    bounded = f"{run} --bounded"
+    edit = flip("edit", bounded)
+    assert start in edit
+    assert all(other not in edit for other in {"one", "two", "three", "four"} - {start})
+    assert (edit.splitlines()[-1] if edit.splitlines()[-1].startswith("/run ") else "") == suffix
+    assert flip("bounded", edit) == bounded
+    assert flip("run", edit) == run
+    assert flip("run", flip("edit", run)) == run
+    with pytest.raises(ValueError, match="edited"):
+        flip("run", edit.replace(start, "changed"))

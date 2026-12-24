@@ -12,10 +12,10 @@ from toas.runtime.operator_commands import execute_operator_command
 from toas.runtime.retry_materialization import RetryMaterialization
 from toas.runtime.source_reference_operations import (
     SourceSelection,
-    _selected_source_for_index,
-    _tail_selectors_for_failure,
     handle_source_reference_commands,
+    operation_source,
     resolve_source_selections,
+    tail_selectors,
 )
 from toas.shell_intent import strip_inert_regions
 
@@ -132,6 +132,19 @@ def test_source_root_survives_intervening_user_and_result_turns():
     )
     assert out[0]["content"] == "/run p1"
     assert out[0]["provenance"]["reference"]["message_id"] == "a1"
+
+
+def test_state_reference_keeps_batch_continuation():
+    import toas.step as step_mod
+
+    state = {
+        "role": "state", "metadata": {"marker": "## TOAS:STATE/1"},
+        "content": "state: {}\ncontinue_on_error: true\npending_tools:\n- tool_name: echo\n  args: {text: hi}",
+    }
+    selections, _ = resolve_source_selections(
+        step_mod=step_mod, context=_ctx([state, {"role": "user", "content": "/run"}]), args=[], command="run",
+    )
+    assert selections[0].continue_on_error
 
 
 def test_run_executes_selected_source_in_assistant_lane():
@@ -337,15 +350,17 @@ def test_failed_referenced_fence_surfaces_explicit_materialization_refusal(monke
 
 
 def test_tail_selectors_are_empty_for_unmatched_failure_position():
-    assert _tail_selectors_for_failure(selections=[], failed_index=0) == []
+    assert tail_selectors(selections=[], failed_index=0) == []
     selection = SourceSelection(
         plan=[{"tool_name": "echo", "args": {}}],
         selector="p1",
         source_plan_start=1,
         source_operation_start=1,
         source_operation_end=1,
+        source_content="",
+        candidate={},
     )
-    assert _tail_selectors_for_failure(selections=[selection], failed_index=0) == []
+    assert tail_selectors(selections=[selection], failed_index=0) == []
 
 
 @pytest.mark.parametrize(
@@ -493,22 +508,9 @@ def test_source_spans_follow_candidate_identity_for_duplicate_plans_and_cross_pl
         args=["p1.o1.."],
         command="run",
     )
-    assert "# first" in selections[0].operation_sources[0]
-    assert "# second" in selections[1].operation_sources[0]
-    assert "# second tail" in selections[1].operation_sources[1]
-
-
-def test_selected_source_for_index_returns_none_outside_selected_sequence():
-    selection = SourceSelection(
-        plan=[{"tool_name": "echo", "args": {}}],
-        selector="p1",
-        source_plan_start=1,
-        source_operation_start=1,
-        source_operation_end=1,
-        operation_sources=("authored",),
-    )
-    assert _selected_source_for_index(selections=[selection], index=1) is None
-    assert source_reference_operations._selected_form_for_index(selections=[selection], index=1) is None
+    assert "# first" in operation_source(selections[0], 0)[0]
+    assert "# second" in operation_source(selections[1], 0)[0]
+    assert "# second tail" in operation_source(selections[1], 1)[0]
 
 
 def test_completed_shell_failure_does_not_create_reference_recovery():
@@ -874,3 +876,31 @@ def test_run_yaml_exec_and_json_toolset_recognition(tmp_path, monkeypatch):
     assert "Timeout could not be safely materialized: source fence has no header timeout contract." in out_timeout[-1]["content"]
     assert json_toolset_timeout in out_timeout[-1]["content"]
 
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    (
+        "```yaml\n- tool_name: read_file\n  args: &shared {path: missing.txt}\n- tool_name: read_file\n  args: *shared\n```",
+        "path: missing.txt",
+    ),
+    (
+        "```bash write path=probe.sh exec cwd=..\nprintf blocked\n```",
+        "the authored operation cannot be isolated",
+    ),
+])
+def test_run_never_replays_the_enclosing_source_when_isolation_fails(tmp_path, monkeypatch, source, expected):
+    monkeypatch.chdir(tmp_path)
+    out = execute_operator_command(
+        "run", ["p1.o2", "--bounded"], execute=lambda _w, _p: [], events=[],
+        working=[{"role": "assistant", "content": source}, {"role": "user", "content": "/run p1.o2 --bounded"}],
+        transcript="", command_cwd=".", previous_command_cwd=None, workspace_mode="strict",
+        workspace_roots=[str(tmp_path)], config=OperatorConfig(),
+    )
+    recovery = out[-1]["content"]
+    assert expected in recovery
+    assert source not in recovery
+    assert not Path("probe.sh").exists()
+    if "write" in source:
+        assert "potency=inert" in recovery
+    else:
+        assert recovery.count("read_file") == 1

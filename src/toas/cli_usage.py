@@ -220,7 +220,9 @@ OUTLINE_USAGE = (
 FLIP_VIEW_USAGE = (
     "usage: toas flip-view [json|python|mixed|yaml|diff|original|next] "
     "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]\n"
-    "flip a staged tool-call assistant turn between views or restore its durable original view"
+    "flip a staged tool-call assistant turn between views or restore its durable original view\n"
+    "after a shell denial, cycle run, grant-session, grant-workspace, edit or choose bounded\n"
+    "edit exposes the first selected operation and preserves --bounded on remaining references"
 )
 LSP_USAGE = (
     "usage: toas lsp [--debounce-ms <N>] [--coalesce-ms <N>]\n"

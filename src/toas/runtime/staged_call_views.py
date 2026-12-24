@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from ..cli_usage import FLIP_VIEW_USAGE
 from ..graph import read_log
 from ..graph_integrity_edges import _VIRTUAL_ROOT_SENTINEL_ID
 from ..graph_message_edges import message_events
@@ -31,10 +32,6 @@ STAGED_CALL_VIEWS: tuple[str, ...] = (*ACTIVE_PLAN_VIEWS, "original")
 _CYCLE_ORDER: tuple[str, ...] = ("python", "mixed", "diff", "json", "original")
 _CALL_META_KEYS: tuple[str, ...] = ("intention", "toolset", "continue_on_error", *SPILL_CONTROLS)
 _SHORT_ID_RE = re.compile(r"\b(m_[0-9a-z]+\*[0-9a-z]+)\b")
-_FLIP_VIEW_USAGE = (
-    "usage: toas flip-view [json|python|mixed|yaml|diff|original|next] "
-    "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]"
-)
 
 
 @dataclass(frozen=True)
@@ -433,14 +430,14 @@ def _parse_flip_view_argv(args: list[str]) -> _FlipViewCliOptions:
         elif tok in values:
             nxt = next(it, None)
             if nxt is None:
-                raise ValueError(_FLIP_VIEW_USAGE)
+                raise ValueError(FLIP_VIEW_USAGE)
             values[tok] = nxt
         elif tok.startswith("-"):
             raise ValueError(f"unknown flip-view option: {tok}")
         elif view is None:
             view = tok
         else:
-            raise ValueError(_FLIP_VIEW_USAGE)
+            raise ValueError(FLIP_VIEW_USAGE)
     if flags["--stdin"] and values["--session"] is not None:
         raise ValueError("flip-view accepts either --session or --stdin, not both")
     line_raw = values["--line"]

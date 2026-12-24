@@ -139,15 +139,21 @@ Session command surfaces include:
   `original` restores the exact durable pre-conversion staged assistant turn
   from `events.jsonl`. `toas flip-view [view]` and Vim `:ToasFlipView [view]`
   expose the same view-flipping seam in-place (cycling views when called with
-  no arguments).
+  no arguments). After a shell denial, the user turn cycles through `run`,
+  `grant-session`, `grant-workspace`, and `edit`. Choose `bounded` explicitly
+  to retain assistant limits. The edit view exposes the first selected
+  operation for direct user execution and keeps the remaining references
+  within the selected range. Flipping an unchanged edit back to `run` or
+  `bounded` restores the full selection. Changes to the edit require a
+  new step or manual revision.
 - `/stage pN` emits a user `/run pN` reference for later submission. `/run pN`
   executes only that assistant plan, with direct user authority for shell
   calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of
-  the assistant proposal, including later plans. If a selected plan fails,
-  its editable retry uses exact operation references for its remaining
-  operations so other plans stay unselected. Use `/run pN --bounded` to
-  authorize commands for this run while keeping assistant workspace and
-  timeout limits. The editable retry is user-authored. Each remaining
+  the assistant proposal, including later plans. A failed selection produces
+  one editable operation, including in a multi-operation `json exec` fence.
+  Remaining references cover only the unexecuted part of the selection.
+  Use `/run pN --bounded` to authorize commands for this run while keeping
+  assistant workspace and timeout limits. The editable retry is user-authored. Each remaining
   reference retains `--bounded` when selected, including after another failure.
 - `/replay [--dry-run] [--index <n>] [--force]`
 - `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation
