@@ -3,10 +3,9 @@ FKA:
 AKA: toas lsp frontier stage progress; toas lsp inlay hints hover codeaction
 Legacy index:
 Depends on: `261224-runtime-pre-connect-request-stage-events`
-Blocked by: `261224-runtime-pre-connect-request-stage-events`
 Related: `261224-toas-lsp-stream-progress-phases`; `261224-toas-lsp-transport-adapter`
 
-keywords: lsp, helix, blocked, progress, frontier, surface, inlay-hints, hover, code-action
+keywords: lsp, helix, active, progress, frontier, surface, inlay-hints, hover, code-action
 
 # `toas lsp` support for pre-connect stage events and rich runtime surface constructs
 
@@ -16,13 +15,14 @@ Extend `toas lsp` to surface the additional runtime lifecycle and projection
 constructs in native LSP UI (Helix statusline progress, inlay hints, hover,
 and code actions) once upstream pre-connect stage events land.
 
-## Blocked On
+## Upstream Prerequisite Status
 
-- **`261224-runtime-pre-connect-request-stage-events`**: `toas lsp` needs the
-  runtime to emit pre-connect request-lifecycle stage events (before
-  `on_stream_open` fires `llm_start`) so external frontier model steps can
-  display `syncing…` → `sending to <model>…` → `connected — awaiting first token`
-  honestly in `$/progress`.
+- **`261224-runtime-pre-connect-request-stage-events` (closed):** The runtime now
+  emits ephemeral `syncing` and `llm_request_sending` events (carrying `model`,
+  `provider`, `target`, `endpoint_id`, `base_url`, `attempt`, `max_attempts`,
+  `stream`) on `stream_subscribe` / `watch` before `on_stream_open` fires
+  `llm_start`, unblocking `syncing…` → `sending to <model>…` →
+  `connected — awaiting first token` in `$/progress`.
 
 ## Planned Scope (Once Unblocked)
 

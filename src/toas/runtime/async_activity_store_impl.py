@@ -219,17 +219,8 @@ def emit_stream_event(run: AsyncRun, event_type: str, payload: dict, *, lane: st
         if isinstance(text, str) and text:
             run.llm_answer_bytes += len(text)
     if event_type in {
-        "prompt_progress",
-        "llm_start",
-        "llm_delta",
-        "llm_done",
-        "run_done",
-        "error",
-        "tool_start",
-        "tool_done",
-        "tool_progress",
-        "projection_delta",
-        "projection_done",
+        "syncing", "llm_request_sending", "prompt_progress", "llm_start", "llm_delta", "llm_done",
+        "run_done", "error", "tool_start", "tool_done", "tool_progress", "projection_delta", "projection_done",
     }:
         preview = ""
         if event_type == "llm_delta":
@@ -430,9 +421,6 @@ async def _follow_wait_for_change_or_terminal_async(
         await asyncio.sleep(_follow_poll_interval_s())
 
 
-
-
-
 def _capture_stream_view(
     *,
     run: AsyncRun,
@@ -481,25 +469,27 @@ def _derive_failure_error(*, run: AsyncRun, status: str, err: str | None, seq_ev
     return "step failed without error detail"
 
 
+_DEFAULT_EVENT_LANE_PHASE: dict[str, tuple[str, str]] = {
+    "syncing": ("run", "delta"),
+    "llm_request_sending": ("run", "delta"),
+    "llm_delta": ("llm_answer", "delta"),
+    "llm_done": ("llm_answer", "end"),
+    "run_done": ("run", "end"),
+    "error": ("run", "end"),
+    "projection_delta": ("projection", "delta"),
+    "projection_done": ("projection", "end"),
+    "tool_progress": ("tool", "delta"),
+    "tool_done": ("tool", "end"),
+    "prompt_progress": ("llm_prompt_progress", "delta"),
+}
+
+
 def _event_with_lane_phase_defaults(event: dict) -> dict:
     out = dict(event)
-    event_type = str(out.get("type", "")).strip()
-    if "lane" not in out:
-        if event_type in {"llm_delta", "llm_done"}:
-            out["lane"] = "llm_answer"
-        elif event_type in {"run_done", "error"}:
-            out["lane"] = "run"
-        elif event_type in {"projection_delta", "projection_done"}:
-            out["lane"] = "projection"
-        elif event_type in {"tool_progress", "tool_done"}:
-            out["lane"] = "tool"
-        elif event_type == "prompt_progress":
-            out["lane"] = "llm_prompt_progress"
-    if "phase" not in out:
-        if event_type in {"llm_done", "run_done", "tool_done", "projection_done", "error"}:
-            out["phase"] = "end"
-        elif event_type in {"llm_delta", "tool_progress", "prompt_progress", "projection_delta"}:
-            out["phase"] = "delta"
+    default = _DEFAULT_EVENT_LANE_PHASE.get(str(out.get("type", "")).strip())
+    if default is not None:
+        out.setdefault("lane", default[0])
+        out.setdefault("phase", default[1])
     return out
 
 

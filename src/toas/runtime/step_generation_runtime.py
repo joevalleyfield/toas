@@ -4,6 +4,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +33,7 @@ from .model_invocation_contracts import (
     ResolvedModelInvocation,
     TerminalGenerationFailure,
     build_native_tool_advertisement,
+    build_request_sending_payload,
     plan_provenance_fields,
     resolve_model_invocation,
 )
@@ -53,6 +55,9 @@ def _env_flag_enabled(name: str) -> bool:
 
 def _settings_with_stream_mode(settings: Settings, stream_mode: str) -> Settings:
     return replace(settings, llm_stream_mode=stream_mode)
+
+
+_GENERATION_ATTEMPT: ContextVar[int] = ContextVar("toas_generation_attempt", default=1)
 
 
 @dataclass(frozen=True)
@@ -88,28 +93,18 @@ def build_step_cli_deps() -> StepCliDeps:
 
     deps = _build_step_cli_deps()
     return StepCliDeps(
-        resolve_events_path=deps.resolve_events_path,
-        ensure_file=deps.ensure_file,
-        resolve_session_path=deps.resolve_session_path,
-        read_text_preserve_newlines=deps.read_text_preserve_newlines,
-        detect_newline_style=deps.detect_newline_style,
-        apply_newline_style=deps.apply_newline_style,
-        build_config_sources=deps.build_config_sources,
-        settings_for_runtime=deps.settings_for_runtime,
+        resolve_events_path=deps.resolve_events_path, ensure_file=deps.ensure_file,
+        resolve_session_path=deps.resolve_session_path, read_text_preserve_newlines=deps.read_text_preserve_newlines,
+        detect_newline_style=deps.detect_newline_style, apply_newline_style=deps.apply_newline_style,
+        build_config_sources=deps.build_config_sources, settings_for_runtime=deps.settings_for_runtime,
         generation_policy_from_config=deps.generation_policy_from_config,
         project_llm_input_from_messages=project_llm_input_from_messages,
-        resolve_selected_endpoint=resolve_selected_endpoint,
-        resolve_selected_model=resolve_selected_model,
-        resolve_secret=resolve_secret,
-        step_fn=step_fn,
-        split_append_nodes=deps.split_append_nodes,
-        redact_secret_lines=deps.redact_secret_lines,
-        persist_messages_and_llm_calls=deps.persist_messages_and_llm_calls,
-        stitch_frontier_records=deps.stitch_frontier_records,
-        apply_result_side_effects=deps.apply_result_side_effects,
+        resolve_selected_endpoint=resolve_selected_endpoint, resolve_selected_model=resolve_selected_model,
+        resolve_secret=resolve_secret, step_fn=step_fn, split_append_nodes=deps.split_append_nodes,
+        redact_secret_lines=deps.redact_secret_lines, persist_messages_and_llm_calls=deps.persist_messages_and_llm_calls,
+        stitch_frontier_records=deps.stitch_frontier_records, apply_result_side_effects=deps.apply_result_side_effects,
         render_output_with_newline_style=deps.render_output_with_newline_style,
-        render_blocks=deps.render_blocks,
-        print_blocks_with_newline=deps.print_blocks_with_newline,
+        render_blocks=deps.render_blocks, print_blocks_with_newline=deps.print_blocks_with_newline,
     )
 
 
@@ -117,17 +112,15 @@ def _default_invocation_port() -> ModelInvocationPort:
     # Keep module-level seams patchable for existing CLI and daemon tests while
     # the invocation port becomes the explicit runtime boundary.
     return ModelInvocationPort(
-        generate=generate_assistant_message,
-        classify_error=classify_generation_error,
-        model_name=model_name,
-        transient_error=TransientGenerationError,
-        permanent_error=PermanentGenerationError,
-        stream_presenter=_StreamPresenter,
-        write_audit=write_llm_call_record,
+        generate=generate_assistant_message, classify_error=classify_generation_error, model_name=model_name,
+        transient_error=TransientGenerationError, permanent_error=PermanentGenerationError,
+        stream_presenter=_StreamPresenter, write_audit=write_llm_call_record,
     )
 
 
 class GenerationRunner:
+    on_llm_request_sending: Callable[[dict[str, object]], None] | None = None
+
     def __init__(
         self,
         *,
@@ -256,6 +249,7 @@ class GenerationRunner:
         last_error_class: str | None = None
         last_error_context = ""
         for attempt in range(1, plan.attempts + 1):
+            token = _GENERATION_ATTEMPT.set(attempt)
             try:
                 node = self._call_model_once(plan)
             except Exception as exc:
@@ -286,6 +280,8 @@ class GenerationRunner:
                 if plan.retry_delay_s > 0:
                     time.sleep(plan.retry_delay_s)
                 continue
+            finally:
+                _GENERATION_ATTEMPT.reset(token)
 
             return GenerationOutcome(node=node, attempt=attempt, max_attempts=plan.attempts)
 
@@ -427,6 +423,14 @@ class GenerationRunner:
             )
         return self.build_artifacts(plan, result)
 
+    def _notify_request_sending(self, plan, call_settings) -> None:
+        if self.on_llm_request_sending is not None:
+            self.on_llm_request_sending(
+                build_request_sending_payload(
+                    plan, call_settings, self.invocation_port.model_name, attempt=_GENERATION_ATTEMPT.get(),
+                )
+            )
+
     def _call_model_once(self, plan) -> dict:
         generation = getattr(plan, "generation", self.policy)
         endpoint_id = getattr(plan, "endpoint_id", None)
@@ -436,23 +440,17 @@ class GenerationRunner:
             raise PermanentGenerationError(error)
         throttler_key = endpoint_id or plan.selected_settings.llm_base_url or "default"
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
+        self._notify_request_sending(plan, call_settings)
 
         def _call_generate(*, messages, settings, extra_body, on_delta, on_reasoning_delta, on_prompt_progress):
             kwargs = {
-                "settings": settings,
-                "extra_body": extra_body,
-                "max_tokens": getattr(generation, "max_tokens", None),
-                "on_delta": on_delta,
-                "on_reasoning_delta": on_reasoning_delta,
-                "on_prompt_progress": on_prompt_progress,
-                "on_stream_open": self.on_llm_stream_open,
+                "settings": settings, "extra_body": extra_body, "max_tokens": getattr(generation, "max_tokens", None),
+                "on_delta": on_delta, "on_reasoning_delta": on_reasoning_delta,
+                "on_prompt_progress": on_prompt_progress, "on_stream_open": self.on_llm_stream_open,
             }
             while True:
                 try:
-                    return self.invocation_port.generate(
-                        messages,
-                        **kwargs,
-                    )
+                    return self.invocation_port.generate(messages, **kwargs)
                 except TypeError as exc:
                     text = str(exc)
                     if "unexpected keyword argument" not in text:

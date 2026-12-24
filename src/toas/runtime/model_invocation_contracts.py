@@ -73,6 +73,33 @@ def plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
     return fields
 
 
+def build_request_sending_payload(
+    plan: Any,
+    call_settings: Any,
+    model_name_fn: Callable[[Any], str],
+    *,
+    attempt: int = 1,
+) -> dict[str, Any]:
+    """Build ephemeral pre-connect stage metadata when dispatching a model request."""
+    payload: dict[str, Any] = {
+        "stage": "llm_request_sending",
+        "attempt": attempt,
+        "max_attempts": getattr(plan, "attempts", 1),
+        "stream": getattr(call_settings, "llm_stream_mode", None) == "enabled",
+    }
+    optional = {
+        "provider": getattr(call_settings, "llm_provider", None),
+        "model": model_name_fn(call_settings),
+        "target": getattr(plan, "target_id", None),
+        "endpoint_id": getattr(plan, "endpoint_id", None),
+        "base_url": getattr(call_settings, "llm_base_url", None),
+    }
+    for key, val in optional.items():
+        if isinstance(val, str) and val:
+            payload[key] = val
+    return payload
+
+
 class TerminalGenerationFailure(SystemExit):
     """A failed model invocation with its diagnostic already in the journal."""
 

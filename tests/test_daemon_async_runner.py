@@ -746,7 +746,7 @@ def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persist
         {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 0}
     )
     assert initial["status"] == "running"
-    assert [event["type"] for event in initial["events"]] == ["tool_progress", "tool_done"]
+    assert [event["type"] for event in initial["events"]] == ["syncing", "tool_progress", "tool_done"]
     assert '"kind": "tool_result"' in events_path.read_text(encoding="utf-8")
 
     for _ in range(3):
@@ -773,13 +773,14 @@ def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persist
     event_types = [event["type"] for event in final["events"]]
     assert final["status"] == "succeeded"
     assert event_types == [
+        "syncing",
         "tool_progress",
         "tool_done",
         "projection_delta",
         "projection_done",
         "run_done",
     ]
-    assert final["events"][2]["payload"]["text"] == projection_text
+    assert final["events"][3]["payload"]["text"] == projection_text
 
 
 def _completion(content, *, reasoning=None, origin="answer"):
@@ -2263,6 +2264,7 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
         # terminal_event_emitted delta triggers
         run_obj = created["run"]
         run_obj.terminal_event_emitted = True
+        options.callbacks.on_llm_request_sending({"stage": "llm_request_sending"})
         options.callbacks.on_llm_stream_open(lambda: None)
         options.callbacks.on_llm_answer_delta("ignored delta")
         options.callbacks.on_llm_reasoning_delta("ignored reasoning")

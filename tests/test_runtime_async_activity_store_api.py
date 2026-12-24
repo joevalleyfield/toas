@@ -161,3 +161,27 @@ def test_event_lane_phase_defaults():
     ev = _event_with_lane_phase_defaults({"type": "prompt_progress"})
     assert ev["lane"] == "llm_prompt_progress"
     assert ev["phase"] == "delta"
+
+    for stage_kind in ("syncing", "llm_request_sending"):
+        ev = _event_with_lane_phase_defaults({"type": stage_kind})
+        assert ev["lane"] == "run"
+        assert ev["phase"] == "delta"
+
+
+def test_pre_connect_stage_events_do_not_mark_llm_activity_seen():
+    run = api.AsyncRun(run_id="pre-open", workdir="/tmp", process=None)
+    with run.lock:
+        api.emit_stream_event(run, "syncing", {"stage": "syncing"}, lane="run", phase="delta")
+        api.emit_stream_event(
+            run,
+            "llm_request_sending",
+            {"stage": "llm_request_sending", "provider": "openai", "model": "frontier-x"},
+            lane="run",
+            phase="delta",
+        )
+        assert run.meta.get("llm_activity_seen") is None
+        assert run.meta.get("last_llm_activity_at") is None
+        run.status = "failed"
+        run.error = "connect failed"
+        api.finalize_terminal_state(run, write_run_event_fn=lambda *_a: None)
+    assert [e["type"] for e in run.events] == ["syncing", "llm_request_sending", "run_done"]

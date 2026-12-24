@@ -56,6 +56,14 @@ def test_projection_events_classified_as_projected_nonterminal_events():
 
 
 def test_runtime_stream_event_kinds_are_classified():
+    assert is_ephemeral_event("syncing") is True
+    assert should_persist_event("syncing") is False
+    assert should_project_event("syncing") is False
+    assert is_terminal_event("syncing") is False
+    assert is_ephemeral_event("llm_request_sending") is True
+    assert should_persist_event("llm_request_sending") is False
+    assert should_project_event("llm_request_sending") is False
+    assert is_terminal_event("llm_request_sending") is False
     assert should_project_event("llm_start") is True
     assert is_terminal_event("llm_start") is False
     assert should_project_event("llm_delta") is True

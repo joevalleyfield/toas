@@ -66,6 +66,7 @@ class StreamCallbacks:
     on_llm_stream_open: Callable[[Callable[[], None]], None] | None = None
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None
     on_marker_decorations: Callable[[list[dict]], None] | None = None
+    on_llm_request_sending: Callable[[dict[str, Any]], None] | None = None
 
     def apply_to_runner(self, runner: Any) -> None:
         runner.on_llm_answer_delta = self.on_llm_answer_delta
@@ -73,6 +74,7 @@ class StreamCallbacks:
         runner.on_llm_prompt_progress = self.on_llm_prompt_progress
         runner.on_llm_stream_open = self.on_llm_stream_open
         runner.on_llm_completion = self.on_llm_completion
+        runner.on_llm_request_sending = self.on_llm_request_sending
 
 
 @dataclass(frozen=True)
@@ -174,6 +176,7 @@ _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
     ("on_llm_stream_open", None, "callbacks", "on_llm_stream_open", None),
     ("on_llm_completion", None, "callbacks", "on_llm_completion", None),
     ("on_marker_decorations", None, "callbacks", "on_marker_decorations", None),
+    ("on_llm_request_sending", None, "callbacks", "on_llm_request_sending", None),
     ("stream_stdout_enabled", None, "stream", "stream_stdout_enabled", None),
     ("stream_thinking_enabled", None, "stream", "stream_thinking_enabled", None),
     ("stream_prompt_progress_enabled", None, "stream", "stream_prompt_progress_enabled", None),
