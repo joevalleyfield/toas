@@ -114,8 +114,8 @@ toas transcript <head_id> > .toas/session.md   # explicit lineage switch
 
 To send eligible retained reasoning back to the same model route, set
 `llm.reasoning_roundtrip = "same_route"` and inspect the projected messages with
-`toas llm-input --envelope`. The default is `off`. Eligibility is defined in the
-[projection rules](docs/capabilities.md#prompt-and-generation-surfaces).
+`toas llm-input --envelope`. The default is `off`. To switch models and keep
+eligible reasoning, [approve the receiving URL and model](docs/capabilities.md#carry-plaintext-reasoning-to-a-different-model-route).
 
 `toas outline [path]` gives a read-only map of a transcript from the shell.
 

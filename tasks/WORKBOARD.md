@@ -7,20 +7,15 @@
 
 ### Current focus — 2026-12-23
 
-- **`0.0.12.0` release cut and line reconciliation:** Reconciled `main*`
-  (`8e02e957` + `48bf05ce`) with `default@` (`cd627103`), closed
-  [the Linux xtrace shell runtime task](closed/261223-linux-xtrace-shell-runtime.md),
-  aligned `README.md` and `docs/capabilities.md` for Neovim/VimR/`:ToasOutline`/`:ToasFlipView`,
-  and cut `0.0.12.0` (`docs/releases/0.0.12.0.md`,
-  [release review](recurring/runs/2026-12-23-release-review-weekly-tagged-lane.md)).
-- **Highlights since `0.0.11.0`:** Reversible staged call view flipping
-  (`mixed`/`python`/`yaml`/`diff`/`original`), `openai-responses` + sparse
-  native-lane routing, `toas outline` / `:ToasOutline`, bundled Neovim & VimR
-  launch + streaming render coalescing / syntax restore, Windows/Linux shell
-  parity, and `state_step.py` decomposition (`319.59` debt, 7.33% reduction vs
-  `0.0.11.0`).
-- **Next queued focus:** [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
-  and [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md).
+- **Cross-route model continuity verified.** [Reasoning replay](closed/261214-model-input-reasoning-roundtrip.md)
+  carries eligible plaintext to an explicitly approved receiving URL and model.
+  A live Qwen trial used a code present only in the carried reasoning. Preview,
+  envelope, and actual requests agreed, including omission for an unapproved route.
+  The [reasoning lifecycle contract](closed/261214-reasoning-lifecycle-contract.md)
+  is complete.
+- **Next queued focus.** [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md).
+  Verify that copied native and MSYS paths survive operator controls, grant
+  matching, and continuation. Check platform evidence before claiming closure.
 
 ### Queue reading
 
@@ -136,7 +131,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
 <!-- WORKBOARD:NOW:END -->
 

@@ -83,3 +83,8 @@ constraint open. The existing operator-reviewed workflow covers that intent.
 - [x] Verify the operator-reviewed distilled handoff and measure its prompt budget.
 - [x] Resolve opaque provider item continuity on adopted `openai-responses` tool batches.
 - [x] Verify explicit cross-route plaintext transfer and omission on an unapproved destination.
+
+## Release Note
+
+Operators can opt in to carrying retained plaintext reasoning across model routes.
+Cross-route transfer requires the receiving Chat Completions URL and model to be explicitly approved.

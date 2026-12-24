@@ -3,7 +3,7 @@ FKA:
 AKA: reasoning lifecycle contract
 Legacy index:
 
-keywords: active, feature, reasoning, thinking, retention, roundtrip, contract, parent
+keywords: historical, feature, reasoning, thinking, retention, roundtrip, contract, parent
 
 Related: `261213-per-endpoint-generation-knob-mapping`; `261213-effort-behavioral-effect-unmeasured`
 
@@ -15,7 +15,7 @@ Anchor the four orthogonal reasoning axes (generation, live display, journal ret
 
 ## Context & Motivation
 
-Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `docs/notes/2026-12-12-segmenter-and-retention-handoff.md`. Model reasoning currently spans four distinct concerns that are unevenly controlled or accidentally coupled:
+Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `docs/notes/2026-12-12-segmenter-and-retention-handoff.md`. Model reasoning currently spans four distinct concerns that originally shared controls:
 
 | Axis | Question | Control / shapes | Current state |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 ### Key Invariants
 
 - **Retention and roundtrip are independent.** Model input includes eligible journal reasoning only when the operator opts into roundtrip. The retention setting controls what is available for retrieval and projection.
-- **Retention depth is artifact depth, not legibility.** Plaintext `reasoning_content` and future opaque/encrypted provider payloads (`reasoning_items`) must share the same retention axis without assuming human-readable text.
+- **Retention depth is artifact depth, not legibility.** Plaintext `reasoning_content` and opaque provider payloads (`reasoning_items`) must share the same retention axis without assuming human-readable text.
 - **Account for `content_origin != "answer"`.** Reasoning-only streams promoted to `content` (`src/toas/llm.py`) must remain distinguishable from ordinary answers in both retrieval and roundtrip.
 - **Inline `<think>...</think>` stripping is verified.** `src/toas/graph_message_edges.py` (`project_llm_input_from_messages`) strips inline reasoning blocks via `strip_reasoning_blocks`.
 
@@ -42,9 +42,25 @@ checks are exercised in `tests/test_reasoning_roundtrip.py`.
 
 1. `261214-journal-reasoning-retention-and-retrieval` — Axis 3: independent inline journal retention (default `full`) + `toas reasoning [ref]` retrieval across hot and rotated journals.
 2. `261214-model-input-reasoning-roundtrip` — Axis 4: closed with same-route and authorized cross-route plaintext replay, operator-reviewed handoff distillation, and opaque Responses tool-batch continuity.
-3. Existing Axis 1 follow-ons: `261213-per-endpoint-generation-knob-mapping`, `261213-effort-behavioral-effect-unmeasured`.
+3. Closed Axis 1 follow-ons: `261213-per-endpoint-generation-knob-mapping`, `261213-effort-behavioral-effect-unmeasured`.
 
 ## Acceptance Criteria
 
 1. Each of the four reasoning axes has an explicit, independent control or documented invariant with no accidental coupling to diagnostic trace flags.
 2. Child slices `261214-journal-reasoning-retention-and-retrieval` and `261214-model-input-reasoning-roundtrip` close against this contract without breaking KV-cache stability or roundtrip safety defaults.
+
+## Resolution
+
+Closed with independent generation, live thinking display, journal retention and
+retrieval, and outbound replay controls. Verified retention under different trace
+settings, ephemeral display via the reasoning callback, and live Qwen
+continuation with destination-scoped consent and default-off controls.
+Earlier same-route trials verified compatibility and measured KV-cache reuse.
+
+See the [retention and retrieval task](261214-journal-reasoning-retention-and-retrieval.md)
+and the [model-input roundtrip task](261214-model-input-reasoning-roundtrip.md)
+for the operator evidence.
+
+## Release Note
+
+none
