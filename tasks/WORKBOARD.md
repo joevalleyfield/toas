@@ -7,23 +7,22 @@
 
 ### Current focus — 2026-12-24
 
-- **Windows/MSYS path verification complete and closed.**
-  [Windows paths in shell and workspace controls](closed/261223-windows-paths-in-shell-and-workspace-add.md)
-  passed both `native_cli` and `git_bash` acceptance arms plus shell-grant unit
-  tests on Windows 11 after fixing two Windows-only test
-  assertions (`MSYSTEM=UCRT64` in `test_windows_path_workflow.py` and `win32`
-  case-insensitivity in `test_shell_grants.py`).
-- **Native-lane error guidance and route visibility aligned.**
-  [Native-lane error guidance and route visibility](closed/261224-native-lane-error-guidance-and-route-visibility.md)
-  makes `repair_hint_for_error()` follow `get_active_tool_visibility()` (native
-  `call function ...` shapes on `native`, suppressed on `none`/hidden tools) and
-  propagates route-coupled `[llm.wire.native_lanes]` through `step_runtime`,
-  `channel_step`, `cli_state_step`, and `operator_api` channel inspection.
-- **Next focus (decided this cycle).** Continue reconciling
-  [tool ingress](open/260803-tool-intent-ingress-separation.md) against shipped
-  native and text lanes (for example, independent advertisement/acceptance
-  controls or `/run` retry slicing parity for multi-op `json exec`), or cut the
-  next release review once the tripwire triggers.
+- **Recovery preserves the selected operations.**
+  [Run selection in edits](closed/261224-preserve-run-selection-in-edits.md)
+  fixes two ways a retry could change execution. A bounded edit now keeps
+  the original limits on its remaining references. A corrected read in a
+  multi-call JSON fence runs between the two shell writes exactly once.
+  Manual staging recovers the source selection even when displayed result
+  numbers span several plans.
+- **Editor progress.** The LSP adapter and stream phases shipped. The
+  [pre-connect stage events](open/261224-runtime-pre-connect-request-stage-events.md)
+  task owns the missing signal needed for accurate progress before connection.
+- **Next focus (decided this cycle).** Reconcile
+  [tool ingress](open/260803-tool-intent-ingress-separation.md) with the
+  actual native and text routes. Check whether a returned native call can
+  execute when the operator disables advertisement and whether the request
+  audit explains that decision. Use that evidence to settle the remaining
+  acceptance and fallback obligations.
 
 ### Queue reading
 
