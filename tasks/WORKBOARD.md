@@ -137,7 +137,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
+- **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -204,9 +204,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
 - **[T261224-native-lane-error-guidance-and-route-visibility]** Align native-lane error guidance and route visibility
+- **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
 - **[T261224-exclude-jj-push-bookmarks-from-ci-push-triggers]** Exclude jj push-* bookmarks from CI push triggers
 - **[T261224-consolidate-step-option-threading-across-operator-api-and-cli-session-commands]** Consolidate step option threading across operator_api and cli_session_commands
-- **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

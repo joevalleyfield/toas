@@ -168,3 +168,8 @@ Tested via PTY driver against both a configurable LSP probe and a real
 2. Clear go/no-go decision recorded: either promote a bounded implementation
    follow-on for `toas-lsp`, pivot to a Steel plugin spike, or close as
    rejected with evidence.
+
+## Closure Note (2026-12-24)
+
+Both exit criteria are met. Promoted to bounded implementation follow-on
+`261224-toas-lsp-transport-adapter`.
