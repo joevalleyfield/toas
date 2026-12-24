@@ -58,4 +58,15 @@ Desired property: an operator on native Windows or msysgit can copy-paste an abs
 - Cycle 261224-0258 found a remaining launch defect at the Win32 executable resolver. Grant matching accepted `/c/...`, but the native child process would receive a path rooted on the current drive under `\c\...`. The resolver now shares MSYS drive translation with the workspace controls, while durable tool results retain the submitted argv.
 - The installed-CLI acceptance test writes and adopts the grants, steps the generated successor overlay, and launches a bounded executable with workspace roots outside the repository. It checks the actual output, exact durable grants and argv, append-only journal prefixes, and unchanged authored transcript bytes. The `windows-2022` acceptance lane selects both direct native launch and an initialized Git Bash launch. The local macOS arm exercises the same handoff with POSIX paths.
 - Verified on macOS with `./scripts/check.sh` (5,796 unit tests, 100% coverage, 18 acceptance cases, and all quality gates). The fresh-process acceptance run executed both local probes after the policy replay and recorded both successful results in the existing journal.
-- **Remaining closure gate**: Keep in `tasks/open/` until both native and Git Bash cases of `test_windows_path_workflow.py` pass on the actual `windows-2022` lane or an equivalent Windows host. The Windows assertions remain unverified from macOS.
+- **Windows host verification (2026-12-24 on a local Windows 11 host, `10.0.26300.10253`, Python 3.12.13, Git for Windows `C:\Program Files\Git\bin\bash.exe`):**
+  - Initial Windows run caught two test-only defects that would have failed `windows-2022` CI:
+    1. `tests/acceptance/test_windows_path_workflow.py`: hardcoded `test "$MSYSTEM" = MINGW64`, whereas modern Git for Windows / MSYS2 login shells set `MSYSTEM=UCRT64` (`uname -s` = `MINGW64_NT-10.0-26300`). Broadened the initialized-shell check to `MINGW*|UCRT*|CLANG*|MSYS`.
+    2. `tests/test_shell_grants.py`: asserted `shell_command_allowed("/c/MY/TOOL", ["/c/my/tool"]) is False` and `shell_command_allowed("./SCRIPTS/check.sh", ["./scripts/check.sh"]) is False` unconditionally, which fails on `win32` where path matching is case-insensitive. Updated to assert `is (sys.platform == "win32")`.
+  - After fixing both tests, re-ran on Windows:
+    - `tests/acceptance/test_windows_path_workflow.py -m acceptance -v --no-cov` with `TOAS_ACCEPTANCE_MSYS_BASH="C:\Program Files\Git\bin\bash.exe"`: **2 passed** (`native_cli` and `git_bash`) in 39.92s.
+    - `tests/test_shell_grants.py` plus the `Git\usr\bin` policy/grant/decision tests: **49 passed** in 2.58s.
+  - Re-verified full macOS `./scripts/check.sh` at 100.00% coverage. Closing task.
+
+## Release Note
+
+Absolute Windows drive, UNC, quoted space/parenthesis, and MSYS `/c/...` paths now parse, validate, persist across session continuation, and match consistently across `/shell`, `Shell policy:`, `/workspace`, `/cd`, and Win32 executable launches, verified on Windows in both native CLI and initialized Git Bash environments.

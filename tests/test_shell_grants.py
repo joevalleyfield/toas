@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from toas.shell_grants import (
@@ -233,11 +235,12 @@ def test_shell_grants_accept_windows_drive_and_backslash_paths():
         with pytest.raises(ValueError, match="invalid exact grant"):
             normalize_shell_grants((bad,))
 
-    # Preserve POSIX case-sensitivity on POSIX hosts while normalizing relative backslashes on Windows.
+    # Case-sensitive on POSIX hosts; case-insensitive on Windows hosts.
+    win32 = sys.platform == "win32"
     assert shell_command_allowed("/c/my/tool", ["/c/my/tool"]) is True
-    assert shell_command_allowed("/c/MY/TOOL", ["/c/my/tool"]) is False
+    assert shell_command_allowed("/c/MY/TOOL", ["/c/my/tool"]) is win32
     assert shell_command_allowed("/c/my/tool", ["glob:/c/*"]) is True
-    assert shell_command_allowed("./SCRIPTS/check.sh", ["./scripts/check.sh"]) is False
+    assert shell_command_allowed("./SCRIPTS/check.sh", ["./scripts/check.sh"]) is win32
 
 
 def test_shell_grants_windows_relative_backslash_and_segmenter(monkeypatch):

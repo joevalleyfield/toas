@@ -7,21 +7,23 @@
 
 ### Current focus — 2026-12-24
 
+- **Windows/MSYS path verification complete and closed.**
+  [Windows paths in shell and workspace controls](closed/261223-windows-paths-in-shell-and-workspace-add.md)
+  passed both `native_cli` and `git_bash` acceptance arms plus shell-grant unit
+  tests on Windows 11 after fixing two Windows-only test
+  assertions (`MSYSTEM=UCRT64` in `test_windows_path_workflow.py` and `win32`
+  case-insensitivity in `test_shell_grants.py`).
 - **Native-lane error guidance and route visibility aligned.**
   [Native-lane error guidance and route visibility](closed/261224-native-lane-error-guidance-and-route-visibility.md)
   makes `repair_hint_for_error()` follow `get_active_tool_visibility()` (native
   `call function ...` shapes on `native`, suppressed on `none`/hidden tools) and
   propagates route-coupled `[llm.wire.native_lanes]` through `step_runtime`,
   `channel_step`, `cli_state_step`, and `operator_api` channel inspection.
-- **Windows/MSYS verification remains pending.**
-  [Windows paths in shell and workspace controls](open/261223-windows-paths-in-shell-and-workspace-add.md)
-  need both native and Git Bash results on `windows-2022`. The current local
-  revisions have no corresponding GitHub push runs.
-- **Next focus (decided this cycle).** Check Windows evidence when available.
-  Otherwise continue reconciling [tool ingress](open/260803-tool-intent-ingress-separation.md)
-  against shipped native and text lanes (for example, independent
-  advertisement/acceptance controls or `/run` retry slicing parity for multi-op
-  `json exec`), or cut the next release review once the tripwire triggers.
+- **Next focus (decided this cycle).** Continue reconciling
+  [tool ingress](open/260803-tool-intent-ingress-separation.md) against shipped
+  native and text lanes (for example, independent advertisement/acceptance
+  controls or `/run` retry slicing parity for multi-op `json exec`), or cut the
+  next release review once the tripwire triggers.
 
 ### Queue reading
 
@@ -135,7 +137,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
 - **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
 <!-- WORKBOARD:NOW:END -->
 

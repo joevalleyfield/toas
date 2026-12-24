@@ -63,7 +63,8 @@ def test_path_grants_survive_continuation(tmp_path: Path, git_bash: bool) -> Non
         repo_env.update(MSYSTEM="MINGW64", CHERE_INVOKING="1", TOAS_ACCEPTANCE_CLI=entrypoint.as_posix())
         launch = (
             'case "$(uname -s)" in MINGW*|MSYS*) ;; *) exit 2 ;; esac; '
-            'test "$MSYSTEM" = MINGW64 && exec "$TOAS_ACCEPTANCE_CLI" "$@"'
+            'case "$MSYSTEM" in MINGW*|UCRT*|CLANG*|MSYS) ;; *) exit 2 ;; esac; '
+            'exec "$TOAS_ACCEPTANCE_CLI" "$@"'
         )
         argv = [bash, "-lc", launch, "toas-acceptance"]
 
