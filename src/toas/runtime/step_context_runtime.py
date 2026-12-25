@@ -174,10 +174,10 @@ def match_predecessor_for_handoff(
     lineage = context["lineage"]
     matched_length = _lcp(nodes, lineage[bind_index:])
     # A retained comparison lineage can extend past the submitted turns.
-    matched = lineage[: bind_index + matched_length] if matched_length else []
-    return MatchedPredecessor(
-        matched, matched[context["workspace_start"] : bind_index + handoff_index + 1]
-    )
+    # Policy and opening choices are local to this transcript. In a historical
+    # successor, the parent lineage remains durable but precedes the new seed.
+    matched = lineage[bind_index : bind_index + matched_length]
+    return MatchedPredecessor(matched, matched[: handoff_index + 1])
 
 
 def _workspace_at_boundary(

@@ -142,7 +142,6 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261225-lsp-multi-uri-runs-and-editor-sidebar]** LSP Multi-URI Runs and Editor Sidebar
 - **[T261225-merkle-forward-walk-lineage-alignment]** Leverage TOAS's deterministic content-addressed message IDs (`m_<sha256(parent, role, content)>`) in `src/toas/runtime/lineage_alignment.py` instead o...
-- **[T261225-preserve-predecessor-seed-prompt-on-rollover]** Preserve manually seeded prompt/mode on session rollover
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

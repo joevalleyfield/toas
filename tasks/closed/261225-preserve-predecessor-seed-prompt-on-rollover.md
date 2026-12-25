@@ -44,12 +44,36 @@ replaces it with the default `bootstrap_prompt_ref`.
 
 ## Acceptance Criteria
 
-- [ ] Define and implement predecessor seed preservation rules in
+- [x] Define and implement predecessor seed preservation rules in
       `src/toas/runtime/session_rotation.py` (distinguishing explicit/manual
       predecessor seeds from blank-session bootstrap fallback).
-- [ ] Verify a predecessor manually seeded with a `code-fences` prompt/mode
+- [x] Verify a predecessor manually seeded with a `code-fences` prompt/mode
       retains that prompt/mode across `toas session continue` (CLI, Vim, and
       `toas lsp`).
-- [ ] Verify blank-session bootstrap still uses `bootstrap_prompt_ref` as
+- [x] Verify blank-session bootstrap still uses `bootstrap_prompt_ref` as
       before.
-- [ ] Full `./scripts/check.sh` passes at 100.00% coverage.
+- [x] Full `./scripts/check.sh` passes at 100.00% coverage.
+
+## Resolution
+
+The [continuation guide](../../docs/compaction-projections.md) defines the
+opening contract. SYSTEM and an immediately following explicit USER prompt
+can travel together. A later stepped USER selection replaces the USER
+seed. A custom USER prompt uses `### TOAS SEED` to distinguish it from
+conversation. The generated tool inventory is refreshed for the selected
+branch. Historical rollover validates the full lineage and selects the
+opening after the preceding historical parent.
+
+Verified CLI, Vim `:ToasContinue` and LSP `toas.continue` with an edited
+`code-fences` opening. The journal retained its byte prefix and the
+predecessor bytes stayed intact. A loopback model request after two
+historical continuations contained SYSTEM and the edited USER template.
+The older handoff retained its original edit. Blank bootstrap respected
+the configured alias. The [rotation tests](../../tests/test_runtime_session_rotation.py)
+exercise both paths, branch selection, fallback and request projection.
+
+## Release Note
+
+Session continuation now preserves opening SYSTEM prompts and edited USER
+seeds across CLI, Vim and LSP, with a refreshed tool inventory. Mark custom
+USER seeds with `### TOAS SEED` on the first line.

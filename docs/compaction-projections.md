@@ -82,12 +82,21 @@ the runtime for a deterministic date-and-objective name, offers that name for
 editing, and does nothing when the edited value is empty. On acceptance it
 opens the collision-safe successor path in Vim.
 
-The successor begins with the effective `session.bootstrap_prompt_ref`
-resolved from the submitted predecessor's matched history. Stepping an
-exact session-start template such as
-`/prompt code-fences` in a USER turn sets that seed for the branch. To
-preview the template without setting the seed, use `toas prompt code-fences`
-or step the prompt command in a CONTROL turn.
+Continuation preserves an opening `TOAS:SYSTEM` prompt and an explicit
+opening `TOAS:USER` seed, including one immediately after SYSTEM. Paste
+the output of `toas prompt code-fences` or `toas prompt default` into a
+USER turn and edit the prose freely. Keep the role and action-lane headings
+and, for code fences, the `Running code` heading. TOAS refreshes the generated
+tool inventory between `TOAS TOOL DEFINITIONS` and `Text-callable action lane`
+using the current capabilities and shell grants. Keep personal edits outside
+that section.
+
+For a custom USER seed, start the turn with `### TOAS SEED` on its own line.
+Use inert fences for examples. Questions, operator commands, shell commands
+and executable plans do not become seeds. A later stepped USER `/prompt`
+selection replaces the USER seed on that branch. A CONTROL preview leaves
+the selection alone. With no explicit seed or selection, continuation uses
+`session.bootstrap_prompt_ref` as it does for a blank session.
 
 By default the successor
 retains a directly preceding concept graph, the compaction command and its
@@ -109,7 +118,9 @@ later, run `/compact` again and press `<leader>r`.
 
 The transition appends one `session_successor` relationship naming the
 predecessor and successor paths, resolved seed reference, and continuation
-parent message. The first ordinary successor step synchronizes the
+parent message. `seed_prompt_ref` identifies the selected template or uses
+`transcript/system` or `transcript/user` for a literal prompt. For a pair
+it identifies the USER seed. The first ordinary successor step synchronizes the
 successor messages. A later `/compact` followed by another explicit
 continuation repeats the same lifecycle. Rotation requires an explicit
 continuation request.
@@ -161,6 +172,8 @@ toas session continue --handoff <message_id> --name older-branch
 
 The preview and creation both report the resolved ID. The successor inherits
 the selected handoff's replay, effective session policy, and model selection.
+When the selected handoff belongs to a historical successor, its opening
+starts after that successor's recorded parent.
 The replay stops at that handoff. Restoration reads are staged for review.
 An optional `--predecessor` supplies a path within the workspace for directory,
 title, and newline style. If the file is absent, continuation can still use

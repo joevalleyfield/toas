@@ -40,6 +40,7 @@ from .session_file_edges import read_text_preserve_newlines
 from .session_naming import handoff_shell_entries
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
+from .session_seed import continuation_seed
 from .session_step_edges import extract_operator_command_tail
 from .step_context_runtime import (
     MatchedPredecessor,
@@ -329,15 +330,6 @@ def _leading_graph_start(nodes: list[dict], *, command_index: int) -> int:
     return command_index
 
 
-def _seed_message(seed: str) -> dict:
-    parsed = parse_transcript(seed)
-    if parsed:
-        if len(parsed) != 1 or parsed[0].get("role") != "user":
-            raise RuntimeError("bootstrap seed must compose to one user message")
-        return {"role": "user", "content": str(parsed[0]["content"]).strip()}
-    return {"role": "user", "content": seed.strip()}
-
-
 def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dict]:
     refusal = f"historical continuation requires an exact recorded handoff ID: {handoff_id}"
     if not any(
@@ -358,7 +350,15 @@ def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dic
         or [node_id for node_id in node_ids if node_id in source_ids] != source_ids
     ):
         raise RuntimeError(f"historical handoff has inconsistent source lineage: {handoff_id}")
-    return nodes
+    # Historical successors attach after the selected handoff. Its ancestors
+    # belong to the previous transcript, including its opening and grants.
+    parents = {
+        event["payload"]["continuation_parent_id"]
+        for event in events
+        if event.get("kind") == "session_successor" and event["payload"].get("historical_handoff")
+    }
+    start = max((i + 1 for i, node in enumerate(nodes[:-1]) if node["id"] in parents), default=0)
+    return nodes[start:]
 
 
 def _continuation_inputs(
@@ -415,11 +415,9 @@ def _continuation_inputs(
         if handoff_id is None
         else [event for event in events if event.get("kind") != "session_successor"]
     )
-    config_overrides = active_config_overrides(
-        policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids
-    )
+    policy = active_policy_state(policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids)
+    config_overrides = policy["config_overrides"]
     config = apply_overrides(file_config, config_overrides)
-    prompt_ref = config.session.bootstrap_prompt_ref
     policy_events = transcript_shell_policy_events(nodes, policy_journal)
     resolved_grants = PolicyResolver().resolve_shell_grants(
         config,
@@ -427,10 +425,11 @@ def _continuation_inputs(
         head_id=policy_head_id,
         lineage_ids=lineage_ids,
     )
-    seed = load_prompt_ref(
-        prompt_ref,
-        mode=config.prompt.mode,
-        constraints=list(config.prompt.constraints),
+    seed = continuation_seed(
+        nodes=nodes,
+        lineage=matched.lineage,
+        policy=policy,
+        config=config,
         options=PromptRenderOptions.from_config(
             config,
             working=nodes,
@@ -468,7 +467,6 @@ def _continuation_inputs(
         "replay_nodes": nodes[start_index:end_index],
         "handoff_index": int(handoff_info["assistant_index"]) - start_index,
         "exclude_tail": exclude_tail,
-        "prompt_ref": prompt_ref,
         "seed": seed,
         "title": extract_transcript_title(predecessor_text),
         "commands": commands,
@@ -540,7 +538,7 @@ def _restoration_content(commands: list[str], overlay: list[str]) -> str:
     return "\n".join(lines).strip()
 
 
-def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
+def _render_successor_replay(*, inputs: dict, newline: str) -> str:
     replay_nodes = [dict(node) for node in inputs["replay_nodes"]]
     handoff_index = int(inputs["handoff_index"])
     grant_commands = inputs.get("grant_commands", [])
@@ -586,7 +584,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
         elif not tail or content:
             replay_nodes.insert(position, {"role": "user", "content": content})
     transcript = render_transcript(
-        [_seed_message(seed), *replay_nodes], spaced=True, title=inputs.get("title")
+        [*inputs["seed"].messages, *replay_nodes], spaced=True, title=inputs.get("title")
     )
     return apply_newline_style(transcript, newline)
 
@@ -594,7 +592,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
 def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical: bool) -> str:
     target = _resolve_target_path(accepted_name, sessions_dir=inputs["predecessor"].parent)
     newline = detect_newline_style(inputs["predecessor_text"])
-    transcript = _render_successor_replay(seed=inputs["seed"], inputs=inputs, newline=newline)
+    transcript = _render_successor_replay(inputs=inputs, newline=newline)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}")
     try:
@@ -614,7 +612,7 @@ def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical
             predecessor_path=relative_predecessor,
             successor_path=relative_target,
             continuation_parent_id=inputs["continuation_parent_id"],
-            seed_prompt_ref=inputs["prompt_ref"],
+            seed_prompt_ref=inputs["seed"].ref,
             historical_handoff=historical,
         )
     except Exception:

@@ -15,6 +15,7 @@ from toas.graph import (
     list_heads,
     message_lineage,
     read_log,
+    write_compaction_projection_record,
     write_config_override_record,
     write_message_events,
     write_surface_bind_record,
@@ -25,7 +26,6 @@ from toas.runtime.session_rotation import (
     _leading_graph_start,
     _render_successor_replay,
     _resolve_target_path,
-    _seed_message,
     continuation_blocker,
     continue_session,
     restoration_commands,
@@ -34,6 +34,7 @@ from toas.runtime.session_rotation import (
     suggested_continuation_name,
     suggested_rotation_name,
 )
+from toas.runtime.session_seed import ContinuationSeed, _seed_message
 from toas.runtime.step_context_runtime import build_runtime_context
 from toas.step import parse_transcript, step
 
@@ -225,6 +226,169 @@ def test_continuation_leaves_symlinked_scratch_directory_alone(tmp_path):
 
     assert continue_session(workdir=tmp_path, accepted_name="next")["status"] == "continued"
     assert candidate.read_text() == "old"
+
+
+@pytest.mark.parametrize("role", ["system", "user"])
+def test_continue_preserves_edited_fence_seed_and_refreshes_grants(tmp_path, role):
+    path, handoff = _compacted_repo(tmp_path)
+    path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n')
+    seed = load_prompt_ref("code-fences").replace("Pragmatic Senior Engineer", "Local reviewer")
+    seed += "\n\nKeep my edits."
+    path.write_text(
+        f"## TOAS:{role.upper()}\n\n{seed}\n\n## TOAS:USER\n\n/compact\n\n"
+        f"## TOAS:ASSISTANT\n\n{handoff}\n"
+    )
+    before = path.read_bytes()
+    journal = path.with_name("events.jsonl")
+    prefix = journal.read_bytes()
+    out = continue_session(workdir=tmp_path, accepted_name="edited")
+    opening = parse_transcript((tmp_path / out["successor_path"]).read_text())[0]
+    assert opening["role"] == role
+    assert "Local reviewer" in opening["content"] and opening["content"].endswith("Keep my edits.")
+    assert "allowed commands (shell.allowed_commands): echo\n" in opening["content"]
+    assert "python exec toolset=toas" in opening["content"]
+    assert path.read_bytes() == before and journal.read_bytes().startswith(prefix)
+    assert read_log(str(journal))[-1]["payload"]["seed_prompt_ref"] == (
+        "session-start/templates/pragmatic-fence-read_v1"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "What is the next step?",
+        "/prompt code-fences",
+        "$ echo hello",
+        "```bash exec\necho hello\n```",
+        "### TOAS SEED\n\n/pwd",
+        "### TOAS SEED\n\n$ echo hello",
+        "### TOAS SEED\n\n```bash exec\necho hello\n```",
+        "```inert\n### TOAS SEED\n\nAct as a reviewer.\n```",
+        "### TOAS SEED\n\ncommand: echo hello",
+        "### TOAS SEED\n\n<!-- TOAS:POLICY -->\n/shell add echo\n<!-- /TOAS:POLICY -->",
+    ],
+)
+def test_continue_falls_back_for_questions_and_intents(tmp_path, body):
+    path, _ = _compacted_repo(tmp_path)
+    path.write_text(path.read_text().replace("old work", body))
+    out = continue_session(workdir=tmp_path, accepted_name="fallback")
+    opening = parse_transcript((tmp_path / out["successor_path"]).read_text())[0]
+    assert opening["content"].startswith("### TOAS ROLE & WORKING STANCE")
+    assert "TOAS-local YAML action blocks" in opening["content"]
+
+
+@pytest.mark.parametrize(
+    "role, body",
+    [
+        ("system", "Act as a reviewer."),
+        ("user", "### TOAS SEED\n\nAct as a reviewer."),
+        ("user", "### TOAS SEED\n\nExample\n\n````inert\n```bash exec\necho hello\n```\n````"),
+    ],
+)
+def test_continue_preserves_literal_seed(tmp_path, role, body):
+    path, _ = _compacted_repo(tmp_path)
+    path.write_text(
+        path.read_text().replace("## TOAS:USER\n\nold work", f"## TOAS:{role.upper()}\n\n{body}")
+    )
+    out = continue_session(workdir=tmp_path, accepted_name="literal")
+    opening = parse_transcript((tmp_path / out["successor_path"]).read_text())[0]
+    assert opening == {"role": role, "content": body}
+    assert (
+        read_log(str(path.with_name("events.jsonl")))[-1]["payload"]["seed_prompt_ref"]
+        == f"transcript/{role}"
+    )
+
+
+def test_continue_keeps_system_but_discards_question(tmp_path):
+    path, _ = _compacted_repo(tmp_path)
+    path.write_text("## TOAS:SYSTEM\n\nKeep system.\n\n" + path.read_text())
+    out = continue_session(workdir=tmp_path, accepted_name="system")
+    turns = parse_transcript((tmp_path / out["successor_path"]).read_text())
+    assert turns[:2] == [
+        {"role": "system", "content": "Keep system."},
+        {"role": "user", "content": "/compact"},
+    ]
+
+
+def test_later_prompt_selection_overrides_only_its_own_branch(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    path, _ = _compacted_repo(tmp_path)
+    manual = load_prompt_ref("code-fences") + "\n\nKeep my edit."
+    body = path.read_text().replace("old work", manual)
+    path.write_text(body.replace("old answer", "old answer\n\n## TOAS:USER\n\n/prompt default"))
+    path.write_text(path.read_text().split("## TOAS:USER\n\n/compact")[0])
+    cli.run_step(session_path=str(path))
+    capsys.readouterr()
+    path.write_text(path.read_text() + "\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\nDone.\n")
+    chosen = continue_session(workdir=tmp_path, accepted_name="chosen")
+    assert "TOAS-local YAML action blocks" in (tmp_path / chosen["successor_path"]).read_text()
+    path.write_text(body)
+    other = continue_session(workdir=tmp_path, accepted_name="other")
+    assert "Keep my edit." in (tmp_path / other["successor_path"]).read_text()
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_continue_repeats_system_and_selected_user_seed(tmp_path, monkeypatch, capsys, historical):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    folder = tmp_path / ".toas"
+    folder.mkdir()
+    journal = folder / "events.jsonl"
+    path = folder / "session.md"
+    path.write_text("## TOAS:SYSTEM\n\nKeep system.\n\n## TOAS:USER\n\n/prompt code-fences\n")
+    cli.run_step(session_path=str(path))
+    capsys.readouterr()
+
+    def compact_and_continue(source, name):
+        source.write_text(
+            source.read_text() + "\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\nDone.\n"
+        )
+        cli.run_step(session_path=str(source))
+        capsys.readouterr()
+        lineage = message_lineage(read_log(str(journal)))
+        parent = lineage[-1]["id"]
+        write_compaction_projection_record(
+            str(journal),
+            projection_message_id=parent,
+            source_message_ids=[node["id"] for node in lineage[:-2]],
+            source_head_id=lineage[-3]["id"],
+            prompt_ref="compaction/handoff_v2",
+        )
+        before = journal.read_bytes()
+        original = source.read_bytes()
+        result = continue_session(
+            workdir=tmp_path,
+            predecessor_path=str(source),
+            handoff_id=parent if historical else None,
+            accepted_name=name,
+            exclude_tail=True,
+        )
+        assert source.read_bytes() == original and journal.read_bytes().startswith(before)
+        record = read_log(str(journal))[-1]["payload"]
+        assert record["seed_prompt_ref"] == "session-start/templates/pragmatic-fence-read_v1"
+        assert record["continuation_parent_id"] == parent
+        return tmp_path / result["successor_path"]
+
+    first = compact_and_continue(path, "first")
+    opening = parse_transcript(first.read_text())[:2]
+    assert [node["role"] for node in opening] == ["system", "user"]
+    assert "#### Running code" in opening[1]["content"]
+    first.write_text(first.read_text().replace("Pragmatic Senior Engineer", "Local reviewer"))
+    second = compact_and_continue(first, "second")
+    assert "Local reviewer" in second.read_text()
+    second.write_text(second.read_text() + "\n## TOAS:USER\n\nContinue.\n")
+    cli.run_step(session_path=str(second), preview_request=True)
+    messages = json.loads(capsys.readouterr().out)["messages"]
+    assert [node["role"] for node in messages[:2]] == ["system", "user"]
+    assert messages[0]["content"] == "Keep system."
+    assert (
+        "Local reviewer" in messages[1]["content"] and "#### Running code" in messages[1]["content"]
+    )
 
 
 def test_continue_session_accepts_verbose_compact_prompt_shape(tmp_path):
@@ -1294,7 +1458,8 @@ def test_render_successor_replay_supports_custom_grant_commands():
         "grant_commands": ["/shell reset"],
         "exclude_tail": True,
     }
-    rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
+    inputs["seed"] = ContinuationSeed([{"role": "user", "content": "seed"}], "transcript/user")
+    rendered = _render_successor_replay(inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
     assert any(
         n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes
@@ -1315,7 +1480,8 @@ def test_render_successor_replay_preserves_windows_shell_grants(monkeypatch):
         "grant_commands": [shlex.join(["/shell", "add", win_grant])],
         "exclude_tail": True,
     }
-    rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
+    inputs["seed"] = ContinuationSeed([{"role": "user", "content": "seed"}], "transcript/user")
+    rendered = _render_successor_replay(inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
     decl_nodes = [
         n for n in nodes if n.get("role") == "control" and "Shell policy:" in n.get("content", "")
