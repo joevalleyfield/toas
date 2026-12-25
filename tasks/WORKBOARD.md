@@ -7,19 +7,21 @@
 
 ### Current focus — 2026-12-25
 
-- **Session continuity.** [Rollover](closed/261225-preserve-predecessor-seed-prompt-on-rollover.md)
-  preserves opening SYSTEM and explicit USER seeds, including edited
-  `code-fences` prompts. A second historical rollover retained both turns
-  in the next model request. [Seed rules](../docs/compaction-projections.md#explicit-vim-successor-continuation)
-  cover custom prompts and refreshed tool definitions.
-- **Parallel transcripts.** The [host snapshot](closed/261225-control-plane-snapshot-and-per-surface-concurrency.md)
-  and [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md)
-  landed. [LSP multi-URI runs](open/261225-lsp-multi-uri-runs-and-editor-sidebar.md)
-  are the next client slice. Check that cancelling or continuing one
-  transcript leaves the other running and opens the intended successor.
+- **Parallel transcripts.** All three control-plane slices are closed:
+  [host snapshot](closed/261225-control-plane-snapshot-and-per-surface-concurrency.md),
+  [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md), and
+  [LSP multi-URI runs & sidebar](closed/261225-lsp-multi-uri-runs-and-editor-sidebar.md).
+  Vim (`:ToasBoard`) and `toas lsp` / VS Code / Helix (`toas.board`, **TOAS
+  Control Plane** sidebar) now drive concurrent transcripts per workspace with
+  surface-scoped cancel and rollover.
+- **Lineage & storage.** [Merkle forward-walk alignment](open/261225-merkle-forward-walk-lineage-alignment.md)
+  is the next ready slice: `O(turns)` content-addressed prefix walk in
+  `lineage_alignment.py` and moving the verified tail-append hot-log cache from
+  `lsp/inspection.py` down to `graph.py`.
 - **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
   The tripwire is below threshold. The next cut needs design debt at or
-  below 277.51, down from 286.97.
+  below 277.51, down from 286.97 (`step_runtime.py`, `apply_patch_ops.py`,
+  `config_overrides.py`).
 
 ### Queue reading
 
