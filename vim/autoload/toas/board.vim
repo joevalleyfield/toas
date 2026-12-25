@@ -251,6 +251,17 @@ function! s:resolve_surface_full_path(row) abort
 endfunction
 
 function! s:open_surface_path(full_path) abort
+  let l:existing_buf = bufnr(a:full_path)
+  if l:existing_buf != -1
+    let l:existing_win = bufwinid(l:existing_buf)
+    if l:existing_win != -1
+      call win_gotoid(l:existing_win)
+      if !&modified
+        silent! checktime
+      endif
+      return
+    endif
+  endif
   let l:board_winid = win_getid()
   let l:target_win = -1
   for l:w in range(1, winnr('$'))
@@ -262,10 +273,14 @@ function! s:open_surface_path(full_path) abort
   endfor
   if l:target_win != -1
     call win_gotoid(l:target_win)
+    if &modified && !&hidden
+      execute 'split ' . fnameescape(a:full_path)
+    else
+      execute 'edit ' . fnameescape(a:full_path)
+    endif
   else
-    rightbelow vsplit
+    execute 'rightbelow vsplit ' . fnameescape(a:full_path)
   endif
-  execute 'edit ' . fnameescape(a:full_path)
   if !&modified
     silent! checktime
   endif
@@ -333,7 +348,7 @@ function! toas#board#toggle(workdir) abort
   endif
   let l:width = get(g:, 'toas_board_width', 60)
   execute 'topleft ' . l:width . 'vnew'
-  setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted nowrap cursorline
+  setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted nowrap cursorline
   setlocal filetype=toas_board syntax=toas_board
   silent! file TOAS\ Board
   let s:board_bufnr = bufnr('%')

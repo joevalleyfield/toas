@@ -1954,6 +1954,14 @@ function! s:toas_safe_undojoin(bufnr) abort
     catch
     endtry
   elseif bufexists(a:bufnr) && bufloaded(a:bufnr)
+    let l:target_win = bufwinid(a:bufnr)
+    if l:target_win != -1 && exists('*win_execute')
+      silent! call win_execute(l:target_win, 'silent! undojoin')
+      return
+    endif
+    if getbufvar(bufnr('%'), '&bufhidden', '') ==# 'wipe'
+      return
+    endif
     let l:orig = bufnr('%')
     let l:view = winsaveview()
     try
@@ -1964,8 +1972,10 @@ function! s:toas_safe_undojoin(bufnr) abort
       catch
       endtry
     finally
-      execute 'silent noautocmd keepalt buffer ' . l:orig
-      call winrestview(l:view)
+      if bufexists(l:orig)
+        execute 'silent noautocmd keepalt buffer ' . l:orig
+        call winrestview(l:view)
+      endif
     endtry
   endif
 endfunction
@@ -3662,7 +3672,7 @@ function! s:toas_request(op, payload, timeout_s) abort
   " Routing contract: async lifecycle ops (`step_async*`, `watch`, `cancel`, `time_limit`)
   " are primary-routed through local host when selected; other ops keep RPC path.
   if s:toas_transport_mode() ==# 'local_host'
-    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue'
+    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue' || a:op ==# 'control_plane_snapshot'
       return s:toas_local_host_request(a:op, s:toas_request_payload(a:op, a:payload), a:timeout_s)
     endif
   endif
@@ -3761,6 +3771,9 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
               let l:last_parsed = l:parsed
               if get(l:parsed, 'request_id', '') ==# l:expect_id
                 let l:resp = l:parsed
+                if l:i + 1 <= len(l:parts) - 2
+                  call extend(l:unmatched, l:parts[l:i + 1 : len(l:parts) - 2])
+                endif
                 break
               elseif a:op ==# 'cancel'
                 let l:terminal_status = s:toas_cancel_terminal_status_from_frame(

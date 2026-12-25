@@ -68,6 +68,15 @@ call s:assert(s:lines[2] =~# '^! \.toas/auth\.md (auth)', 'expected attention ro
 call s:assert(s:lines[3] =~# '^▸ \.toas/billing\.md', 'expected active row second: ' . s:lines[3])
 call s:assert(s:lines[4] =~# '^  \.toas/done\.md.*ready 9s', 'expected muted ready row third: ' . s:lines[4])
 
+" 1b. Regression: streaming update on billing.md while focus is in :ToasBoard must
+"     keep :ToasBoard intact (no second copy of billing.md, no error).
+call setbufline(s:billing_buf, 1, ['## TOAS:USER', 'billing prompt', '<!-- TOAS:RUN run-act start -->', 'old chunk', '<!-- TOAS:RUN run-act end -->'])
+call win_execute(bufwinid(s:billing_buf), 'silent! undojoin')
+call setbufline(s:billing_buf, 4, 'streamed chunk 2')
+call s:assert(bufnr('%') == s:board_buf && &filetype ==# 'toas_board', 'board buffer was replaced during background update')
+call s:assert(bufwinid(s:billing_buf) != bufwinid(s:board_buf), 'billing.md should stay in its own window')
+call s:assert(getbufline(s:billing_buf, 4)[0] ==# 'streamed chunk 2', 'billing.md did not receive streamed update')
+
 " 2. Dismiss terminal run on line 5 ('d') -> marks seen locally.
 call cursor(5, 1)
 call toas#board#dismiss_current()
