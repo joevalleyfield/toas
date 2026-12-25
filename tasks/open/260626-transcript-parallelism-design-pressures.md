@@ -226,3 +226,18 @@ a ~4 MB hot journal; p95 journal-lock wait was 29.51 ms. The operator expects
 effective backlog decomposition to limit concurrent lanes before this
 storage capacity becomes material. Proceed with coordination and delegation
 over shared history without making journal merging a prerequisite.
+
+## Parallel control-plane slices (2026-12-25)
+
+A design interview narrowed the first interactive parallel control-plane target
+to bounded-N concurrent working transcripts (2–6 lanes) over one workspace
+`toas host`, treating existing `surface_bind` and `coordination_state` records
+as optional overlays rather than introducing packet/claim records yet. Big-N
+uniform scripted passes are deferred to batch LLM submission rather than
+interactive cohort herding.
+
+Follow-on implementation slices opened from this parent:
+
+1. `261225-control-plane-snapshot-and-per-surface-concurrency` (active, Slice 1 — pure-Python runtime snapshot, per-surface concurrency guard, `toas host` RPC, and thin CLI view)
+2. `261225-vim-parallel-surfaces-and-control-plane-board` (follow-on, Slice 2 — Vim client #1 multi-buffer runs, disk-first background execution, and read-only control-plane vsplit)
+3. `261225-lsp-multi-uri-runs-and-editor-sidebar` (follow-on, Slice 3 — `toas lsp` per-URI runs, per-`workdir` host bridge, and VS Code / Antigravity sidebar + Helix)
