@@ -63,6 +63,8 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
+Active child: [Captured live output adoption](261224-captured-live-output-adoption.md) owns live stdout streaming and single-turn captured adoption.
+
 1. **Captured live output.** Verified on an OpenAI-compatible SSE fixture
    with `TOAS_STREAM_STDOUT=1`, `lane = "none"`, default acceptance and
    a user turn asking for echo. Send a callable YAML echo delta followed by
