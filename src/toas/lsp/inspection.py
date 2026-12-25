@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import format_short_message_id, read_logical_history
+from ..graph import format_short_message_id, read_log
 from ..runtime.intention_outline import _scan_turn_header_lines
 from ..runtime.lineage_alignment import aligned_prefix
 from ..runtime.markdown_fence import sized_backtick_fence
@@ -162,14 +162,12 @@ def _try_tail_append(
         appended = [json.loads(line) for line in delta.decode("utf-8").splitlines() if line.strip()]
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if any(isinstance(rec, dict) and rec.get("kind") == "rollover_carryover" for rec in appended):
-        return None
     return _EventsCacheEntry(
         stat_key, (cached.tail_bytes + delta)[-_TAIL_SAMPLE_BYTES:], [*cached.events, *appended]
     )
 
 
-def _cached_logical_history(
+def _cached_hot_log(
     events_path: Path, stat_key: tuple[int, int, int, int] | None
 ) -> list[dict]:
     if stat_key is None:
@@ -182,7 +180,7 @@ def _cached_logical_history(
         if appended is not None:
             _EVENTS_CACHE[events_path] = appended
             return appended.events
-    events = read_logical_history(str(events_path))
+    events = read_log(str(events_path))
     _EVENTS_CACHE[events_path] = _EventsCacheEntry(
         stat_key, _read_tail_sample(events_path, stat_key[3]), events
     )
@@ -243,7 +241,7 @@ def _inspection_turns(
         return cached_turns
     try:
         turns = parse_transcript_document(text).main_turns
-        events = _cached_logical_history(events_path, stat_key)
+        events = _cached_hot_log(events_path, stat_key)
     except (ValueError, OSError):
         return []
     headers = [line - 1 for line in _scan_turn_header_lines(text)]

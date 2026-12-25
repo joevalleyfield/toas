@@ -1469,7 +1469,7 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         assert await hints(0, 15) == visible
         srv._active_run = None
         await change(doc)
-        # Verified tail-append fast path, in-place rewrite/expunge fallback, partial JSON, and rollover_carryover fallback
+        # Verified tail-append fast path, in-place rewrite/expunge fallback, and partial JSON fallback
         with journal.open("ab") as fh:
             fh.write((json.dumps({"kind": "run", "payload": {"status": "started"}}) + "\n").encode())
         assert await hints(0, 15) == visible
@@ -1482,10 +1482,6 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
                 + (json.dumps({"kind": "run", "payload": {"status": "rewritten_longer"}}) + "\n").encode()
             )
             fh.truncate()
-        assert await hints(0, 15) == visible
-        # Appended rollover_carryover triggers full logical-history reload
-        with journal.open("ab") as fh:
-            fh.write((json.dumps({"kind": "rollover_carryover"}) + "\n").encode())
         assert await hints(0, 15) == visible
         # Partial/invalid JSON line appended falls back cleanly without crashing
         with journal.open("ab") as fh:
