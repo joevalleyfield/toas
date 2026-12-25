@@ -135,7 +135,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261225-durable-taint-driven-journal-scrubber]** Durable taint-driven journal scrubber
-- **[T261225-proactive-secret-watcher-and-output-elision]** Proactive secret watcher and output elision
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -201,10 +200,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
+- **[T261225-proactive-secret-watcher-and-output-elision]** Proactive secret watcher and output elision
 - **[T261225-preserve-continued-plan-progress]** Preserve continued plan progress across correction and adoption
 - **[T261225-ingress-blocked-channel-and-authority-conformance]** Compare blocked native channels, executable fences, and explicit user authority
 - **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
-- **[T261224-toas-lsp-stream-progress-phases]** Wire runtime stream progress phases into `toas lsp`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

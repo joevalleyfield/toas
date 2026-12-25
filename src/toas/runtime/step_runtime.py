@@ -51,6 +51,7 @@ from .step_context_runtime import apply_emitted_config_updates
 from .step_options import feeds_back_tool_errors
 from .step_result_runtime import (
     classify_plan_frontier_failures,
+    output_blocked,
     plan_retry_indices,
     should_stop_following_candidates,
 )
@@ -1328,16 +1329,14 @@ def _build_assistant_auto_staged_plan(*, step_mod, plan, config) -> dict:
 def _recover_user_candidate(
     *, frontier: dict, candidate: dict, emitted: list[dict], preserve_staged: bool, recover: bool
 ) -> bool:
-    recovery = next(
-        (node for node in emitted if node.get("recovery_transition") == "frontier"), None
-    )
+    if any(map(output_blocked, emitted)):
+        return True
+    recovery = next((n for n in emitted if n.get("recovery_transition") == "frontier"), None)
     if recovery is not None:
         if not recover:
             return True
         emitted.remove(recovery)
-    failed_index = next(
-        (i for i, node in enumerate(emitted) if _is_failed_frontier_result(node)), None
-    )
+    failed_index = next((i for i, n in enumerate(emitted) if _is_failed_frontier_result(n)), None)
     if failed_index is None and recovery is None:
         return False
     plan = candidate["value"] if candidate["kind"] == "plan" else []

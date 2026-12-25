@@ -8,6 +8,8 @@ Extracted from step.py (674) as part of the 400 decomposition arc.
 
 from __future__ import annotations
 
+from .output_watch import output_watch
+
 RESULT_ORIGIN_KINDS = {"tool_call", "slash_command", "user_shell"}
 RESULT_ORIGIN_ROLES = {"user", "assistant", "control"}
 
@@ -47,7 +49,7 @@ def make_result_node(
         raise ValueError(f"invalid result origin_kind: {origin_kind}")
     return {
         "role": "result",
-        "content": content,
+        "content": output_watch().command(content),
         "origin_role": origin_role,
         "origin_kind": origin_kind,
         "projection_lane": projection_lane_for_result_origin(

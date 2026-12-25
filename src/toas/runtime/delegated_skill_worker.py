@@ -41,6 +41,7 @@ from .delegated_skill_policy import (
 )
 from .delegation_guard import _ACTIVE_WORKER, delegated_worker_active
 from .model_invocation_contracts import resolve_active_model_settings
+from .output_watch import output_watch
 from .policy_edges import load_operator_config_for_workdir
 from .request_ops import resolve_events_path
 from .shell_time_limit import ShellRunCancelled, current_active_run
@@ -214,7 +215,7 @@ def _run_single_worker_call(
             False,
         )
     try:
-        result = execute_call(call)
+        result = output_watch().result(execute_call(call))
         rendered = shape_result_content(result)
         outcome = {
             "tool_name": tool_name,
@@ -235,14 +236,10 @@ def _run_single_worker_call(
             True,
         )
     except Exception as exc:
-        rendered = f"[ERROR] {tool_name}: {exc}"
-        diag = f"turn {turn}: {tool_name} failed: {exc}"
-        return (
-            rendered,
-            diag,
-            {"tool_name": tool_name, "status": "error", "diagnostic": diag},
-            False,
-        )
+        detail = output_watch().command(str(exc))
+        diag = f"turn {turn}: {tool_name} failed: {detail}"
+        outcome = {"tool_name": tool_name, "status": "error", "diagnostic": diag}
+        return f"[ERROR] {tool_name}: {detail}", diag, outcome, False
 
 
 def _execute_worker_plan(

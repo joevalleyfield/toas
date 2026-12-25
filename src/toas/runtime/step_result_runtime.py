@@ -408,8 +408,12 @@ def is_completed_shell_result(result: dict) -> bool:
     )
 
 
+def output_blocked(result: dict) -> bool:
+    return (result.get("payload") or {}).get("failure_kind") == "output_watch"
+
+
 def _is_recoverable_assistant_failure(result: dict) -> bool:
-    if is_completed_shell_result(result):
+    if is_completed_shell_result(result) or output_blocked(result):
         return True
     return (
         feeds_back_tool_errors()
@@ -435,8 +439,12 @@ def plan_retry_indices(plan: list[dict], results: list[dict]) -> list[int]:
             if not is_completed_shell_result(res) or res["payload"]["exit_code"] != 0:
                 res["_completed_command_failure"] = True
         return []
-    # A completed process is a final observation, even alongside an editable failure.
-    editable = [i for i in failed if not is_completed_shell_result(results[i])]
+    # A completed process or withheld output must never be staged again.
+    editable = [
+        i
+        for i in failed
+        if not is_completed_shell_result(results[i]) and not output_blocked(results[i])
+    ]
     blocking = next((i for i in editable if not plan[i].get("continue_on_error")), None)
     first = auth_index if auth_index is not None else blocking
     if first is None:
@@ -462,6 +470,7 @@ def should_stop_following_candidates(
         not authored_plan[idx].get("continue_on_error")
         and (
             feeds_back_tool_errors()
+            or output_blocked(results[idx])
             or (
                 is_completed_shell_result(results[idx])
                 and results[idx]["payload"]["exit_code"] != 0

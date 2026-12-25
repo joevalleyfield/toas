@@ -1148,13 +1148,11 @@ def _render_result(result: dict) -> str:
     if direct_renderer is not None:
         return direct_renderer(result)
 
-    status = "OK" if result["ok"] else "ERROR"
     if not result["ok"]:
-        if tool_name == "search":
-            return render_search_error(result, status=status, tool_name=tool_name)
-        return render_default_error(result, status=status, tool_name=tool_name)
+        render_error = render_search_error if tool_name == "search" else render_default_error
+        return render_error(result, status="ERROR", tool_name=tool_name)
 
     success_renderer = SUCCESS_RENDERERS.get(tool_name)
     if success_renderer is not None:
         return success_renderer(result)
-    return render_default_success(result, status=status, tool_name=tool_name)
+    return render_default_success(result, status="OK", tool_name=tool_name)

@@ -21,6 +21,7 @@ from ..runtime.environment_policy import (
     current_provenance_env,
     current_stream_stdout,
 )
+from ..runtime.output_watch import output_watch, standalone_result, watching_output
 from ..runtime.shell_runtime import configured_shell_runtime
 from ..runtime.shell_time_limit import has_active_shell_run
 from ..runtime.tool_stream_context import emit_tool_done, redirected_tool_streams
@@ -49,7 +50,7 @@ SHELL_OPERATOR_TOKENS = {"|", "||", "&&", ";", ">", ">>", "<", "2>", "&>"}
 
 def _append_shell_diag(entry: dict) -> None:
     try:
-        error_log(entry)
+        error_log(output_watch().result(entry))
     except Exception:
         pass
 
@@ -325,7 +326,7 @@ def run_subprocess(
     try:
         completed = (
             run_streaming_subprocess
-            if stream_stdout and not redirected
+            if stream_stdout and not redirected and not watching_output()
             else run_captured_subprocess_with_time_limit
             if has_active_shell_run()
             else _run_subprocess_with_timeout_diagnostics
@@ -336,16 +337,15 @@ def run_subprocess(
     result = _shape_subprocess_result(
         argv=list(launch.requested_argv), cwd=launch.cwd, completed=completed
     )
-    if redirected:
-        for stream in redirected:
-            result[stream] = getattr(completed, stream)
-    else:
+    for stream in redirected:
+        result[stream] = getattr(completed, stream)
+    if not redirected and not watching_output():
         emit_tool_done(
             operation=tool_name,
             ok=bool(result.get("ok")),
             status=None if bool(result.get("ok")) else "error",
         )
-    return result
+    return standalone_result(result)
 
 
 def _shape_subprocess_result(

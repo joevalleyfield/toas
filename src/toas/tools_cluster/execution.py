@@ -11,6 +11,7 @@ from ..runtime.executable_grants import (
     ExecutableGrantDenied,
     pauses_on_executable_grant_denial,
 )
+from ..runtime.output_watch import active_output_watch, output_watch
 from ..runtime.tool_stream_context import (
     emit_tool_done,
     emit_tool_start,
@@ -242,6 +243,7 @@ def _attach_grant_denial_metadata(
             error_result["grant_denial_executable"] = str(Path(exc.resolved_executable).resolve())
 
 
+@active_output_watch()
 def execute_plan_calls(
     plan: list[dict],
     *,
@@ -273,7 +275,7 @@ def execute_plan_calls(
                 attach_call_warnings(result, call_entry.get("warnings"))
                 result["duration_ms"] = round((monotonic() - started_at) * 1000)
                 result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-                return result
+                return output_watch().result(result)
 
             call_continue_on_error = bool(
                 raw_call.get("continue_on_error")

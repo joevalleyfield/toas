@@ -20,6 +20,7 @@ from .runtime.executable_grants import (
     ExecutionSessionContext,
 )
 from .runtime.operator_command_registry import get_default_operator_command_registry
+from .runtime.output_watch import standalone_result
 from .runtime.settled_claims import CLAIM_TOOL_ACTIONS, run_claim_tool
 from .shell_grants import (
     normalize_shell_grants,
@@ -38,6 +39,8 @@ from .tools_cluster.capability_help_ops import run_capability_help as run_cluste
 from .tools_cluster.capability_help_ops import tool_definitions as cluster_tool_definitions
 from .tools_cluster.execution import execute_plan_calls
 from .tools_cluster.file_match_ops import REPLACE_BLOCK_MATCH_MODES
+from .tools_cluster.file_ops import run_replace_block as _run_replace_block
+from .tools_cluster.file_ops import run_replace_range as _run_replace_range
 from .tools_cluster.interpreter_ops import run_interpreter_script as run_interpreter_script_cluster
 from .tools_cluster.powershell_ops import run_powershell_script as run_powershell_script_cluster
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
@@ -734,12 +737,6 @@ def _normalize_indent(
     )
 
 
-def _run_replace_range(args: dict) -> dict:
-    from .tools_cluster.file_ops import run_replace_range
-
-    return run_replace_range(args)
-
-
 def _apply_indent(text: str, indent: str) -> str:
     if not text:
         return text
@@ -747,12 +744,6 @@ def _apply_indent(text: str, indent: str) -> str:
         return text
     lines = text.splitlines(keepends=True)
     return "".join(indent + line if line.strip() else line for line in lines)
-
-
-def _run_replace_block(args: dict) -> dict:
-    from .tools_cluster.file_ops import run_replace_block
-
-    return run_replace_block(args)
 
 
 REGISTRY = {
@@ -1094,7 +1085,7 @@ def execute_call(call: dict) -> dict:
     )
     try:
         registry = cast(Mapping[str, ToolSpec], REGISTRY)
-        return cast(dict[str, Any], execute_registered_call(registry, call))
+        return standalone_result(execute_registered_call(registry, call))
     finally:
         _ACTIVE_CALL_INTENT = previous_intent
 

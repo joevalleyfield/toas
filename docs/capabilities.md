@@ -349,6 +349,46 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
 - configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
 - Quoted heredocs such as `cat <<'EOF'` and tab-stripping `<<-'EOF'` treat the body as literal data during assistant shell-command grant checks. The introducing command and commands outside the body still require grants. Terminators must match exactly (except leading tabs for `<<-`). Unquoted heredocs containing command substitutions or trailing backslashes require an explicit operator override or a quoted delimiter.
 
+### Watch newly produced output for secrets
+
+Set `TOAS_OUTPUT_WATCH` in the process executing the step. For a local shell
+session, this example watches the current value of `SERVICE_TOKEN` and a
+token format. The JSON contains references and patterns only.
+
+```sh
+export TOAS_RPC_MODE=off
+export TOAS_OUTPUT_WATCH='{"refs":["env:SERVICE_TOKEN"],"patterns":{"service":"svc_[A-Za-z0-9]{24}"}}'
+```
+
+For daemon or host execution, set the variable and referenced environment
+values before starting that process. Restart it after changing its environment.
+Unset `TOAS_OUTPUT_WATCH` to disable the watcher. The executing process resolves
+references in memory for each plan. A keyring reference uses
+`keyring:service:username` and requires the Python `keyring` provider.
+
+The default `"mode":"elide"` replaces literal matches and full, nonempty
+Python regex matches with `[REDACTED]`. Use trusted patterns that match the
+entire token. TOAS merges overlapping matches and reports the rule names.
+Literal values must contain at least eight characters. For a short identifying
+substring stored in the local keyring, use `"canaries":["keyring:service:prefix"]`.
+A canary always blocks the whole result because the suffix may also be secret.
+`"mode":"block"` applies that behavior to all rules. Missing references,
+short values, malformed JSON and invalid rules withhold output and report a
+configuration error.
+
+The watcher checks captured tool output before result rendering, automatic
+scratch storage and journal append. It checks command result text and freshly
+expanded state file references. Watched shell streams buffer until completion
+so a match split across progress chunks cannot leak. A blocked result records
+the failure without staging the completed call for retry. The command may
+already have changed files. Explicit `out=` and `err=` destinations, including
+`out=scratch`, receive raw captured text. Treat these as private files.
+
+The boundary covers new output text. Authored input, tool requests, prior
+history, model credentials and explicit writes retain their usual semantics.
+Use a separate rule for transformed or encoded text. Matching is per text
+field and cannot join fragments across separate outputs.
+
 ### Script output attribution
 
 Active script fences (`bash exec`, `python exec`, PowerShell and explicit

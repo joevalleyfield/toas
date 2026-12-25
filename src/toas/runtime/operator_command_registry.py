@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .output_watch import output_watch
+
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
 
@@ -40,7 +42,7 @@ def build_command_result_node(
         from ..tools_cluster.rendering import render_fenced_output
 
         content = render_fenced_output(
-            content=content,
+            content=output_watch().command(content),
             kind="view",
             source=source,
             potency="inert",

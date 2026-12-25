@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from ..tools_cluster.search_paths import normalize_workspace_path
+from .output_watch import output_watch
 
 _FENCED_REF_PATTERN = re.compile(
     r'(?ms)^(`{3,})([^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*)\n\(ref:\s*([^\s)]+)\)\n\1$'
@@ -169,7 +170,16 @@ def _resolve_reference_target(
     )
     if source is None:
         return None
-    return _render_resolved_source(source, block_id, range_match)
+    # A workspace reference can reopen a raw explicit redirect. Protect the
+    # whole source before slicing and never reuse the raw artifact's identity.
+    protected, scan = output_watch().scan(source.text)
+    if scan.blocked:
+        return f"[ERROR] {scan.notice()}"
+    if scan.labels:
+        source = replace(source, text=protected)
+        block_id = None
+    rendered = _render_resolved_source(source, block_id, range_match)
+    return f"{rendered}\n[WARN] {scan.notice()}" if scan.labels else rendered
 
 
 @dataclass(frozen=True)
