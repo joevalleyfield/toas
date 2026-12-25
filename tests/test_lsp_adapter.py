@@ -850,7 +850,7 @@ def test_format_final_block_branches() -> None:
 
 
 def test_parse_lsp_argv_and_cli_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = parse_lsp_argv(["--debounce-ms", "400", "--coalesce-ms", "50"])
+    cfg = parse_lsp_argv(["--stdio", "--debounce-ms", "400", "--coalesce-ms", "50"])
     assert cfg.debounce_s == 0.4
     assert cfg.coalesce_s == 0.05
 

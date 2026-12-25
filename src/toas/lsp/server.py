@@ -465,7 +465,9 @@ def parse_lsp_argv(argv: list[str]) -> LspTimingConfig:
     i = 0
     while i < len(argv):
         tok = argv[i]
-        if tok in {"--debounce-ms", "--coalesce-ms"}:
+        if tok == "--stdio":
+            i += 1
+        elif tok in {"--debounce-ms", "--coalesce-ms"}:
             if i + 1 >= len(argv):
                 raise ValueError(f"missing value for {tok}")
             raw_ms = int(argv[i + 1])

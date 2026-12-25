@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
-const { LanguageClient, TransportKind } = require("vscode-languageclient/node");
+const { LanguageClient } = require("vscode-languageclient/node");
 
 let client = null;
 let outputChannel = null;
@@ -46,7 +46,6 @@ async function startClient() {
   const serverOptions = {
     command,
     args,
-    transport: TransportKind.stdio,
   };
 
   const clientOptions = {
@@ -54,8 +53,16 @@ async function startClient() {
     outputChannel,
   };
 
-  client = new LanguageClient("toas-lsp", "TOAS Language Server", serverOptions, clientOptions);
-  await client.start();
+  const nextClient = new LanguageClient("toas-lsp", "TOAS Language Server", serverOptions, clientOptions);
+  client = nextClient;
+  try {
+    await nextClient.start();
+  } catch (err) {
+    if (client === nextClient) {
+      client = null;
+    }
+    throw err;
+  }
 }
 
 async function stopClient() {
@@ -64,7 +71,9 @@ async function stopClient() {
   }
   const current = client;
   client = null;
-  await current.stop();
+  if (current.isRunning()) {
+    await current.stop();
+  }
 }
 
 async function restartClient() {
@@ -73,8 +82,8 @@ async function restartClient() {
 }
 
 async function executeLspCommand(command, args) {
-  if (!client) {
-    await startClient();
+  if (!client || !client.isRunning()) {
+    await restartClient();
   }
   await client.sendRequest("workspace/executeCommand", {
     command,

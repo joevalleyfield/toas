@@ -61,3 +61,6 @@ Out of scope:
 - Verified live `vscode-jsonrpc` stdio handshake (`initialize`, `didOpen`,
   `documentSymbol`, `codeAction`, `inlayHint`, `shutdown`, `exit`) against
   `toas lsp`.
+- Fixed `vscode-languageclient` `--stdio` injection (`transport: TransportKind.stdio`
+  removed from executable `serverOptions`, plus `toas lsp` now accepts `--stdio`
+  as a no-op flag) and hardened `isRunning()` lifecycle handling.
