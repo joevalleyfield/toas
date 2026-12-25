@@ -147,6 +147,26 @@ def _stable_prefix_for_tail_typing(text: str, headers: list[int], durable_count:
     return "".join(lines[: headers[-1]])
 
 
+def _lookup_cached_turns(
+    session_path: Path,
+    text: str,
+    stat_key: tuple[int, int] | None,
+    pending: PendingDecorations | None,
+) -> list[Turn] | None:
+    cached = _TURNS_CACHE.get(session_path)
+    if cached is None:
+        return None
+    pending_key = (pending.run_id, len(pending.markers)) if pending else None
+    same_state = cached.events_stat == stat_key and cached.pending_key == pending_key
+    if cached.full_text == text and (same_state or (pending is not None and not pending.markers)):
+        return cached.turns
+    prefix = cached.stable_prefix
+    if same_state and pending_key is None and prefix is not None:
+        if text.startswith(prefix) and "\n## TOAS:" not in text[len(prefix) :]:
+            return cached.turns
+    return None
+
+
 def _inspection_turns(
     text: str, session_path: Path, workdir: Path, pending: PendingDecorations | None
 ) -> list[Turn]:
@@ -160,17 +180,9 @@ def _inspection_turns(
     events_path = resolve_events_path(workdir)
     stat_key = _stat_events(events_path)
     pending_key = (pending.run_id, len(pending.markers)) if pending else None
-    cached = _TURNS_CACHE.get(session_path)
-    if cached is not None and cached.events_stat == stat_key and cached.pending_key == pending_key:
-        if cached.full_text == text:
-            return cached.turns
-        if (
-            pending_key is None
-            and cached.stable_prefix is not None
-            and text.startswith(cached.stable_prefix)
-            and "\n## TOAS:" not in text[len(cached.stable_prefix) :]
-        ):
-            return cached.turns
+    cached_turns = _lookup_cached_turns(session_path, text, stat_key, pending)
+    if cached_turns is not None:
+        return cached_turns
     try:
         turns = parse_transcript_document(text).main_turns
         events = _cached_logical_history(events_path, stat_key)

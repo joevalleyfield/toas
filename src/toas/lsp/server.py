@@ -173,7 +173,11 @@ class LspServer:
         for change in params.get("contentChanges", []):
             doc.text = apply_incremental_change(doc.text, change)
         doc.version = int(td["version"])
-        doc.last_change_ts = self._clock()
+        if doc.expected_self_text is not None and doc.text == doc.expected_self_text:
+            doc.expected_self_text = None
+        else:
+            doc.expected_self_text = None
+            doc.last_change_ts = self._clock()
         self._last_uri = uri
 
     async def _on_did_close(self, params: dict[str, Any], _req_id: Any) -> None:
@@ -233,6 +237,9 @@ class LspServer:
             text_edit = build_edit(doc.text)
             if text_edit is None:
                 return "missing_anchor"
+            doc.expected_self_text = apply_incremental_change(
+                doc.text, {"range": text_edit["range"], "text": text_edit["newText"]}
+            )
             payload = {
                 "label": "toas.stream",
                 "edit": {

@@ -342,11 +342,23 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
                     doc_change = msg["params"]["edit"]["documentChanges"][0]
                     target_uri = doc_change["textDocument"]["uri"]
                     doc = server._docs[target_uri]
-                    for edit in doc_change["edits"]:
-                        doc.text = apply_incremental_change(
-                            doc.text, {"range": edit["range"], "text": edit["newText"]}
+                    changes = [
+                        {"range": edit["range"], "text": edit["newText"]}
+                        for edit in doc_change["edits"]
+                    ]
+                    next_version = doc.version + 1
+                    asyncio.get_running_loop().create_task(
+                        server.handle_message(
+                            {
+                                "jsonrpc": "2.0",
+                                "method": "textDocument/didChange",
+                                "params": {
+                                    "textDocument": {"uri": target_uri, "version": next_version},
+                                    "contentChanges": changes,
+                                },
+                            }
                         )
-                    doc.version += 1
+                    )
                     asyncio.get_running_loop().create_task(
                         server.handle_message(
                             {"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": True}}
@@ -1445,6 +1457,18 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         assert await hints(0, 15) == visible
         await change(f"{doc}\n## TOAS:USER\n\ndraft typing more")
         assert await hints(0, 15) == visible
+        await change(doc)
+        from toas.lsp.inspection import PendingDecorations
+        from toas.lsp.server import _ActiveRun
+
+        await change(f"{doc}## TOAS:RUN r_stream\nhello\n## /TOAS:RUN r_stream\n")
+        srv._active_run = _ActiveRun(
+            uri=td["uri"], run_id="r_stream", pending=PendingDecorations("r_stream", doc, [])
+        )
+        journal.write_bytes(before + b"\n")
+        assert await hints(0, 15) == visible
+        srv._active_run = None
+        journal.write_bytes(before)
         await change(doc)
         assert await hover(0) is None and await hover(10) is None
         assert "user_authored" in (await hover(3))["contents"]["value"]

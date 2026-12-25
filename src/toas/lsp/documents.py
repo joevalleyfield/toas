@@ -16,6 +16,7 @@ class DocumentState:
     text: str
     version: int
     last_change_ts: float = 0.0
+    expected_self_text: str | None = None
 
 
 def apply_incremental_change(text: str, change: dict[str, Any]) -> str:
