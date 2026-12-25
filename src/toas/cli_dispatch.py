@@ -378,6 +378,12 @@ def _handle_stitch(argv: list[str], _deps: DispatchDeps) -> None:
     run_cli_stitch(argv[1:])
 
 
+def _handle_scrub(argv: list[str], _deps: DispatchDeps) -> None:
+    from .cli_scrub_commands import run_cli_scrub
+
+    run_cli_scrub(argv[1:])
+
+
 def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
     if len(argv) > 2:
         raise SystemExit("usage: toas reasoning [message_ref]")
@@ -454,6 +460,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "decision": _handle_decision,
     "offline": _handle_offline,
     "stitch": _handle_stitch,
+    "scrub": _handle_scrub,
     "reasoning": _handle_reasoning,
     "outline": _handle_outline,
     "flip-view": _handle_flip_view,

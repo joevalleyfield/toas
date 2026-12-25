@@ -152,6 +152,15 @@ STITCH_USAGE = (
 )
 
 
+SCRUB_USAGE = (
+    "usage: toas scrub [events_path] [--needle-file <path>] [--needle-env <VAR>]\n"
+    "                  [--needle-stdin] [--focus-head <head_id>] [--export-restep <path>]\n"
+    "                  [--drop-malformed] [--apply | --output <path>] [--force] [--no-backup]\n\n"
+    "scan and prune tainted subtrees and audit records without echoing needles or tainted text\n"
+    "dry-run by default; reads needles from --needle-file, --needle-env, stdin, or hidden prompt"
+)
+
+
 DAEMON_USAGE = "usage: toas daemon [start|stop|status]"
 
 
@@ -249,6 +258,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "diff": DIFF_USAGE,
     "index": INDEX_USAGE,
     "stitch": STITCH_USAGE,
+    "scrub": SCRUB_USAGE,
     "daemon": DAEMON_USAGE,
     "service": DAEMON_USAGE,
     "host": HOST_USAGE,

@@ -14,10 +14,18 @@ from .graph_message_edges import message_channel
 
 _VIRTUAL_ROOT_SENTINEL_ID = "n0"
 
-_TOP_LEVEL_REF_FIELDS: tuple[str, ...] = ("related_to", "source_message_id", "message_id")
-_PAYLOAD_REF_FIELDS: tuple[str, ...] = (
+TOP_LEVEL_REF_FIELDS: tuple[str, ...] = (
+    "related_to",
+    "source_message_id",
+    "message_id",
+    "head_id",
+    "node_id",
+    "target_head_id",
+)
+PAYLOAD_REF_FIELDS: tuple[str, ...] = (
     "message_id",
     "node_id",
+    "head_id",
     "from_head_id",
     "to_head_id",
     "candidate_parent_id",
@@ -26,7 +34,7 @@ _PAYLOAD_REF_FIELDS: tuple[str, ...] = (
     "projection_message_id",
     "source_head_id",
 )
-_PAYLOAD_LIST_REF_FIELDS: tuple[str, ...] = ("source_message_ids",)
+PAYLOAD_LIST_REF_FIELDS: tuple[str, ...] = ("source_message_ids",)
 
 
 @dataclass(frozen=True)
@@ -90,8 +98,27 @@ def write_jsonl_events_atomic(path: Path, events: list[dict] | tuple[dict, ...])
     os.replace(tmp_path, path)
 
 
-def _is_message_event(event: dict) -> bool:
+def is_message_event(event: dict) -> bool:
     return "role" in event or "content" in event
+
+
+def record_referenced_message_ids(event: dict) -> set[str]:
+    refs: set[str] = set()
+    for field in TOP_LEVEL_REF_FIELDS:
+        value = event.get(field)
+        if isinstance(value, str) and value:
+            refs.add(value)
+    payload = event.get("payload")
+    if isinstance(payload, dict):
+        for field in PAYLOAD_REF_FIELDS:
+            value = payload.get(field)
+            if isinstance(value, str) and value:
+                refs.add(value)
+        for field in PAYLOAD_LIST_REF_FIELDS:
+            value = payload.get(field)
+            if isinstance(value, list):
+                refs.update(item for item in value if isinstance(item, str) and item)
+    return refs
 
 
 def _normalize_parent(parent_id: object, *, has_real_virtual_root: bool) -> str | None:
@@ -105,13 +132,13 @@ def _normalize_parent(parent_id: object, *, has_real_virtual_root: bool) -> str 
 def _remap_payload(payload: dict, collapsed_map: dict[str, str]) -> tuple[dict | None, int]:
     remapped_fields = 0
     updated_payload: dict | None = None
-    for field in _PAYLOAD_REF_FIELDS:
+    for field in PAYLOAD_REF_FIELDS:
         value = payload.get(field)
         if isinstance(value, str) and value in collapsed_map:
             updated_payload = dict(payload) if updated_payload is None else updated_payload
             updated_payload[field] = collapsed_map[value]
             remapped_fields += 1
-    for field in _PAYLOAD_LIST_REF_FIELDS:
+    for field in PAYLOAD_LIST_REF_FIELDS:
         value = payload.get(field)
         if isinstance(value, list):
             matches = sum(1 for item in value if isinstance(item, str) and item in collapsed_map)
@@ -129,7 +156,7 @@ def _remap_non_message_record(event: dict, collapsed_map: dict[str, str]) -> tup
     remapped_fields = 0
     updated: dict | None = None
 
-    for field in _TOP_LEVEL_REF_FIELDS:
+    for field in TOP_LEVEL_REF_FIELDS:
         value = event.get(field)
         if isinstance(value, str) and value in collapsed_map:
             updated = dict(event) if updated is None else updated
@@ -151,7 +178,7 @@ def _fold_message_events(
     events: list[dict],
 ) -> tuple[list[dict], dict[str, str], list[CollapsedDuplicate], list[ReparentedMessage]]:
     has_real_root = any(
-        _is_message_event(e) and e.get("id") == _VIRTUAL_ROOT_SENTINEL_ID for e in events
+        is_message_event(e) and e.get("id") == _VIRTUAL_ROOT_SENTINEL_ID for e in events
     )
     seen_keys: dict[tuple[str | None, str | None, str, str], str] = {}
     equiv: dict[str, str] = {}
@@ -162,7 +189,7 @@ def _fold_message_events(
     for event in events:
         event_id, role, content = event.get("id"), event.get("role"), event.get("content")
         if not (
-            _is_message_event(event)
+            is_message_event(event)
             and isinstance(event_id, str)
             and event_id
             and isinstance(role, str)
@@ -211,7 +238,7 @@ def _remap_sidecar_records(
     remapped_record_count = 0
     remapped_field_count = 0
     for event in repaired:
-        if _is_message_event(event):
+        if is_message_event(event):
             final_events.append(event)
             continue
         remapped_event, field_count = _remap_non_message_record(event, collapsed_map)
@@ -245,7 +272,7 @@ def stitch_duplicate_siblings(
     )
 
 
-def _create_backup(source_path: Path) -> Path:
+def create_backup(source_path: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     candidate = source_path.with_name(f"{source_path.name}.bak.{stamp}")
     suffix = 1
@@ -254,6 +281,15 @@ def _create_backup(source_path: Path) -> Path:
         suffix += 1
     shutil.copy2(source_path, candidate)
     return candidate
+
+
+def rebuild_index_if_present(events_path: Path) -> bool:
+    idx_path = Path(index_path_for(str(events_path)))
+    meta_path = Path(f"{idx_path}.meta")
+    if idx_path.exists() or meta_path.exists():
+        rebuild_index(str(events_path), str(idx_path))
+        return True
+    return False
 
 
 def stitch_events_file(
@@ -278,15 +314,9 @@ def stitch_events_file(
     if not in_place or result.status == "clean":
         return StitchFileOutcome(result=result, source_path=events_path)
 
-    backup_path = _create_backup(events_path) if backup else None
+    backup_path = create_backup(events_path) if backup else None
     write_jsonl_events_atomic(events_path, result.repaired_events)
-
-    idx_path = Path(index_path_for(str(events_path)))
-    meta_path = Path(f"{idx_path}.meta")
-    index_rebuilt = False
-    if idx_path.exists() or meta_path.exists():
-        rebuild_index(str(events_path), str(idx_path))
-        index_rebuilt = True
+    index_rebuilt = rebuild_index_if_present(events_path)
 
     return StitchFileOutcome(
         result=result,

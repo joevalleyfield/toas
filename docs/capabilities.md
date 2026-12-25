@@ -99,7 +99,7 @@ Primary CLI surfaces include:
 - session creation: `toas new [slug] [--edit] [--lf]` prints the new dated file path without changing the default session. Pass that path as `--session <path>` to `step` or `offline run`, or use `--edit` in Vim, gVim, Neovim, or VimR.
 - stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas offline [run|resume|status]`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
 - replay harness: `toas replay-script <script_path> [--output <path>] [--dry-run]`
-- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`, `toas stitch [events_path] [--output <path> | --in-place] [--no-backup]`
+- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`, `toas stitch [events_path] [--output <path> | --in-place] [--no-backup]`, `toas scrub [events_path] [--needle-file <path>] [--needle-env <VAR>] [--needle-stdin] [--focus-head <head_id>] [--export-restep <path>] [--drop-malformed] [--apply | --output <path>] [--force] [--no-backup]`
   `toas history` is the bounded root-to-head lineage view; `toas heads` is the compact leaf-set view over the selected history graph.
 - intent inspection: `toas intents`, `toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]`. The outline folds observed assistant intention tails into source-line-linked turn ranges (default depth 2). When no intention tails are available, it falls back to individual turn summaries. `--turns` always shows individual turns. It is a read-only projection of the supplied transcript, including unsaved editor content via `--stdin`.
 - prompt surfaces: `toas prompts [prefix]` browses assets and
@@ -778,6 +778,7 @@ Current introspection and durability aids include:
 - seekable binary index companion for fast event lookup
 - lineage and divergence inspection (`heads`, `ancestry`, `diff`)
 - duplicate-sibling journal repair (`toas stitch`)
+- taint-driven journal scrubbing (`toas scrub`): dry-run by default with safe needle input (`--needle-file`, `--needle-env`, stdin, or hidden prompt), recursive message/audit/control pruning, focused-head clean-descendant protection (`--focus-head`, `--export-restep`, `--force`), read-only sealed segment warnings, strict `\n` JSONL parsing (`--drop-malformed`), atomic replacement with backup, and `events.idx` rebuild
 - transcript and llm-input projection for auditability
 
 ## Constraints And Invariants
