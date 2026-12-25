@@ -28,7 +28,6 @@ from .environment_policy import active_provenance_env
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
     extract_staged_plan,
-    render_plan_recovery,
     render_promoted_staged_plan,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
@@ -39,8 +38,9 @@ from .operator_command_workspace import reduce_workspace_scope
 from .operator_config_endpoint_ops import endpoint_declaration_update
 from .plan_recovery_projection import (
     RecoveryRenderOptions,
+    pending_retry,
     render_mixed_turn_retry_content,
-    resolve_recovery_plan_parts,
+    render_recovery,
 )
 from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
@@ -51,7 +51,7 @@ from .step_context_runtime import apply_emitted_config_updates
 from .step_options import feeds_back_tool_errors
 from .step_result_runtime import (
     classify_plan_frontier_failures,
-    mark_or_select_plan_failure,
+    plan_retry_indices,
     should_stop_following_candidates,
 )
 from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
@@ -1204,34 +1204,20 @@ def _append_plan_recovery_consequence(
 ) -> bool:
     if not allow_failure_recovery:
         return False
-    failed_index = mark_or_select_plan_failure(results)
-    if failed_index is None:
+    retry_indices = plan_retry_indices(plan, results)
+    if not retry_indices:
         return False
     opts = recovery or RecoveryRenderOptions()
-    parts = resolve_recovery_plan_parts(
-        frontier_content=frontier_content,
-        own_plan=plan,
-        failed_index=failed_index,
-        results=results,
-        plan_call=plan_call,
-    )
     consequences.append(
         {
             "role": "user",
-            "content": render_plan_recovery(
-                parts.retry_call,
-                parts.remainder,
-                retry_source=opts.retry_source
-                if opts.retry_source is not None
-                else parts.failed_source,
-                retry_content=opts.retry_content
-                if opts.retry_content is not None
-                else parts.retry_content,
-                retry_note=opts.retry_note,
-                remainder_source=None
-                if opts.remainder_reference is not None
-                else parts.remainder_source,
-                remainder_reference=opts.remainder_reference,
+            "content": render_recovery(
+                plan=plan,
+                results=results,
+                frontier_content=frontier_content,
+                retry_indices=retry_indices,
+                plan_call=plan_call,
+                options=opts,
             ),
             "provenance": {"source": "adopted", **(opts.recovery_provenance or {})},
             "recovery_transition": "frontier",
@@ -1339,27 +1325,50 @@ def _build_assistant_auto_staged_plan(*, step_mod, plan, config) -> dict:
     }
 
 
-def _mixed_turn_retry_node(
-    *,
-    frontier: dict,
-    candidate: dict,
-    failed_index: int = 0,
-    recovery_content: str | None = None,
-    preserve_staged: bool = False,
-) -> dict:
-    return {
-        "role": frontier["role"],
-        "content": render_mixed_turn_retry_content(
-            content=frontier["content"],
-            candidate=candidate,
-            failed_index=failed_index,
-            recovery_content=recovery_content,
-            preserve_staged=preserve_staged,
-        ),
-        "metadata": {"transient_projection": "mixed_turn_retry"},
-        "provenance": {"source": "adopted", "mixed_turn_retry": True},
-        "recovery_transition": "frontier",
-    }
+def _recover_user_candidate(
+    *, frontier: dict, candidate: dict, emitted: list[dict], preserve_staged: bool, recover: bool
+) -> bool:
+    recovery = next(
+        (node for node in emitted if node.get("recovery_transition") == "frontier"), None
+    )
+    if recovery is not None:
+        if not recover:
+            return True
+        emitted.remove(recovery)
+    failed_index = next(
+        (i for i, node in enumerate(emitted) if _is_failed_frontier_result(node)), None
+    )
+    if failed_index is None and recovery is None:
+        return False
+    plan = candidate["value"] if candidate["kind"] == "plan" else []
+    if any(call.get("continue_on_error") for call in plan):
+        if not _append_plan_recovery_consequence(
+            consequences=emitted,
+            plan=plan,
+            results=emitted,
+            frontier_content=frontier["content"],
+            plan_call=PlanCallContext(plan=plan, candidate=candidate),
+        ):
+            return True
+        recovery = emitted.pop()
+    elif not recover:
+        return False
+    emitted.append(
+        {
+            "role": frontier["role"],
+            "content": render_mixed_turn_retry_content(
+                content=frontier["content"],
+                candidate=candidate,
+                failed_index=failed_index or 0,
+                recovery_content=recovery["content"] if recovery else None,
+                preserve_staged=preserve_staged,
+            ),
+            "metadata": {"transient_projection": "mixed_turn_retry"},
+            "provenance": {"source": "adopted", "mixed_turn_retry": True},
+            "recovery_transition": "frontier",
+        }
+    )
+    return True
 
 
 def _handle_user_or_control_frontier(
@@ -1385,10 +1394,13 @@ def _handle_user_or_control_frontier(
     ):
         return False
     retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
+    deferred = None if intents.turn_inert else pending_retry(frontier["content"])
     kinds = {c["kind"] for c in candidates}
-    recover_on_failure = retry or (
-        (len(candidates) > 1 and kinds != {"shell"})
-        or (bool(intents.staged_plan) and "operator" in kinds)
+    recover_on_failure = bool(
+        retry
+        or deferred
+        or (len(candidates) > 1 and kinds != {"shell"})
+        or (intents.staged_plan and "operator" in kinds)
     )
     if recover_on_failure and "id" not in frontier:
         frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
@@ -1407,36 +1419,14 @@ def _handle_user_or_control_frontier(
                 record_execution=bool(retry),
             )
         emitted = consequences[consequence_start:]
-        recovery_idx = next(
-            (
-                index
-                for index, node in enumerate(emitted)
-                if node.get("recovery_transition") == "frontier"
-            ),
-            None,
-        )
-        if recovery_idx is not None:
-            if recover_on_failure:
-                consequences[consequence_start + recovery_idx] = _mixed_turn_retry_node(
-                    frontier=frontier,
-                    candidate=candidate,
-                    recovery_content=emitted[recovery_idx]["content"],
-                    preserve_staged=bool(intents.staged_plan),
-                )
-            break
-        failed_index = next(
-            (index for index, node in enumerate(emitted) if _is_failed_frontier_result(node)),
-            None,
-        )
-        if recover_on_failure and failed_index is not None:
-            consequences.append(
-                _mixed_turn_retry_node(
-                    frontier=frontier,
-                    candidate=candidate,
-                    failed_index=failed_index,
-                    preserve_staged=bool(intents.staged_plan),
-                )
-            )
+        if _recover_user_candidate(
+            frontier=frontier,
+            candidate=candidate,
+            emitted=emitted,
+            preserve_staged=bool(intents.staged_plan),
+            recover=recover_on_failure,
+        ):
+            consequences[consequence_start:] = emitted
             break
         for node in emitted:
             if isinstance(node, dict):
@@ -1456,15 +1446,14 @@ def _handle_user_or_control_frontier(
                         )[0],
                     )
     else:
-        if intents.staged_plan and not any(
+        if (deferred or intents.staged_plan) and not any(
             _is_failed_frontier_result(node) for node in consequences
         ):
             consequences.append(
                 {
                     "role": "user",
-                    "content": render_promoted_staged_plan(
-                        frontier["content"], intents.staged_plan
-                    ),
+                    "content": deferred
+                    or render_promoted_staged_plan(frontier["content"], intents.staged_plan),
                     "provenance": {"source": "adopted"},
                 }
             )

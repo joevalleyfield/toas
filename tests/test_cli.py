@@ -7059,6 +7059,113 @@ def test_user_staged_plan_waits_after_failed_action(monkeypatch, capsys, prefix)
     )
 
 
+@pytest.mark.parametrize(
+    ("role", "split", "selector", "second"),
+    [
+        ("USER", True, "", False),
+        ("USER", False, "", True),
+        ("USER", True, "", True),
+        ("USER", False, "", False),
+        ("ASSISTANT", False, "", True),
+        ("ASSISTANT", False, "p1 --bounded", False),
+        ("ASSISTANT", False, "p1 --bounded", True),
+        ("ASSISTANT", True, "p1..", False),
+        ("ASSISTANT", True, "p1.. --bounded", True),
+    ],
+)
+def test_continued_recovery_preserves_attempted_positions(
+    monkeypatch, capsys, role, split, selector, second
+):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    calls = [
+        {"tool_name": "echo", "args": {"text": "prefix"}},
+        {"tool_name": "read_file", "args": {"path": "missing.txt"}, "continue_on_error": True},
+        {"tool_name": "python_script", "args": {"script": "open('order', 'a').write('x')"}},
+    ]
+    if second:
+        calls.append({"tool_name": "read_file", "args": {"path": "second.txt"}})
+    if role == "USER" and split and second:
+        calls.append({"tool_name": "echo", "args": {"text": "inner-tail"}})
+    calls.append({"tool_name": "echo", "args": {"text": "suffix"}})
+    groups = [calls]
+    if split:
+        groups = [[call] for call in calls] if selector else [calls[:-1], calls[-1:]]
+    source = f"## TOAS:{role}\n\n" + "\n".join(
+        f"```json exec\n{json.dumps(group)}\n```\n" for group in groups
+    )
+    if selector:
+        source += f"\n## TOAS:USER\n\n/run {selector}\n"
+    session.write_text(source, encoding="utf-8")
+    Path("fixed.txt").write_text("fixed", encoding="utf-8")
+    Path("last.txt").write_text("last", encoding="utf-8")
+    outputs = []
+    for turn in range(5):
+        submitted = session.read_bytes()
+        prefix = journal.read_bytes() if journal.exists() else b""
+        cli.run_step()
+        output = capsys.readouterr().out
+        outputs.append(output)
+        assert session.read_bytes() == submitted
+        assert journal.read_bytes().startswith(prefix)
+        assert Path("order").read_text(encoding="utf-8") == "x"
+        observed = "\n".join(outputs)
+        if "[OK] echo: suffix" in observed and "[OK] read_file: fixed.txt" in observed:
+            break
+        retry = output[output.rindex("## TOAS:USER") :]
+        assert "```" in retry
+        assert "open('order'" not in retry
+        if second and turn == 0:
+            # Submit the first retry unchanged. The second attempt must leave
+            # the other failed operation and all later work staged.
+            assert retry.index("second.txt") < retry.index("missing.txt")
+            assert "markdown staged inert" in retry
+        elif "second.txt" in retry:
+            retry = retry.replace("second.txt", "last.txt")
+        else:
+            retry = retry.replace("missing.txt", "fixed.txt")
+        session.write_bytes(submitted + b"\n" + retry.encode())
+    assert sum(output.count("[OK] echo: suffix") for output in outputs) == 1
+    if role == "USER" and split and second:
+        assert observed.count("[OK] echo: inner-tail") == 1
+        assert observed.index("[OK] read_file: fixed.txt") < observed.index("[OK] echo: inner-tail")
+        assert observed.index("[OK] echo: inner-tail") < observed.index("[OK] echo: suffix")
+    assert sum(output.count("[OK] read_file: fixed.txt") for output in outputs) == 1
+    if second:
+        assert "[ERROR] read_file:" in outputs[1]
+        assert "missing.txt" in outputs[1].split("## TOAS:USER")[-1]
+        assert "[OK] echo: suffix" not in outputs[1]
+        assert "second.txt" in outputs[0].split("## TOAS:USER")[-1]
+        assert "missing.txt" in outputs[0].split("## TOAS:USER")[-1]
+        assert sum(output.count("[OK] read_file: last.txt") for output in outputs) == 1
+    events = _events_without_message_timestamps(journal)
+    results = [e["payload"] for e in events if e.get("kind") == "tool_result"]
+    assert sum(r.get("text") == "prefix" for r in results) == (0 if selector else 1)
+    requests = [call for e in events if e.get("kind") == "tool_request" for call in e["payload"]]
+    assert sum(call["tool_name"] == "python_script" for call in requests) == (0 if selector else 1)
+    if selector:
+        refs = [e["payload"]["args"] for e in events if e.get("kind") == "command_request"]
+        expected = [selector.split()]
+        if second:
+            expected.append(["p5.." if split else "p1.o5", "--bounded"])
+        assert refs == expected
+
+
+def test_continued_user_completed_shell_is_final(monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path(".toas/session.md").write_text(
+        "## TOAS:USER\n\n```yaml\n"
+        "- tool_name: shell_script\n  args: {script: 'exit 7'}\n  continue_on_error: true\n"
+        "- tool_name: echo\n  args: {text: after}\n```\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    output = capsys.readouterr().out
+    assert "exit=7" in output and "[OK] echo: after" in output
+    assert "Retry failed operation" not in output
+
+
 @pytest.mark.parametrize("language", ["json", "yaml", "python"])
 @pytest.mark.parametrize("selector", ["p1", "p1.o2"])
 def test_referenced_retry_executes_only_selected_operations_once(

@@ -331,6 +331,15 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
   step on the adopted promoted turn executes the plan. `python staged
   toolset=...` recovery fences promote the same way, preserving referenced inert
   blocks. Staged fences in `ASSISTANT` turns and inert user turns stay inert.
+- In interactive chat, `continue_on_error: true` lets later calls in the same
+  plan run after a failure. Recovery uses the results of that attempt. If a
+  later failure stopped the plan, correct it first. Other failed calls remain
+  visible in `markdown staged inert` blocks. Each successful retry promotes
+  the next edit for adoption. Keep the staged blocks with the retry when
+  appending it to the session. Completed calls stay in the results, and
+  unattempted work follows the corrections in its original order. A separate
+  authored plan keeps its own execution boundary. Offline assistant feedback
+  follows `runtime.command_error_recovery`.
 - configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
 - Quoted heredocs such as `cat <<'EOF'` and tab-stripping `<<-'EOF'` treat the body as literal data during assistant shell-command grant checks. The introducing command and commands outside the body still require grants. Terminators must match exactly (except leading tabs for `<<-`). Unquoted heredocs containing command substitutions or trailing backslashes require an explicit operator override or a quoted delimiter.
 

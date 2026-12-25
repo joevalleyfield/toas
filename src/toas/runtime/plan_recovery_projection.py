@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import yaml
 
+from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from .executable_fence_lanes import parse_fence_plan
 from .fence_activation import FenceActivation, classify_fence_activation
 from .markdown_fence import (
@@ -32,11 +34,28 @@ from .toolset_fence_lanes import (
 class RecoveryRenderOptions:
     """Optional caller-supplied recovery overrides and provenance metadata."""
 
-    retry_source: str | None = None
-    retry_content: str | None = None
-    retry_note: str | None = None
+    materialize: Callable[[int], tuple[str | None, str | None, str | None]] | None = None
     remainder_reference: str | None = None
     recovery_provenance: dict[str, Any] | None = None
+
+
+_PENDING_RETRY = "Next work (staged until the active retry succeeds):"
+_PENDING_FENCE = "markdown staged inert"
+
+
+def stage_pending_retry(content: str) -> str:
+    """Keep the next editable operation and its tail inert, including slash commands."""
+    ticks = sized_backtick_fence(content)
+    return f"{_PENDING_RETRY}\n\n{ticks}{_PENDING_FENCE}\n{content}\n{ticks}"
+
+
+def pending_retry(content: str) -> str | None:
+    for fence in scan_visible_staged_fences(content):
+        if fence.info_string == _PENDING_FENCE and content[
+            : fence.opening_offset
+        ].rstrip().endswith(_PENDING_RETRY):
+            return fence.body.rstrip("\r\n")
+    return None
 
 
 @dataclass(frozen=True)
@@ -191,7 +210,14 @@ def resolve_failed_candidate_retry(
         isolate_flow=isolate_flow,
     )
     if authored is not None:
-        failed_source = authored.operation_sources[source.start]
+        from .tool_plan_normalization import normalize_tool_plan
+
+        span = authored.operation_sources[source.start]
+        try:
+            if not isolate_flow or normalize_tool_plan(yaml.safe_load(span))[0] == [retry_call]:
+                failed_source = span
+        except yaml.YAMLError:
+            pass
     else:
         retry_content = _resolve_fence_retry_content(
             matched,
@@ -290,27 +316,6 @@ def _partial_patch_retry(
     }, True
 
 
-def _build_remainder_segments(
-    *,
-    own_plan: list[dict[str, Any]],
-    own_remainder: list[dict[str, Any]],
-    remainder_start: int,
-    plan_call: Any,
-) -> list[RemainderSegment]:
-    candidate = plan_call.candidate if plan_call is not None else None
-    following = plan_call.following_candidates if plan_call is not None else None
-    candidate_pos = candidate.get("position") if candidate is not None else None
-    segments: list[RemainderSegment] = []
-    if own_remainder:
-        segments.append(RemainderSegment(own_plan, remainder_start, candidate_pos))
-    segments.extend(
-        RemainderSegment(cand["value"], 0, cand.get("position"))
-        for cand in (following or ())
-        if cand["value"]
-    )
-    return segments
-
-
 def resolve_recovery_plan_parts(
     *,
     frontier_content: str,
@@ -320,29 +325,23 @@ def resolve_recovery_plan_parts(
     plan_call: Any = None,
 ) -> RecoveryPlanParts:
     """Compute retry call, combined remainder, and source-preserving snippets for one failure."""
-    remainder_start = (
-        len(results)
-        if (len(results) > failed_index + 1 and own_plan[failed_index].get("continue_on_error"))
-        else failed_index + 1
+    candidate = plan_call.candidate if plan_call is not None else None
+    position = candidate.get("position") if candidate is not None else None
+    following = plan_call.following_candidates if plan_call is not None else None
+    segments = (
+        [RemainderSegment(own_plan, len(results), position)] if len(results) < len(own_plan) else []
     )
-    own_remainder = own_plan[remainder_start:]
-    remainder = [
-        *own_remainder,
-        *(
-            call
-            for cand in ((plan_call.following_candidates if plan_call else None) or ())
-            for call in cand["value"]
-        ),
-    ]
+    segments.extend(
+        RemainderSegment(cand["value"], 0, cand.get("position"))
+        for cand in (following or ())
+        if cand["value"]
+    )
+    remainder = [call for segment in segments for call in segment.plan[segment.start :]]
     retry_call, partial_patch = _partial_patch_retry(own_plan[failed_index], results[failed_index])
     failed_source, retry_content = resolve_failed_candidate_retry(
         frontier_content=frontier_content,
         retry_call=retry_call,
-        source=RemainderSegment(
-            own_plan,
-            failed_index,
-            plan_call.candidate.get("position") if plan_call and plan_call.candidate else None,
-        ),
+        source=RemainderSegment(own_plan, failed_index, position),
         partial_apply_patch=partial_patch,
     )
     return RecoveryPlanParts(
@@ -352,12 +351,7 @@ def resolve_recovery_plan_parts(
         retry_content,
         resolve_remainder_source(
             frontier_content,
-            segments=_build_remainder_segments(
-                own_plan=own_plan,
-                own_remainder=own_remainder,
-                remainder_start=remainder_start,
-                plan_call=plan_call,
-            ),
+            segments=segments,
             retry_text=retry_content or failed_source,
         )
         if remainder
@@ -365,31 +359,66 @@ def resolve_recovery_plan_parts(
     )
 
 
-def _mixed_plan_remainder_body(
+def render_recovery(
     *,
-    content: str,
-    candidate: dict[str, Any],
-    failed_index: int,
-    suffix: str,
+    plan: list[dict],
+    results: list[dict],
+    frontier_content: str,
+    retry_indices: list[int],
+    plan_call: Any,
+    options: RecoveryRenderOptions,
 ) -> str:
-    from .frontier_resolution import extract_plan_source, render_plan_as_yaml_preview
-    from .tool_plan_normalization import normalize_tool_plan
+    """Render one active edit and defer the remaining failures before the untouched tail."""
+    from .frontier_resolution import render_plan_recovery
 
-    plan = candidate["value"]
-    source = extract_plan_source(content, plan=plan, source_position=candidate["position"])
-    authored = (
-        "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
-    )
-    try:
-        authored_plan = normalize_tool_plan(yaml.safe_load(authored))[0]
-    except yaml.YAMLError:
-        authored_plan = None
-    remaining_plan = (
-        f"```yaml\n{authored}\n```"
-        if authored_plan == plan[failed_index:]
-        else render_plan_as_yaml_preview(plan[failed_index:], projection_shape="yaml")
-    )
-    return "\n\n".join(part for part in (remaining_plan, suffix) if part)
+    pending = ""
+    for index in reversed(retry_indices):
+        parts = resolve_recovery_plan_parts(
+            frontier_content=frontier_content,
+            own_plan=plan,
+            failed_index=index,
+            results=results,
+            plan_call=plan_call,
+        )
+        source, content, reason = (
+            options.materialize(index)
+            if options.materialize is not None
+            else (parts.failed_source, parts.retry_content, None)
+        )
+        note = (
+            f"Timeout could not be safely materialized: {reason}. "
+            "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
+            if reason is not None
+            else None
+        )
+        pending = render_plan_recovery(
+            parts.retry_call,
+            parts.remainder,
+            retry_source=source,
+            retry_content=content,
+            retry_note=note,
+            remainder_source=parts.remainder_source,
+            remainder_reference=stage_pending_retry(pending)
+            if pending
+            else options.remainder_reference,
+        )
+    return pending
+
+
+def _with_following_candidates(body: str, suffix: str) -> str:
+    """Keep later authored candidates behind all outstanding operations in this plan."""
+    from .frontier_resolution import extract_staged_plan, render_promoted_staged_plan
+
+    if not suffix:
+        return body
+    if deferred := pending_retry(body):
+        prefix = body[: body.index(_PENDING_RETRY)]
+        return prefix + stage_pending_retry(_with_following_candidates(deferred, suffix))
+    if staged := extract_staged_plan(body):
+        prefix = body[: body.index("Remaining forward plan (staged; not yet executable):")]
+        promoted = render_promoted_staged_plan(body, staged)
+        return prefix + stage_pending_retry(f"{promoted}\n\n{suffix}")
+    return f"{body}\n\n{suffix}"
 
 
 def render_mixed_turn_retry_content(
@@ -401,8 +430,6 @@ def render_mixed_turn_retry_content(
     preserve_staged: bool = False,
 ) -> str:
     """Build the retry body for a failed mixed-turn candidate, preserving overlays and trailing ops."""
-    from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
-
     pos = candidate["position"] or 0
     fence = next(
         (
@@ -419,22 +446,29 @@ def render_mixed_turn_retry_content(
     if fence is not None:
         suffix = content[fence.closing_line_end :].strip()
     elif recovery_content is not None and candidate["position"] is not None:
-        line_end = content.find("\n", pos)
-        suffix = content[line_end + 1 :].strip() if line_end != -1 else ""
+        suffix = content[pos:].partition("\n")[2].strip()
     else:
         suffix = ""
 
     if recovery_content is not None:
-        body = "\n\n".join(part for part in (recovery_content.strip(), suffix) if part)
+        body = _with_following_candidates(recovery_content.strip(), suffix)
     elif in_overlay or candidate["kind"] != "plan" or failed_index == 0:
         body = content[start:].strip()
     else:
-        body = _mixed_plan_remainder_body(
-            content=content,
-            candidate=candidate,
-            failed_index=failed_index,
-            suffix=suffix,
+        from .frontier_resolution import render_plan_as_yaml_preview
+
+        plan = candidate["value"]
+        authored = _render_yaml_remainder(
+            content,
+            [RemainderSegment(plan, failed_index, candidate["position"])],
+            plan[failed_index:],
         )
+        body = (
+            f"```yaml\n{authored}\n```"
+            if authored
+            else render_plan_as_yaml_preview(plan[failed_index:], projection_shape="yaml")
+        )
+        body = _with_following_candidates(body, suffix)
     if preserve_staged:
         body = preserve_staged_retry_source(content, body)
     return f"{POLICY_OVERLAY_START}\n{body}" if in_overlay else body

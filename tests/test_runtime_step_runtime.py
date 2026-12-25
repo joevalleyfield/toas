@@ -2622,7 +2622,7 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     assert plan is not None
     results = [
         _result(str(index), payload={"tool_name": call["tool_name"], "ok": index != failed_index})
-        for index, call in enumerate(plan)
+        for index, call in enumerate(plan[: failed_index + 1])
     ]
     consequences = list(results)
 

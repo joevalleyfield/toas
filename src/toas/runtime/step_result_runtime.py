@@ -426,18 +426,22 @@ def classify_plan_frontier_failures(results: list[dict]) -> tuple[int | None, bo
     return (failed[0] if failed else None), False
 
 
-def mark_or_select_plan_failure(results: list[dict]) -> int | None:
-    """Mark recoverable failures for model feedback, or return the interactive retry index."""
+def plan_retry_indices(plan: list[dict], results: list[dict]) -> list[int]:
+    """Select editable failures by attempted position, with the blocking operation first."""
     failed, auth_index = _failure_indices(results)
     if auth_index is None and all(_is_recoverable_assistant_failure(results[i]) for i in failed):
         for i in failed:
             res = results[i]
             if not is_completed_shell_result(res) or res["payload"]["exit_code"] != 0:
                 res["_completed_command_failure"] = True
-        return None
-    if auth_index is not None:
-        return auth_index
-    return next((i for i in failed if not _is_recoverable_assistant_failure(results[i])), failed[0])
+        return []
+    # A completed process is a final observation, even alongside an editable failure.
+    editable = [i for i in failed if not is_completed_shell_result(results[i])]
+    blocking = next((i for i in editable if not plan[i].get("continue_on_error")), None)
+    first = auth_index if auth_index is not None else blocking
+    if first is None:
+        return editable
+    return [first, *(i for i in editable if i != first)]
 
 
 def should_stop_following_candidates(

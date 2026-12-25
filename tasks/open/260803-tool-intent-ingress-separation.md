@@ -84,7 +84,9 @@ SSE follow-ups. Other providers need their own evidence.
    durable outcomes, next-model projection and blocked-channel behavior.
    Preserve differences in diagnostics and provider metadata. The harness
    records fidelity and transport observations without deciding runtime policy.
-   See [continued plan progress](261225-preserve-continued-plan-progress.md) for recovery after partial success.
+   [Continued plan progress](../closed/261225-preserve-continued-plan-progress.md)
+   covers interactive YAML, JSON, Python toolsets, direct USER and references.
+   The equivalent native and remaining text lanes still need comparison.
 3. **Adapter boundary.** Keep transport schema input provider-neutral where
    practical and prove the same post-recognition contract across each lane.
    Retain raw and normalized evidence without merging provider metadata into

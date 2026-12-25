@@ -6,8 +6,6 @@ import re
 from dataclasses import dataclass
 from typing import cast
 
-import yaml
-
 from ..tools import REGISTRY
 from .executable_grants import ExecutableGrantPolicy
 from .fence_activation import classify_fence_activation
@@ -21,7 +19,6 @@ from .plan_recovery_projection import (
     resolve_failed_candidate_retry,
 )
 from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
-from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import (
     is_toolset_fence,
     materialize_python_toolset_timeout,
@@ -213,7 +210,7 @@ def operation_source(
     selection: SourceSelection, offset: int, *, isolate_flow: bool = True
 ) -> tuple[str | None, str | None]:
     """Resolve a single operation against the original unsliced plan and authored position."""
-    source, fence = resolve_failed_candidate_retry(
+    return resolve_failed_candidate_retry(
         frontier_content=selection.source_content,
         retry_call=selection.plan[offset],
         source=RemainderSegment(
@@ -224,30 +221,6 @@ def operation_source(
         partial_apply_patch=False,
         isolate_flow=isolate_flow,
     )
-    # Timeout materialization validates the patched span against the selected call.
-    if isolate_flow and source is not None:
-        try:
-            if normalize_tool_plan(yaml.safe_load(source))[0] != [selection.plan[offset]]:
-                return None, None
-        except yaml.YAMLError:
-            return None, None
-    return source, fence
-
-
-def _materialize_retry_projection(
-    *,
-    selections: list[SourceSelection],
-    nodes: list[dict],
-    assistant_timeout_s: int,
-) -> tuple[str | None, str | None, str | None]:
-    failed_index = _failed_index(nodes)
-    if failed_index is None:
-        return None, None, None
-    operations = (
-        (selection, offset) for selection in selections for offset in range(len(selection.plan))
-    )
-    selection, offset = next(item for index, item in enumerate(operations) if index == failed_index)
-    return _materialize_operation(selection, offset, assistant_timeout_s)
 
 
 def _materialize_operation(
@@ -348,11 +321,9 @@ def _run(
             node["source_reference"] = provenance
     from .step_runtime import _append_plan_recovery_consequence
 
-    retry_yaml, retry_content, reason = _materialize_retry_projection(
-        selections=selections,
-        nodes=nodes,
-        assistant_timeout_s=context.config.shell.assistant_timeout_s,
-    )
+    operations = [
+        (selection, offset) for selection in selections for offset in range(len(selection.plan))
+    ]
     _append_plan_recovery_consequence(
         consequences=nodes,
         plan=plan,
@@ -360,30 +331,25 @@ def _run(
         frontier_content="",
         allow_failure_recovery=not batch_continue_on_error,
         recovery=RecoveryRenderOptions(
-            retry_source=retry_yaml,
-            retry_content=retry_content,
-            retry_note=(
-                f"Timeout could not be safely materialized: {reason}. "
-                "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
-                if reason is not None
-                else None
+            materialize=lambda i: _materialize_operation(
+                *operations[i], context.config.shell.assistant_timeout_s
             ),
-            remainder_reference=_tail_reference(
-                selections=selections, results=nodes, bounded=bounded
-            ),
+            remainder_reference=_tail_reference(selections, len(nodes), bounded=bounded),
             recovery_provenance={"source_reference": provenance},
         ),
     )
     return nodes
 
 
-def _completed_shell_failure(node: dict) -> bool:
-    payload = node.get("payload")
-    return (
-        isinstance(payload, dict)
-        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
-        and type(payload.get("exit_code")) is int
-    )
+def _tail_reference(
+    selections: list[SourceSelection], attempted: int, *, bounded: bool
+) -> str | None:
+    selectors = tail_selectors(selections=selections, failed_index=attempted - 1)
+    if not selectors:
+        return None
+    authority = "bounded" if bounded else "user shell authority"
+    commands = render_run_commands(selectors, bounded=bounded)
+    return f"Remaining referenced assistant source ({authority}):\n\n{commands}"
 
 
 def tail_selectors(*, selections: list[SourceSelection], failed_index: int) -> list[str]:
@@ -408,31 +374,9 @@ def tail_selectors(*, selections: list[SourceSelection], failed_index: int) -> l
     return []
 
 
-def _failed_index(nodes: list[dict]) -> int | None:
-    for index, node in enumerate(nodes):
-        payload = node.get("payload") if isinstance(node, dict) else None
-        if isinstance(payload, dict) and payload.get("ok") is False:
-            return index
-    return None
-
-
 def render_run_commands(selectors: list[str], *, bounded: bool) -> str:
     flag = " --bounded" if bounded else ""
     return "\n".join(f"/run {selector}".strip() + flag for selector in selectors)
-
-
-def _tail_reference(
-    *, selections: list[SourceSelection], results: list[dict], bounded: bool
-) -> str | None:
-    failed_index = _failed_index(results)
-    if failed_index is None or _completed_shell_failure(results[failed_index]):
-        return None
-    selectors = tail_selectors(selections=selections, failed_index=failed_index)
-    if not selectors:
-        return None
-    authority = "bounded" if bounded else "user shell authority"
-    commands = render_run_commands(selectors, bounded=bounded)
-    return f"Remaining referenced assistant source ({authority}):\n\n{commands}"
 
 
 def split_run_flags(args: list[str], *, command: str) -> tuple[list[str], bool]:
