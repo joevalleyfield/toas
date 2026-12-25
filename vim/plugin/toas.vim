@@ -2107,6 +2107,9 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   if !bufexists(l:bufnr) || !bufloaded(l:bufnr)
     return 0
   endif
+  if a:keep_markers && bufwinid(l:bufnr) == -1
+    return 0
+  endif
   let l:region = s:toas_find_run_region(l:bufnr, a:run_id)
   if empty(l:region)
     return 0
@@ -2131,6 +2134,7 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   let s:toas_run_last_rendered_text[a:run_id] = a:text
   if !a:keep_markers
     call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
+    call s:toas_board_notify('schedule_refresh')
   endif
   return 1
 endfunction
@@ -2162,6 +2166,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
   call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
+  call s:toas_board_notify('schedule_refresh')
   return 1
 endfunction
 
@@ -4011,6 +4016,50 @@ function! s:toas_try_step_lane(lane, insert_after, pending_id, ...) abort
   throw 'unknown step lane: ' . a:lane
 endfunction
 
+function! s:toas_board_notify(fn_name) abort
+  if exists('*toas#board#' . a:fn_name)
+    call call('toas#board#' . a:fn_name, [])
+  endif
+endfunction
+
+function! s:toas_active_run_for_buf(bufnr) abort
+  for l:run_id in keys(s:toas_run_buffers)
+    if get(s:toas_run_buffers, l:run_id, -1) == a:bufnr
+      let l:status = get(s:toas_run_status, l:run_id, 'running')
+      if !s:toas_is_terminal_status(l:status) && !get(s:toas_run_finalized, l:run_id, 0)
+        return l:run_id
+      endif
+    endif
+  endfor
+  return ''
+endfunction
+
+function! ToasControlPlaneSnapshot(...) abort
+  let l:workdir = a:0 >= 1 && a:1 !=# '' ? a:1 : s:toas_workdir()
+  let l:effective_workdir = s:toas_normalize_workdir_root(l:workdir)
+  if s:toas_transport_mode() ==# 'local_host'
+    try
+      call s:toas_host_ensure_started()
+      let l:resp = s:toas_request('control_plane_snapshot', {'workdir': l:effective_workdir}, 5.0)
+      let l:payload = get(l:resp, 'payload', {})
+      if type(l:payload) == type({}) && has_key(l:payload, 'surfaces')
+        return l:payload
+      endif
+    catch
+    endtry
+  endif
+  let l:out = system(s:toas_shell_cmd(['board', '--json', '--workdir', l:effective_workdir]))
+  if v:shell_error != 0
+    throw 'toas board --json failed: ' . trim(l:out)
+  endif
+  return json_decode(l:out)
+endfunction
+
+function! ToasBoard(...) abort
+  let l:workdir = a:0 >= 1 && a:1 !=# '' ? a:1 : s:toas_workdir()
+  call toas#board#toggle(l:workdir)
+endfunction
+
 function! ToasStep(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
   " ensure disk is current
@@ -4046,6 +4095,7 @@ function! ToasStep(...) abort
       call s:toas_record_lane(l:lane, join(l:fallbacks, ' | '))
       let g:toas_last_error = ''
       if l:result.kind ==# 'async_started'
+        call s:toas_board_notify('schedule_refresh')
         call s:toas_notice(printf('toas async run started: %s', l:result.run_id))
         return
       endif
@@ -4093,6 +4143,10 @@ function! ToasStepAsync(...) abort
   try
     call s:toas_host_ensure_started()
     let l:payload = {'workdir': s:toas_workdir()}
+    let l:session_path = s:toas_active_buffer_session_path()
+    if l:session_path !=# ''
+      let l:payload.session_path = l:session_path
+    endif
     if l:count > 1
       let l:payload.max_turns = l:count
     endif
@@ -4107,6 +4161,9 @@ function! ToasStepAsync(...) abort
     let g:toas_active_run_id = l:run_id
     let g:toas_last_run_status = l:status
     let g:toas_last_run_kind = 'run'
+    let s:toas_run_buffers[l:run_id] = bufnr('%')
+    let s:toas_run_status[l:run_id] = l:status
+    call s:toas_board_notify('schedule_refresh')
     let s:toas_watch_offset[l:run_id] = 0
     let s:toas_watch_seq[l:run_id] = 0
     let s:toas_run_text[l:run_id] = ''
@@ -4194,7 +4251,14 @@ function! s:toas_input(prompt, default) abort
 endfunction
 
 function! ToasContinue(...) abort
-  if get(g:, 'toas_active_run_id', '') !=# '' && !s:toas_is_terminal_status(get(g:, 'toas_last_run_status', 'running'))
+  let l:buf_run = s:toas_active_run_for_buf(bufnr('%'))
+  if l:buf_run !=# ''
+    echoerr 'ToasContinue refused: active run ' . l:buf_run
+    return
+  endif
+  if get(g:, 'toas_active_run_id', '') !=# ''
+        \ && !has_key(s:toas_run_buffers, g:toas_active_run_id)
+        \ && !s:toas_is_terminal_status(get(g:, 'toas_last_run_status', 'running'))
     echoerr 'ToasContinue refused: active run ' . g:toas_active_run_id
     return
   endif
@@ -4520,8 +4584,9 @@ function! ToasWatch(...) abort
 endfunction
 
 function! ToasCancel(...) abort
-  let l:run_id = get(g:, 'toas_active_run_id', '')
-  let l:run_source = 'g:toas_active_run_id'
+  let l:buf_run = s:toas_active_run_for_buf(bufnr('%'))
+  let l:run_id = l:buf_run !=# '' ? l:buf_run : get(g:, 'toas_active_run_id', '')
+  let l:run_source = l:buf_run !=# '' ? 'buffer' : 'g:toas_active_run_id'
   if a:0 >= 1 && a:1 !=# ''
     let l:run_id = a:1
     let l:run_source = 'arg'
@@ -5283,6 +5348,7 @@ endfunction
 command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
 command! -nargs=? ToasOutline call ToasOutline(<f-args>)
+command! -nargs=? ToasBoard call ToasBoard(<f-args>)
 command! -nargs=? ToasFlipView call ToasFlipView(<f-args>)
 command! -nargs=? ToasRecover call ToasRecover(<f-args>)
 
@@ -5337,6 +5403,7 @@ augroup toas_owner_lifecycle
   autocmd CursorMoved * call <SID>toas_outline_schedule_cursor_sync(bufnr('%'))
   autocmd BufWritePost * call <SID>toas_outline_schedule_refresh(bufnr('%'), 0)
   autocmd InsertLeave,TextChanged * call <SID>toas_outline_schedule_refresh(bufnr('%'), get(g:, 'toas_outline_debounce_ms', 300))
+  autocmd InsertLeave * call <SID>toas_board_notify('on_insert_leave')
 augroup END
 
 call s:toas_register_syntax_autocmds()
