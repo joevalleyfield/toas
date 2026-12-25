@@ -1,26 +1,21 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-24
+> **Last Sync:** 2026-12-25
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-24
+### Current focus — 2026-12-25
 
-- **Repeated-attempt native correlation shipped.** [Repeated-attempt correlation](closed/261224-native-repeated-attempt-correlation.md)
-  correlates the uniquely matching complete `execution_id` adopted into the
-  working transcript across Chat Completions, Responses API, and Gemini REST.
-  Ambiguous identical-output repeated attempts, edited plans or results, and
-  partial batches preserve ordinary textual fallback.
-- **Release review due next cycle.** Closing the twentieth task since `0.0.12.0`
-  tripped the release review (`release_tripwire.py`: 20 closed tasks, 16
-  `feat`/`fix`, debt gate already ready at 287.28 vs <= 308.73). Follow
-  [the release process](../docs/release-process.md) next before starting new
-  feature work.
-- **After release review.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  retains shared multi-lane conformance (`obligation 2`) and adapter-boundary
-  verification (`obligation 3`) as open obligations; any explicit selector for
-  identical repeated attempts remains gated on operator direction.
+- **0.0.13.0 release review.** The twentieth closure since 0.0.12.0 triggered
+  the [release review](recurring/runs/2026-12-25-release-review-weekly-tagged-lane.md).
+  [Release notes](../docs/releases/0.0.13.0.md) cover Helix, independent
+  tool acceptance, bounded recovery and cross-route reasoning.
+- **Next operator check.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  needs a shared recovery and next-request check across adapters. A uniquely
+  matching [repeated execution](closed/261224-native-repeated-attempt-correlation.md)
+  now correlates. Identical attempts stay textual pending operator direction
+  on a selector.
 
 ### Queue reading
 
@@ -116,23 +111,23 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:NOW:START -->
 - **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
+- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces. ⚠️ Stale
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
-- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more...
-- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
-- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence
+- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
+- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
+- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence ⚠️ Stale
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
-- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging
+- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260803-tool-intent-ingress-separation]** Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs...
-- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ...
+- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 <!-- WORKBOARD:NOW:END -->
 

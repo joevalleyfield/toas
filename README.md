@@ -6,9 +6,6 @@ lets you edit the conversation directly, branch from earlier points, and advance
 execution one layer of consequence at a time while preserving append-only
 durable history.
 
-One motivation is making locally available, behaviorally awkward models useful
-through explicit operator control over prompting, tool execution, and replay.
-
 ## The Three Pieces
 
 - **`.toas/session.md`** (default): your working transcript. Edit it freely;
@@ -77,6 +74,13 @@ set runtimepath^=/path/to/toas/vim
   or `+`/`-` to change depth.
 - `:ToasFlipView [view]` — changes staged tool-call presentation for review.
   `original` restores the durable assistant turn.
+
+### Helix and LSP Editors
+
+Configure [`toas lsp`](docs/helix-lsp.md) to step an unsaved transcript,
+follow model and tool progress, and inspect turn provenance. In Helix,
+`<space>a` offers **Step here** above the existing tail and view changes
+on staged plans. Use `<space>k` to inspect a turn.
 
 ### Direct Shell Shorthand vs. Assistant Shell Policy
 
@@ -247,18 +251,7 @@ coverage, and [docs/release-process.md](docs/release-process.md) for the
 
 ## Key Docs
 
-| Doc | Owns |
-| --- | --- |
-| [README.md](README.md) | Everyday operator workflows and quick start |
-| [docs/guides/working-in-the-transcript.md](docs/guides/working-in-the-transcript.md) | Practitioner walkthrough: `xtrace`, in-place repair, capability walls, closed channels, and `llm-input` |
-| [docs/guides/continuing-long-running-work.md](docs/guides/continuing-long-running-work.md) | Compaction, successor restoration, model-input inspection and historical continuation |
-| [docs/guides/offline-stepping-and-delegation.md](docs/guides/offline-stepping-and-delegation.md) | Practitioner walkthrough: bounded `--offline` recovery, `toas offline` block-and-resume, and `delegate_skill` |
-| [docs/capabilities.md](docs/capabilities.md) | Normative CLI, slash-command, config, and runtime reference |
-| [docs/vision.md](docs/vision.md) | Conceptual model, sources of truth, and core invariants |
-| [docs/roadmap.md](docs/roadmap.md) | Strategic direction and sequencing posture |
-| [tasks/WORKBOARD.md](tasks/WORKBOARD.md) | Active triage focus, blockers, and open queue |
-| [docs/runtime-ownership.md](docs/runtime-ownership.md) | Architectural module ownership guide |
-| [docs/executable-policy.md](docs/executable-policy.md) | Payload-bound execution policy hooks and grants |
-| [docs/state-step.md](docs/state-step.md) | Structured state-transition execution (tech preview) |
-| [docs/checks.md](docs/checks.md) | Routine checks, coverage gate, and CI posture |
-| [AGENTS.md](AGENTS.md) | Contributor/agent workflow rules and invariants |
+- [Working in the transcript](docs/guides/working-in-the-transcript.md) · [Continuing long-running work](docs/guides/continuing-long-running-work.md)
+- [Capabilities](docs/capabilities.md) · [Executable policy](docs/executable-policy.md) · [State episodes](docs/state-step.md)
+- [Vision](docs/vision.md) · [Roadmap](docs/roadmap.md) · [Workboard](tasks/WORKBOARD.md)
+- [Runtime ownership](docs/runtime-ownership.md) · [Contributor instructions](AGENTS.md)
