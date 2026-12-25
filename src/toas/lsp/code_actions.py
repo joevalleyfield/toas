@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import read_log
+from ..graph import active_compaction_projection, read_log
 from ..runtime.disallow_frontier_views import (
     DISALLOW_VIEWS,
     flip_disallow_turn_content,
     resolve_disallow_context,
 )
 from ..runtime.intention_outline import _scan_turn_header_lines
+from ..runtime.session_rotation import continuation_blocker
 from ..runtime.staged_call_views import (
     STAGED_CALL_VIEWS,
     _turn_body_line_range,
@@ -83,6 +84,7 @@ def _collect_flip_actions(
     doc: _DocContext,
     *,
     body_range: tuple[int, int],
+    raw: str,
     views: tuple[str, ...],
     render_view: Any,
 ) -> list[dict[str, Any]]:
@@ -93,7 +95,7 @@ def _collect_flip_actions(
             chosen, prev, content = render_view(view)
         except ValueError:
             continue
-        if chosen == prev or chosen in seen:
+        if chosen == prev or chosen in seen or content.strip() == raw.strip():
             continue
         seen.add(chosen)
         label = (
@@ -122,6 +124,7 @@ def _flip_actions_for_turn(
         return _collect_flip_actions(
             doc,
             body_range=body_range,
+            raw=raw,
             views=DISALLOW_VIEWS,
             render_view=lambda v: flip_disallow_turn_content(
                 raw, target_view=v, context=disallow_ctx
@@ -140,8 +143,27 @@ def _flip_actions_for_turn(
         return res.view, res.previous_view, res.content
 
     return _collect_flip_actions(
-        doc, body_range=body_range, views=STAGED_CALL_VIEWS, render_view=_render_staged
+        doc, body_range=body_range, raw=raw, views=STAGED_CALL_VIEWS, render_view=_render_staged
     )
+
+
+def _rollover_action_if_compacted(uri: str, events_path: Path | None) -> list[dict[str, Any]]:
+    if events_path is None or not events_path.exists():
+        return []
+    events = read_log(str(events_path))
+    if not active_compaction_projection(events) or continuation_blocker(events) is not None:
+        return []
+    return [
+        {
+            "title": "TOAS: Rollover to new session",
+            "kind": "refactor",
+            "command": {
+                "title": "TOAS: Rollover to new session",
+                "command": "toas.continue",
+                "arguments": [uri],
+            },
+        }
+    ]
 
 
 def build_code_actions(
@@ -158,7 +180,7 @@ def build_code_actions(
         return []
     doc = _DocContext(uri=uri, version=version, lines=lines)
     clamped_line_0 = max(0, min(len(lines) - 1, cursor_line_0))
-    step_here = {
+    step_here: dict[str, Any] = {
         "title": f"TOAS: Step here (after line {clamped_line_0 + 1})",
         "kind": "refactor",
         "command": {
@@ -181,5 +203,9 @@ def build_code_actions(
         else []
     )
     if _is_at_tail(lines, clamped_line_0):
-        return flip_actions if flip_actions else [step_here]
-    return [step_here, *flip_actions]
+        tail_actions = [*_rollover_action_if_compacted(uri, events_path), *flip_actions]
+        ordered = tail_actions if tail_actions else [step_here]
+    else:
+        ordered = [step_here, *flip_actions]
+    ordered[0]["isPreferred"] = True
+    return ordered

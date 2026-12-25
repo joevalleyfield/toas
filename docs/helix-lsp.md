@@ -34,6 +34,7 @@ display-inlay-hints = true
 [keys.normal.space]
 t = ":lsp-workspace-command toas.step"
 c = ":lsp-workspace-command toas.cancel"
+r = ":lsp-workspace-command toas.continue"
 ```
 
 ## Usage
@@ -58,11 +59,16 @@ c = ":lsp-workspace-command toas.cancel"
 - **`<space>c` (`toas.cancel`)**: Two-stage cancel. First press requests
   graceful cancellation (`cancelling`); pressing again while cancelling forces
   termination.
+- **`<space>r` (`toas.continue`)**: Runs two-step `session_continue` (using
+  the suggested successor name) and opens the new rolled-over transcript
+  directly in Helix via `window/showDocument`.
 - **`<space>s` (`textDocument/documentSymbol`)**: Opens Helix's native symbol
   picker populated by `toas outline` to jump directly to any turn or intention
   tail.
 - **`<space>a` (`textDocument/codeAction`)**: Context-aware actions on the live
   (even unsaved) buffer:
+  - At `ge` after a compaction/handoff turn (when unblocked): offers
+    **`TOAS: Rollover to new session`** (`toas.continue`).
   - At `ge` on a staged `USER` disallow frontier (`/run`, `/shell add ...`):
     flips in-place between `grant-session`, `grant-workspace`, `edit`, `run`,
     and `bounded`.

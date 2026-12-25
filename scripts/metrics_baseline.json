@@ -157,7 +157,6 @@
     "src/toas/llm_harness.py:probe_chat:R0913": 13,
     "src/toas/llm_harness.py:probe_chat:R0914": 19,
     "src/toas/llm_responses_wire.py:<module>:C0302": 519,
-    "src/toas/lsp/server.py:<module>:C0302": 522,
     "src/toas/operator_api.py:<module>:C0302": 1239,
     "src/toas/operator_api.py:_graph_neighborhood:R0914": 16,
     "src/toas/operator_api.py:graph_text:R0913": 7,

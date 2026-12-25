@@ -101,3 +101,37 @@ class ProgressTracker:
             return None
         self.last_ttft_sec = elapsed
         return (f"awaiting first token ({elapsed}s)", None)
+
+
+@dataclass
+class StreamBuffer:
+    """Mutable stream accumulator for one active LSP run."""
+
+    run_id: str
+    uri: str
+    answer: str = ""
+    projected: str = ""
+    dirty: bool = False
+    last_flush_ts: float = 0.0
+    since_seq: int = 0
+    renewals: int = 0
+    terminal: tuple[str, str] = ("unknown", "")
+    damaged_markers: bool = False
+
+    @property
+    def token(self) -> str:
+        return f"toas-{self.run_id}"
+
+
+def format_final_block(buf: StreamBuffer) -> str:
+    """Render the final transcript replacement block for a completed stream."""
+    status, error = buf.terminal
+    if status == "succeeded" and buf.projected.strip():
+        return buf.projected.lstrip("\n")
+    body = buf.answer.strip()
+    if status == "succeeded":
+        return f"## TOAS:ASSISTANT\n\n{body}\n" if body else ""
+    tag = f"[error: {error}]" if error else f"[{status}]"
+    if body:
+        return f"## TOAS:ASSISTANT\n\n{body}\n\n{tag}\n"
+    return f"## TOAS:ASSISTANT\n\n{tag}\n"

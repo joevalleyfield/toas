@@ -28,6 +28,13 @@ class HostBridge(Protocol):
 
     async def cancel(self, *, run_id: str, session_path: Path) -> dict[str, Any]: ...
 
+    async def session_continue(
+        self,
+        *,
+        session_path: Path,
+        accepted_name: str | None = None,
+    ) -> dict[str, Any]: ...
+
     async def close(self) -> None: ...
 
 
@@ -111,6 +118,22 @@ class SubprocessHostBridge:
             "cancel",
             {"run_id": run_id, "workdir": str(workdir)},
             request_id=f"lsp-cancel-{int(time.time() * 1000)}",
+        )
+
+    async def session_continue(
+        self,
+        *,
+        session_path: Path,
+        accepted_name: str | None = None,
+    ) -> dict[str, Any]:
+        client, workdir = await self._ensure_client(session_path)
+        payload: dict[str, Any] = {"workdir": str(workdir), "session": str(session_path)}
+        if accepted_name is not None:
+            payload["accepted_name"] = accepted_name
+        return await client.request(
+            "session_continue",
+            payload,
+            request_id=f"lsp-continue-{int(time.time() * 1000)}",
         )
 
     async def close(self) -> None:

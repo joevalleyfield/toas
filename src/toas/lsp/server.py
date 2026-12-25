@@ -7,6 +7,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, BinaryIO
 
 from .documents import (
@@ -16,12 +17,13 @@ from .documents import (
     make_finalize_run_edit,
     make_replace_run_body_edit,
 )
-from .framing import encode_lsp_message, read_lsp_message, uri_to_path
-from .host_bridge import HostBridge, SubprocessHostBridge
+from .framing import read_lsp_message, uri_to_path
+from .host_bridge import HostBridge, SubprocessHostBridge, resolve_workdir_for_session
 from .inspection import PendingDecorations, document_request
-from .progress import ProgressTracker
+from .progress import ProgressTracker, StreamBuffer, format_final_block
+from .rpc_channel import RpcChannel, parse_continue_payload
 
-_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel"]
+_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel", "toas.continue"]
 
 
 @dataclass(frozen=True)
@@ -46,73 +48,6 @@ class _ActiveRun:
     task: asyncio.Task[None] | None = None
 
 
-@dataclass
-class _StreamBuffer:
-    run_id: str
-    uri: str
-    answer: str = ""
-    projected: str = ""
-    dirty: bool = False
-    last_flush_ts: float = 0.0
-    since_seq: int = 0
-    renewals: int = 0
-    terminal: tuple[str, str] = ("unknown", "")
-    damaged_markers: bool = False
-
-    @property
-    def token(self) -> str:
-        return f"toas-{self.run_id}"
-
-
-class _RpcChannel:
-    """JSON-RPC transport for server replies, notifications, and server-initiated requests."""
-
-    def __init__(self, write_bytes: Callable[[bytes], None], *, request_timeout_s: float) -> None:
-        self._write_bytes = write_bytes
-        self._request_timeout_s = request_timeout_s
-        self._write_lock = asyncio.Lock()
-        self._next_id = 100
-        self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
-
-    async def send(self, message: dict[str, Any]) -> None:
-        encoded = encode_lsp_message(message)
-        async with self._write_lock:
-            self._write_bytes(encoded)
-
-    async def notify(self, method: str, params: Any) -> None:
-        await self.send({"jsonrpc": "2.0", "method": method, "params": params})
-
-    async def request(self, method: str, params: Any) -> dict[str, Any] | None:
-        req_id = self._next_id
-        self._next_id += 1
-        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-        self._pending[req_id] = fut
-        await self.send({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
-        try:
-            return await asyncio.wait_for(fut, timeout=self._request_timeout_s)
-        except TimeoutError:
-            self._pending.pop(req_id, None)
-            return None
-
-    def resolve_response(self, message: dict[str, Any]) -> None:
-        fut = self._pending.pop(int(message["id"]), None)
-        if fut is not None and not fut.done():
-            fut.set_result(message)
-
-
-def _format_final_block(buf: _StreamBuffer) -> str:
-    status, error = buf.terminal
-    if status == "succeeded" and buf.projected.strip():
-        return buf.projected.lstrip("\n")
-    body = buf.answer.strip()
-    if status == "succeeded":
-        return f"## TOAS:ASSISTANT\n\n{body}\n" if body else ""
-    tag = f"[error: {error}]" if error else f"[{status}]"
-    if body:
-        return f"## TOAS:ASSISTANT\n\n{body}\n\n{tag}\n"
-    return f"## TOAS:ASSISTANT\n\n{tag}\n"
-
-
 def _default_stdout_writer(data: bytes) -> None:
     sys.stdout.buffer.write(data)
     sys.stdout.buffer.flush()
@@ -131,7 +66,7 @@ class LspServer:
     ) -> None:
         self._timing = timing or LspTimingConfig()
         self._host: HostBridge = host or SubprocessHostBridge()
-        self._rpc = _RpcChannel(write_bytes, request_timeout_s=self._timing.request_timeout_s)
+        self._rpc = RpcChannel(write_bytes, request_timeout_s=self._timing.request_timeout_s)
         self._clock = clock
         self._docs: dict[str, DocumentState] = {}
         self._last_uri: str | None = None
@@ -265,6 +200,10 @@ class LspServer:
                 asyncio.create_task(self.start_step(target_uri, after_line=after_line))
         elif command == "toas.cancel":
             asyncio.create_task(self.cancel_active())
+        elif command == "toas.continue":
+            target_uri = self._resolve_target_uri(args)
+            if target_uri is not None:
+                asyncio.create_task(self.continue_session(target_uri))
 
     async def _on_shutdown(self, _params: dict[str, Any], req_id: Any) -> None:
         await self.close()
@@ -340,8 +279,34 @@ class LspServer:
         active.cancelling = True
         await self._host.cancel(run_id=active.run_id, session_path=uri_to_path(active.uri))
 
+    async def continue_session(self, uri: str) -> None:
+        """Roll over the session via `session_continue` and open the successor in the editor."""
+        if self._active_run is not None:
+            await self._rpc.notify("window/showMessage", {"type": 1, "message": "TOAS: cannot rollover while a run is active"})
+            return
+        session_path = uri_to_path(uri)
+        suggest_resp = await self._host.session_continue(session_path=session_path)
+        suggest = parse_continue_payload(suggest_resp)
+        suggested_name = str((suggest or {}).get("suggested_name") or "").strip()
+        if not suggested_name:
+            err = (suggest_resp.get("error") or {}).get("message") or "session rollover failed to suggest a name"
+            await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
+            return
+        commit_resp = await self._host.session_continue(session_path=session_path, accepted_name=suggested_name)
+        commit = parse_continue_payload(commit_resp)
+        successor_rel = str((commit or {}).get("successor_path") or "").strip()
+        if not commit or commit.get("status") != "continued" or not successor_rel:
+            err = (commit_resp.get("error") or {}).get("message") or "session rollover commit failed"
+            await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
+            return
+        workdir = resolve_workdir_for_session(session_path)
+        target_path = Path(successor_rel)
+        if not target_path.is_absolute():
+            target_path = (workdir / target_path).resolve()
+        await self._rpc.request("window/showDocument", {"uri": target_path.as_uri(), "takeFocus": True})
+
     async def _stream_run(self, active: _ActiveRun) -> None:
-        buf = _StreamBuffer(run_id=active.run_id, uri=active.uri)
+        buf = StreamBuffer(run_id=active.run_id, uri=active.uri)
         await self._rpc.request("window/workDoneProgress/create", {"token": buf.token})
         await self._send_progress(
             buf.token, kind="begin", title="TOAS", message=f"running {buf.run_id[:8]}..."
@@ -354,7 +319,7 @@ class LspServer:
             if self._active_run is active:
                 self._active_run = None
 
-    async def _consume_stream(self, buf: _StreamBuffer) -> None:
+    async def _consume_stream(self, buf: StreamBuffer) -> None:
         progress = ProgressTracker()
         queue = await self._open_subscription(buf)
         while True:
@@ -377,7 +342,7 @@ class LspServer:
                     return
                 queue = await self._open_subscription(buf)
 
-    async def _open_subscription(self, buf: _StreamBuffer) -> asyncio.Queue[dict[str, Any]]:
+    async def _open_subscription(self, buf: StreamBuffer) -> asyncio.Queue[dict[str, Any]]:
         req_id = f"lsp-sub-{buf.run_id}-{buf.renewals}"
         return await self._host.subscribe(
             run_id=buf.run_id,
@@ -388,7 +353,7 @@ class LspServer:
 
     async def _handle_push_event(
         self,
-        buf: _StreamBuffer,
+        buf: StreamBuffer,
         event: dict[str, Any],
         progress: ProgressTracker,
     ) -> None:
@@ -423,7 +388,7 @@ class LspServer:
                 buf.token, kind="report", message=update[0], percentage=update[1]
             )
 
-    async def _handle_push_complete(self, buf: _StreamBuffer, payload: dict[str, Any]) -> bool:
+    async def _handle_push_complete(self, buf: StreamBuffer, payload: dict[str, Any]) -> bool:
         if payload.get("complete") is True:
             buf.terminal = (
                 str(payload.get("status") or "unknown"),
@@ -441,7 +406,7 @@ class LspServer:
         buf.terminal = (f"incomplete:{reason}", "")
         return True
 
-    async def _flush_run_body(self, buf: _StreamBuffer) -> None:
+    async def _flush_run_body(self, buf: StreamBuffer) -> None:
         if not buf.dirty or buf.damaged_markers:
             return
         doc = self._docs.get(buf.uri)
@@ -465,10 +430,10 @@ class LspServer:
                 buf.token, kind="report", message="RUN markers damaged; pausing edits"
             )
 
-    async def _finalize_run(self, buf: _StreamBuffer) -> None:
+    async def _finalize_run(self, buf: StreamBuffer) -> None:
         if buf.damaged_markers:
             return
-        final_block = _format_final_block(buf)
+        final_block = format_final_block(buf)
         await self._apply_versioned_edit(
             buf.uri,
             lambda text: make_finalize_run_edit(text, buf.run_id, final_block),

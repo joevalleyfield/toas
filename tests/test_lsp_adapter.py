@@ -41,14 +41,17 @@ class _FakeHost:
         *,
         step_resp: dict[str, Any] | None = None,
         batches: list[list[dict[str, Any]]] | None = None,
+        continue_resps: list[dict[str, Any]] | None = None,
     ) -> None:
         self.step_resp = (
             step_resp if step_resp is not None else {"ok": True, "payload": {"run_id": "run_1"}}
         )
         self.batches = list(batches or [])
+        self.continue_resps = list(continue_resps or [])
         self.step_calls: list[dict[str, Any]] = []
         self.sub_calls: list[dict[str, Any]] = []
         self.cancel_calls: list[dict[str, Any]] = []
+        self.continue_calls: list[dict[str, Any]] = []
         self.closed = False
 
     async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
@@ -80,6 +83,19 @@ class _FakeHost:
     async def cancel(self, *, run_id: str, session_path: Path) -> dict[str, Any]:
         self.cancel_calls.append({"run_id": run_id, "session_path": session_path})
         return {"ok": True, "payload": {"run_id": run_id, "status": "cancelling"}}
+
+    async def session_continue(
+        self,
+        *,
+        session_path: Path,
+        accepted_name: str | None = None,
+    ) -> dict[str, Any]:
+        self.continue_calls.append({"session_path": session_path, "accepted_name": accepted_name})
+        return (
+            self.continue_resps.pop(0)
+            if self.continue_resps
+            else {"ok": False, "error": {"message": "none"}}
+        )
 
     async def close(self) -> None:
         self.closed = True
@@ -212,6 +228,9 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         assert isinstance(q, asyncio.Queue)
         cancel_resp = await bridge.cancel(run_id="r1", session_path=nested)
         assert cancel_resp["ok"] is True
+        cont_suggest = await bridge.session_continue(session_path=nested)
+        cont_commit = await bridge.session_continue(session_path=nested, accepted_name="261225-next")
+        assert cont_suggest["ok"] is True and cont_commit["ok"] is True
         assert spawn_count == 1
         await bridge.close()
         assert fake_proc.terminated is True
@@ -812,7 +831,8 @@ def test_lsp_server_run_stdio_and_close_active_task(
 
 
 def test_format_final_block_branches() -> None:
-    from toas.lsp.server import _format_final_block, _StreamBuffer
+    from toas.lsp.progress import StreamBuffer as _StreamBuffer
+    from toas.lsp.progress import format_final_block as _format_final_block
 
     assert (
         _format_final_block(_StreamBuffer("r", "u", answer="hi", terminal=("succeeded", "")))
@@ -1474,3 +1494,120 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         await srv.close()
 
     asyncio.run(scenario())
+
+
+def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
+    import json
+
+    from toas.lsp.code_actions import build_code_actions
+    from toas.lsp.rpc_channel import parse_continue_payload
+
+    assert parse_continue_payload({"ok": False}) is None
+    assert parse_continue_payload({"ok": True, "payload": "bad"}) is None
+    assert parse_continue_payload({"ok": True, "payload": {"stdout": "[]"}}) is None
+    assert parse_continue_payload({"ok": True, "payload": {"suggested_name": "direct"}}) == {
+        "suggested_name": "direct"
+    }
+
+    (tmp_path / ".toas").mkdir(parents=True)
+    session_path = tmp_path / ".toas" / "session.md"
+    uri = session_path.as_uri()
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    compacted_events = [
+        {"id": "m_1", "parent": None, "role": "user", "content": "hi"},
+        {"id": "m_2", "parent": "m_1", "role": "assistant", "content": "handoff summary"},
+        {
+            "kind": "compaction_projection",
+            "payload": {
+                "selected": True,
+                "projection_message_id": "m_2",
+                "source_head_id": "m_1",
+                "source_message_ids": ["m_1"],
+            },
+        },
+    ]
+    events_path.write_text("\n".join(json.dumps(e) for e in compacted_events) + "\n", encoding="utf-8")
+    doc_text = "## TOAS:USER\n\nhi\n\n## TOAS:ASSISTANT\n\nhandoff summary\n"
+    actions = build_code_actions(
+        uri=uri, text=doc_text, version=1, cursor_line_0=len(doc_text.splitlines()) - 1, events_path=events_path
+    )
+    assert actions[0]["title"] == "TOAS: Rollover to new session"
+    assert actions[0]["command"] == {
+        "title": "TOAS: Rollover to new session",
+        "command": "toas.continue",
+        "arguments": [uri],
+    }
+
+    # Active run blocker suppresses rollover codeAction
+    blocked_events = [*compacted_events, {"kind": "run", "payload": {"run_id": "r_live", "status": "running"}}]
+    events_path.write_text("\n".join(json.dumps(e) for e in blocked_events) + "\n", encoding="utf-8")
+    blocked_actions = build_code_actions(
+        uri=uri, text=doc_text, version=1, cursor_line_0=len(doc_text.splitlines()) - 1, events_path=events_path
+    )
+    assert all(a["title"] != "TOAS: Rollover to new session" for a in blocked_actions)
+
+    # LspServer toas.continue: happy path (relative + absolute), active-run refusal, suggest failure, commit failure
+    abs_successor = tmp_path / ".toas" / "session-261225-abs.md"
+    host = _FakeHost(
+        continue_resps=[
+            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-next"})}},
+            {"ok": True, "payload": {"stdout": json.dumps({"status": "continued", "successor_path": ".toas/session-261225-next.md"})}},
+            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-abs"})}},
+            {"ok": True, "payload": {"stdout": json.dumps({"status": "continued", "successor_path": str(abs_successor)})}},
+            {"ok": False, "error": {"message": "no handoff"}},
+            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-fail"})}},
+            {"ok": True, "payload": {"stdout": json.dumps({"status": "failed"})}},
+        ]
+    )
+    out = bytearray()
+    srv = LspServer(host=host, timing=LspTimingConfig(request_timeout_s=0.2), write_bytes=out.extend)
+
+    def _reply(chunk: bytes) -> None:
+        out.extend(chunk)
+        for msg in _decode_frames(chunk):
+            if "id" in msg and msg.get("method") == "window/showDocument":
+                asyncio.get_running_loop().create_task(
+                    srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"success": True}})
+                )
+
+    srv._rpc._write_bytes = _reply
+
+    async def scenario() -> None:
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": doc_text}}}
+        )
+        # 1) Relative successor_path via executeCommand toas.continue
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 10, "method": "workspace/executeCommand", "params": {"command": "toas.continue", "arguments": []}}
+        )
+        await asyncio.sleep(0.05)
+        # 2) Absolute successor_path
+        await srv.continue_session(uri)
+        # 3) Suggest failure
+        await srv.continue_session(uri)
+        # 4) Commit failure
+        await srv.continue_session(uri)
+        # 5) Active run refusal
+        from toas.lsp.inspection import PendingDecorations
+        from toas.lsp.server import _ActiveRun
+
+        srv._active_run = _ActiveRun(
+            uri=uri, run_id="r_busy", pending=PendingDecorations(run_id="r_busy", submitted=(), markers=())
+        )
+        await srv.continue_session(uri)
+        srv._active_run = None
+        await srv.close()
+
+    asyncio.run(scenario())
+    frames = _decode_frames(bytes(out))
+    show_docs = [f for f in frames if f.get("method") == "window/showDocument"]
+    assert len(show_docs) == 2
+    assert show_docs[0]["params"] == {
+        "uri": (tmp_path / ".toas" / "session-261225-next.md").resolve().as_uri(),
+        "takeFocus": True,
+    }
+    assert show_docs[1]["params"] == {"uri": abs_successor.as_uri(), "takeFocus": True}
+    show_msgs = [f["params"]["message"] for f in frames if f.get("method") == "window/showMessage"]
+    assert any("no handoff" in m for m in show_msgs)
+    assert any("commit failed" in m for m in show_msgs)
+    assert any("active" in m for m in show_msgs)
