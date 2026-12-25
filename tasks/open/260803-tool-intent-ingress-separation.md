@@ -91,8 +91,17 @@ SSE follow-ups. Other providers need their own evidence.
    For echo, missing read, echo, correcting the path ran only the read
    and then the suffix. The next request carried the partial batch as text.
    Native schemas expose tool arguments and spill controls. The plan-level
-   `continue_on_error` flag has no native argument equivalent. Compare
-   blocked channels, executable fences and explicit user authority next.
+   `continue_on_error` flag has no native argument equivalent.
+   [Blocked-channel and authority conformance](../closed/261225-ingress-blocked-channel-and-authority-conformance.md)
+   compared blocked native channels (`lane`, `model_tool_acceptance`, empty
+   `native_tools`, HTTP 400 fallback), equivalent text encodings (`yaml`, `json
+   exec`, `python exec toolset=toas`, XML `<tool_call>`, `bash exec`, `python
+   exec`), assistant grants (`.toas/policy.py` and allowlist), `/run` /
+   `/run --bounded`, `toas flip-view`, and explicit `USER` / `CONTROL` authority
+   across fresh CLI steps, fixing `TOAS:CONTROL /run` `command_request`/
+   `command_result` durability and `toas flip-view` parity for auto-staged and
+   `.toas/policy.py` disallow frontiers. Harness-level multi-lane parity
+   certification remains conditional on a concrete gap or consumer.
 3. **Adapter boundary.** Keep transport schema input provider-neutral where
    practical and prove the same post-recognition contract across each lane.
    Retain raw and normalized evidence without merging provider metadata into

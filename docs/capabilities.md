@@ -139,9 +139,11 @@ Session command surfaces include:
   `original` restores the exact durable pre-conversion staged assistant turn
   from `events.jsonl`. `toas flip-view [view]` and Vim `:ToasFlipView [view]`
   expose the same view-flipping seam in-place (cycling views when called with
-  no arguments). After a shell denial, the user turn cycles through `run`,
-  `grant-session`, `grant-workspace`, and `edit`. Choose `bounded` explicitly
-  to retain assistant limits. The edit view exposes the first selected
+  no arguments). After a shell allowlist denial, the user turn (including an
+  unchanged auto-staged command or YAML block) cycles through `run`,
+  `grant-session`, `grant-workspace`, and `edit`; `.toas/policy.py` executable
+  grant denials cycle through `run`, `bounded`, and `edit`. Choose `bounded`
+  explicitly to retain assistant limits. The edit view exposes the first selected
   operation for direct user execution and keeps the remaining references
   within the selected range. Flipping an unchanged edit back to `run` or
   `bounded` restores the full selection. Changes to the edit require a

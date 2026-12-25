@@ -639,21 +639,21 @@ def _adjacent_config_load_resolution(
     """Return the immutable result written immediately after one load control."""
     if not source_message_id:
         return None
-    for index, event in enumerate(events[:-1]):
-        if event.get("id") != source_message_id:
-            continue
-        resolution = events[index + 1]
-        payload = resolution.get("payload")
-        if (
-            resolution.get("kind") != "config_load_resolution"
-            or resolution.get("related_to") != source_message_id
-        ):
-            return None
-        if not isinstance(payload, dict) or payload.get("reconstitution_eligible") is not True:
-            return None
-        delta = payload.get("delta")
-        return delta if isinstance(delta, dict) and delta else None
-    return None
+    idx = next((i for i, e in enumerate(events[:-1]) if e.get("id") == source_message_id), None)
+    if idx is None:
+        return None
+    skipped = {"command_request", "command_result"}
+    res = next((e for e in events[idx + 1 :] if e.get("kind") not in skipped), {})
+    payload = res.get("payload")
+    if (
+        res.get("kind") != "config_load_resolution"
+        or res.get("related_to") != source_message_id
+        or not isinstance(payload, dict)
+        or payload.get("reconstitution_eligible") is not True
+    ):
+        return None
+    delta = payload.get("delta")
+    return delta if isinstance(delta, dict) and delta else None
 
 
 def _branch_config_from_direct_declarations(

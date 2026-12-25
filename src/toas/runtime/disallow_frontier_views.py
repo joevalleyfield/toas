@@ -20,9 +20,13 @@ from .source_reference_operations import (
 )
 
 DISALLOW_CYCLE: tuple[str, ...] = ("run", "grant-session", "grant-workspace", "edit")
+POLICY_DISALLOW_CYCLE: tuple[str, ...] = ("run", "bounded", "edit")
 DISALLOW_VIEWS: tuple[str, ...] = (*DISALLOW_CYCLE, "bounded")
 
 _DISALLOW_RE = re.compile(r"tool (?:exec|shell|shell_script) disallows commands?: ([^\n(]+)")
+_RUNTIME_DISALLOW_RE = re.compile(
+    r"tool (?:exec|shell|shell_script|python_script) disallows runtime: [^\n]+ \(grant policy [^)]+\)"
+)
 _RESULT_PLAN_RE = re.compile(r"^### RESULT \[[^\]\s]+\.p(\d+)\.o(\d+)\b", re.MULTILINE)
 _EDIT_PREFIX = "Editing "
 _LEGACY_PREFIX = "Retry failed operation (edit directly, then step):"
@@ -37,6 +41,7 @@ class DisallowFrontierContext:
     bounded: bool
     default: str
     selections: list[SourceSelection]
+    grant_source: str = "shell_allowlist"
 
 
 def _parse_run_line(line: str) -> tuple[str, bool] | None:
@@ -114,7 +119,7 @@ def build_compact_disallow_frontier(*, plan_index: int, has_following: bool) -> 
 
 def _preceding_disallow_result(
     turns: list[dict[str, Any]], turn_idx: int
-) -> tuple[int, tuple[str, ...], str] | None:
+) -> tuple[int, tuple[str, ...], str, str] | None:
     result_turns: list[str] = []
     idx = turn_idx - 1
     while idx >= 0 and _is_result_turn(turns[idx]):
@@ -126,7 +131,9 @@ def _preceding_disallow_result(
         match = _DISALLOW_RE.search(text)
         if match is not None:
             commands = tuple(cmd.strip() for cmd in match.group(1).split(",") if cmd.strip())
-            return idx, commands, text
+            return idx, commands, text, "shell_allowlist"
+        if _RUNTIME_DISALLOW_RE.search(text) is not None:
+            return idx, (), text, "executable_policy"
     return None
 
 
@@ -191,6 +198,18 @@ def _default_selector(result_text: str, candidates: list[dict[str, Any]]) -> str
     return _source_selector(candidates, plan_num, operation)
 
 
+def _matches_auto_staged_disallow(content: str, candidates: list[dict[str, Any]]) -> bool:
+    if len(candidates) != 1 or len(candidates[0]["value"]) != 1:
+        return False
+    from .frontier_resolution import render_plan_preview
+
+    plan = candidates[0]["value"]
+    return content in {
+        render_plan_preview(plan, projection_shape="auto").strip(),
+        render_plan_preview(plan, projection_shape="yaml").strip(),
+    }
+
+
 def resolve_disallow_context(
     turns: list[dict[str, Any]], turn_idx: int
 ) -> DisallowFrontierContext | None:
@@ -205,13 +224,12 @@ def resolve_disallow_context(
     found = _preceding_disallow_result(turns, turn_idx)
     if found is None:
         return None
-    assistant_idx, commands, result_text = found
-    assistant_content = str(turns[assistant_idx].get("content", ""))
+    assistant_content = str(turns[found[0]].get("content", ""))
     candidates = assistant_candidates(assistant_content)
     if not candidates:
         return None
 
-    default = _default_selector(result_text, candidates)
+    default = _default_selector(found[2], candidates)
     content = str(turns[turn_idx].get("content", "")).strip()
     view, parsed = _turn_selection(content)
     if content.startswith(_LEGACY_PREFIX):
@@ -219,16 +237,18 @@ def resolve_disallow_context(
     else:
         selector, bounded = parsed or (default, False)
     context = DisallowFrontierContext(
-        commands,
+        found[1],
         selector,
         bounded,
         default,
         select_source_operations(assistant_content, candidates, [selector] if selector else []),
+        grant_source=found[3],
     )
     if (
         view == "edit"
         and not content.startswith(_LEGACY_PREFIX)
         and content != _render_candidate_edit(context)
+        and not _matches_auto_staged_disallow(content, candidates)
     ):
         raise ValueError("cannot flip an edited disallow turn without discarding changes")
     return context
@@ -261,15 +281,22 @@ def flip_disallow_turn_content(
         raise ValueError(
             f"unsupported view: {target_view!r} (expected one of {', '.join(DISALLOW_VIEWS)})"
         )
+    if context.grant_source == "executable_policy" and requested in {
+        "grant-session",
+        "grant-workspace",
+    }:
+        raise ValueError(
+            "grant-session and grant-workspace only apply to shell allowlist denials; "
+            "update .toas/policy.py or use run, bounded, or edit"
+        )
 
+    cycle = POLICY_DISALLOW_CYCLE if context.grant_source == "executable_policy" else DISALLOW_CYCLE
     previous_view = _turn_selection(content)[0]
     if requested is None:
-        if previous_view in DISALLOW_CYCLE:
-            chosen_view = DISALLOW_CYCLE[
-                (DISALLOW_CYCLE.index(previous_view) + 1) % len(DISALLOW_CYCLE)
-            ]
+        if previous_view in cycle:
+            chosen_view = cycle[(cycle.index(previous_view) + 1) % len(cycle)]
         else:
-            chosen_view = DISALLOW_CYCLE[0]
+            chosen_view = cycle[0]
     else:
         chosen_view = requested
 

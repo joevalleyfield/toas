@@ -347,7 +347,7 @@ def stitch_frontier_records(
                 **({"metadata": occurrence} if occurrence else {}),
             )
         return synthetic_stdout_prefix
-    if frontier["role"] != "user" or operator is None or not result_nodes:
+    if frontier["role"] not in {"user", "control"} or operator is None or not result_nodes:
         return synthetic_stdout_prefix
     command, args = operator
     _write_command_records(

@@ -898,3 +898,83 @@ def test_disallow_edit_round_trip_preserves_exact_selection(selector, start, suf
     assert flip("run", flip("edit", run)) == run
     with pytest.raises(ValueError, match="edited"):
         flip("run", edit.replace(start, "changed"))
+
+
+@pytest.mark.parametrize(
+    ("assistant_body", "staged_user"),
+    [
+        (
+            '```json exec\n[{"tool_name":"shell_script","args":{"script":"python3 -c \'print(42)\'"}}]\n```',
+            "$ python3 -c 'print(42)'",
+        ),
+        (
+            '```yaml\n- operation: exec\n  args:\n    argv: ["python3", "-c", "print(42)"]\n```',
+            "$ python3 -c 'print(42)'",
+        ),
+        (
+            "```python exec toolset=toas\ntoas.shell_script(script=\"python3 -c 'print(42)'\")\n```",
+            "$ python3 -c 'print(42)'",
+        ),
+        (
+            '```yaml\n- tool_name: shell_script\n  args:\n    script: "python3 -V"\n    cwd: "."\n```',
+            '```yaml\n- tool_name: shell_script\n  args:\n    script: "python3 -V"\n    cwd: "."\n```',
+        ),
+    ],
+)
+def test_flip_view_handles_auto_staged_disallow_frontiers(assistant_body, staged_user):
+    prefix = (
+        f"## TOAS:ASSISTANT\n\n{assistant_body}\n\n"
+        "## TOAS:USER\n\n### RESULT [a.p1.o1 ERROR shell_script]\n\n"
+        "[ERROR] shell_script: tool shell_script disallows command: python3 (override needed)\n\n"
+        "## TOAS:USER\n\n"
+    )
+    doc = prefix + staged_user + "\n"
+
+    next_res = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=doc))
+    assert (next_res["previous_view"], next_res["view"], next_res["content"]) == (
+        "edit",
+        "run",
+        "/run",
+    )
+    assert run_flip_view_cli(["bounded", "--stdin"], stdin_text=doc) == "/run --bounded"
+    assert (
+        run_flip_view_cli(["grant-session", "--stdin"], stdin_text=doc)
+        == "/shell add python3\n/run"
+    )
+    edited_doc = prefix + staged_user.replace("python3", "python3_modified") + "\n"
+    with pytest.raises(ValueError, match="cannot flip an edited disallow turn"):
+        run_flip_view_cli(["run", "--stdin"], stdin_text=edited_doc)
+
+
+def test_flip_view_handles_executable_policy_disallow_without_false_shell_grant():
+    doc = (
+        "## TOAS:ASSISTANT\n\n```bash exec\ncat sample.txt\n```\n\n"
+        "## TOAS:USER\n\n### RESULT [a.p1.o1 ERROR shell_script]\n\n"
+        "[ERROR] shell_script: tool shell_script disallows runtime: cat (grant policy default)\n\n"
+        "## TOAS:USER\n\n/run\n"
+    )
+    p1 = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=doc))
+    assert (p1["previous_view"], p1["view"], p1["content"]) == ("run", "bounded", "/run --bounded")
+
+    base = doc.rsplit("/run", 1)[0]
+    p2 = json.loads(
+        run_flip_view_cli(["--stdin", "--json"], stdin_text=base + p1["content"] + "\n")
+    )
+    assert (p2["previous_view"], p2["view"], p2["content"]) == (
+        "bounded",
+        "edit",
+        "Editing /run --bounded\n\n```bash exec\ncat sample.txt\n```",
+    )
+
+    p3 = json.loads(
+        run_flip_view_cli(["--stdin", "--json"], stdin_text=base + p2["content"] + "\n")
+    )
+    assert (p3["previous_view"], p3["view"], p3["content"]) == ("edit", "run", "/run")
+    assert (
+        run_flip_view_cli(["bounded", "--stdin"], stdin_text=base + p2["content"] + "\n")
+        == "/run --bounded"
+    )
+
+    for grant_view in ("grant-session", "grant-workspace"):
+        with pytest.raises(ValueError, match="shell allowlist denials"):
+            run_flip_view_cli([grant_view, "--stdin"], stdin_text=doc)

@@ -7450,3 +7450,94 @@ def test_typed_callbacks_stream_unsolicited_native_sse_and_reconcile_without_std
     assert projection_nodes[0][0]["projection_replaces_answer"] is True
     assert len(projection_deltas) == 1
     assert projection_deltas[0].startswith("## TOAS:ASSISTANT\n\n[READY] native tool calls:")
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_control_run_records_command_request_and_result_and_projects_user_result(
+    tmp_path, monkeypatch, capsys, bounded
+):
+    import toas.runtime.step_generation_runtime as sgr
+    from toas.graph import read_log
+    from toas.operator_api import llm_input_messages
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    (state / "config.toml").write_text("[shell]\nallowed_commands = []\n", encoding="utf-8")
+    session = state / "session.md"
+    events = state / "events.jsonl"
+    flag = " --bounded" if bounded else ""
+    authored = (
+        "## TOAS:USER\n\nrun gated\n\n"
+        "## TOAS:ASSISTANT\n\n```bash exec\nprintf ctrl-ok\n```\n\n"
+        f"## TOAS:CONTROL\n\n/run p1{flag}\n"
+    )
+    session.write_text(authored, encoding="utf-8")
+
+    cli.run_step()
+    out = capsys.readouterr().out
+    assert out.startswith("## TOAS:USER\n\n### RESULT\n\n")
+    assert "ctrl-ok" in out
+    assert "## TOAS:CONTROL" not in out
+
+    records = read_log(str(events))
+    control_msg = next(r for r in records if r.get("role") == "control")
+    cmd_reqs = [r for r in records if r.get("kind") == "command_request"]
+    cmd_ress = [r for r in records if r.get("kind") == "command_result"]
+    assert len(cmd_reqs) == 1
+    assert cmd_reqs[0]["related_to"] == control_msg["id"]
+    assert cmd_reqs[0]["payload"]["command"] == "run"
+    assert cmd_reqs[0]["payload"]["args"] == (["p1", "--bounded"] if bounded else ["p1"])
+    assert len(cmd_ress) == 1
+    assert cmd_ress[0]["related_to"] == cmd_reqs[0]["payload"]["id"]
+    assert cmd_ress[0]["payload"]["ok"] is True
+
+    pre_adopt_msgs = llm_input_messages(events_path=events).messages
+    assert all(f"/run p1{flag}" not in m.get("content", "") for m in pre_adopt_msgs)
+
+    seen_messages: list[list[dict]] = []
+
+    def fake_generate(messages, **_kwargs):
+        seen_messages.append(messages)
+        return {"role": "assistant", "content": "Observed.", "response": {"content": "Observed."}}
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
+    session.write_text(authored + "\n" + out, encoding="utf-8")
+    cli.run_step()
+    assert len(seen_messages) == 1
+    assert all(f"/run p1{flag}" not in m.get("content", "") for m in seen_messages[0])
+    assert "ctrl-ok" in seen_messages[0][-1]["content"]
+
+
+def test_native_shell_disallow_auto_stage_flips_to_bounded(tmp_path, monkeypatch, capsys):
+    from toas.runtime.staged_call_views import run_flip_view_cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    (state / "config.toml").write_text("[shell]\nallowed_commands = []\n", encoding="utf-8")
+    session = state / "session.md"
+    authored = (
+        "## TOAS:USER\n\nrun script\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        '```json exec\n[{"tool_name":"shell_script","args":{"script":"printf native-bounded"}}]\n```\n'
+    )
+    session.write_text(authored, encoding="utf-8")
+
+    cli.run_step()
+    denial = capsys.readouterr().out
+    assert "[ERROR] shell_script: tool shell_script disallows command: printf" in denial
+    assert "## TOAS:USER\n\n$ printf native-bounded" in denial
+
+    bounded_cmd = run_flip_view_cli(["bounded", "--stdin"], stdin_text=authored + "\n" + denial)
+    assert bounded_cmd == "/run --bounded"
+
+    prefix = (authored + "\n" + denial).rsplit("## TOAS:USER", 1)[0]
+    session.write_text(prefix + "## TOAS:USER\n\n" + bounded_cmd + "\n", encoding="utf-8")
+    cli.run_step()
+    res = capsys.readouterr().out
+    assert "[OK] shell_script: exit=0" in res
+    assert "native-bounded" in res

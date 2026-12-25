@@ -1149,6 +1149,25 @@ def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
     assert mid_actions[0]["command"]["command"] == "toas.stepHere"
     assert any(a["title"].startswith("TOAS: Flip view -> python") for a in mid_actions[1:])
 
+    policy_disallow_doc = (
+        "## TOAS:USER\n\nread file\n\n"
+        "## TOAS:ASSISTANT\n\n```bash exec\ncat sample.txt\n```\n\n"
+        "## TOAS:USER\n\n### RESULT [m_abc.p1.o1]\n"
+        "[ERROR] shell_script: tool shell_script disallows runtime: cat (grant policy default)\n\n"
+        "## TOAS:USER\n\n/run\n\n"
+    )
+    policy_actions = build_code_actions(
+        uri=uri,
+        text=policy_disallow_doc,
+        version=4,
+        cursor_line_0=len(policy_disallow_doc.splitlines()) - 1,
+    )
+    policy_titles = [a["title"] for a in policy_actions]
+    assert policy_titles == [
+        "TOAS: Flip view -> bounded (next)",
+        "TOAS: Flip view -> edit",
+    ]
+
 
 def test_lsp_server_code_action_and_step_here_preserves_tail(tmp_path: Path) -> None:
     uri = (tmp_path / ".toas" / "session.md").as_uri()
