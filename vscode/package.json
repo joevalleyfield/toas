@@ -1,0 +1,104 @@
+{
+  "name": "toas-lsp",
+  "displayName": "TOAS",
+  "description": "Thin LSP client connecting VS Code and Antigravity IDE to `toas lsp`.",
+  "publisher": "toas",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "toas.editor.step",
+        "title": "Step",
+        "category": "TOAS"
+      },
+      {
+        "command": "toas.editor.stepHere",
+        "title": "Step Here",
+        "category": "TOAS"
+      },
+      {
+        "command": "toas.editor.cancel",
+        "title": "Cancel Active Run",
+        "category": "TOAS"
+      },
+      {
+        "command": "toas.editor.continue",
+        "title": "Continue / Rollover Session",
+        "category": "TOAS"
+      },
+      {
+        "command": "toas.editor.restart",
+        "title": "Restart Language Server",
+        "category": "TOAS"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "toas.editor.step",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
+        "when": "editorTextFocus && editorLangId == markdown"
+      },
+      {
+        "command": "toas.editor.stepHere",
+        "key": "ctrl+alt+shift+enter",
+        "mac": "cmd+alt+shift+enter",
+        "when": "editorTextFocus && editorLangId == markdown"
+      },
+      {
+        "command": "toas.editor.cancel",
+        "key": "ctrl+alt+backspace",
+        "mac": "cmd+alt+backspace",
+        "when": "editorTextFocus && editorLangId == markdown"
+      }
+    ],
+    "configuration": {
+      "title": "TOAS",
+      "properties": {
+        "toas.command": {
+          "type": "string",
+          "default": "toas",
+          "description": "Executable name or absolute path for the `toas` CLI."
+        },
+        "toas.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Arguments passed to `toas` when starting the language server."
+        },
+        "toas.documentPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/session*.md"
+          ],
+          "description": "Glob patterns for Markdown files attached to `toas lsp`."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

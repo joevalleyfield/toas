@@ -204,11 +204,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261225-vscode-antigravity-ide-lsp-extension]** - `vscode/` contains the working extension and concise install/usage docs.
 - **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
 - **[T261225-toas-lsp-rollover-continue]** Add post-compaction rollover (`toas.continue`) and `window/showDocument` to `toas lsp`
 - **[T261225-proactive-secret-watcher-and-output-elision]** Proactive secret watcher and output elision
 - **[T261225-preserve-continued-plan-progress]** Preserve continued plan progress across correction and adoption
-- **[T261225-ingress-blocked-channel-and-authority-conformance]** Compare blocked native channels, executable fences, and explicit user authority
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
