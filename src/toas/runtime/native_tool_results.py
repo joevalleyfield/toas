@@ -1,13 +1,26 @@
-"""Project one adopted execution per native call batch at the model boundary."""
+"""Project native tool results from the working transcript at the model boundary."""
 
 import hashlib
-import json
-from collections import defaultdict
+import re
 from collections.abc import Callable
 
 from ..transcript import parse_transcript
 from .native_tool_ingress import normalize_native_tool_calls
 from .rendering_edges import render_transcript_blocks
+
+UNRUN_NATIVE_TOOL_RESULT = "Not executed (stopped at earlier failure)."
+
+_RESULT_HEADING_RE = re.compile(r"^#{2,3} RESULT(?:\s+(.*))?$")
+_RESULT_OP_RE = re.compile(r"\.o(\d+)\b")
+_RUN_LINE_RE = re.compile(r"^(?:Editing\s+)?/run(?:\s+(.*))?$", re.MULTILINE)
+_SCAFFOLDING_PREFIXES = (
+    "/run",
+    "/shell",
+    "/stage",
+    "Shell policy: ",
+    "Editing /run",
+    "Retry failed operation",
+)
 
 
 def _block_digest(content: str) -> str:
@@ -29,7 +42,7 @@ def _render_correlated_batch(
     response: dict,
     calls: list[dict],
     ids: list[str],
-    adopted: list[dict],
+    outputs: list[str],
     provider: str,
 ) -> list[dict]:
     if provider == "openai-responses":
@@ -54,9 +67,9 @@ def _render_correlated_batch(
             {
                 "type": "function_call_output",
                 "call_id": call_id,
-                "output": message["content"].partition("\n\n")[2],
+                "output": output,
             }
-            for call_id, message in zip(ids, adopted, strict=True)
+            for call_id, output in zip(ids, outputs, strict=True)
         )
         return items
     stripped_keys = {"item_id"} if provider == "gemini-rest" else {"thought_signature", "item_id"}
@@ -72,135 +85,132 @@ def _render_correlated_batch(
             {
                 "role": "tool",
                 "tool_call_id": call_id,
-                "content": message["content"].partition("\n\n")[2],
+                "content": output,
             }
-            for call_id, message in zip(ids, adopted, strict=True)
+            for call_id, output in zip(ids, outputs, strict=True)
         ],
     ]
 
 
-def _recorded_requests(payload: list[dict] | dict) -> list[dict]:
-    """Flatten the ordered request groups recorded for a multi-fence execution."""
-    if isinstance(payload, list):
-        return payload
-    try:
-        return [call for entry in payload["plans"] for call in entry["requests"]]
-    except (KeyError, TypeError):
-        return []
-
-
-def _validated_batch_plan(
-    *,
-    calls: list[dict],
-    adopted: list[dict],
-    advertised_names: set[str],
-) -> tuple[list[str], list[dict], list[str]] | None:
+def _validated_call_ids(*, calls: list[dict], advertised_names: set[str]) -> list[str] | None:
     ids = [call.get("id") for call in calls]
     if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(
         set(ids)
     ) != len(ids):
         return None
     try:
-        plan = normalize_native_tool_calls(calls)
+        normalize_native_tool_calls(calls)
     except (KeyError, TypeError, ValueError):
         return None
-    if (
-        len(adopted) != len(plan)
-        or any(message["role"] != "user" for message in adopted)
-        or not all(call["function"]["name"] in advertised_names for call in calls)
-    ):
+    if not all(call["function"]["name"] in advertised_names for call in calls):
         return None
-    return (
-        [str(call_id) for call_id in ids],
-        plan,
-        [_block_digest(message["content"]) for message in adopted],
-    )
+    return [str(call_id) for call_id in ids]
 
 
-def _execution_matches(
+def _parse_result_turn(content: str) -> tuple[int | None, str] | None:
+    stripped = content.lstrip("\n")
+    first_line, _, rest = stripped.partition("\n")
+    match = _RESULT_HEADING_RE.match(first_line.strip())
+    if match is None:
+        return None
+    suffix = match.group(1) or ""
+    op_match = _RESULT_OP_RE.search(suffix)
+    op_index = int(op_match.group(1)) - 1 if op_match is not None else None
+    _, has_blank, after_blank = stripped.partition("\n\n")
+    return op_index, (after_blank if has_blank else rest)
+
+
+def _scaffolding_next_slot(
     *,
-    exec_requests: list[dict],
-    exec_results: list[dict],
-    plan: list[dict],
-    plan_json: str,
-    adopted_digests: list[str],
-) -> bool:
-    if len(exec_requests) != 1 or len(exec_results) != len(plan):
-        return False
-    if json.dumps(_recorded_requests(exec_requests[0]["payload"]), sort_keys=True) != plan_json:
-        return False
-    for index, (record, expected_req, expected_digest) in enumerate(
-        zip(exec_results, plan, adopted_digests, strict=True)
-    ):
-        metadata = record.get("metadata") or {}
-        if (
-            metadata.get("operation_index") != index
-            or (record.get("payload") or {}).get("tool_name") != expected_req["tool_name"]
-            or metadata.get("transcript_digest") != expected_digest
-        ):
-            return False
-    return True
+    role: str,
+    content: str,
+    next_slot: int,
+    last_failed: bool,
+    call_count: int,
+) -> int | None:
+    stripped = content.lstrip()
+    is_direct_retry = last_failed and stripped.startswith(("$ ", "```"))
+    if role != "control" and not stripped.startswith(_SCAFFOLDING_PREFIXES) and not is_direct_retry:
+        return None
+    run_match = _RUN_LINE_RE.search(stripped)
+    if run_match is not None:
+        op_match = _RESULT_OP_RE.search(run_match.group(1) or "")
+        if op_match is not None:
+            op_index = int(op_match.group(1)) - 1
+            if 0 <= op_index < call_count:
+                return op_index
+        return 0
+    if last_failed and next_slot > 0:
+        return next_slot - 1
+    return next_slot
 
 
-def _select_matching_execution(
+def _collect_batch_outputs(
+    working: list[dict],
     *,
-    records: list[dict],
-    plan: list[dict],
-    adopted_digests: list[str],
-) -> str | None:
-    requests_by_exec: dict[str, list[dict]] = defaultdict(list)
-    results_by_exec: dict[str, list[dict]] = defaultdict(list)
-    for record in records:
-        execution_id = (record.get("metadata") or {}).get("execution_id")
-        if not isinstance(execution_id, str) or not execution_id:
+    start_idx: int,
+    call_count: int,
+) -> tuple[list[str], int] | None:
+    slots: dict[int, str] = {}
+    next_slot = 0
+    consumed_end = start_idx
+    idx = start_idx
+    while idx < len(working):
+        role = str(working[idx].get("role") or "")
+        content = str(working[idx].get("content") or "")
+        parsed = _parse_result_turn(content) if role == "user" else None
+        if parsed is not None:
+            op_index, body = parsed
+            slot = next_slot if op_index is None else op_index
+            if not (0 <= slot < call_count):
+                break
+            slots[slot] = body
+            next_slot = slot + 1
+            consumed_end = idx + 1
+            idx += 1
             continue
-        target = requests_by_exec if record["kind"] == "tool_request" else results_by_exec
-        target[execution_id].append(record)
-    plan_json = json.dumps(plan, sort_keys=True)
-    matches = [
-        execution_id
-        for execution_id, exec_requests in requests_by_exec.items()
-        if _execution_matches(
-            exec_requests=exec_requests,
-            exec_results=results_by_exec.get(execution_id, []),
-            plan=plan,
-            plan_json=plan_json,
-            adopted_digests=adopted_digests,
+        last_failed = next_slot > 0 and slots.get(next_slot - 1, "").lstrip().startswith("[ERROR]")
+        updated = _scaffolding_next_slot(
+            role=role,
+            content=content,
+            next_slot=next_slot,
+            last_failed=last_failed,
+            call_count=call_count,
         )
-    ]
-    return matches[0] if len(matches) == 1 else None
+        if updated is None:
+            break
+        next_slot = updated
+        idx += 1
+    if not slots:
+        return None
+    return [slots.get(pos, UNRUN_NATIVE_TOOL_RESULT) for pos in range(call_count)], consumed_end
 
 
-def _correlate_batch(
+def _project_batch(
+    working: list[dict],
     *,
+    index: int,
     response: dict,
-    records: list[dict],
-    adopted: list[dict],
     advertised_names: set[str],
-    provider: str = "openai",
-) -> list[dict]:
+    provider: str,
+) -> tuple[list[dict], int] | None:
     calls = response["tool_calls"]
-    validated = _validated_batch_plan(
-        calls=calls, adopted=adopted, advertised_names=advertised_names
-    )
-    if validated is None:
-        return []
-    ids, plan, adopted_digests = validated
-    if (
-        _select_matching_execution(
-            records=records,
-            plan=plan,
-            adopted_digests=adopted_digests,
-        )
-        is None
-    ):
-        return []
-    return _render_correlated_batch(
-        response=response,
-        calls=calls,
-        ids=ids,
-        adopted=adopted,
-        provider=provider,
+    ids = _validated_call_ids(calls=calls, advertised_names=advertised_names)
+    if ids is None:
+        return None
+    collected = _collect_batch_outputs(working, start_idx=index + 1, call_count=len(ids))
+    if collected is None:
+        return None
+    outputs, end = collected
+    return (
+        _render_correlated_batch(
+            response=response,
+            calls=calls,
+            ids=ids,
+            outputs=outputs,
+            provider=provider,
+        ),
+        end,
     )
 
 
@@ -219,34 +229,35 @@ def project_native_tool_results(
     }
     if not native_sources:
         return project_text(working)
-    by_source: dict[str, list[dict]] = defaultdict(list)
-    responses: dict[str, dict] = {}
-    for event in events:
-        if (
-            event.get("kind") in {"tool_request", "tool_result"}
-            and event["related_to"] in native_sources
-        ):
-            by_source[event["related_to"]].append(event)
-        elif (
-            event.get("kind") == "llm_call" and event["payload"].get("message_id") in native_sources
-        ):
-            responses[event["payload"]["message_id"]] = event["payload"]["response"]
+    responses = {
+        event["payload"]["message_id"]: event["payload"]["response"]
+        for event in events
+        if event.get("kind") == "llm_call" and event["payload"].get("message_id") in native_sources
+    }
 
     projected = []
     start = 0
-    for index, message in enumerate(working):
-        if response := responses.get(message.get("id", "")):
-            end = index + 1 + len(response["tool_calls"])
-            batch = _correlate_batch(
+    index = 0
+    while index < len(working):
+        response = responses.get(working[index].get("id", ""))
+        matched = (
+            _project_batch(
+                working,
+                index=index,
                 response=response,
-                records=by_source[message["id"]],
-                adopted=working[index + 1 : end],
                 advertised_names=advertised_names,
                 provider=provider,
             )
-            if batch:
-                projected.extend(project_text(working[start:index]))
-                projected.extend(batch)
-                start = end
+            if response is not None
+            else None
+        )
+        if matched is not None:
+            batch, end = matched
+            projected.extend(project_text(working[start:index]))
+            projected.extend(batch)
+            start = end
+            index = end
+            continue
+        index += 1
     projected.extend(project_text(working[start:]))
     return projected

@@ -514,7 +514,14 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
 
     assert "Done." in out
     followup = gemini_requests[-1]
-    if scenario in {"multi_call", "repeated_older", "repeated_newer"}:
+    if scenario in {
+        "multi_call",
+        "edited_result",
+        "repeated_older",
+        "repeated_newer",
+        "repeated_ambiguous",
+    }:
+        expected_echo_text = "edited-token" if scenario == "edited_result" else "first-token"
         expected_read_text = "newer result" if scenario == "repeated_newer" else "sample result"
         assert followup["contents"][-2] == {
             "role": "model",
@@ -542,7 +549,7 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
             "functionResponse": {
                 "id": "call_g1",
                 "name": "echo",
-                "response": {"output": "[OK] echo: first-token"},
+                "response": {"output": f"[OK] echo: {expected_echo_text}"},
             }
         }
         assert user_parts[1]["functionResponse"]["id"] == "call_g2"
@@ -881,46 +888,57 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     messages = requests[-1]["messages"]
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
-    if mode in {
-        "json",
-        "sse",
-        "identical_calls",
-        "settled_claims",
-        "repeated",
-        "repeated_newer",
-        "repeated_sse",
+    if mode not in {
+        "omitted",
+        "edited_plan",
+        "copied_plan",
+        "duplicate_ids",
+        "lane_switch",
+        "not_advertised",
+        "malformed",
+        "matching_text",
     }:
-        assert [message["role"] for message in messages] == [
-            "user",
-            "assistant",
-            "tool",
-            "tool",
-            "user",
-        ]
+        from toas.runtime.native_tool_results import UNRUN_NATIVE_TOOL_RESULT
+
+        expected_roles = ["user", "assistant", *(["tool"] * len(calls)), "user"]
+        assert [message["role"] for message in messages] == expected_roles
         assert messages[1] == {
             "role": "assistant",
             "content": competing if stream else None,
             "tool_calls": calls,
         }
-        assert messages[2] == {
-            "role": "tool",
-            "tool_call_id": "first",
-            "content": "[OK] echo: native result",
-        }
-        assert messages[3]["tool_call_id"] == "second"
-        expected_result = (
-            "native result"
-            if mode == "identical_calls"
-            else "newer result"
-            if mode == "repeated_newer"
-            else "sample result"
-        )
-        assert expected_result in messages[3]["content"]
-        if mode == "repeated_newer":
-            assert "sample result" not in messages[3]["content"]
-        elif mode in {"repeated", "repeated_sse"}:
-            assert "newer result" not in messages[3]["content"]
-        if mode in {"repeated", "repeated_newer", "repeated_sse"}:
+        assert [m["tool_call_id"] for m in messages[2 : 2 + len(calls)]] == [
+            call["id"] for call in calls
+        ]
+        if mode == "edited_result":
+            assert messages[2]["content"] == "[OK] echo: authored result"
+        elif mode == "reordered_results":
+            assert "sample result" in messages[2]["content"]
+            assert messages[3]["content"] == "[OK] echo: native result"
+        elif mode == "short_result":
+            assert messages[2]["content"] == "[OK] echo: native result"
+            assert messages[3]["content"] == UNRUN_NATIVE_TOOL_RESULT
+        elif mode == "partial":
+            assert messages[2]["content"] == "[OK] echo: native result"
+            assert "missing.txt" in messages[3]["content"]
+            assert messages[4]["content"] == UNRUN_NATIVE_TOOL_RESULT
+        elif mode == "invalid_result_marker":
+            assert "## UNKNOWN" in messages[2]["content"]
+        else:
+            assert messages[2]["content"] == "[OK] echo: native result"
+            expected_result = (
+                "native result"
+                if mode == "identical_calls"
+                else "newer result"
+                if mode == "repeated_newer"
+                else "sample result"
+            )
+            assert expected_result in messages[3]["content"]
+            if mode == "repeated_newer":
+                assert "sample result" not in messages[3]["content"]
+            elif mode in {"repeated", "repeated_sse"}:
+                assert "newer result" not in messages[3]["content"]
+        if mode in {"repeated", "repeated_newer", "repeated_sse", "repeated_ambiguous"}:
             exec_ids = [
                 r["metadata"]["execution_id"] for r in records if r.get("kind") == "tool_request"
             ]
@@ -931,8 +949,6 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     else:
         assert [message["role"] for message in messages] == ["user", "assistant", "user"]
         assert "tool_calls" not in messages[1]
-        if mode == "repeated_ambiguous":
-            assert "sample result" in messages[-1]["content"]
 
 
 @pytest.fixture
@@ -1384,22 +1400,7 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     expected_plan = normalize_native_tool_calls(response["tool_calls"])
     assert json.dumps(plan, sort_keys=True) == json.dumps(expected_plan, sort_keys=True)
 
-    # Confirm exact native result correlation with single flat tool_request batch.
-    from toas.runtime.native_tool_results import rendered_result_digest
-
-    results = [
-        {
-            "kind": "tool_result",
-            "related_to": "n2",
-            "payload": {"tool_name": req["tool_name"], "ok": True},
-            "metadata": {
-                "execution_id": "exec1",
-                "operation_index": idx,
-                "transcript_digest": rendered_result_digest({"role": "user", "content": "ok"}),
-            },
-        }
-        for idx, req in enumerate(plan)
-    ]
+    # Confirm transcript-authoritative native result projection without tool_request/tool_result gating.
     events = [
         {
             "kind": "llm_call",
@@ -1408,13 +1409,6 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
                 "response": {"content": "", "tool_calls": response["tool_calls"]},
             },
         },
-        {
-            "kind": "tool_request",
-            "related_to": "n2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec1"},
-        },
-        *results,
     ]
     working = [
         {"id": "n1", "role": "user", "content": "update"},
@@ -1424,7 +1418,7 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
             "content": content,
             "metadata": {"native_tool_round_trip": True},
         },
-        *[{"role": "user", "content": "ok"} for _ in plan],
+        *[{"role": "user", "content": "### RESULT\n\nok"} for _ in plan],
     ]
     projected = project_native_tool_results(
         working,
@@ -1440,137 +1434,31 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     )
     assert projected[1]["tool_calls"] == response["tool_calls"]
     assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
+    assert [m["content"] for m in projected[2:]] == ["ok"] * 5
 
 
-def test_project_native_tool_results_handles_partial_and_corrupt_repeated_occurrences():
+def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes():
     from toas.runtime.native_tool_results import (
+        UNRUN_NATIVE_TOOL_RESULT,
         project_native_tool_results,
-        rendered_result_digest,
     )
 
     calls = [
-        {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"a"}'}},
-        {"id": "c2", "type": "function", "function": {"name": "echo", "arguments": '{"text":"b"}'}},
+        {
+            "id": f"c{n}",
+            "type": "function",
+            "function": {"name": "echo", "arguments": json.dumps({"text": f"t{n}"})},
+        }
+        for n in range(1, 7)
     ]
-    plan = [
-        {"tool_name": "echo", "args": {"text": "a"}},
-        {"tool_name": "echo", "args": {"text": "b"}},
-    ]
-    digest_a = rendered_result_digest({"role": "user", "content": "out-a"})
-    digest_b = rendered_result_digest({"role": "user", "content": "out-b"})
-    digest_alt = rendered_result_digest({"role": "user", "content": "out-alt"})
     events = [
         {
             "kind": "llm_call",
             "payload": {"message_id": "m2", "response": {"content": "", "tool_calls": calls}},
         },
-        # Attempt 1: partial (only 1 of 2 results)
-        {
-            "kind": "tool_request",
-            "related_to": "m2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec_partial"},
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_partial",
-                "operation_index": 0,
-                "transcript_digest": digest_a,
-            },
-        },
-        # Attempt 2: corrupt duplicate tool_request sharing exec_dup
-        {
-            "kind": "tool_request",
-            "related_to": "m2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec_dup"},
-        },
-        {
-            "kind": "tool_request",
-            "related_to": "m2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec_dup"},
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_dup",
-                "operation_index": 0,
-                "transcript_digest": digest_a,
-            },
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_dup",
-                "operation_index": 1,
-                "transcript_digest": digest_b,
-            },
-        },
-        # Attempt 3: complete distinct occurrence
-        {
-            "kind": "tool_request",
-            "related_to": "m2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec_ok"},
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_ok",
-                "operation_index": 0,
-                "transcript_digest": digest_a,
-            },
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_ok",
-                "operation_index": 1,
-                "transcript_digest": digest_b,
-            },
-        },
-        # Attempt 4: another complete distinct occurrence with different second digest
-        {
-            "kind": "tool_request",
-            "related_to": "m2",
-            "payload": plan,
-            "metadata": {"execution_id": "exec_alt"},
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_alt",
-                "operation_index": 0,
-                "transcript_digest": digest_a,
-            },
-        },
-        {
-            "kind": "tool_result",
-            "related_to": "m2",
-            "payload": {"tool_name": "echo", "ok": True},
-            "metadata": {
-                "execution_id": "exec_alt",
-                "operation_index": 1,
-                "transcript_digest": digest_alt,
-            },
-        },
     ]
     base_working = [
-        {"id": "m1", "role": "user", "content": "run"},
+        {"id": "m1", "role": "user", "content": "run 6"},
         {
             "id": "m2",
             "role": "assistant",
@@ -1578,29 +1466,94 @@ def test_project_native_tool_results_handles_partial_and_corrupt_repeated_occurr
             "metadata": {"native_tool_round_trip": True},
         },
     ]
-    # Unique match against exec_ok ignores partial exec_partial, corrupt exec_dup, and non-matching exec_alt.
-    projected_ok = project_native_tool_results(
-        [*base_working, {"role": "user", "content": "out-a"}, {"role": "user", "content": "out-b"}],
-        events=events,
-        advertised_names={"echo"},
-        project_text=lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs],
-    )
-    assert [m["role"] for m in projected_ok] == ["user", "assistant", "tool", "tool"]
-    assert [m["tool_call_id"] for m in projected_ok[2:]] == ["c1", "c2"]
+    project_text = lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs]
 
-    # Non-user adopted turn falls back to text.
-    non_user_working = [
-        *base_working,
-        {"role": "assistant", "content": "out-a"},
-        {"role": "user", "content": "out-b"},
-    ]
-    projected_non_user = project_native_tool_results(
-        non_user_working,
+    # 1. Mid-batch grant denial -> /shell add + /run p1.o2.. -> o2 ok, o3 ok, o4 error -> unrecovered tail o5..o6.
+    mid_batch = project_native_tool_results(
+        [
+            *base_working,
+            {"role": "user", "content": "### RESULT\n\n[OK] echo: t1"},
+            {"role": "user", "content": "### RESULT\n\n[ERROR] shell_script: disallows foo"},
+            {"role": "user", "content": "/shell add foo\n/run p1.o2.."},
+            {"role": "user", "content": "Shell policy: add foo"},
+            {"role": "user", "content": "### RESULT\n\n[OK] echo: t2-granted"},
+            {"role": "user", "content": "### RESULT\n\n[OK] echo: t3"},
+            {"role": "user", "content": "### RESULT\n\n[ERROR] read_file: missing"},
+            {"role": "user", "content": "What happened?"},
+        ],
         events=events,
         advertised_names={"echo"},
-        project_text=lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs],
+        project_text=project_text,
     )
-    assert [m["role"] for m in projected_non_user] == ["user", "assistant", "assistant", "user"]
+    assert [m["role"] for m in mid_batch] == ["user", "assistant", *(["tool"] * 6), "user"]
+    assert [m["content"] for m in mid_batch[2:8]] == [
+        "[OK] echo: t1",
+        "[OK] echo: t2-granted",
+        "[OK] echo: t3",
+        "[ERROR] read_file: missing",
+        UNRUN_NATIVE_TOOL_RESULT,
+        UNRUN_NATIVE_TOOL_RESULT,
+    ]
+    assert mid_batch[-1] == {"role": "user", "content": "What happened?"}
+
+    # 2. Hand-authored / faked results (including single-newline and ## RESULT) + independent user $ ls afterwards.
+    two_calls = calls[:2]
+    two_events = [
+        {
+            "kind": "llm_call",
+            "payload": {"message_id": "m2", "response": {"content": "", "tool_calls": two_calls}},
+        },
+    ]
+    faked = project_native_tool_results(
+        [
+            *base_working,
+            {"role": "user", "content": "### RESULT\nThe sky is pink."},
+            {"role": "user", "content": "## RESULT\n\nClouds are green."},
+            {"role": "user", "content": "$ ls"},
+            {"role": "user", "content": "### RESULT\n\nunrelated.txt"},
+        ],
+        events=two_events,
+        advertised_names={"echo"},
+        project_text=project_text,
+    )
+    assert [m["role"] for m in faked] == ["user", "assistant", "tool", "tool", "user", "user"]
+    assert [m["content"] for m in faked[2:4]] == ["The sky is pink.", "Clouds are green."]
+    assert faked[4:] == [
+        {"role": "user", "content": "$ ls"},
+        {"role": "user", "content": "### RESULT\n\nunrelated.txt"},
+    ]
+
+    # 3. Tagged .oN results (last result wins), bare /run reset, direct retry after [ERROR], and out-of-range .o99.
+    tagged = project_native_tool_results(
+        [
+            *base_working,
+            {"role": "control", "content": "/run"},
+            {"role": "user", "content": "### RESULT [m2.p1.o1 ERROR echo]\n\n[ERROR] first fail"},
+            {"role": "user", "content": "$ echo retried"},
+            {"role": "user", "content": "### RESULT\n\n[OK] first retried"},
+            {"role": "user", "content": "### RESULT [m2.p1.o2 OK echo]\n\n[OK] second"},
+            {"role": "user", "content": "### RESULT [m2.p1.o99 OK echo]\n\n[OK] out-of-range"},
+        ],
+        events=two_events,
+        advertised_names={"echo"},
+        project_text=project_text,
+    )
+    assert [m["role"] for m in tagged] == ["user", "assistant", "tool", "tool", "user"]
+    assert [m["content"] for m in tagged[2:4]] == ["[OK] first retried", "[OK] second"]
+    assert "out-of-range" in tagged[4]["content"]
+
+    # 4. Non-user turn right after native assistant turn falls back to text.
+    non_user = project_native_tool_results(
+        [
+            *base_working,
+            {"role": "assistant", "content": "### RESULT\n\nout-a"},
+            {"role": "user", "content": "### RESULT\n\nout-b"},
+        ],
+        events=two_events,
+        advertised_names={"echo"},
+        project_text=project_text,
+    )
+    assert [m["role"] for m in non_user] == ["user", "assistant", "assistant", "user"]
 
 
 def test_native_call_view_mixed_chooses_exact_carriers(native_generation):

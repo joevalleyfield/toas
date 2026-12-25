@@ -1392,7 +1392,7 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
         assert "## TOAS:RESPONSES-ITEM function_call (call_id=call_e2e_1)" in env_cli_out
         assert "## TOAS:RESPONSES-ITEM function_call_output (call_id=call_e2e_1)" in env_cli_out
 
-        # Step 4: edit the adopted ### RESULT -> branches and falls back to ordinary text, dropping call_id & opaque reasoning
+        # Step 4: edit the adopted ### RESULT -> branches and stays on the native Responses lane with the edited output
         edited_transcript = (
             adopted_plan
             + "\n"
@@ -1408,11 +1408,19 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
         assert after_step4_journal.startswith(after_step3_journal)
 
         req3_input = captured_requests[2]["body"]["input"]
-        assert [item.get("role") for item in req3_input] == ["user", "assistant", "user"]
-        wire_dump = json.dumps(req3_input)
-        assert "call_e2e_1" not in wire_dump
-        assert "gAAAA_e2e_opaque" not in wire_dump
-        assert "edited-token" in wire_dump
+        assert [item.get("role") or item.get("type") for item in req3_input] == [
+            "user",
+            "reasoning",
+            "assistant",
+            "function_call",
+            "function_call_output",
+            "user",
+        ]
+        assert req3_input[4] == {
+            "type": "function_call_output",
+            "call_id": "call_e2e_1",
+            "output": "[OK] echo: edited-token",
+        }
 
         switched = edited_transcript + "\n" + ack4 + "\n## TOAS:USER\n\n/model select plain\n"
         session.write_text(switched, encoding="utf-8")
@@ -1583,11 +1591,6 @@ def test_responses_native_repeated_attempts_correlate_adopted_or_stay_textual(
             ).messages
             == req2_input
         )
-        if ambiguous:
-            assert [item.get("role") for item in req2_input] == ["user", "assistant", "user"]
-            assert "function_call_output" not in json.dumps(req2_input)
-            return
-
         assert [item.get("role") or item.get("type") for item in req2_input] == [
             "user",
             "reasoning",
@@ -1597,6 +1600,8 @@ def test_responses_native_repeated_attempts_correlate_adopted_or_stay_textual(
         ]
         assert req2_input[3]["call_id"] == "call_rep_1"
         assert "older sample" in req2_input[3]["output"]
+        if ambiguous:
+            return
         assert "newer sample" not in req2_input[3]["output"]
 
         # Branch in session.md to adopt newer attempt

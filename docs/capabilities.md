@@ -232,17 +232,21 @@ inert, and historical staged YAML and authored callable YAML still work. When na
 block. Malformed accepted native batches stage no requests, and incomplete
 native streams fail generation.
 Original text and native calls remain in `llm_call.response`, including minimal
-trace mode. With native schemas active on a supported chat target, append the
-emitted result blocks unchanged to return one complete execution batch to the
-model. TOAS correlates the original assistant calls and tool results on the
-next generation step using the provider protocol. When a native batch has
-multiple execution attempts, TOAS correlates the uniquely matching complete
-execution occurrence adopted into the transcript; ambiguous identical repeated
-attempts, changed plans or result blocks, partial batches, and older journals
-without execution evidence stay in the ordinary text projection. Gemini REST correlates
-faithfully adopted native calls and results using `functionCall` and
-`functionResponse`, retaining provider correlation fields. Full model-call trace
-shows the actual request messages. With text actions enabled, literal XML in response text has its own
+trace mode. With native schemas active on a supported chat target, TOAS projects
+native tool results directly from the working transcript's `### RESULT` (or
+`## RESULT`) turns using the provider protocol (`role: tool` on OpenAI Chat
+Completions, `function_call`/`function_call_output` on OpenAI Responses, and
+`functionCall`/`functionResponse` retaining provider correlation fields on
+Gemini REST). Edited or hand-authored results, repeated identical attempts,
+and mid-batch grant/retry sequences (matching `.oN` tags with last-result-wins
+or positional order across intervening `/shell`/`/run` turns) all stay on the
+native result lane. When a multi-call native batch stops early and the operator
+moves on without running the tail, TOAS synthesizes `"Not executed (stopped at
+earlier failure)."` for unrun trailing `call_id`s at projection time (visible in
+`toas llm-input --envelope`) while keeping trailing non-result user prose as a
+normal user message. Batches with no `### RESULT` turns, mutated assistant
+plans, unadvertised tools, or non-native lanes stay in ordinary text projection.
+Full model-call trace shows the actual request messages. With text actions enabled, literal XML in response text has its own
 harvester. Malformed `<tool_call><function=<lang> exec ...>` misfires
 (outside protected fences and `[[inert]]` spans) normalize into executable
 Markdown fences at generation time while keeping raw model text in

@@ -13,11 +13,14 @@
   checked blocked native channels, executable fences, and user vs. assistant authority
   end-to-end; `CONTROL /run` now records `command_request`/`command_result` and
   `toas flip-view` flips auto-staged and `.toas/policy.py` disallow frontiers.
-- **Next checks.** [Transcript-authoritative native result projection](open/261225-transcript-authoritative-native-tool-result-projection.md)
-  replaces the retired identical-attempts selector under [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations):
-  keep edited/faked results, repeated runs, mid-batch grants/retries, and
-  unrun tail stubs on the native result lane. The next release gate will also
-  need a bounded design-metric burn-down (currently `287.19` vs `<= 277.51`).
+- **Transcript-authoritative native tool results.** [Native projection](closed/261225-transcript-authoritative-native-tool-result-projection.md)
+  now projects `### RESULT` turns directly from the working transcript across
+  OpenAI Chat Completions, Responses, and Gemini REST—keeping edited/faked
+  results, repeated runs, mid-batch grants/retries, and projection-time
+  `"Not executed"` stubs for unrun trailing calls on the native result lane.
+- **Next checks.** Remaining [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  work is conditional on concrete gaps or consumers; the next release gate will
+  need a bounded design-metric burn-down (currently `287.12` vs `<= 277.51`).
 
 ### Queue reading
 
@@ -99,7 +102,6 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
-  - 261225-transcript-authoritative-native-tool-result-projection Project native tool results from the working transcript (depends on `261128-native-tool-result-correlation`, `261224-native-repeated-attempt-correlation`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -134,7 +136,6 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261225-durable-taint-driven-journal-scrubber]** Durable taint-driven journal scrubber
 - **[T261225-proactive-secret-watcher-and-output-elision]** Proactive secret watcher and output elision
-- **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -199,11 +200,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
 - **[T261225-preserve-continued-plan-progress]** Preserve continued plan progress across correction and adoption
 - **[T261225-ingress-blocked-channel-and-authority-conformance]** Compare blocked native channels, executable fences, and explicit user authority
 - **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
 - **[T261224-toas-lsp-stream-progress-phases]** Wire runtime stream progress phases into `toas lsp`
-- **[T261224-toas-lsp-frontier-stage-and-surface-progress]** `toas lsp` support for pre-connect stage events and rich runtime surface constructs
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -54,12 +54,15 @@ harness for recognition, authority, scheduling or retry policy.
 - [Chat Completions correlation](../closed/261128-native-tool-result-correlation.md),
   [Gemini REST correlation](../closed/261216-gemini-rest-native-result-correlation.md),
   [Responses API](../closed/261222-openai-responses-api-and-native-lane-dogfood.md),
-  and [Repeated-attempt correlation](../closed/261224-native-repeated-attempt-correlation.md)
-  project complete unchanged adopted batches from durable results. Provider ID
-  and ordered position identify proposals. Execution ID, position and result
-  digest identify the uniquely matching complete execution occurrence adopted
-  into the working transcript. Edited, partial, ambiguous (identical-output
-  repeated attempts), or unadvertised batches stay textual. [Retries](../closed/261128-native-verbatim-retry.md) carry
+  and [Transcript-authoritative native projection](../closed/261225-transcript-authoritative-native-tool-result-projection.md)
+  project native tool results directly from the working transcript's `### RESULT`
+  turns across `openai`, `openai-responses`, and `gemini-rest` without requiring
+  `events.jsonl` execution-digest matching. Edited or hand-authored results,
+  identical repeated attempts, mid-batch grant/retry recovery (`.oN` last-wins
+  plus positional fallback across `/shell`/`/run` scaffolding), and projection-time
+  `"Not executed"` stubs for unrun trailing calls all stay on the native lane.
+  Omitted batches, mutated assistant plans, unadvertised tools, and non-native
+  lanes stay textual. [Retries](../closed/261128-native-verbatim-retry.md) carry
   their own source. Gemini requires the retained thought signature.
 
 ### Gemini REST advertisement boundary (2026-12-02)
@@ -72,16 +75,7 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
-1. **Transcript-authoritative native tool-result projection.** Operator
-   direction (2026-12-25) retired the parked "explicit selector for identical
-   repeated attempts" idea in favor of transcript supremacy: drop the
-   `events.jsonl` `execution_id`/`transcript_digest` gate so edited or
-   hand-authored `### RESULT` turns, identical repeated runs, mid-batch
-   grant/retry sequences (`.oN` last-wins + positional fallback), and
-   projection-time `"Not executed"` stubs for unrun trailing calls all stay on
-   the native tool-result lane. Tracked in
-   [261225-transcript-authoritative-native-tool-result-projection](261225-transcript-authoritative-native-tool-result-projection.md).
-2. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
+1. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
    XML, executable fence and direct user tasks through production seams.
    Check source, normalized arguments, authority, first-failure policy,
    durable outcomes, next-model projection and blocked-channel behavior.
@@ -105,7 +99,7 @@ SSE follow-ups. Other providers need their own evidence.
    `command_result` durability and `toas flip-view` parity for auto-staged and
    `.toas/policy.py` disallow frontiers. Harness-level multi-lane parity
    certification remains conditional on a concrete gap or consumer.
-3. **Adapter boundary.** Keep transport schema input provider-neutral where
+2. **Adapter boundary.** Keep transport schema input provider-neutral where
    practical and prove the same post-recognition contract across each lane.
    Retain raw and normalized evidence without merging provider metadata into
    request arguments. State packets and inline channels have separate contracts.
