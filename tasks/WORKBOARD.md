@@ -7,18 +7,20 @@
 
 ### Current focus — 2026-12-24
 
-- **Independent tool acceptance shipped.** [Conversation ingress](closed/261224-independent-tool-ingress.md)
-  lets operators observe proposals or select native or text actions independently
-  of advertisement. Verified adoption, explicit fallback, request provenance
-  and native result correlation. Gemini NONE now matches the request audit.
-- **Next focus (decided this cycle).** Resolve [captured live output](open/260803-tool-intent-ingress-separation.md#remaining-obligations).
-  With explicit live stdout and default acceptance, an unsolicited native call
-  after a text delta can branch the preceding user message on adoption.
-  Check terminal, redirected and editor output against the live display
-  contract. Preserve incremental feedback and one adoptable turn. Until then,
-  leave `TOAS_STREAM_STDOUT` unset for capture.
-- [LSP frontier progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
-  is ready for the editor trial following [pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md).
+- **Captured live output shipped.** [Captured live output adoption](closed/261224-captured-live-output-adoption.md)
+  suppresses raw provisional `StreamPresenter` stdout when `stdout` is
+  captured (`not sys.stdout.isatty()`) or typed callbacks handle streaming, so
+  redirected and editor-inserted `toas step` output always adopts as one turn
+  even with `TOAS_STREAM_STDOUT=1` and unsolicited native calls under
+  `lane = "none"`. Interactive terminals and typed async/editor callbacks
+  retain incremental live feedback.
+- **Next focus (ready).** [LSP frontier progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
+  is unblocked by [pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md)
+  to wire `syncing` / `llm_request_sending` `$/progress`, `inlayHint`, and
+  `hover` in `toas lsp` (`hx 25.07.1`).
+- **Adjacent ingress obligations.** [Tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  retains repeated-attempt result correlation, shared conformance, and adapter
+  boundary proof as bounded follow-ons when prioritized.
 
 ### Queue reading
 
