@@ -2,12 +2,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope, add_status_envelope
+from .control_plane import build_control_plane_snapshot
 from .shell_time_limit import adjust_async_step_time_limit
 
 
 def handle_status(payload: dict) -> dict:
     _ = payload
     return add_status_envelope({"status": "ok", "capabilities": ["step_async.session_text"]})
+
+
+def handle_control_plane_snapshot(payload: dict) -> dict:
+    workdir = str(payload.get("workdir", Path.cwd().resolve()))
+    return add_status_envelope(build_control_plane_snapshot(workdir=workdir))
 
 
 def handle_step_async(payload: dict, *, start_async_step_fn) -> dict:
@@ -69,6 +75,7 @@ def build_op_handlers(
 ) -> dict[str, Callable[..., dict]]:
     return {
         "status": handle_status_fn,
+        "control_plane_snapshot": handle_control_plane_snapshot,
         "step_async": handle_step_async_fn,
         "step_async_cold": handle_step_async_cold_fn,
         "watch": handle_watch_fn,

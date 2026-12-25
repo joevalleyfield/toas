@@ -110,9 +110,8 @@ Neither dated vote is a literal current queue.
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
-    - 261225-control-plane-snapshot-and-per-surface-concurrency Control-Plane Snapshot and Per-Surface Concurrency (blocks `261225-vim-parallel-surfaces-and-control-plane-board`, `261225-lsp-multi-uri-runs-and-editor-sidebar`; related `561`, `260716-coordination-state-records-projection`)
-    - 261225-lsp-multi-uri-runs-and-editor-sidebar LSP Multi-URI Runs and Editor Sidebar (blocked by `261225-control-plane-snapshot-and-per-surface-concurrency`; related `261225-vim-parallel-surfaces-and-control-plane-board`)
-    - 261225-vim-parallel-surfaces-and-control-plane-board Vim Parallel Surfaces and Control-Plane Board (blocked by `261225-control-plane-snapshot-and-per-surface-concurrency`)
+    - 261225-lsp-multi-uri-runs-and-editor-sidebar LSP Multi-URI Runs and Editor Sidebar (depends on `261225-control-plane-snapshot-and-per-surface-concurrency`; related `261225-vim-parallel-surfaces-and-control-plane-board`)
+    - 261225-vim-parallel-surfaces-and-control-plane-board Vim Parallel Surfaces and Control-Plane Board (depends on `261225-control-plane-snapshot-and-per-surface-concurrency`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
@@ -142,7 +141,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261225-control-plane-snapshot-and-per-surface-concurrency]** Control-Plane Snapshot and Per-Surface Concurrency
 - **[T261225-lsp-multi-uri-runs-and-editor-sidebar]** LSP Multi-URI Runs and Editor Sidebar
 - **[T261225-merkle-forward-walk-lineage-alignment]** Leverage TOAS's deterministic content-addressed message IDs (`m_<sha256(parent, role, content)>`) in `src/toas/runtime/lineage_alignment.py` instead o...
 - **[T261225-preserve-predecessor-seed-prompt-on-rollover]** Preserve manually seeded prompt/mode on session rollover

@@ -57,13 +57,21 @@ The everyday 90% use case is small bounded-N concurrent working transcripts (2â€
 
 ## In Scope
 
-- [ ] Store normalized workspace-relative `session_path` on `AsyncRun` in `step_async`.
-- [ ] Enforce 1 active run per `(workdir, session_path)` while allowing concurrent runs across distinct surfaces in one workspace host.
-- [ ] Verify (and fix if needed) that background `step_async` runs with no streaming client persist their finalized transcript projection to disk cleanly.
-- [ ] Implement read-only `build_control_plane_snapshot` in `src/toas/runtime/` (hot `read_log` only, 3-tier classification, optional `surface_id` alias, optional `coordination_state` overlay, optional live `detail`/`phase`).
-- [ ] Expose `control_plane_snapshot` over `toas host` RPC (and coarse-transition push hook if straightforward).
-- [ ] Expose a thin CLI board view (`toas board`) over the same snapshot contract.
-- [ ] Cover concurrency guard, snapshot join, 3-tier sorting, host RPC, and CLI rendering through public seams at 100% coverage.
+- [x] Store normalized workspace-relative `session_path` on `AsyncRun` (`run.meta["session_path"]`) in `step_async`.
+- [x] Enforce 1 active run per `(workdir, session_path)` while allowing concurrent runs across distinct surfaces in one workspace host.
+- [x] Verified background `step_async` persistence seam: `run_step` always persists durable messages to `events.jsonl` without a streaming subscriber while leaving the working `.toas/*.md` file untouched unless an explicit session update runs (preventing clobbering unsaved editor buffers; Slice 2 Vim hidden-buffer completion can append/reload explicitly).
+- [x] Implement read-only `build_control_plane_snapshot` in `src/toas/runtime/control_plane.py` (hot `read_log` only, 3-tier classification, optional `surface_id` alias, optional `coordination_state` overlay, optional live `detail`/`phase`).
+- [x] Expose `control_plane_snapshot` over `toas host` RPC (`request_contract.py`, `request_handlers.py`).
+- [x] Expose a thin CLI board view (`toas board [--json] [--workdir <path>]`) over the same snapshot contract (`cli_control_plane.py`, `cli_dispatch.py`).
+- [x] Cover concurrency guard, snapshot join, 3-tier sorting, host RPC, and CLI rendering through public seams at 100% coverage (`tests/test_control_plane.py`).
+
+## Progress
+
+- 2026-12-25: Implemented Slice 1 pure-Python control-plane core (`src/toas/runtime/control_plane.py`, `src/toas/cli_control_plane.py`, `src/toas/runtime/request_contract.py`, `src/toas/runtime/request_handlers.py`, `src/toas/runtime/async_step_runtime_worker.py`, `src/toas/cli_dispatch.py`, `tests/test_control_plane.py`). Verified live `toas board` and `toas board --json` output, 100.00% coverage, ruff, mypy, workboard invariants, and improved Pylint metrics ratchet.
+
+## Release Note
+
+Added the parallel control-plane core: per-surface run concurrency in `toas host`, a read-only `control_plane_snapshot` RPC op joining live runs with explicit `surface_bind` aliases and optional `coordination_state` records over hot `events.jsonl`, and a thin `toas board` CLI view.
 
 ## Out of Scope
 

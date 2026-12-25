@@ -103,6 +103,12 @@ def validate_status_payload(payload: object) -> dict:
     return validate_payload_object(payload)
 
 
+def validate_control_plane_snapshot_payload(payload: object) -> dict:
+    out = validate_payload_object(payload)
+    _validate_optional_nonempty_str(out, "workdir")
+    return out
+
+
 def validate_session_continue_payload(payload: object) -> dict:
     out = validate_payload_object(payload)
     _validate_optional_nonempty_str(out, "workdir")
@@ -130,6 +136,7 @@ def payload_validators(
 ) -> dict[str, Callable[[object], dict]]:
     return {
         "status": validate_status,
+        "control_plane_snapshot": validate_control_plane_snapshot_payload,
         "step_async": validate_step_async,
         "step_async_cold": validate_step_async,
         "watch": validate_watch,

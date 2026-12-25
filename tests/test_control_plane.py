@@ -1,0 +1,421 @@
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from toas import cli, cli_commands
+from toas.graph import (
+    write_coordination_state_record,
+    write_surface_bind_record,
+    write_surface_select_record,
+)
+from toas.runtime import async_activity_store_impl as store
+from toas.runtime.control_plane import (
+    build_control_plane_snapshot,
+    create_and_register_surface_run,
+    normalize_surface_path,
+    render_control_plane_snapshot,
+    snapshot_runs,
+)
+from toas.runtime.request_handler_assembly import build_request_handler_runtime
+
+
+@pytest.fixture(autouse=True)
+def _clean_runs():
+    with store._RUNS_LOCK:
+        saved = dict(store._RUNS)
+        store._RUNS.clear()
+    try:
+        yield
+    finally:
+        with store._RUNS_LOCK:
+            store._RUNS.clear()
+            store._RUNS.update(saved)
+
+
+def test_normalize_surface_path_relative_absolute_and_external(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from toas.runtime import control_plane
+
+    work = tmp_path / "repo"
+    work.mkdir()
+    outside = tmp_path / "other.md"
+    assert normalize_surface_path(work, ".toas/auth.md") == ".toas/auth.md"
+    assert normalize_surface_path(work, work / ".toas" / "auth.md") == ".toas/auth.md"
+    assert normalize_surface_path(work, outside) == outside.resolve().as_posix()
+
+    def _boom(**_kwargs):
+        raise RuntimeError("config unavailable")
+
+    monkeypatch.setattr(control_plane, "config_from_discovered_paths", _boom)
+    assert control_plane.default_surface_path(work) == ".toas/session.md"
+
+
+def _surface_run_opts(run_id: str, workdir: str, session_path: str | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        run_id=run_id,
+        workdir=workdir,
+        requested_session_path=session_path,
+        thinking_enabled=False,
+        prompt_progress_enabled=False,
+        run_mode="cold",
+    )
+
+
+def test_per_surface_concurrency_guard_allows_distinct_and_blocks_duplicate(tmp_path: Path):
+    w1 = str((tmp_path / "repo1").resolve())
+    w2 = str((tmp_path / "repo2").resolve())
+
+    r1 = create_and_register_surface_run(
+        _surface_run_opts("run-a1", w1, ".toas/auth.md"),
+        create_run_fn=store.create_and_register_run,
+    )
+    # Distinct surface in same workdir is allowed.
+    create_and_register_surface_run(
+        _surface_run_opts("run-b1", w1, ".toas/billing.md"),
+        create_run_fn=store.create_and_register_run,
+    )
+    # Same relative surface in a different workdir is allowed.
+    create_and_register_surface_run(
+        _surface_run_opts("run-w2", w2, ".toas/auth.md"),
+        create_run_fn=store.create_and_register_run,
+    )
+    # Duplicate active run on same (workdir, session_path) fails closed.
+    with pytest.raises(RuntimeError, match=r"surface already has active run: run-a1"):
+        create_and_register_surface_run(
+            _surface_run_opts("run-a2", w1, ".toas/auth.md"),
+            create_run_fn=store.create_and_register_run,
+        )
+
+    # Once terminal, starting a new run on the same surface succeeds.
+    with r1.lock:
+        r1.status = "succeeded"
+    r2 = create_and_register_surface_run(
+        _surface_run_opts("run-a2", w1, ".toas/auth.md"),
+        create_run_fn=store.create_and_register_run,
+    )
+    assert r2.run_id == "run-a2"
+    assert len(snapshot_runs(workdir=w1)) == 3
+    assert len(snapshot_runs()) == 4
+
+
+def test_control_plane_snapshot_empty_workspace(tmp_path: Path):
+    snap = build_control_plane_snapshot(workdir=tmp_path, now=1000.0)
+    assert snap["counts"] == {"active": 0, "attention": 0, "ready": 0, "idle": 0}
+    assert snap["surfaces"] == []
+    rendered = render_control_plane_snapshot(snap)
+    assert f"TOAS Control Plane ({tmp_path.name})" in rendered
+    assert "[0 active | 0 attn | 0 ready]" in rendered
+    assert "(no active or bound surfaces)" in rendered
+
+
+def test_control_plane_snapshot_joins_runs_bindings_and_coordination_tiers(tmp_path: Path):
+    workdir = tmp_path / "repo"
+    toas_dir = workdir / ".toas"
+    toas_dir.mkdir(parents=True)
+    events_path = toas_dir / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+
+    # Cold archive next to hot log must never be read or touched.
+    cold_gz = toas_dir / "events.0001.jsonl.gz"
+    cold_gz.write_bytes(b"not-valid-gzip-if-read")
+
+    # Bind surfaces + write surface_select (which snapshot must ignore).
+    write_surface_bind_record(str(events_path), surface_id="auth", transcript_path=".toas/auth.md")
+    write_surface_bind_record(str(events_path), surface_id="docs", transcript_path=".toas/docs.md")
+    write_surface_bind_record(str(events_path), surface_id="ops", transcript_path=".toas/ops.md")
+    write_surface_bind_record(str(events_path), surface_id="qa", transcript_path=".toas/qa.md")
+    write_surface_bind_record(str(events_path), surface_id="idle", transcript_path=".toas/idle.md")
+    write_surface_select_record(str(events_path), surface_id="idle")
+
+    # Coordination states across attention + non-attention statuses.
+    write_coordination_state_record(
+        str(events_path),
+        payload={
+            "id": "cs-1",
+            "procedure_id": "p1",
+            "step_id": "s1",
+            "subject_surface_id": "auth",
+            "status": "in_progress",
+            "summary": "initial pass",
+        },
+    )
+    write_coordination_state_record(
+        str(events_path),
+        payload={
+            "id": "cs-2",
+            "procedure_id": "p2",
+            "step_id": "s1",
+            "subject_surface_id": "auth",
+            "status": "blocked",
+            "summary": "waiting on schema",
+            "needs": ["confirm prod schema"],
+        },
+    )
+    write_coordination_state_record(
+        str(events_path),
+        payload={
+            "id": "cs-3",
+            "procedure_id": "p1",
+            "step_id": "s1",
+            "subject_surface_id": "ops",
+            "status": "off_track",
+            "summary": "diverged",
+            "exception_reason": "manual hotfix needed",
+        },
+    )
+    write_coordination_state_record(
+        str(events_path),
+        payload={
+            "id": "cs-4",
+            "procedure_id": "p1",
+            "step_id": "s1",
+            "subject_surface_id": "qa",
+            "status": "reached_barrier",
+            "summary": "ready for signoff",
+            "evidence_refs": ["tests/pass.log"],
+        },
+    )
+    write_coordination_state_record(
+        str(events_path),
+        payload={
+            "id": "cs-5",
+            "procedure_id": "p1",
+            "step_id": "s1",
+            "subject_surface_id": "docs",
+            "status": "in_progress",
+            "summary": "drafting notes",
+        },
+    )
+    before_bytes = events_path.read_bytes()
+
+    w = str(workdir.resolve())
+    # 1. Failed unbound surface with multiline error.
+    r_fail = store.AsyncRun(
+        run_id="r-fail",
+        workdir=w,
+        process=None,
+        status="failed",
+        started_at=980.0,
+        updated_at=998.0,
+        error="LLM timeout after 15s\ntraceback line 2",
+        meta={"session_path": ".toas/migrations.md"},
+    )
+    # 2. Cancelled unbound surface.
+    r_cancel = store.AsyncRun(
+        run_id="r-cancel",
+        workdir=w,
+        process=None,
+        status="cancelled",
+        started_at=900.0,
+        updated_at=990.0,
+        meta={"session_path": ".toas/cancel.md"},
+    )
+    # 3. Running surface with phase (and an older finished run on same surface).
+    r_old = store.AsyncRun(
+        run_id="r-old",
+        workdir=w,
+        process=None,
+        status="succeeded",
+        started_at=800.0,
+        updated_at=810.0,
+        meta={"session_path": ".toas/billing.md"},
+    )
+    r_run = store.AsyncRun(
+        run_id="r-run",
+        workdir=w,
+        process=None,
+        status="running",
+        started_at=986.0,
+        updated_at=995.0,
+        meta={"session_path": ".toas/billing.md", "phase": "syncing"},
+    )
+    # 4. Succeeded surface (muted ready tier, >1h elapsed to cover hour formatting).
+    r_ready = store.AsyncRun(
+        run_id="r-ready",
+        workdir=w,
+        process=None,
+        status="succeeded",
+        started_at=100.0,
+        updated_at=200.0,
+        meta={"session_path": ".toas/auth-ready.md"},
+    )
+    # 5. Succeeded run with no session_path (falls back to default_surface_path, minutes elapsed).
+    r_default = store.AsyncRun(
+        run_id="r-default",
+        workdir=w,
+        process=None,
+        status="succeeded",
+        started_at=800.0,
+        updated_at=880.0,
+    )
+    for run in (r_fail, r_cancel, r_old, r_run, r_ready, r_default):
+        store.register_run(run)
+
+    snap = build_control_plane_snapshot(workdir=workdir, now=4000.0)
+    assert events_path.read_bytes() == before_bytes
+    assert snap["counts"] == {"active": 1, "attention": 5, "ready": 2, "idle": 2}
+
+    by_path = {row["session_path"]: row for row in snap["surfaces"]}
+    assert by_path[".toas/migrations.md"]["tier"] == "attention"
+    assert by_path[".toas/migrations.md"]["detail"] == "LLM timeout after 15s"
+    assert by_path[".toas/cancel.md"]["tier"] == "attention"
+    assert by_path[".toas/cancel.md"]["detail"] == "cancelled"
+    assert by_path[".toas/auth.md"]["surface_id"] == "auth"
+    assert by_path[".toas/auth.md"]["tier"] == "attention"
+    assert by_path[".toas/auth.md"]["detail"] == "needs: confirm prod schema"
+    assert by_path[".toas/ops.md"]["tier"] == "attention"
+    assert by_path[".toas/ops.md"]["detail"] == "exception: manual hotfix needed"
+    assert by_path[".toas/qa.md"]["tier"] == "attention"
+    assert by_path[".toas/qa.md"]["detail"] == "ready for signoff"
+    assert by_path[".toas/billing.md"]["tier"] == "active"
+    assert by_path[".toas/billing.md"]["run"]["run_id"] == "r-run"
+    assert by_path[".toas/billing.md"]["detail"] == "syncing"
+    assert by_path[".toas/auth-ready.md"]["tier"] == "ready"
+    assert by_path[".toas/auth-ready.md"]["detail"] == "updated 1h ago"
+    assert by_path[".toas/session.md"]["tier"] == "ready"
+    assert by_path[".toas/session.md"]["detail"] == "updated 52m ago"
+    assert by_path[".toas/docs.md"]["tier"] == "idle"
+    assert by_path[".toas/docs.md"]["detail"] == "drafting notes"
+    assert by_path[".toas/idle.md"]["tier"] == "idle"
+    assert by_path[".toas/idle.md"]["detail"] == ""
+
+    # Tier ordering: attention before active before ready before idle.
+    tiers = [row["tier"] for row in snap["surfaces"]]
+    rank = {"attention": 0, "active": 1, "ready": 2, "idle": 3}
+    assert [rank[t] for t in tiers] == sorted(rank[t] for t in tiers)
+
+    rendered = render_control_plane_snapshot(snap)
+    assert "! .toas/migrations.md" in rendered
+    assert "▸ .toas/billing.md" in rendered
+    assert ".toas/auth.md (auth)" in rendered
+    assert "[blocked] needs: confirm prod schema" in rendered
+    assert "ready 1m" in rendered
+
+
+def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    workdir = tmp_path / "repo"
+    (workdir / ".toas").mkdir(parents=True)
+    (workdir / ".toas" / "a.md").write_text("USER:\nhello a\n", encoding="utf-8")
+    (workdir / ".toas" / "b.md").write_text("USER:\nhello b\n", encoding="utf-8")
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def _fake_step_bounded(*, options, is_cancelled):
+        _ = (options, is_cancelled)
+        started.set()
+        release.wait(timeout=5.0)
+        return None
+
+    import toas.operator_api as operator_api
+
+    monkeypatch.setattr(operator_api, "step_bounded", _fake_step_bounded)
+
+    runtime = build_request_handler_runtime(cli_module=cli_commands)
+
+    # Validation error on empty workdir.
+    bad = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "bad-1",
+            "op": "control_plane_snapshot",
+            "payload": {"workdir": "   "},
+        }
+    )
+    assert bad["ok"] is False
+
+    # Start surface A.
+    resp_a = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "step-a",
+            "op": "step_async",
+            "payload": {"workdir": str(workdir), "session_path": ".toas/a.md"},
+        }
+    )
+    assert resp_a["ok"] is True
+    run_a_id = resp_a["payload"]["run_id"]
+    assert started.wait(timeout=3.0)
+
+    # Second concurrent step_async on surface A (using absolute path) is rejected.
+    dup_a = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "step-a-dup",
+            "op": "step_async",
+            "payload": {"workdir": str(workdir), "session_path": str(workdir / ".toas" / "a.md")},
+        }
+    )
+    assert dup_a["ok"] is False
+    assert run_a_id in dup_a["error"]["message"]
+
+    # Concurrent step_async on distinct surface B succeeds.
+    resp_b = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "step-b",
+            "op": "step_async",
+            "payload": {"workdir": str(workdir), "session_path": ".toas/b.md"},
+        }
+    )
+    assert resp_b["ok"] is True
+
+    # Host RPC control_plane_snapshot sees both active surfaces.
+    snap_resp = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "snap-1",
+            "op": "control_plane_snapshot",
+            "payload": {"workdir": str(workdir)},
+        }
+    )
+    assert snap_resp["ok"] is True
+    snap = snap_resp["payload"]
+    assert snap["counts"]["active"] == 2
+    assert {row["session_path"] for row in snap["surfaces"]} == {".toas/a.md", ".toas/b.md"}
+
+    release.set()
+    # Wait for both worker threads to finish cleanly.
+    with store._RUNS_LOCK:
+        threads = [r.reader_thread for r in store._RUNS.values() if r.reader_thread is not None]
+    for thread in threads:
+        thread.join(timeout=3.0)
+
+
+def test_cli_board_text_json_and_usage_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    workdir = tmp_path / "repo"
+    (workdir / ".toas").mkdir(parents=True)
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    write_surface_bind_record(str(events_path), surface_id="auth", transcript_path=".toas/auth.md")
+
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir)])
+    cli.main()
+    out_text = capsys.readouterr().out
+    assert ".toas/auth.md (auth)" in out_text
+    assert "idle" in out_text
+
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir), "--json"])
+    cli.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["counts"] == {"active": 0, "attention": 0, "ready": 0, "idle": 1}
+    assert payload["surfaces"][0]["surface_id"] == "auth"
+
+    for bad_argv in (
+        ["toas", "board", "--unknown"],
+        ["toas", "board", "--workdir"],
+        ["toas", "board", "--workdir", "   "],
+    ):
+        monkeypatch.setattr("sys.argv", bad_argv)
+        with pytest.raises(SystemExit, match="usage: toas board"):
+            cli.main()

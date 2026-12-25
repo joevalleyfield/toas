@@ -547,6 +547,7 @@ def _emit_run_stage(run: AsyncRun, event_type: str, payload: dict[str, Any]) -> 
     with run.lock:
         if run.terminal_event_emitted:
             return
+        run.meta["phase"] = event_type
         emit_stream_event(run, event_type, payload, lane="run", phase="delta")
 
 
@@ -673,19 +674,15 @@ def start_async_step(
     write_run_event_fn,
 ) -> dict:
     _ = (stream_process_output_fn, wait_for_process_fn)
+    from .control_plane import create_and_register_surface_run
+
     options = _resolve_async_step_start_options(
         payload,
         normalize_workdir_fn=normalize_workdir_fn,
         thinking_stream_enabled_fn=thinking_stream_enabled_fn,
         prompt_progress_stream_enabled_fn=prompt_progress_stream_enabled_fn,
     )
-    run = create_and_register_run(
-        run_id=options.run_id,
-        workdir=options.workdir,
-        stream_thinking_enabled=options.thinking_enabled,
-        stream_prompt_progress_enabled=options.prompt_progress_enabled,
-        run_mode=options.run_mode,
-    )
+    run = create_and_register_surface_run(options, create_run_fn=create_and_register_run)
     step_options = StepRunOptions(
         target=StepTargetOptions(
             session_path=options.requested_session_path, session_text=options.session_text

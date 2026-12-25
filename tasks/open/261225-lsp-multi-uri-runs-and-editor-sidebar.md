@@ -7,7 +7,6 @@ keywords: follow-on, feature, surface, implementation, usability, transport, asy
 
 Parent: `260626-transcript-parallelism-design-pressures`
 Depends on: `261225-control-plane-snapshot-and-per-surface-concurrency`
-Blocked by: `261225-control-plane-snapshot-and-per-surface-concurrency`
 Related: `261225-vim-parallel-surfaces-and-control-plane-board`
 
 # LSP Multi-URI Runs and Editor Sidebar

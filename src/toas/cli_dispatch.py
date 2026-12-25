@@ -400,31 +400,32 @@ def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
     print(outcome.text)
 
 
-def _handle_outline(argv: list[str], _deps: DispatchDeps) -> None:
-    from .runtime.intention_outline import run_outline_cli
+def _run_sub_cli(module: str, attr: str, argv: list[str], *, emit: bool = True) -> None:
+    import importlib
 
+    fn = getattr(importlib.import_module(module, package=__package__), attr)
     try:
-        print(run_outline_cli(argv[1:]))
+        out = fn(argv[1:])
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
+    if emit:
+        print(out)
+
+
+def _handle_outline(argv: list[str], _deps: DispatchDeps) -> None:
+    _run_sub_cli(".runtime.intention_outline", "run_outline_cli", argv)
 
 
 def _handle_flip_view(argv: list[str], _deps: DispatchDeps) -> None:
-    from .runtime.staged_call_views import run_flip_view_cli
-
-    try:
-        print(run_flip_view_cli(argv[1:]))
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from None
+    _run_sub_cli(".runtime.staged_call_views", "run_flip_view_cli", argv)
 
 
 def _handle_lsp(argv: list[str], _deps: DispatchDeps) -> None:
-    from .lsp import run_lsp_cli
+    _run_sub_cli(".lsp", "run_lsp_cli", argv, emit=False)
 
-    try:
-        run_lsp_cli(argv[1:])
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from None
+
+def _handle_board(argv: list[str], _deps: DispatchDeps) -> None:
+    _run_sub_cli(".cli_control_plane", "run_board_cli", argv)
 
 
 _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
@@ -465,6 +466,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "outline": _handle_outline,
     "flip-view": _handle_flip_view,
     "lsp": _handle_lsp,
+    "board": _handle_board,
 }
 
 

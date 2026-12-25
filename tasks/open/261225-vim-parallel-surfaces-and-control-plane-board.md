@@ -7,7 +7,6 @@ keywords: follow-on, feature, surface, implementation, usability, vim, async, tr
 
 Parent: `260626-transcript-parallelism-design-pressures`
 Depends on: `261225-control-plane-snapshot-and-per-surface-concurrency`
-Blocked by: `261225-control-plane-snapshot-and-per-surface-concurrency`
 
 # Vim Parallel Surfaces and Control-Plane Board
 

@@ -112,6 +112,7 @@ def test_build_op_handlers_contains_expected_keys():
     )
     assert set(handlers) == {
         "status",
+        "control_plane_snapshot",
         "step_async",
         "step_async_cold",
         "watch",
