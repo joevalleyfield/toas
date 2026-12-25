@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -385,6 +386,7 @@ def test_open_channel_preview_and_streaming_callbacks(tmp_path, monkeypatch, cap
     monkeypatch.setattr(
         "toas.runtime.step_generation_runtime.generate_assistant_message", _fake_stream
     )
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     outcome_live = cli_session_commands.run_step(
         stream_stdout_enabled=True,
         on_projection_nodes=nodes_seen.append,
@@ -397,11 +399,16 @@ def test_open_channel_preview_and_streaming_callbacks(tmp_path, monkeypatch, cap
     assert events_path.exists()
 
 
-def test_open_channel_api_key_error_exits_and_emitted_stdout_newline(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("terminal", [False, True])
+def test_open_channel_api_key_error_exits_and_emitted_stdout_newline(
+    terminal, tmp_path, monkeypatch, capsys
+):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
     _write_session(tmp_path, "## TOAS:CHANNEL sidebar\nHi")
 
-    # Non-callback emitted stream path prints leading newline before canonical block.
+    # Non-callback emitted stream path prints leading newline before canonical block on TTY,
+    # and suppresses raw live deltas when stdout is captured.
     def _fake_stream(messages, **kwargs):
         if kwargs.get("on_delta"):
             kwargs["on_delta"]("hi")
@@ -413,7 +420,10 @@ def test_open_channel_api_key_error_exits_and_emitted_stdout_newline(tmp_path, m
     outcome = cli_session_commands.run_step(stream_stdout_enabled=True)
     out = capsys.readouterr().out
     assert outcome.completed is True
-    assert "### TOAS:ASSISTANT\n\nhi" in out
+    if terminal:
+        assert "hi\n### TOAS:ASSISTANT\n\nhi" in out
+    else:
+        assert out == "### TOAS:ASSISTANT\n\nhi\n\n"
 
     # RuntimeError resolving API key converts to SystemExit just like flat run_step.
     monkeypatch.setattr(

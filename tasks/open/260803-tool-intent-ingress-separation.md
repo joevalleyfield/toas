@@ -44,6 +44,13 @@ harness for recognition, authority, scheduling or retry policy.
   source. Native calls, even malformed batches, take priority when enabled.
   A failed request allows an explicit later fallback, never a second
   execution by switching lanes inside one reply.
+- [Captured live output adoption](../closed/261224-captured-live-output-adoption.md)
+  aligns live LLM stdout streaming with `cli_tool_progress()`: captured non-TTY
+  CLI `stdout` suppresses raw provisional deltas even under `TOAS_STREAM_STDOUT=1`
+  so captured adoption always produces one generated turn, while interactive
+  terminals (`sys.stdout.isatty()`, subject to `ModelToolPolicy.stream_raw_stdout`)
+  and typed async/editor callbacks (`on_llm_answer_delta` / `on_projection_delta`)
+  retain incremental live feedback.
 - [Chat Completions correlation](../closed/261128-native-tool-result-correlation.md),
   [Gemini REST correlation](../closed/261216-gemini-rest-native-result-correlation.md)
   and [Responses API](../closed/261222-openai-responses-api-and-native-lane-dogfood.md)
@@ -63,31 +70,17 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
-Active child: [Captured live output adoption](261224-captured-live-output-adoption.md) owns live stdout streaming and single-turn captured adoption.
-
-1. **Captured live output.** Verified on an OpenAI-compatible SSE fixture
-   with `TOAS_STREAM_STDOUT=1`, `lane = "none"`, default acceptance and
-   a user turn asking for echo. Send a callable YAML echo delta followed by
-   a native echo delta and `finish_reason: tool_calls`. Raw YAML appears
-   before the assistant marker and again inert beside the staged native JSON.
-   Append stdout to the user turn and step in a fresh process. The native
-   call runs once, but the extra YAML changes the previous user message and
-   branches history. Leave `TOAS_STREAM_STDOUT` unset for captured adoption.
-   Advertised native and restricted acceptance defer raw stdout. Resolve how
-   to preserve direct live streaming while ensuring a captured transcript
-   adopts exactly one generated turn even for unsolicited calls. Existing
-   ordinary stream tests expect raw deltas before the final projection.
-2. **Repeated attempts.** Select the execution occurrence actually adopted in
+1. **Repeated attempts.** Select the execution occurrence actually adopted in
    the working transcript before projecting native results. First or latest
    journal entries can differ from the chosen result. Keep textual fallback
    where adoption is ambiguous. An explicit selector needs operator direction.
-3. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
+2. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
    XML, executable fence and direct user tasks through production seams.
    Check source, normalized arguments, authority, first-failure policy,
    durable outcomes, next-model projection and blocked-channel behavior.
    Preserve differences in diagnostics and provider metadata. The harness
    records fidelity and transport observations without deciding runtime policy.
-4. **Adapter boundary.** Keep transport schema input provider-neutral where
+3. **Adapter boundary.** Keep transport schema input provider-neutral where
    practical and prove the same post-recognition contract across each lane.
    Retain raw and normalized evidence without merging provider metadata into
    request arguments. State packets and inline channels have separate contracts.

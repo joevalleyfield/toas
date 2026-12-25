@@ -299,12 +299,18 @@ commands, explicit edits and already staged plans use ordinary execution
 policy. State packets, inline channels and delegated workers have their own
 response contracts.
 
-For adoption from captured stdout, leave `TOAS_STREAM_STDOUT` unset. Native
-advertisement and restricted acceptance defer direct stdout until arbitration.
-With default acceptance and no native schemas, explicit live stdout still
-prints provisional deltas before the assistant turn. Capturing both can add
-text to the preceding user turn when a backend emits unsolicited calls.
-Provider streaming and typed callbacks remain available.
+When CLI `stdout` is redirected, piped, or captured (`not sys.stdout.isatty()`),
+synchronous `toas step` suppresses raw live model output (`TOAS_STREAM_STDOUT=1`)
+just like shell progress so captured output contains only the single canonical
+adoptable turn (including ordinary replies, unsolicited native calls under
+`lane = "none"`, channel replies, and state steps). Interactive terminals
+(`sys.stdout.isatty()`) with `TOAS_STREAM_STDOUT=1` retain live provisional
+deltas when `model_tool_acceptance = "both"` and no native tool schemas are
+advertised; native advertisement and restricted acceptance defer direct terminal
+stdout until arbitration. Provider SSE streaming (`runtime.streaming_mode =
+"enabled"`) and typed async/editor callbacks (`on_llm_answer_delta` /
+`on_projection_delta`, `:ToasStep`, `toas lsp`) remain active and reconcile
+replacement projections cleanly.
 
 ## Tooling And Execution Capabilities
 

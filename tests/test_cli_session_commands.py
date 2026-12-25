@@ -2251,6 +2251,7 @@ def test_generation_runner_execute_with_retry_error_context_includes_transport(m
 
 
 def test_generation_runner_call_model_once_debug_prompt_progress_swallow_write_errors(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
     class _Presenter:
         def __init__(self, **_kwargs):
@@ -2387,6 +2388,7 @@ def test_generation_runner_call_model_once_prefers_explicit_semantic_callbacks_o
 
 
 def test_generation_runner_explicit_stream_policy_beats_ambient_env(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
     seen: dict[str, object] = {}
 
@@ -2491,6 +2493,7 @@ def test_generation_runner_explicit_llm_stream_mode_beats_base_settings_and_env(
 def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_env(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
     diag_path = tmp_path / "ambient-debug.log"
 
@@ -2555,6 +2558,7 @@ def test_generation_runner_explicit_prompt_progress_debug_policy_beats_ambient_e
 def test_generation_runner_writes_explicit_prompt_progress_debug_file(
     monkeypatch, tmp_path, capsys
 ):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     diag_path = tmp_path / "prompt-progress.log"
 
     class _Presenter:

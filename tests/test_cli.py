@@ -2093,6 +2093,7 @@ def test_run_step_uses_runtime_streaming_mode_disabled_from_config(monkeypatch, 
 
 def test_run_step_passes_reasoning_callback_when_thinking_stream_enabled(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     monkeypatch.setenv("TOAS_STREAM_THINKING", "1")
@@ -2120,6 +2121,7 @@ def test_run_step_passes_reasoning_callback_when_thinking_stream_enabled(monkeyp
 
 def test_run_step_passes_prompt_progress_callback_when_enabled(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     monkeypatch.setenv("TOAS_STREAM_PROMPT_PROGRESS", "1")
@@ -2143,10 +2145,12 @@ def test_run_step_passes_prompt_progress_callback_when_enabled(monkeypatch, tmp_
     assert callable(seen["on_prompt_progress"])
 
 
+@pytest.mark.parametrize("terminal", [False, True])
 def test_run_step_streamed_delta_without_newline_separates_assistant_marker(
-    monkeypatch, tmp_path, capsys
+    terminal, monkeypatch, tmp_path, capsys
 ):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     Path(".toas/session.md").write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
@@ -2166,13 +2170,19 @@ def test_run_step_streamed_delta_without_newline_separates_assistant_marker(
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
     cli.run_step()
-    out = capsys.readouterr().out
-    assert "stream-fragment\n## TOAS:ASSISTANT\n\nok\n\n" in out
+    captured = capsys.readouterr()
+    if terminal:
+        assert "stream-fragment\n## TOAS:ASSISTANT\n\nok\n\n" in captured.out
+    else:
+        assert captured.err == ""
+        assert captured.out == "## TOAS:ASSISTANT\n\nok\n\n"
 
 
+@pytest.mark.parametrize("terminal", [False, True])
 def test_run_step_streamed_leading_assistant_marker_stays_out_of_output_and_history(
-    monkeypatch, capsys
+    terminal, monkeypatch, capsys
 ):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_LLM_STREAM_MODE", "enabled")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
@@ -2196,9 +2206,13 @@ def test_run_step_streamed_leading_assistant_marker_stays_out_of_output_and_hist
 
     cli.run_step()
 
-    out = capsys.readouterr().out
-    assert out.count("## TOAS:ASSISTANT") == 1
-    assert "answer\n## TOAS:ASSISTANT\n\nanswer\n" in out
+    captured = capsys.readouterr()
+    assert captured.out.count("## TOAS:ASSISTANT") == 1
+    if terminal:
+        assert "answer\n## TOAS:ASSISTANT\n\nanswer\n" in captured.out
+    else:
+        assert captured.err == ""
+        assert captured.out == "## TOAS:ASSISTANT\n\nanswer\n\n"
     history = _events_without_message_timestamps(Path(".toas/events.jsonl"))
     assert [event["content"] for event in history if event.get("role") == "assistant"] == ["answer"]
 
@@ -2536,6 +2550,7 @@ def test_render_blocks_escapes_result_body_closed_set_markers():
 
 def test_run_step_ignores_prompt_progress_after_content_starts(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     monkeypatch.setenv("TOAS_STREAM_PROMPT_PROGRESS", "1")
@@ -2571,6 +2586,7 @@ def test_run_step_ignores_prompt_progress_after_content_starts(monkeypatch, tmp_
 
 def test_run_step_emits_prompt_progress_diagnostic_when_enabled(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     monkeypatch.setenv("TOAS_STREAM_PROMPT_PROGRESS", "1")
@@ -7145,3 +7161,185 @@ def test_disallow_flip_adopts_the_selected_tail_with_its_authority(
     requests = [json.loads(line) for line in journal.read_bytes()[len(before) :].splitlines()]
     [request] = [record for record in requests if record.get("kind") == "command_request"]
     assert request["payload"]["args"] == (["p3..", "--bounded"] if bounded else ["p3.."])
+
+
+def _setup_sse_stream_case(
+    tmp_path: Path,
+    monkeypatch,
+    *,
+    terminal: bool,
+    config_toml: str,
+    chunks: list[dict],
+) -> tuple[Path, Path]:
+    import httpx
+    from openai import OpenAI
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
+    monkeypatch.setenv("TOAS_LLM_STREAM_MODE", "enabled")
+    monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    (state / "config.toml").write_text(config_toml, encoding="utf-8")
+    session = state / "session.md"
+    session.write_text("## TOAS:USER\n\nEcho hello.\n\n", encoding="utf-8")
+    body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+    client = OpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=body.encode("utf-8"),
+                )
+            )
+        ),
+    )
+    monkeypatch.setattr(llm, "get_client", lambda _settings: client)
+    return state, session
+
+
+def _unsolicited_native_sse_chunks(yaml_text: str) -> list[dict]:
+    return [
+        {"model": "local-model", "choices": [{"index": 0, "delta": {"content": yaml_text}}]},
+        {
+            "model": "local-model",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {"name": "echo", "arguments": '{"text":"native-echo"}'},
+                            }
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+        },
+    ]
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_unsolicited_native_sse_stream_preserves_captured_single_turn_adoption(
+    terminal, tmp_path, monkeypatch, capsys
+):
+    yaml_text = "```yaml\noperation: echo\nargs:\n  text: yaml-competing\n```\n"
+    state, session = _setup_sse_stream_case(
+        tmp_path,
+        monkeypatch,
+        terminal=terminal,
+        config_toml=(
+            '[capability_advertisement]\nlane = "none"\n'
+            '[extraction]\nmodel_tool_acceptance = "both"\n'
+        ),
+        chunks=_unsolicited_native_sse_chunks(yaml_text),
+    )
+    user_turn = session.read_text(encoding="utf-8")
+
+    cli.run_step()
+    captured = capsys.readouterr()
+    assert captured.out.count("## TOAS:ASSISTANT") == 1
+    assert "[READY] native tool calls: 1 request(s) staged" in captured.out
+    assert '"text": "native-echo"' in captured.out
+    if terminal:
+        assert captured.out.startswith(yaml_text)
+        return
+
+    assert captured.err == ""
+    assert captured.out.startswith("## TOAS:ASSISTANT\n\n")
+    session.write_text(user_turn + captured.out, encoding="utf-8")
+    cli.run_step()
+    exec_out = capsys.readouterr().out
+    assert "[OK] echo: native-echo" in exec_out
+    assert "yaml-competing" not in exec_out
+    events = _events_without_message_timestamps(state / "events.jsonl")
+    messages = [e for e in events if "role" in e and "content" in e]
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[1]["parent"] == messages[0]["id"]
+    results = [e for e in events if e.get("kind") == "tool_result"]
+    assert len(results) == 1
+    assert results[0]["payload"]["text"] == "native-echo"
+
+
+@pytest.mark.parametrize(
+    ("lane", "acceptance"),
+    [
+        ("native", "both"),
+        ("none", "native"),
+        ("none", "text"),
+        ("none", "none"),
+    ],
+)
+def test_advertised_or_restricted_lanes_defer_terminal_raw_stdout_until_arbitration(
+    lane, acceptance, tmp_path, monkeypatch, capsys
+):
+    native_tools = '\nprofile = "full"\nnative_tools = ["echo"]' if lane == "native" else ""
+    _setup_sse_stream_case(
+        tmp_path,
+        monkeypatch,
+        terminal=True,
+        config_toml=(
+            f'[capability_advertisement]\nlane = "{lane}"{native_tools}\n'
+            f'[extraction]\nmodel_tool_acceptance = "{acceptance}"\n'
+        ),
+        chunks=[
+            {
+                "model": "local-model",
+                "choices": [
+                    {"index": 0, "delta": {"content": "provisional"}, "finish_reason": "stop"}
+                ],
+            }
+        ],
+    )
+
+    cli.run_step()
+    captured = capsys.readouterr()
+    assert captured.out.startswith("## TOAS:ASSISTANT\n\nprovisional")
+    assert captured.out.count("provisional") == 1
+
+
+def test_typed_callbacks_stream_unsolicited_native_sse_and_reconcile_without_stdout_leak(
+    tmp_path, monkeypatch, capsys
+):
+    from toas import operator_api
+
+    yaml_text = "```yaml\noperation: echo\nargs:\n  text: yaml-competing\n```"
+    _setup_sse_stream_case(
+        tmp_path,
+        monkeypatch,
+        terminal=False,
+        config_toml=(
+            '[capability_advertisement]\nlane = "none"\n'
+            '[extraction]\nmodel_tool_acceptance = "both"\n'
+        ),
+        chunks=_unsolicited_native_sse_chunks(yaml_text),
+    )
+
+    answer_deltas: list[str] = []
+    projection_deltas: list[str] = []
+    projection_nodes: list[list[dict]] = []
+    completions: list[object] = []
+
+    operator_api.step_once(
+        on_llm_answer_delta=answer_deltas.append,
+        on_projection_delta=projection_deltas.append,
+        on_projection_nodes=projection_nodes.append,
+        on_llm_completion=completions.append,
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert "".join(answer_deltas) == yaml_text
+    assert completions[0].replaces_answer is True
+    assert projection_nodes[0][0]["projection_replaces_answer"] is True
+    assert len(projection_deltas) == 1
+    assert projection_deltas[0].startswith("## TOAS:ASSISTANT\n\n[READY] native tool calls:")

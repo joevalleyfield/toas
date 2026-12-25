@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -54,7 +55,9 @@ class StructuredGenerationFailure(TerminalGenerationFailure):
         self.error_class, self.attempt, self.max_attempts = error_class, attempt, max_attempts
 
 
-def _env_flag_enabled(name: str) -> bool:
+def _env_flag_enabled(name: str, explicit: bool | None = None) -> bool:
+    if explicit is not None:
+        return explicit
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -582,28 +585,11 @@ class GenerationRunner:
                         continue
                     raise
 
-        stream_stdout = (
-            self.stream_stdout_enabled
-            if self.stream_stdout_enabled is not None
-            else _env_flag_enabled("TOAS_STREAM_STDOUT")
-        )
-        stream_thinking = (
-            self.stream_thinking_enabled
-            if self.stream_thinking_enabled is not None
-            else _env_flag_enabled("TOAS_STREAM_THINKING")
-        )
-        stream_prompt_progress = (
-            self.stream_prompt_progress_enabled
-            if self.stream_prompt_progress_enabled is not None
-            else _env_flag_enabled("TOAS_STREAM_PROMPT_PROGRESS")
-        )
-        debug_prompt_progress = (
-            self.debug_prompt_progress_enabled
-            if self.debug_prompt_progress_enabled is not None
-            else _env_flag_enabled("TOAS_DEBUG_PROMPT_PROGRESS")
-        )
+        stream_stdout = _env_flag_enabled("TOAS_STREAM_STDOUT", self.stream_stdout_enabled)
         if (
             not stream_stdout
+            or self.on_llm_answer_delta is not None
+            or not sys.stdout.isatty()
             or not getattr(plan, "tool_policy", ModelToolPolicy()).stream_raw_stdout
         ):
             return _call_generate(
@@ -614,6 +600,13 @@ class GenerationRunner:
                 on_reasoning_delta=self.on_llm_reasoning_delta,
                 on_prompt_progress=self.on_llm_prompt_progress,
             )
+        stream_thinking = _env_flag_enabled("TOAS_STREAM_THINKING", self.stream_thinking_enabled)
+        stream_prompt_progress = _env_flag_enabled(
+            "TOAS_STREAM_PROMPT_PROGRESS", self.stream_prompt_progress_enabled
+        )
+        debug_prompt_progress = _env_flag_enabled(
+            "TOAS_DEBUG_PROMPT_PROGRESS", self.debug_prompt_progress_enabled
+        )
         self.stream_state["enabled"] = True
         presenter = self.invocation_port.stream_presenter(
             stream_state=self.stream_state,
@@ -625,7 +618,7 @@ class GenerationRunner:
             messages=plan.messages,
             settings=call_settings,
             extra_body=extra_body,
-            on_delta=(self.on_llm_answer_delta or presenter.on_delta),
+            on_delta=presenter.on_delta,
             on_reasoning_delta=(
                 self.on_llm_reasoning_delta
                 or (presenter.on_reasoning_delta if stream_thinking else None)

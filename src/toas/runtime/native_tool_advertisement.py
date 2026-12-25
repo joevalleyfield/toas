@@ -27,8 +27,8 @@ class ModelToolPolicy:
 
     @property
     def stream_raw_stdout(self) -> bool:
-        # Captured stdout is adoptable. Wait for arbitration when the model
-        # can return advertised calls or a lane is explicitly suppressed.
+        # Wait for arbitration when native tools are advertised or a lane is
+        # explicitly suppressed; captured non-TTY stdout is gated separately.
         return not self.acceptance or (self.mode == "both" and not self.advertised)
 
 
