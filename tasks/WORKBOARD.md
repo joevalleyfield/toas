@@ -7,19 +7,20 @@
 
 ### Current focus — 2026-12-24
 
-- **Helix turn inspection shipped.** [LSP progress and inspection](closed/261224-toas-lsp-frontier-stage-and-surface-progress.md)
-  shows model dispatch before connection. The [Helix guide](../docs/helix-lsp.md)
-  covers hints and hover on the unsaved buffer. A cursor move refreshes hints
-  after completion in Helix 25.07.1. Edited or ambiguous turns omit unsupported
-  attribution. Conflicting tool outcomes omit the status badge.
-- **Next focus (decided cycle).** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  still falls back to text when a native call has multiple execution attempts.
-  Run the same call twice with different results and adopt each in turn.
-  Check the next provider request against the adopted result and execution ID.
-  Use native correlation when exactly one complete attempt matches and preserve
-  textual fallback for ambiguous or edited results.
-- **Release watch.** Check the tripwire before dispatch. This closure brings
-  the count to 19 since 0.0.12.0. The twentieth closure triggers review.
+- **Repeated-attempt native correlation shipped.** [Repeated-attempt correlation](closed/261224-native-repeated-attempt-correlation.md)
+  correlates the uniquely matching complete `execution_id` adopted into the
+  working transcript across Chat Completions, Responses API, and Gemini REST.
+  Ambiguous identical-output repeated attempts, edited plans or results, and
+  partial batches preserve ordinary textual fallback.
+- **Release review due next cycle.** Closing the twentieth task since `0.0.12.0`
+  tripped the release review (`release_tripwire.py`: 20 closed tasks, 16
+  `feat`/`fix`, debt gate already ready at 287.28 vs <= 308.73). Follow
+  [the release process](../docs/release-process.md) next before starting new
+  feature work.
+- **After release review.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  retains shared multi-lane conformance (`obligation 2`) and adapter-boundary
+  verification (`obligation 3`) as open obligations; any explicit selector for
+  identical repeated attempts remains gated on operator direction.
 
 ### Queue reading
 
