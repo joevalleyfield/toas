@@ -70,6 +70,8 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
+Active child: [Correlate the adopted execution across repeated native tool attempts](261224-native-repeated-attempt-correlation.md) owns selecting the adopted execution occurrence when a native call batch has multiple execution attempts while preserving textual fallback for ambiguous or edited results.
+
 1. **Repeated attempts.** Select the execution occurrence actually adopted in
    the working transcript before projecting native results. First or latest
    journal entries can differ from the chosen result. Keep textual fallback
