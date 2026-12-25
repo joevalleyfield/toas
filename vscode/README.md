@@ -26,11 +26,18 @@ All commands operate on the live (even unsaved) buffer:
 | --- | --- | --- | --- |
 | Step | `TOAS: Step` | `Cmd+Alt+Enter` | `Ctrl+Alt+Enter` |
 | Step Here (at cursor) | `TOAS: Step Here` | `Cmd+Alt+Shift+Enter` | `Ctrl+Alt+Shift+Enter` |
-| Cancel (two-stage) | `TOAS: Cancel Active Run` | `Cmd+Alt+Backspace` | `Ctrl+Alt+Backspace` |
+| Cancel (two-stage, active buffer) | `TOAS: Cancel Active Run` | `Cmd+Alt+Backspace` | `Ctrl+Alt+Backspace` |
 | Continue / Rollover | `TOAS: Continue / Rollover Session` | Command Palette or `Cmd+.` | Command Palette or `Ctrl+.` |
 | Restart Server | `TOAS: Restart Language Server` | Command Palette | Command Palette |
 
-Built-in LSP features work automatically on matching files (`**/session*.md` by default):
+Built-in LSP features work automatically on matching files (`**/session*.md` by default) and support concurrent runs across multiple open transcripts (with per-workspace `toas host` isolation and URI-targeted cancel/continue):
+
+- **TOAS Control Plane Sidebar**: Activity Bar container (**TOAS** -> **TOAS Control Plane**) backed by `toas/controlPlaneSnapshot` and refreshed reactively via `toas/controlPlaneChanged`. Renders the 3-tier rows (`attention`, `active`, `ready`/`idle`) with inline and row actions:
+  - **Open** (click row or inline open action): opens the transcript in the editor and marks any terminal `run_id` as locally seen.
+  - **Step**: triggers `toas.step` for that row's URI.
+  - **Cancel**: triggers `toas.cancel` for that row's active URI without interrupting other streaming transcripts.
+  - **Dismiss / Mark Seen**: hides the attention badge on terminal runs in client-local memory only (no durable sidecar files).
+  - **Refresh**: manually re-queries `toas/controlPlaneSnapshot`.
 
 - **Quick Fix / Code Actions (`Cmd+.` / `Ctrl+.`)**: `TOAS: Rollover to new session` after `/compact`, in-place `flip-view` on staged turns, and `TOAS: Step here` mid-transcript.
 - **Outline & Go to Symbol (`Cmd+Shift+O` / `Ctrl+Shift+O`)**: Jump across turns and intention tails.

@@ -42,16 +42,19 @@ class _FakeHost:
         step_resp: dict[str, Any] | None = None,
         batches: list[list[dict[str, Any]]] | None = None,
         continue_resps: list[dict[str, Any]] | None = None,
+        snapshots: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.step_resp = (
             step_resp if step_resp is not None else {"ok": True, "payload": {"run_id": "run_1"}}
         )
         self.batches = list(batches or [])
         self.continue_resps = list(continue_resps or [])
+        self.snapshots = dict(snapshots or {})
         self.step_calls: list[dict[str, Any]] = []
         self.sub_calls: list[dict[str, Any]] = []
         self.cancel_calls: list[dict[str, Any]] = []
         self.continue_calls: list[dict[str, Any]] = []
+        self.snapshot_calls: list[Path] = []
         self.closed = False
 
     async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
@@ -65,6 +68,7 @@ class _FakeHost:
         since_seq: int,
         timeout_s: float,
         request_id: str,
+        session_path: Path,
     ) -> asyncio.Queue[dict[str, Any]]:
         self.sub_calls.append(
             {
@@ -72,6 +76,7 @@ class _FakeHost:
                 "since_seq": since_seq,
                 "timeout_s": timeout_s,
                 "request_id": request_id,
+                "session_path": session_path,
             }
         )
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -96,6 +101,22 @@ class _FakeHost:
             if self.continue_resps
             else {"ok": False, "error": {"message": "none"}}
         )
+
+    async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]:
+        resolved = str(workdir.expanduser().resolve())
+        self.snapshot_calls.append(Path(resolved))
+        if resolved in self.snapshots:
+            return self.snapshots[resolved]
+        return {
+            "ok": True,
+            "payload": {
+                "status": "ok",
+                "workdir": resolved,
+                "generated_at": 1000.0,
+                "counts": {"attention": 0, "active": 0, "ready": 0, "idle": 0},
+                "surfaces": [],
+            },
+        }
 
     async def close(self) -> None:
         self.closed = True
@@ -180,7 +201,9 @@ def test_resolve_workdir_and_subprocess_host_bridge(
     async def scenario() -> None:
         bridge = SubprocessHostBridge(request_timeout_s=2.0)
         with pytest.raises(RuntimeError, match="not connected"):
-            await bridge.subscribe(run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1")
+            await bridge.subscribe(
+                run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1", session_path=nested
+            )
 
         spawn_count = 0
 
@@ -233,7 +256,9 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         await bridge.warm(nested)
         resp = await bridge.start_step(session_path=nested, session_text="## TOAS:USER\n\nhi\n")
         assert resp["ok"] is True
-        q = await bridge.subscribe(run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1")
+        q = await bridge.subscribe(
+            run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1", session_path=nested
+        )
         assert isinstance(q, asyncio.Queue)
         cancel_resp = await bridge.cancel(run_id="r1", session_path=nested)
         assert cancel_resp["ok"] is True
@@ -406,7 +431,7 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
         for _ in range(30):
             await asyncio.sleep(0.01)
             now[0] += 0.1
-            if server._active_run is None and host.sub_calls:
+            if not server._active_runs and host.sub_calls:
                 break
         assert "## TOAS:ASSISTANT\n\nHello!\n" in server._docs[uri].text
         assert "TOAS:RUN" not in server._docs[uri].text
@@ -519,7 +544,7 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
         )
         for _ in range(30):
             await asyncio.sleep(0.01)
-            if server._active_run is None:
+            if not server._active_runs:
                 break
         assert "## TOAS:ASSISTANT\n\nAB\n" in server._docs[uri].text
 
@@ -1320,7 +1345,7 @@ def test_lsp_server_code_action_and_step_here_preserves_tail(tmp_path: Path) -> 
         )
         for _ in range(40):
             await asyncio.sleep(0.01)
-            if srv._active_run is None and host.step_calls:
+            if not srv._active_runs and host.step_calls:
                 break
         await srv.close()
 
@@ -1464,12 +1489,12 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         from toas.lsp.server import _ActiveRun
 
         await change(f"{doc}## TOAS:RUN r_stream\nhello\n## /TOAS:RUN r_stream\n")
-        srv._active_run = _ActiveRun(
+        srv._active_runs[td["uri"]] = _ActiveRun(
             uri=td["uri"], run_id="r_stream", pending=PendingDecorations("r_stream", doc, [])
         )
         journal.write_bytes(before + b"\n")
         assert await hints(0, 15) == visible
-        srv._active_run = None
+        srv._active_runs.clear()
         await change(doc)
         # Verified tail-append fast path, in-place rewrite/expunge fallback, and partial JSON fallback
         with journal.open("ab") as fh:
@@ -1702,13 +1727,13 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         from toas.lsp.inspection import PendingDecorations
         from toas.lsp.server import _ActiveRun
 
-        srv._active_run = _ActiveRun(
+        srv._active_runs[uri] = _ActiveRun(
             uri=uri,
             run_id="r_busy",
             pending=PendingDecorations(run_id="r_busy", submitted=(), markers=()),
         )
         await srv.continue_session(uri)
-        srv._active_run = None
+        srv._active_runs.clear()
         await srv.close()
 
     asyncio.run(scenario())
@@ -1724,3 +1749,569 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
     assert any("no handoff" in m for m in show_msgs)
     assert any("commit failed" in m for m in show_msgs)
     assert any("active" in m for m in show_msgs)
+
+
+def test_lsp_multi_uri_concurrent_runs_cancel_and_continue(tmp_path: Path) -> None:
+    ws = tmp_path / "repo"
+    (ws / ".toas").mkdir(parents=True)
+    path_a = ws / ".toas" / "alpha.md"
+    path_b = ws / ".toas" / "beta.md"
+    path_c = ws / ".toas" / "gamma.md"
+    uri_a = path_a.as_uri()
+    uri_b = path_b.as_uri()
+    uri_c = path_c.as_uri()
+
+    queues: dict[str, asyncio.Queue[dict[str, Any]]] = {
+        "run_alpha": asyncio.Queue(),
+        "run_beta": asyncio.Queue(),
+    }
+    run_for_path = {path_a: "run_alpha", path_b: "run_beta"}
+
+    class _MultiRunHost(_FakeHost):
+        async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
+            self.step_calls.append({"session_path": session_path, "session_text": session_text})
+            return {"ok": True, "payload": {"run_id": run_for_path[session_path]}}
+
+        async def subscribe(
+            self,
+            *,
+            run_id: str,
+            since_seq: int,
+            timeout_s: float,
+            request_id: str,
+            session_path: Path,
+        ) -> asyncio.Queue[dict[str, Any]]:
+            self.sub_calls.append(
+                {
+                    "run_id": run_id,
+                    "since_seq": since_seq,
+                    "timeout_s": timeout_s,
+                    "request_id": request_id,
+                    "session_path": session_path,
+                }
+            )
+            return queues[run_id]
+
+    host = _MultiRunHost(
+        continue_resps=[
+            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-gamma2"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps(
+                        {
+                            "status": "continued",
+                            "successor_path": ".toas/session-261225-gamma2.md",
+                        }
+                    )
+                },
+            },
+        ]
+    )
+    out = bytearray()
+    srv = LspServer(
+        host=host,
+        timing=LspTimingConfig(
+            debounce_s=0.0,
+            coalesce_s=0.0,
+            retry_delay_s=0.005,
+            max_edit_retries=2,
+            poll_interval_s=0.01,
+        ),
+        write_bytes=out.extend,
+        clock=lambda: 100.0,
+    )
+
+    def _reply(chunk: bytes) -> None:
+        out.extend(chunk)
+        for msg in _decode_frames(chunk):
+            if "id" in msg and "method" in msg:
+                if msg["method"] == "workspace/applyEdit":
+                    dc = msg["params"]["edit"]["documentChanges"][0]
+                    doc = srv._docs[dc["textDocument"]["uri"]]
+                    for ed in dc["edits"]:
+                        doc.text = apply_incremental_change(
+                            doc.text, {"range": ed["range"], "text": ed["newText"]}
+                        )
+                    doc.version += 1
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message(
+                            {"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": True}}
+                        )
+                    )
+                elif msg["method"] == "window/showDocument":
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message(
+                            {"jsonrpc": "2.0", "id": msg["id"], "result": {"success": True}}
+                        )
+                    )
+                else:
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+                    )
+
+    srv._rpc._write_bytes = _reply
+
+    async def scenario() -> None:
+        # Command with no open docs returns cleanly without error
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.cancel", "arguments": []},
+            }
+        )
+        for idx, (uri, text) in enumerate(
+            [
+                (uri_a, "## TOAS:USER\n\nAlpha prompt\n"),
+                (uri_b, "## TOAS:USER\n\nBeta prompt\n"),
+                (uri_c, "## TOAS:USER\n\nGamma handoff\n"),
+            ],
+            start=1,
+        ):
+            await srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/didOpen",
+                    "params": {"textDocument": {"uri": uri, "version": idx, "text": text}},
+                }
+            )
+
+        # Start both alpha and beta concurrently
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.step", "arguments": [uri_a]},
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.step", "arguments": [uri_b]},
+            }
+        )
+        for _ in range(30):
+            await asyncio.sleep(0.01)
+            if len(srv._active_runs) == 2 and len(host.sub_calls) == 2:
+                break
+        assert set(srv._active_runs) == {uri_a, uri_b}
+        assert "## TOAS:RUN run_alpha" in srv._docs[uri_a].text
+        assert "## TOAS:RUN run_beta" in srv._docs[uri_b].text
+
+        # Route independent marker_decorations to each URI's PendingDecorations
+        queues["run_alpha"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "type": "marker_decorations",
+                        "payload": {
+                            "markers": [
+                                {
+                                    "role": "user",
+                                    "content": "Alpha prompt",
+                                    "marker": "## TOAS:USER [alpha-tag]",
+                                }
+                            ]
+                        },
+                    },
+                }
+            }
+        )
+        queues["run_beta"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "type": "marker_decorations",
+                        "payload": {
+                            "markers": [
+                                {
+                                    "role": "user",
+                                    "content": "Beta prompt",
+                                    "marker": "## TOAS:USER [beta-tag]",
+                                }
+                            ]
+                        },
+                    },
+                }
+            }
+        )
+        await asyncio.sleep(0.03)
+        for req_id, target_uri in ((10, uri_a), (11, uri_b)):
+            await srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": "textDocument/inlayHint",
+                    "params": {
+                        "textDocument": {"uri": target_uri},
+                        "range": {
+                            "start": {"line": 0, "character": 0},
+                            "end": {"line": 10, "character": 0},
+                        },
+                    },
+                }
+            )
+
+        # Roll over idle gamma while alpha & beta are streaming; busy beta rollover refuses
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.continue", "arguments": [uri_c]},
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.continue", "arguments": [uri_b]},
+            }
+        )
+        await asyncio.sleep(0.04)
+
+        # Cancel only alpha; beta keeps streaming and completes normally
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 14,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.cancel", "arguments": [uri_a]},
+            }
+        )
+        await asyncio.sleep(0.02)
+        assert host.cancel_calls == [{"run_id": "run_alpha", "session_path": path_a}]
+        queues["run_alpha"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "seq": 1,
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "payload": {"text": "Partial A"},
+                    },
+                }
+            }
+        )
+        queues["run_alpha"].put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "cancelled"}}
+        )
+        queues["run_beta"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "seq": 1,
+                        "type": "llm_delta",
+                        "lane": "llm_answer",
+                        "payload": {"text": "Complete B"},
+                    },
+                }
+            }
+        )
+        queues["run_beta"].put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}}
+        )
+        for _ in range(40):
+            await asyncio.sleep(0.01)
+            if not srv._active_runs:
+                break
+        await srv.close()
+
+    asyncio.run(scenario())
+    frames = _decode_frames(bytes(out))
+    hints_a = next(f for f in frames if f.get("id") == 10)["result"]
+    hints_b = next(f for f in frames if f.get("id") == 11)["result"]
+    assert hints_a[0]["label"] == "alpha-tag"
+    assert hints_b[0]["label"] == "beta-tag"
+    assert "[cancelled]" in srv._docs[uri_a].text
+    assert "## TOAS:ASSISTANT\n\nComplete B\n" in srv._docs[uri_b].text
+    show_docs = [f["params"]["uri"] for f in frames if f.get("method") == "window/showDocument"]
+    assert show_docs == [(ws / ".toas" / "session-261225-gamma2.md").resolve().as_uri()]
+    changed_reasons = [
+        (f["params"]["uri"], f["params"]["reason"])
+        for f in frames
+        if f.get("method") == "toas/controlPlaneChanged"
+    ]
+    assert (uri_a, "started") in changed_reasons
+    assert (uri_b, "started") in changed_reasons
+    assert (uri_c, "continued") in changed_reasons
+    assert (uri_a, "cancelling") in changed_reasons
+    assert (uri_a, "completed") in changed_reasons
+    assert (uri_b, "completed") in changed_reasons
+
+
+def test_subprocess_host_bridge_multi_workdir_isolation_and_respawn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ws1 = tmp_path / "ws1"
+    ws2 = tmp_path / "ws2"
+    ws1_a = ws1 / ".toas" / "a.md"
+    ws1_b = ws1 / ".toas" / "b.md"
+    ws2_c = ws2 / ".toas" / "c.md"
+
+    class _FakeProc:
+        def __init__(self, cwd: str) -> None:
+            self.cwd = cwd
+            self.returncode: int | None = None
+            self.terminated = False
+
+        def terminate(self) -> None:
+            self.terminated = True
+            self.returncode = 0
+
+        async def wait(self) -> int:
+            return 0
+
+    class _FakeClient:
+        def __init__(self, proc: _FakeProc, *, request_timeout_s: float) -> None:
+            self.proc = proc
+            self.request_timeout_s = request_timeout_s
+            self.requests: list[tuple[str, dict[str, Any]]] = []
+            self.closed = False
+
+        async def request(
+            self, op: str, payload: dict[str, Any], *, request_id: str
+        ) -> dict[str, Any]:
+            self.requests.append((op, payload))
+            return {"ok": True, "payload": {"cwd": self.proc.cwd}, "request_id": request_id}
+
+        async def request_stream(
+            self, op: str, payload: dict[str, Any], *, request_id: str
+        ) -> asyncio.Queue[dict[str, Any]]:
+            self.requests.append((op, payload))
+            return asyncio.Queue()
+
+        async def close(self) -> None:
+            self.closed = True
+
+    spawned: list[_FakeProc] = []
+
+    async def _fake_exec(*_args: Any, **kwargs: Any) -> _FakeProc:
+        await asyncio.sleep(0.01)
+        proc = _FakeProc(str(kwargs["cwd"]))
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr("toas.lsp.host_bridge.AsyncHostClient", _FakeClient)
+
+    async def scenario() -> None:
+        bridge = SubprocessHostBridge(request_timeout_s=2.0)
+        # Concurrent warm calls for two URIs in the same workspace spawn only one host
+        await asyncio.gather(bridge.warm(ws1_a), bridge.warm(ws1_b))
+        assert len(spawned) == 1
+        # Second workspace spawns a second distinct host
+        await bridge.warm(ws2_c)
+        assert len(spawned) == 2
+        assert bridge.known_workdirs() == [ws1.resolve(), ws2.resolve()]
+
+        await bridge.start_step(session_path=ws1_b, session_text="## TOAS:USER\n\nhi\n")
+        await bridge.subscribe(
+            run_id="r1", since_seq=0, timeout_s=1.0, request_id="s1", session_path=ws1_b
+        )
+        await bridge.subscribe(
+            run_id="r2", since_seq=0, timeout_s=1.0, request_id="s2", session_path=ws2_c
+        )
+        snap = await bridge.control_plane_snapshot(workdir=ws1)
+        assert snap["payload"]["cwd"] == str(ws1.resolve())
+        assert len(spawned) == 2
+
+        # Dead host causes subscribe failure, and next control_plane_snapshot respawns cleanly
+        spawned[1].returncode = 1
+        with pytest.raises(RuntimeError, match="not connected"):
+            await bridge.subscribe(
+                run_id="r2", since_seq=0, timeout_s=1.0, request_id="s3", session_path=ws2_c
+            )
+        snap2 = await bridge.control_plane_snapshot(workdir=ws2)
+        assert snap2["ok"] is True
+        assert len(spawned) == 3
+
+        await bridge.close()
+        assert all(p.terminated for p in spawned if p.returncode == 0)
+
+    asyncio.run(scenario())
+
+
+def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
+    ws1 = (tmp_path / "ws1").resolve()
+    ws2 = (tmp_path / "ws2").resolve()
+    abs_outside = (tmp_path / "external.md").resolve()
+    snap_ws1 = {
+        "ok": True,
+        "payload": {
+            "status": "ok",
+            "workdir": str(ws1),
+            "generated_at": 2000.0,
+            "counts": {"attention": 1, "active": 1, "ready": 0, "idle": 0},
+            "surfaces": [
+                {
+                    "session_path": ".toas/a.md",
+                    "surface_id": "alpha",
+                    "tier": "active",
+                    "run": {
+                        "run_id": "r_a",
+                        "status": "running",
+                        "elapsed_s": 5.0,
+                        "updated_at": 100.0,
+                    },
+                    "coordination": None,
+                    "detail": "streaming",
+                },
+                {
+                    "session_path": str(abs_outside),
+                    "surface_id": None,
+                    "tier": "attention",
+                    "run": {
+                        "run_id": "r_ext",
+                        "status": "failed",
+                        "elapsed_s": 2.0,
+                        "updated_at": 90.0,
+                    },
+                    "coordination": None,
+                    "detail": "boom",
+                },
+            ],
+        },
+    }
+    snap_ws2 = {
+        "ok": True,
+        "payload": {
+            "status": "ok",
+            "workdir": str(ws2),
+            "generated_at": 2000.0,
+            "counts": {"attention": 0, "active": 0, "ready": 1, "idle": 0},
+            "surfaces": [
+                {
+                    "session_path": ".toas/b.md",
+                    "surface_id": "beta",
+                    "tier": "ready",
+                    "run": {
+                        "run_id": "r_b",
+                        "status": "succeeded",
+                        "elapsed_s": 12.0,
+                        "updated_at": 110.0,
+                    },
+                    "coordination": None,
+                    "detail": "updated 12s ago",
+                }
+            ],
+        },
+    }
+    host = _FakeHost(snapshots={str(ws1): snap_ws1, str(ws2): snap_ws2})
+    out = bytearray()
+    srv = LspServer(host=host, write_bytes=out.extend)
+
+    async def req(req_id: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        out.clear()
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}
+        )
+        return _decode_frames(bytes(out))[-1]
+
+    async def scenario() -> None:
+        # 1) Initialize with rootUri fallback and empty snapshot/board
+        await req(1, "initialize", {"rootUri": ws1.as_uri()})
+        assert srv._workspace_folders == [ws1]
+        await req(2, "initialize", {})
+        empty_board = await req(3, "workspace/executeCommand", {"command": "toas.board"})
+        assert "no active or open workspaces" in empty_board["result"]["rendered"]
+
+        # 2) Initialize with workspaceFolders covering ws1 and ws2
+        await req(
+            4,
+            "initialize",
+            {"workspaceFolders": [{"uri": ws1.as_uri()}, {"uri": ws2.as_uri()}]},
+        )
+        agg = (await req(5, "toas/controlPlaneSnapshot", {}))["result"]
+        assert agg["counts"] == {"attention": 1, "active": 1, "ready": 1, "idle": 0}
+        assert [s["tier"] for s in agg["surfaces"]] == ["attention", "active", "ready"]
+        assert agg["surfaces"][0]["uri"] == abs_outside.as_uri()
+        assert agg["surfaces"][1]["uri"] == (ws1 / ".toas" / "a.md").resolve().as_uri()
+
+        # 3) Explicit workdir and uri targeting
+        only_ws2 = (await req(6, "toas/controlPlaneSnapshot", {"workdir": str(ws2)}))["result"]
+        assert only_ws2["workdir"] == str(ws2)
+        assert len(only_ws2["surfaces"]) == 1
+        only_ws1 = (
+            await req(7, "toas/controlPlaneSnapshot", {"uri": (ws1 / ".toas" / "a.md").as_uri()})
+        )["result"]
+        assert only_ws1["workdir"] == str(ws1)
+
+        # 4) toas.board emits window/showMessage and rendered result via render_control_plane_snapshot
+        out.clear()
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.board", "arguments": []},
+            }
+        )
+        frames = _decode_frames(bytes(out))
+        show_msg = next(f for f in frames if f.get("method") == "window/showMessage")
+        assert show_msg["params"]["type"] == 3
+        assert "TOAS Control Plane (ws1)" in show_msg["params"]["message"]
+        assert "TOAS Control Plane (ws2)" in show_msg["params"]["message"]
+        board_res = next(f for f in frames if f.get("id") == 8)["result"]
+        assert board_res["ok"] is True
+        assert board_res["rendered"] == show_msg["params"]["message"]
+
+        # Targeted toas.board by uri
+        targeted_board = await req(
+            9,
+            "workspace/executeCommand",
+            {"command": "toas.board", "arguments": [(ws2 / ".toas" / "b.md").as_uri()]},
+        )
+        assert "ws2" in targeted_board["result"]["rendered"]
+        assert "ws1" not in targeted_board["result"]["rendered"]
+
+        # 5) Host error propagation for both toas/controlPlaneSnapshot and toas.board
+        host.snapshots[str(ws1)] = {"ok": False, "error": {"message": "snapshot boom"}}
+        err_rpc = await req(10, "toas/controlPlaneSnapshot", {"workdir": str(ws1)})
+        assert err_rpc["error"]["message"] == "snapshot boom"
+        out.clear()
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.board", "arguments": [str(ws1)]},
+            }
+        )
+        err_frames = _decode_frames(bytes(out))
+        assert any(
+            f.get("method") == "window/showMessage" and "snapshot boom" in f["params"]["message"]
+            for f in err_frames
+        )
+        assert next(f for f in err_frames if f.get("id") == 11)["result"]["ok"] is False
+
+        # Verify open-document and known_workdirs discovery work without workspaceFolders
+        await req(12, "initialize", {})
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": (ws1 / ".toas" / "a.md").as_uri(),
+                        "version": 1,
+                        "text": "## TOAS:USER\n\nhi\n",
+                    }
+                },
+            }
+        )
+        host.known_workdirs = lambda: [ws2]  # type: ignore[attr-defined]
+        assert srv._snapshot_workdirs({}) == [ws1, ws2]
+        await srv.close()
+
+    asyncio.run(scenario())

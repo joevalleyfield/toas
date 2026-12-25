@@ -1,4 +1,4 @@
-"""Async bridge from `toas lsp` to `toas host serve --stdio-json`."""
+"""Async bridge from `toas lsp` to per-workspace `toas host serve --stdio-json` processes."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import os
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -13,7 +14,7 @@ from ..cli_demo_async_client import AsyncHostClient
 
 
 class HostBridge(Protocol):
-    """Minimal async contract between LspServer and a TOAS session host."""
+    """Minimal async contract between LspServer and TOAS workspace hosts."""
 
     async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]: ...
 
@@ -24,6 +25,7 @@ class HostBridge(Protocol):
         since_seq: int,
         timeout_s: float,
         request_id: str,
+        session_path: Path,
     ) -> asyncio.Queue[dict[str, Any]]: ...
 
     async def cancel(self, *, run_id: str, session_path: Path) -> dict[str, Any]: ...
@@ -34,6 +36,8 @@ class HostBridge(Protocol):
         session_path: Path,
         accepted_name: str | None = None,
     ) -> dict[str, Any]: ...
+
+    async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]: ...
 
     async def close(self) -> None: ...
 
@@ -46,46 +50,74 @@ def resolve_workdir_for_session(session_path: Path) -> Path:
     return resolved.parent
 
 
+@dataclass
+class _WorkspaceHost:
+    workdir: Path
+    proc: asyncio.subprocess.Process | None = None
+    client: AsyncHostClient | None = None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
 class SubprocessHostBridge:
-    """Manages a single lazily-spawned `toas host serve --stdio-json` subprocess."""
+    """Manages lazily-spawned `toas host serve --stdio-json` subprocesses keyed by workdir."""
 
     def __init__(self, *, request_timeout_s: float = 10.0) -> None:
         self._request_timeout_s = request_timeout_s
-        self._proc: asyncio.subprocess.Process | None = None
-        self._client: AsyncHostClient | None = None
-        self._workdir: Path | None = None
+        self._hosts: dict[Path, _WorkspaceHost] = {}
+
+    def known_workdirs(self) -> list[Path]:
+        """Return resolved workspace roots that currently have a host entry."""
+        return list(self._hosts)
+
+    async def _ensure_client_for_workdir(
+        self, workdir: Path, *, session_path: Path | None = None
+    ) -> tuple[AsyncHostClient, Path]:
+        resolved_workdir = workdir.expanduser().resolve()
+        entry = self._hosts.setdefault(resolved_workdir, _WorkspaceHost(workdir=resolved_workdir))
+        async with entry.lock:
+            if (
+                entry.client is not None
+                and entry.proc is not None
+                and entry.proc.returncode is None
+            ):
+                return entry.client, entry.workdir
+            if entry.client is not None:
+                await entry.client.close()
+                entry.client = None
+            env = dict(os.environ)
+            env["TOAS_HOST_STDIO_JSON"] = "1"
+            env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
+            env["TOAS_RPC_MODE"] = "off"
+            cmd = [
+                sys.executable,
+                "-m",
+                "toas",
+                "host",
+                "serve",
+                "--owner-pid",
+                str(os.getpid()),
+                "--stdio-json",
+            ]
+            if session_path is not None:
+                cmd.extend(["--session", str(session_path)])
+            entry.proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(resolved_workdir),
+                env=env,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            entry.client = AsyncHostClient(entry.proc, request_timeout_s=self._request_timeout_s)
+            return entry.client, entry.workdir
 
     async def _ensure_client(self, session_path: Path) -> tuple[AsyncHostClient, Path]:
-        workdir = resolve_workdir_for_session(session_path)
-        if self._client is not None and self._proc is not None and self._proc.returncode is None:
-            return self._client, (self._workdir or workdir)
-        env = dict(os.environ)
-        env["TOAS_HOST_STDIO_JSON"] = "1"
-        env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-        env["TOAS_RPC_MODE"] = "off"
-        self._workdir = workdir
-        self._proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "toas",
-            "host",
-            "serve",
-            "--owner-pid",
-            str(os.getpid()),
-            "--stdio-json",
-            "--session",
-            str(session_path),
-            cwd=str(workdir),
-            env=env,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        return await self._ensure_client_for_workdir(
+            resolve_workdir_for_session(session_path), session_path=session_path
         )
-        self._client = AsyncHostClient(self._proc, request_timeout_s=self._request_timeout_s)
-        return self._client, workdir
 
     async def warm(self, session_path: Path) -> None:
-        """Pre-spawn the host subprocess so the first step does not pay cold start."""
+        """Pre-spawn the workspace host subprocess so the first step avoids cold start."""
         await self._ensure_client(session_path)
 
     async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
@@ -107,10 +139,18 @@ class SubprocessHostBridge:
         since_seq: int,
         timeout_s: float,
         request_id: str,
+        session_path: Path,
     ) -> asyncio.Queue[dict[str, Any]]:
-        if self._client is None:
+        workdir = resolve_workdir_for_session(session_path)
+        entry = self._hosts.get(workdir)
+        if (
+            entry is None
+            or entry.client is None
+            or entry.proc is None
+            or entry.proc.returncode is not None
+        ):
             raise RuntimeError("host client is not connected")
-        return await self._client.request_stream(
+        return await entry.client.request_stream(
             "stream_subscribe",
             {"run_id": run_id, "since_seq": since_seq, "timeout_s": timeout_s},
             request_id=request_id,
@@ -140,11 +180,22 @@ class SubprocessHostBridge:
             request_id=f"lsp-continue-{int(time.time() * 1000)}",
         )
 
+    async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]:
+        client, resolved_workdir = await self._ensure_client_for_workdir(workdir)
+        return await client.request(
+            "control_plane_snapshot",
+            {"workdir": str(resolved_workdir)},
+            request_id=f"lsp-snap-{int(time.time() * 1000)}",
+        )
+
     async def close(self) -> None:
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
-        if self._proc is not None and self._proc.returncode is None:
-            self._proc.terminate()
-            await self._proc.wait()
-        self._proc = None
+        entries = list(self._hosts.values())
+        self._hosts.clear()
+        for entry in entries:
+            if entry.client is not None:
+                await entry.client.close()
+                entry.client = None
+            if entry.proc is not None and entry.proc.returncode is None:
+                entry.proc.terminate()
+                await entry.proc.wait()
+            entry.proc = None

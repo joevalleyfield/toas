@@ -35,6 +35,7 @@ display-inlay-hints = true
 t = ":lsp-workspace-command toas.step"
 c = ":lsp-workspace-command toas.cancel"
 r = ":lsp-workspace-command toas.continue"
+b = ":lsp-workspace-command toas.board"
 ```
 
 ## Usage
@@ -56,12 +57,20 @@ r = ":lsp-workspace-command toas.continue"
   assistant turn. If only a presence flag or opaque items were retained,
   hover reports the retention state. Inspection reads the live buffer and
   journal without saving, stepping or writing history.
-- **`<space>c` (`toas.cancel`)**: Two-stage cancel. First press requests
-  graceful cancellation (`cancelling`); pressing again while cancelling forces
-  termination.
-- **`<space>r` (`toas.continue`)**: Runs two-step `session_continue` (using
-  the suggested successor name) and opens the new rolled-over transcript
-  directly in Helix via `window/showDocument`.
+- **`<space>c` (`toas.cancel`)**: Two-stage cancel scoped to the target URI
+  (explicit `[uri]` argument or the most recently opened/edited buffer).
+  First press requests graceful cancellation (`cancelling`); pressing again
+  while cancelling forces termination without disturbing concurrent runs on
+  other open transcripts.
+- **`<space>r` (`toas.continue`)**: Runs two-step `session_continue` on the
+  target URI (succeeds even while other transcripts are streaming) and opens the
+  new rolled-over transcript directly in Helix via `window/showDocument`.
+- **`<space>b` (`toas.board`)**: Queries the workspace `toas host`
+  `control_plane_snapshot` across active/open workspaces and displays the
+  3-tier plain-text control-plane board (`attention`, `active`, `ready`/`idle`)
+  via `window/showMessage` (and returns the rendered text and aggregated
+  snapshot in the command result). Pass `[uri]` or `[workdir]` to filter to one
+  workspace.
 - **`<space>s` (`textDocument/documentSymbol`)**: Opens Helix's native symbol
   picker populated by `toas outline` to jump directly to any turn or intention
   tail.
@@ -84,6 +93,19 @@ Editing a turn, flipping a staged view or inserting a reply above an old tail
 can break that match. Restoring the matching text restores inspection. When
 several calls share a message ID, hover keeps the provenance and omits the
 reasoning. Mixed tool outcomes omit the status badge.
+
+## Multi-URI Concurrency & Control Plane
+
+- `toas lsp` tracks active runs per document URI (`1` active run per URI,
+  concurrent across multiple open `.toas/*.md` transcripts) and manages one
+  `toas host serve --stdio-json` process per workspace root.
+- Custom LSP JSON-RPC extensions for thin editor UIs (such as the VS Code /
+  Antigravity Control Plane sidebar):
+  - `toas/controlPlaneSnapshot` request (optional `{uri}` or `{workdir}` filter;
+    defaults to all open/active/workspace roots) returning host-assembled 3-tier
+    surfaces and counts without reading `events.jsonl` directly.
+  - `toas/controlPlaneChanged` notification emitted on run start, cancel
+    request, completion, and rollover so sidebars refresh reactively.
 
 ## Concurrent Editing & Undo Ergonomics
 

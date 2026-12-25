@@ -21,10 +21,18 @@ Remove the single-run bottleneck in `toas lsp` (`LspServer._active_run`), key `S
 
 ## Initial Scope (to refine after Slice 1)
 
-- [ ] Replace `LspServer._active_run` with per-URI `_active_runs: dict[str, _ActiveRun]` (1 active run per URI, concurrent across URIs).
-- [ ] Key `SubprocessHostBridge` hosts by resolved `workdir` (one `toas host` per workspace).
-- [ ] Make `toas.cancel` and `toas.continue` target the specified/active URI instead of blocking globally.
-- [ ] Expose `control_plane_snapshot` (and coarse update notifications) to `vscode/` sidebar TreeView and LSP clients (Helix) without moving semantic joins into `src/toas/lsp/`.
+- [x] Replace `LspServer._active_run` with per-URI `_active_runs: dict[str, _ActiveRun]` (1 active run per URI, concurrent across URIs).
+- [x] Key `SubprocessHostBridge` hosts by resolved `workdir` (one `toas host` per workspace).
+- [x] Make `toas.cancel` and `toas.continue` target the specified/active URI instead of blocking globally.
+- [x] Expose `control_plane_snapshot` (and coarse update notifications) to `vscode/` sidebar TreeView and LSP clients (Helix) without moving semantic joins into `src/toas/lsp/`.
+
+## Progress
+
+- 2026-12-25: Implemented Slice 3 (`src/toas/lsp/server.py`, `src/toas/lsp/stream_runner.py`, `src/toas/lsp/host_bridge.py`, `src/toas/lsp/board.py`, `vscode/package.json`, `vscode/extension.js`, `vscode/media/toas.svg`, `vscode/test_extension.js`, `docs/helix-lsp.md`, `vscode/README.md`, `docs/capabilities.md`, `tests/test_lsp_adapter.py`). Verified 100.00% `toas.lsp` coverage, Node extension harness, live `toas lsp` board smoke, and full `./scripts/check.sh` gate.
+
+## Release Note
+
+Added multi-URI concurrent runs and per-workspace `toas host` management in `toas lsp`, URI-targeted `toas.cancel` / `toas.continue`, `toas/controlPlaneSnapshot`, `toas/controlPlaneChanged`, `toas.board`, and a thin VS Code / Antigravity **TOAS Control Plane** sidebar TreeView.
 
 ## Out of Scope
 

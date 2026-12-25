@@ -6,51 +6,53 @@ import asyncio
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from .documents import (
-    DocumentState,
-    apply_incremental_change,
-    make_append_run_edit,
-    make_finalize_run_edit,
-    make_replace_run_body_edit,
+from .board import (
+    fetch_control_plane_snapshots,
+    format_board_snapshots,
+    resolve_snapshot_workdirs,
 )
+from .documents import DocumentState, apply_incremental_change, make_append_run_edit
 from .framing import read_lsp_message, uri_to_path
 from .host_bridge import HostBridge, SubprocessHostBridge, resolve_workdir_for_session
 from .inspection import PendingDecorations, document_request
-from .progress import ProgressTracker, StreamBuffer, format_final_block
 from .rpc_channel import RpcChannel, parse_continue_payload
+from .stream_runner import (
+    ActiveRun as _ActiveRun,
+)
+from .stream_runner import (
+    LspTimingConfig,
+    StreamContext,
+    apply_versioned_edit,
+    stream_run,
+)
 
-_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel", "toas.continue"]
-
-
-@dataclass(frozen=True)
-class LspTimingConfig:
-    """Timing knobs for chunk coalescing, typing debounce, and edit retries."""
-
-    debounce_s: float = 0.35
-    coalesce_s: float = 0.08
-    retry_delay_s: float = 0.03
-    max_edit_retries: int = 4
-    subscribe_timeout_s: float = 3.0
-    request_timeout_s: float = 5.0
-    poll_interval_s: float = 0.05
-
-
-@dataclass
-class _ActiveRun:
-    uri: str
-    run_id: str
-    pending: PendingDecorations
-    cancelling: bool = False
-    task: asyncio.Task[None] | None = None
+_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel", "toas.continue", "toas.board"]
+_DOCUMENT_METHODS = {
+    "textDocument/documentSymbol",
+    "textDocument/codeAction",
+    "textDocument/inlayHint",
+    "textDocument/hover",
+}
 
 
 def _default_stdout_writer(data: bytes) -> None:
     sys.stdout.buffer.write(data)
     sys.stdout.buffer.flush()
+
+
+def _extract_workspace_folders(params: dict[str, Any]) -> list[Path]:
+    folders: list[Path] = []
+    raw_folders = params.get("workspaceFolders")
+    if isinstance(raw_folders, list):
+        for item in raw_folders:
+            if isinstance(item, dict) and isinstance(item.get("uri"), str) and item["uri"]:
+                folders.append(uri_to_path(item["uri"]).resolve())
+    elif isinstance(params.get("rootUri"), str) and params["rootUri"]:
+        folders.append(uri_to_path(str(params["rootUri"])).resolve())
+    return folders
 
 
 class LspServer:
@@ -70,13 +72,16 @@ class LspServer:
         self._clock = clock
         self._docs: dict[str, DocumentState] = {}
         self._last_uri: str | None = None
-        self._active_run: _ActiveRun | None = None
+        self._active_runs: dict[str, _ActiveRun] = {}
+        self._starting_uris: set[str] = set()
+        self._workspace_folders: list[Path] = []
         self._handlers: dict[str, Callable[[dict[str, Any], Any], Any]] = {
             "initialize": self._on_initialize,
             "textDocument/didOpen": self._on_did_open,
             "textDocument/didChange": self._on_did_change,
             "textDocument/didClose": self._on_did_close,
             "workspace/executeCommand": self._on_execute_command,
+            "toas/controlPlaneSnapshot": self._on_control_plane_snapshot,
             "shutdown": self._on_shutdown,
         }
 
@@ -93,18 +98,12 @@ class LspServer:
         handler = self._handlers.get(method)
         if handler is not None:
             await handler(params, req_id)
-        elif method in {
-            "textDocument/documentSymbol",
-            "textDocument/codeAction",
-            "textDocument/inlayHint",
-            "textDocument/hover",
-        }:
-            doc = self._docs.get(params["textDocument"]["uri"])
-            active = self._active_run
-            pending = (
-                active.pending if active and active.uri == params["textDocument"]["uri"] else None
+        elif method in _DOCUMENT_METHODS:
+            uri = params["textDocument"]["uri"]
+            active = self._active_runs.get(uri)
+            result = document_request(
+                method, self._docs.get(uri), params, active.pending if active else None
             )
-            result = document_request(method, doc, params, pending)
             await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": result})
         elif req_id is not None:
             await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": None})
@@ -125,17 +124,22 @@ class LspServer:
             await self.close()
 
     async def close(self) -> None:
-        """Cancel any active stream task and shut down the host bridge."""
-        if self._active_run is not None and self._active_run.task is not None:
-            self._active_run.task.cancel()
-            try:
-                await self._active_run.task
-            except asyncio.CancelledError:
-                pass
-            self._active_run = None
+        """Cancel all active stream tasks and shut down all workspace hosts."""
+        runs = list(self._active_runs.values())
+        self._active_runs.clear()
+        for active in runs:
+            if active.task is not None:
+                active.task.cancel()
+        for active in runs:
+            if active.task is not None:
+                try:
+                    await active.task
+                except asyncio.CancelledError:
+                    pass
         await self._host.close()
 
-    async def _on_initialize(self, _params: dict[str, Any], req_id: Any) -> None:
+    async def _on_initialize(self, params: dict[str, Any], req_id: Any) -> None:
+        self._workspace_folders = _extract_workspace_folders(params)
         await self._rpc.send(
             {
                 "jsonrpc": "2.0",
@@ -186,31 +190,91 @@ class LspServer:
         if self._last_uri == uri:
             self._last_uri = next(reversed(self._docs), None)
 
+    def _snapshot_workdirs(self, params: Any) -> list[Path]:
+        known_fn = getattr(self._host, "known_workdirs", None)
+        known = known_fn() if callable(known_fn) else ()
+        return resolve_snapshot_workdirs(
+            params,
+            doc_uris=self._docs.keys(),
+            active_uris=self._active_runs.keys(),
+            workspace_folders=self._workspace_folders,
+            known_workdirs=known,
+        )
+
+    async def _on_control_plane_snapshot(self, params: dict[str, Any], req_id: Any) -> None:
+        workdirs = self._snapshot_workdirs(params)
+        aggregated, _, err_resp = await fetch_control_plane_snapshots(self._host, workdirs)
+        if err_resp is not None:
+            msg = ((err_resp.get("error") or {}).get("message")) or "control_plane_snapshot failed"
+            await self._rpc.send(
+                {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": str(msg)}}
+            )
+            return
+        await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": aggregated})
+
+    async def _execute_board_command(self, args: Any, req_id: Any) -> None:
+        params: dict[str, Any] = {}
+        if isinstance(args, list) and args and isinstance(args[0], str) and args[0].strip():
+            raw = args[0].strip()
+            key = "uri" if (raw.startswith("file:") or raw.endswith(".md")) else "workdir"
+            params[key] = raw
+        aggregated, workspaces, err_resp = await fetch_control_plane_snapshots(
+            self._host, self._snapshot_workdirs(params)
+        )
+        if err_resp is not None:
+            await self._rpc.show_error("control_plane_snapshot failed", err_resp)
+            await self._rpc.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "ok": False,
+                        "command": "toas.board",
+                        "error": err_resp.get("error"),
+                    },
+                }
+            )
+            return
+        rendered = format_board_snapshots(workspaces)
+        await self._rpc.notify("window/showMessage", {"type": 3, "message": rendered})
+        await self._rpc.send(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "ok": True,
+                    "command": "toas.board",
+                    "rendered": rendered,
+                    "snapshot": aggregated,
+                },
+            }
+        )
+
     async def _on_execute_command(self, params: dict[str, Any], req_id: Any) -> None:
         command = str(params.get("command") or "")
+        args = params.get("arguments")
+        if command == "toas.board":
+            await self._execute_board_command(args, req_id)
+            return
         await self._rpc.send(
             {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "command": command}}
         )
-        args = params.get("arguments")
+        target_uri = self._resolve_target_uri(args)
+        if target_uri is None:
+            return
         if command == "toas.step":
-            target_uri = self._resolve_target_uri(args)
-            if target_uri is not None:
-                asyncio.create_task(self.start_step(target_uri))
+            asyncio.create_task(self.start_step(target_uri))
         elif command == "toas.stepHere":
-            target_uri = self._resolve_target_uri(args)
             after_line = (
                 args[1]
                 if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int))
                 else None
             )
-            if target_uri is not None:
-                asyncio.create_task(self.start_step(target_uri, after_line=after_line))
+            asyncio.create_task(self.start_step(target_uri, after_line=after_line))
         elif command == "toas.cancel":
-            asyncio.create_task(self.cancel_active())
+            asyncio.create_task(self.cancel_active(target_uri))
         elif command == "toas.continue":
-            target_uri = self._resolve_target_uri(args)
-            if target_uri is not None:
-                asyncio.create_task(self.continue_session(target_uri))
+            asyncio.create_task(self.continue_session(target_uri))
 
     async def _on_shutdown(self, _params: dict[str, Any], req_id: Any) -> None:
         await self.close()
@@ -221,76 +285,73 @@ class LspServer:
             return arguments[0]
         return self._last_uri
 
-    async def _apply_versioned_edit(
-        self,
-        uri: str,
-        build_edit: Callable[[str], dict[str, Any] | None],
-    ) -> str:
-        """Apply a versioned TextDocumentEdit with bounded retry on version conflict.
+    async def _emit_control_plane_changed(self, *, uri: str, reason: str) -> None:
+        await self._rpc.notify(
+            "toas/controlPlaneChanged",
+            {
+                "uri": uri,
+                "workdir": str(resolve_workdir_for_session(uri_to_path(uri))),
+                "reason": reason,
+            },
+        )
 
-        Returns one of: `"applied"`, `"missing_anchor"`, `"failed"`.
-        """
-        for _ in range(self._timing.max_edit_retries):
-            doc = self._docs.get(uri)
-            if doc is None:
-                return "missing_anchor"
-            text_edit = build_edit(doc.text)
-            if text_edit is None:
-                return "missing_anchor"
-            doc.expected_self_text = apply_incremental_change(
-                doc.text, {"range": text_edit["range"], "text": text_edit["newText"]}
-            )
-            payload = {
-                "label": "toas.stream",
-                "edit": {
-                    "documentChanges": [
-                        {"textDocument": {"uri": uri, "version": doc.version}, "edits": [text_edit]}
-                    ]
-                },
-            }
-            resp = await self._rpc.request("workspace/applyEdit", payload)
-            if (
-                resp
-                and isinstance(resp.get("result"), dict)
-                and resp["result"].get("applied") is True
-            ):
-                return "applied"
-            await asyncio.sleep(self._timing.retry_delay_s)
-        return "failed"
+    async def _on_stream_complete(self, active: _ActiveRun) -> None:
+        if self._active_runs.get(active.uri) is active:
+            self._active_runs.pop(active.uri, None)
+            await self._emit_control_plane_changed(uri=active.uri, reason="completed")
 
     async def start_step(self, uri: str, *, after_line: int | None = None) -> None:
         """Start an async TOAS step for `uri` (optionally branching after `after_line`)."""
         doc = self._docs.get(uri)
-        if doc is None or self._active_run is not None:
+        if doc is None or uri in self._active_runs or uri in self._starting_uris:
             return
         session_text = doc.text
         if after_line is not None:
             session_text = "".join(doc.text.splitlines(keepends=True)[: after_line + 1])
-        resp = await self._host.start_step(session_path=uri_to_path(uri), session_text=session_text)
-        run_id = str((resp.get("payload") or {}).get("run_id") or "")
-        if not resp.get("ok") or not run_id:
-            await self._rpc.show_error("step_async failed", resp)
-            return
-        active = _ActiveRun(
-            uri=uri, run_id=run_id, pending=PendingDecorations(run_id, session_text, [])
+        self._starting_uris.add(uri)
+        try:
+            resp = await self._host.start_step(
+                session_path=uri_to_path(uri), session_text=session_text
+            )
+            run_id = str((resp.get("payload") or {}).get("run_id") or "")
+            if not resp.get("ok") or not run_id:
+                await self._rpc.show_error("step_async failed", resp)
+                return
+            active = _ActiveRun(
+                uri=uri, run_id=run_id, pending=PendingDecorations(run_id, session_text, [])
+            )
+            self._active_runs[uri] = active
+        finally:
+            self._starting_uris.discard(uri)
+        await self._emit_control_plane_changed(uri=uri, reason="started")
+        ctx = StreamContext(
+            host=self._host,
+            rpc=self._rpc,
+            docs=self._docs,
+            timing=self._timing,
+            clock=self._clock,
+            on_complete=self._on_stream_complete,
         )
-        self._active_run = active
-        await self._apply_versioned_edit(
-            uri, lambda text: make_append_run_edit(text, run_id, after_line=after_line)
+        await apply_versioned_edit(
+            ctx,
+            uri,
+            lambda text: make_append_run_edit(text, run_id, after_line=after_line),
         )
-        active.task = asyncio.create_task(self._stream_run(active))
+        active.task = asyncio.create_task(stream_run(active, ctx))
 
-    async def cancel_active(self) -> None:
-        """Cancel the active run (two-stage: graceful first, force on repeat)."""
-        active = self._active_run
+    async def cancel_active(self, uri: str | None = None) -> None:
+        """Cancel the active run for `uri` (two-stage: graceful first, force on repeat)."""
+        target_uri = uri if uri is not None else self._last_uri
+        active = self._active_runs.get(target_uri) if target_uri is not None else None
         if active is None:
             return
         active.cancelling = True
         await self._host.cancel(run_id=active.run_id, session_path=uri_to_path(active.uri))
+        await self._emit_control_plane_changed(uri=active.uri, reason="cancelling")
 
     async def continue_session(self, uri: str) -> None:
         """Roll over the session via `session_continue` and open the successor in the editor."""
-        if self._active_run is not None:
+        if uri in self._active_runs:
             await self._rpc.show_error("cannot rollover while a run is active")
             return
         session_path = uri_to_path(uri)
@@ -312,161 +373,10 @@ class LspServer:
         target_path = Path(successor_rel)
         if not target_path.is_absolute():
             target_path = (workdir / target_path).resolve()
+        await self._emit_control_plane_changed(uri=uri, reason="continued")
         await self._rpc.request(
             "window/showDocument", {"uri": target_path.as_uri(), "takeFocus": True}
         )
-
-    async def _stream_run(self, active: _ActiveRun) -> None:
-        buf = StreamBuffer(run_id=active.run_id, uri=active.uri)
-        await self._rpc.request("window/workDoneProgress/create", {"token": buf.token})
-        await self._send_progress(
-            buf.token, kind="begin", title="TOAS", message=f"running {buf.run_id[:8]}..."
-        )
-        try:
-            await self._consume_stream(buf)
-            await self._finalize_run(buf)
-        finally:
-            await self._send_progress(buf.token, kind="end", message=buf.terminal[0])
-            if self._active_run is active:
-                self._active_run = None
-
-    async def _consume_stream(self, buf: StreamBuffer) -> None:
-        progress = ProgressTracker()
-        queue = await self._open_subscription(buf)
-        while True:
-            try:
-                frame = await asyncio.wait_for(queue.get(), timeout=self._timing.poll_interval_s)
-            except TimeoutError:
-                await self._flush_run_body(buf)
-                ttft = progress.tick_ttft(self._clock())
-                if ttft is not None:
-                    await self._send_progress(
-                        buf.token, kind="report", message=ttft[0], percentage=ttft[1]
-                    )
-                continue
-            payload = frame.get("payload") or {}
-            kind = payload.get("kind")
-            if kind == "push_event":
-                await self._handle_push_event(buf, payload.get("event") or {}, progress)
-            elif kind == "push_complete":
-                if await self._handle_push_complete(buf, payload):
-                    return
-                queue = await self._open_subscription(buf)
-
-    async def _open_subscription(self, buf: StreamBuffer) -> asyncio.Queue[dict[str, Any]]:
-        req_id = f"lsp-sub-{buf.run_id}-{buf.renewals}"
-        return await self._host.subscribe(
-            run_id=buf.run_id,
-            since_seq=buf.since_seq,
-            timeout_s=self._timing.subscribe_timeout_s,
-            request_id=req_id,
-        )
-
-    async def _handle_push_event(
-        self,
-        buf: StreamBuffer,
-        event: dict[str, Any],
-        progress: ProgressTracker,
-    ) -> None:
-        seq = event.get("seq")
-        if isinstance(seq, int):
-            buf.since_seq = max(buf.since_seq, seq)
-        ev_type = event.get("type")
-        ev_payload = event.get("payload") or {}
-        if ev_type == "llm_delta" and event.get("lane") == "llm_answer":
-            chunk = ev_payload.get("text")
-            if isinstance(chunk, str) and chunk:
-                buf.answer += chunk
-                buf.dirty = True
-                update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
-                if update is not None:
-                    await self._send_progress(
-                        buf.token, kind="report", message=update[0], percentage=update[1]
-                    )
-                await self._flush_run_body(buf)
-            return
-        if ev_type == "marker_decorations" and self._active_run:
-            self._active_run.pending.markers.extend(ev_payload.get("markers", []))
-            return
-        if ev_type == "projection_delta":
-            chunk = ev_payload.get("text")
-            if isinstance(chunk, str) and chunk:
-                buf.projected += chunk
-            return
-        update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
-        if update is not None:
-            await self._send_progress(
-                buf.token, kind="report", message=update[0], percentage=update[1]
-            )
-
-    async def _handle_push_complete(self, buf: StreamBuffer, payload: dict[str, Any]) -> bool:
-        if payload.get("complete") is True:
-            buf.terminal = (
-                str(payload.get("status") or "unknown"),
-                str(payload.get("error") or ""),
-            )
-            return True
-        reason = str(payload.get("reason") or "unknown")
-        if reason in {"idle_timeout", "request_deadline"}:
-            observer = payload.get("observer") or {}
-            last_seq = observer.get("last_seq")
-            if isinstance(last_seq, int):
-                buf.since_seq = max(buf.since_seq, last_seq)
-            buf.renewals += 1
-            return False
-        buf.terminal = (f"incomplete:{reason}", "")
-        return True
-
-    async def _flush_run_body(self, buf: StreamBuffer) -> None:
-        if not buf.dirty or buf.damaged_markers:
-            return
-        doc = self._docs.get(buf.uri)
-        if doc is None:
-            return
-        now = self._clock()
-        if (now - doc.last_change_ts) < self._timing.debounce_s:
-            return
-        if (now - buf.last_flush_ts) < self._timing.coalesce_s:
-            return
-        status = await self._apply_versioned_edit(
-            buf.uri,
-            lambda text: make_replace_run_body_edit(text, buf.run_id, buf.answer),
-        )
-        if status == "applied":
-            buf.dirty = False
-            buf.last_flush_ts = self._clock()
-        elif status == "missing_anchor":
-            buf.damaged_markers = True
-            await self._send_progress(
-                buf.token, kind="report", message="RUN markers damaged; pausing edits"
-            )
-
-    async def _finalize_run(self, buf: StreamBuffer) -> None:
-        if buf.damaged_markers:
-            return
-        final_block = format_final_block(buf)
-        await self._apply_versioned_edit(
-            buf.uri,
-            lambda text: make_finalize_run_edit(text, buf.run_id, final_block),
-        )
-
-    async def _send_progress(
-        self,
-        token: str,
-        *,
-        kind: str,
-        message: str = "",
-        title: str = "",
-        percentage: int | None = None,
-    ) -> None:
-        value: dict[str, Any] = {"kind": kind}
-        if title:
-            value["title"] = title
-        if message:
-            value["message"] = message
-        if percentage is not None:
-            value["percentage"] = percentage
-        await self._rpc.notify("$/progress", {"token": token, "value": value})
 
 
 def parse_lsp_argv(argv: list[str]) -> LspTimingConfig:

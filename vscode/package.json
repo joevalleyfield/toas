@@ -13,13 +13,32 @@
     "Other"
   ],
   "activationEvents": [
-    "onLanguage:markdown"
+    "onLanguage:markdown",
+    "onView:toasControlPlane"
   ],
   "main": "./extension.js",
   "scripts": {
-    "package": "npx --yes @vscode/vsce package --allow-missing-repository"
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository",
+    "test": "node test_extension.js"
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "toas",
+          "title": "TOAS",
+          "icon": "media/toas.svg"
+        }
+      ]
+    },
+    "views": {
+      "toas": [
+        {
+          "id": "toasControlPlane",
+          "name": "TOAS Control Plane"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "toas.editor.step",
@@ -45,8 +64,69 @@
         "command": "toas.editor.restart",
         "title": "Restart Language Server",
         "category": "TOAS"
+      },
+      {
+        "command": "toas.board.refresh",
+        "title": "Refresh Control Plane",
+        "category": "TOAS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "toas.board.open",
+        "title": "Open Transcript",
+        "category": "TOAS",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "toas.board.step",
+        "title": "Step Transcript",
+        "category": "TOAS",
+        "icon": "$(play)"
+      },
+      {
+        "command": "toas.board.cancel",
+        "title": "Cancel Run",
+        "category": "TOAS",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "toas.board.dismiss",
+        "title": "Dismiss / Mark Seen",
+        "category": "TOAS",
+        "icon": "$(check)"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "toas.board.refresh",
+          "when": "view == toasControlPlane",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "toas.board.step",
+          "when": "view == toasControlPlane && viewItem =~ /^toasSurface:/",
+          "group": "inline@1"
+        },
+        {
+          "command": "toas.board.cancel",
+          "when": "view == toasControlPlane && viewItem =~ /^toasSurface:active/",
+          "group": "inline@2"
+        },
+        {
+          "command": "toas.board.dismiss",
+          "when": "view == toasControlPlane && viewItem =~ /:terminal$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "toas.board.open",
+          "when": "view == toasControlPlane && viewItem =~ /^toasSurface:/",
+          "group": "navigation"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "toas.editor.step",
