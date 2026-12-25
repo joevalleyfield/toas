@@ -9,15 +9,16 @@
 
 - **0.0.13.0 tagged locally.** [Release notes](../docs/releases/0.0.13.0.md)
   cover Helix, independent tool acceptance, bounded recovery and cross-route reasoning.
-- **Continued plans recover without repeating effects.** [Recovery](closed/261225-preserve-continued-plan-progress.md)
-  keeps failed calls available for editing and starts the remaining selection
-  after the last attempt. Correcting two failed reads now preserves the
-  intervening append and runs the bounded suffix once.
-- **Next operator check.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  needs a comparison of blocked native channels and executable text alternatives.
-  Check the same action under assistant grants and explicit user authority,
-  from source through the next request. A selector for identical native attempts
-  awaits operator direction.
+- **Blocked-channel & authority conformance verified.** [Conformance](closed/261225-ingress-blocked-channel-and-authority-conformance.md)
+  checked blocked native channels, executable fences, and user vs. assistant authority
+  end-to-end; `CONTROL /run` now records `command_request`/`command_result` and
+  `toas flip-view` flips auto-staged and `.toas/policy.py` disallow frontiers.
+- **Next checks.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  awaits operator direction on an explicit selector for identical repeated native
+  attempts; adapter-boundary conformance and [health telemetry](open/260811-activity-health-telemetry.md)
+  or [transcript highlighting](open/260813-transcript-highlighting-design.md) remain
+  conditional on concrete operator evidence, and the next release gate will need a
+  bounded design-metric burn-down (currently `287.19` vs `<= 277.51`).
 
 ### Queue reading
 
