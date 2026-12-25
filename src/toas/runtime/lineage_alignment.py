@@ -87,6 +87,42 @@ def bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tup
     )
 
 
+def _fast_lineage_lookup(
+    events: list[dict],
+    message_lineage_fn: Callable[..., list[dict]],
+) -> Callable[[str | None], list[dict]]:
+    """Build an O(depth) lineage resolver when using the default `message_lineage`."""
+    by_id: dict[str, dict] = (
+        {
+            event["id"]: event
+            for event in events
+            if isinstance(event, dict)
+            and "role" in event
+            and "content" in event
+            and isinstance(event.get("id"), str)
+        }
+        if message_lineage_fn is message_lineage
+        else {}
+    )
+
+    def _resolve(head_id: str | None) -> list[dict]:
+        if not isinstance(head_id, str) or head_id not in by_id:
+            return message_lineage_fn(events, head_id=head_id)
+        chain: list[dict] = []
+        seen: set[str] = set()
+        cur: str | None = head_id
+        while cur is not None and cur in by_id and cur not in seen:
+            seen.add(cur)
+            ev = by_id[cur]
+            chain.append(ev)
+            parent = ev.get("parent")
+            cur = parent if isinstance(parent, str) else None
+        chain.reverse()
+        return chain
+
+    return _resolve
+
+
 def _rank_prefix_candidates(
     *,
     events: list[dict],
@@ -95,12 +131,13 @@ def _rank_prefix_candidates(
     message_lineage_fn: Callable[..., list[dict]],
     evidence: PathEvidence,
 ) -> tuple[int, list[_PrefixCandidate], str | None]:
+    resolve_lineage = _fast_lineage_lookup(events, message_lineage_fn)
     best_head = next(iter(head_ids), None)
     best_score = (0, False)
     best_len = -1
     best_candidates: list[_PrefixCandidate] = []
     for head_id in head_ids:
-        lineage = message_lineage_fn(events, head_id=head_id)
+        lineage = resolve_lineage(head_id)
         start, offset = bind_boundary(lineage, evidence.boundaries)
         if evidence.historical_parent is not None and not start:
             continue
@@ -109,12 +146,11 @@ def _rank_prefix_candidates(
             if best_score[0] == 0 and len(lineage) > best_len:
                 best_head, best_len = head_id, len(lineage)
             continue
-        score = (length, offset is not None)
-        if score < best_score:
+        if (length, offset is not None) < best_score:
             continue
-        if score > best_score:
+        if (length, offset is not None) > best_score:
             best_candidates.clear()
-            best_score = score
+            best_score = (length, offset is not None)
         best_candidates.append(_PrefixCandidate(head_id, lineage, start))
     return best_score[0], best_candidates, best_head
 
