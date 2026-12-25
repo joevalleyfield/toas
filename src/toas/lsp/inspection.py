@@ -167,9 +167,7 @@ def _try_tail_append(
     )
 
 
-def _cached_hot_log(
-    events_path: Path, stat_key: tuple[int, int, int, int] | None
-) -> list[dict]:
+def _cached_hot_log(events_path: Path, stat_key: tuple[int, int, int, int] | None) -> list[dict]:
     if stat_key is None:
         return []
     cached = _EVENTS_CACHE.get(events_path)

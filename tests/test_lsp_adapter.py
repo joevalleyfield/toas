@@ -238,7 +238,9 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         cancel_resp = await bridge.cancel(run_id="r1", session_path=nested)
         assert cancel_resp["ok"] is True
         cont_suggest = await bridge.session_continue(session_path=nested)
-        cont_commit = await bridge.session_continue(session_path=nested, accepted_name="261225-next")
+        cont_commit = await bridge.session_continue(
+            session_path=nested, accepted_name="261225-next"
+        )
         assert cont_suggest["ok"] is True and cont_commit["ok"] is True
         assert spawn_count == 1
         await bridge.close()
@@ -1471,7 +1473,9 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         await change(doc)
         # Verified tail-append fast path, in-place rewrite/expunge fallback, and partial JSON fallback
         with journal.open("ab") as fh:
-            fh.write((json.dumps({"kind": "run", "payload": {"status": "started"}}) + "\n").encode())
+            fh.write(
+                (json.dumps({"kind": "run", "payload": {"status": "started"}}) + "\n").encode()
+            )
         assert await hints(0, 15) == visible
         # In-place rewrite (same inode, larger size, changed tail bytes) must fall back cleanly
         with journal.open("r+b") as fh:
@@ -1479,7 +1483,9 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
             fh.write(
                 b" "
                 + before
-                + (json.dumps({"kind": "run", "payload": {"status": "rewritten_longer"}}) + "\n").encode()
+                + (
+                    json.dumps({"kind": "run", "payload": {"status": "rewritten_longer"}}) + "\n"
+                ).encode()
             )
             fh.truncate()
         assert await hints(0, 15) == visible
@@ -1583,10 +1589,16 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
             },
         },
     ]
-    events_path.write_text("\n".join(json.dumps(e) for e in compacted_events) + "\n", encoding="utf-8")
+    events_path.write_text(
+        "\n".join(json.dumps(e) for e in compacted_events) + "\n", encoding="utf-8"
+    )
     doc_text = "## TOAS:USER\n\nhi\n\n## TOAS:ASSISTANT\n\nhandoff summary\n"
     actions = build_code_actions(
-        uri=uri, text=doc_text, version=1, cursor_line_0=len(doc_text.splitlines()) - 1, events_path=events_path
+        uri=uri,
+        text=doc_text,
+        version=1,
+        cursor_line_0=len(doc_text.splitlines()) - 1,
+        events_path=events_path,
     )
     assert actions[0]["title"] == "TOAS: Rollover to new session"
     assert actions[0]["command"] == {
@@ -1596,10 +1608,19 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
     }
 
     # Active run blocker suppresses rollover codeAction
-    blocked_events = [*compacted_events, {"kind": "run", "payload": {"run_id": "r_live", "status": "running"}}]
-    events_path.write_text("\n".join(json.dumps(e) for e in blocked_events) + "\n", encoding="utf-8")
+    blocked_events = [
+        *compacted_events,
+        {"kind": "run", "payload": {"run_id": "r_live", "status": "running"}},
+    ]
+    events_path.write_text(
+        "\n".join(json.dumps(e) for e in blocked_events) + "\n", encoding="utf-8"
+    )
     blocked_actions = build_code_actions(
-        uri=uri, text=doc_text, version=1, cursor_line_0=len(doc_text.splitlines()) - 1, events_path=events_path
+        uri=uri,
+        text=doc_text,
+        version=1,
+        cursor_line_0=len(doc_text.splitlines()) - 1,
+        events_path=events_path,
     )
     assert all(a["title"] != "TOAS: Rollover to new session" for a in blocked_actions)
 
@@ -1608,9 +1629,23 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
     host = _FakeHost(
         continue_resps=[
             {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-next"})}},
-            {"ok": True, "payload": {"stdout": json.dumps({"status": "continued", "successor_path": ".toas/session-261225-next.md"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps(
+                        {"status": "continued", "successor_path": ".toas/session-261225-next.md"}
+                    )
+                },
+            },
             {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-abs"})}},
-            {"ok": True, "payload": {"stdout": json.dumps({"status": "continued", "successor_path": str(abs_successor)})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps(
+                        {"status": "continued", "successor_path": str(abs_successor)}
+                    )
+                },
+            },
             {"ok": False, "error": {"message": "no handoff"}},
             {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-fail"})}},
             {"ok": True, "payload": {"stdout": json.dumps({"status": "failed"})}},
@@ -1623,25 +1658,38 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         warmed.append(session_path)
 
     host.warm = _warm  # type: ignore[attr-defined]
-    srv = LspServer(host=host, timing=LspTimingConfig(request_timeout_s=0.2), write_bytes=out.extend)
+    srv = LspServer(
+        host=host, timing=LspTimingConfig(request_timeout_s=0.2), write_bytes=out.extend
+    )
 
     def _reply(chunk: bytes) -> None:
         out.extend(chunk)
         for msg in _decode_frames(chunk):
             if "id" in msg and msg.get("method") == "window/showDocument":
                 asyncio.get_running_loop().create_task(
-                    srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"success": True}})
+                    srv.handle_message(
+                        {"jsonrpc": "2.0", "id": msg["id"], "result": {"success": True}}
+                    )
                 )
 
     srv._rpc._write_bytes = _reply
 
     async def scenario() -> None:
         await srv.handle_message(
-            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": doc_text}}}
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri, "version": 1, "text": doc_text}},
+            }
         )
         # 1) Relative successor_path via executeCommand toas.continue
         await srv.handle_message(
-            {"jsonrpc": "2.0", "id": 10, "method": "workspace/executeCommand", "params": {"command": "toas.continue", "arguments": []}}
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.continue", "arguments": []},
+            }
         )
         await asyncio.sleep(0.05)
         # 2) Absolute successor_path
@@ -1655,7 +1703,9 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         from toas.lsp.server import _ActiveRun
 
         srv._active_run = _ActiveRun(
-            uri=uri, run_id="r_busy", pending=PendingDecorations(run_id="r_busy", submitted=(), markers=())
+            uri=uri,
+            run_id="r_busy",
+            pending=PendingDecorations(run_id="r_busy", submitted=(), markers=()),
         )
         await srv.continue_session(uri)
         srv._active_run = None

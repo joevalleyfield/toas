@@ -28,6 +28,10 @@ class RpcChannel:
     async def notify(self, method: str, params: Any) -> None:
         await self.send({"jsonrpc": "2.0", "method": method, "params": params})
 
+    async def show_error(self, fallback: str, response: dict[str, Any] | None = None) -> None:
+        message = ((response or {}).get("error") or {}).get("message") or fallback
+        await self.notify("window/showMessage", {"type": 1, "message": f"TOAS: {message}"})
+
     async def request(self, method: str, params: Any) -> dict[str, Any] | None:
         req_id = self._next_id
         self._next_id += 1

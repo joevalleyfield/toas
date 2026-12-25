@@ -269,8 +269,7 @@ class LspServer:
         resp = await self._host.start_step(session_path=uri_to_path(uri), session_text=session_text)
         run_id = str((resp.get("payload") or {}).get("run_id") or "")
         if not resp.get("ok") or not run_id:
-            err = (resp.get("error") or {}).get("message") or "step_async failed"
-            await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
+            await self._rpc.show_error("step_async failed", resp)
             return
         active = _ActiveRun(
             uri=uri, run_id=run_id, pending=PendingDecorations(run_id, session_text, [])
@@ -292,28 +291,30 @@ class LspServer:
     async def continue_session(self, uri: str) -> None:
         """Roll over the session via `session_continue` and open the successor in the editor."""
         if self._active_run is not None:
-            await self._rpc.notify("window/showMessage", {"type": 1, "message": "TOAS: cannot rollover while a run is active"})
+            await self._rpc.show_error("cannot rollover while a run is active")
             return
         session_path = uri_to_path(uri)
         suggest_resp = await self._host.session_continue(session_path=session_path)
         suggest = parse_continue_payload(suggest_resp)
         suggested_name = str((suggest or {}).get("suggested_name") or "").strip()
         if not suggested_name:
-            err = (suggest_resp.get("error") or {}).get("message") or "session rollover failed to suggest a name"
-            await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
+            await self._rpc.show_error("session rollover failed to suggest a name", suggest_resp)
             return
-        commit_resp = await self._host.session_continue(session_path=session_path, accepted_name=suggested_name)
+        commit_resp = await self._host.session_continue(
+            session_path=session_path, accepted_name=suggested_name
+        )
         commit = parse_continue_payload(commit_resp)
         successor_rel = str((commit or {}).get("successor_path") or "").strip()
         if not commit or commit.get("status") != "continued" or not successor_rel:
-            err = (commit_resp.get("error") or {}).get("message") or "session rollover commit failed"
-            await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
+            await self._rpc.show_error("session rollover commit failed", commit_resp)
             return
         workdir = resolve_workdir_for_session(session_path)
         target_path = Path(successor_rel)
         if not target_path.is_absolute():
             target_path = (workdir / target_path).resolve()
-        await self._rpc.request("window/showDocument", {"uri": target_path.as_uri(), "takeFocus": True})
+        await self._rpc.request(
+            "window/showDocument", {"uri": target_path.as_uri(), "takeFocus": True}
+        )
 
     async def _stream_run(self, active: _ActiveRun) -> None:
         buf = StreamBuffer(run_id=active.run_id, uri=active.uri)
