@@ -85,9 +85,20 @@ Tested via PTY driver against both a configurable LSP probe and a real
     in the statusline.
 - **`$/progress` statusline & `<space>s` `documentSymbol` (verified):**
   - `window/workDoneProgress/create` succeeded (`0.41ms` RTT) and `$/progress`
-    (`begin` / `report` / `end`) rendered live in Helix's statusline.
+    (`begin` / `report` / `end`) rendered live in Helix's statusline. Stock
+    Helix animates the default statusline spinner on `$/progress` but hides
+    `title`/`message`/`percentage` unless `[editor.lsp] display-progress-messages = true`;
+    sending `$/progress` without a prior `window/workDoneProgress/create` fails
+    to start the spinner (already satisfied by `src/toas/lsp/server.py` and
+    `docs/helix-lsp.md`).
   - `<space>s` (`textDocument/documentSymbol`) rendered transcript turns in
-    Helix's native fuzzy picker and jumped directly to the selected turn header.
+    Helix's native fuzzy picker and jumped directly to the selected turn header,
+    even though Helix omits `capabilities.textDocument.documentSymbol` in
+    `initialize`. Helix flattens hierarchical `DocumentSymbol[]` in DFS order
+    and ignores `detail`, whereas flat `SymbolInformation[]` preserves order and
+    populates the `container` column from `containerName` (clipped in tight
+    split panes). Keeping primary outline cues in `name` (as `src/toas/lsp/documents.py`
+    does) ensures they survive all widths.
 - **Chunk coalescing + `didChange`-aware debounce (verified):**
   - Holding `workspace/applyEdit` while `(now - last_didChange_ts) < 350–450ms`
     and coalescing buffered deltas (e.g., ~80ms cadence when idle) completely
