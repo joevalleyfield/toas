@@ -72,12 +72,15 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
-1. **Explicit selector for identical repeated attempts (only on operator direction).**
-   [Repeated-attempt correlation](../closed/261224-native-repeated-attempt-correlation.md)
-   selects the uniquely matching complete `execution_id` adopted in the working
-   transcript while preserving textual fallback when identical repeated
-   attempts are ambiguous. An explicit transcript selector needs separate
-   operator direction.
+1. **Transcript-authoritative native tool-result projection.** Operator
+   direction (2026-12-25) retired the parked "explicit selector for identical
+   repeated attempts" idea in favor of transcript supremacy: drop the
+   `events.jsonl` `execution_id`/`transcript_digest` gate so edited or
+   hand-authored `### RESULT` turns, identical repeated runs, mid-batch
+   grant/retry sequences (`.oN` last-wins + positional fallback), and
+   projection-time `"Not executed"` stubs for unrun trailing calls all stay on
+   the native tool-result lane. Tracked in
+   [261225-transcript-authoritative-native-tool-result-projection](261225-transcript-authoritative-native-tool-result-projection.md).
 2. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
    XML, executable fence and direct user tasks through production seams.
    Check source, normalized arguments, authority, first-failure policy,
