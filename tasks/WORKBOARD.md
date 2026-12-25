@@ -7,15 +7,17 @@
 
 ### Current focus — 2026-12-25
 
-- **0.0.13.0 release review.** The twentieth closure since 0.0.12.0 triggered
-  the [release review](recurring/runs/2026-12-25-release-review-weekly-tagged-lane.md).
-  [Release notes](../docs/releases/0.0.13.0.md) cover Helix, independent
-  tool acceptance, bounded recovery and cross-route reasoning.
+- **0.0.13.0 tagged locally.** [Release notes](../docs/releases/0.0.13.0.md)
+  cover Helix, independent tool acceptance, bounded recovery and cross-route reasoning.
+- **Continued plans recover without repeating effects.** [Recovery](closed/261225-preserve-continued-plan-progress.md)
+  keeps failed calls available for editing and starts the remaining selection
+  after the last attempt. Correcting two failed reads now preserves the
+  intervening append and runs the bounded suffix once.
 - **Next operator check.** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  needs a shared recovery and next-request check across adapters. A uniquely
-  matching [repeated execution](closed/261224-native-repeated-attempt-correlation.md)
-  now correlates. Identical attempts stay textual pending operator direction
-  on a selector.
+  needs a comparison of blocked native channels and executable text alternatives.
+  Check the same action under assistant grants and explicit user authority,
+  from source through the next request. A selector for identical native attempts
+  awaits operator direction.
 
 ### Queue reading
 

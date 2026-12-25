@@ -86,7 +86,13 @@ SSE follow-ups. Other providers need their own evidence.
    records fidelity and transport observations without deciding runtime policy.
    [Continued plan progress](../closed/261225-preserve-continued-plan-progress.md)
    covers interactive YAML, JSON, Python toolsets, direct USER and references.
-   The equivalent native and remaining text lanes still need comparison.
+   Fresh CLI steps with a loopback Chat Completions endpoint verified the
+   ordinary stopped sequence across native JSON, mixed and Python views.
+   For echo, missing read, echo, correcting the path ran only the read
+   and then the suffix. The next request carried the partial batch as text.
+   Native schemas expose tool arguments and spill controls. The plan-level
+   `continue_on_error` flag has no native argument equivalent. Compare
+   blocked channels, executable fences and explicit user authority next.
 3. **Adapter boundary.** Keep transport schema input provider-neutral where
    practical and prove the same post-recognition contract across each lane.
    Retain raw and normalized evidence without merging provider metadata into
