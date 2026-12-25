@@ -7,25 +7,19 @@
 
 ### Current focus — 2026-12-25
 
-- **Post-hoc journal scrubbing.** [Journal scrubber](closed/261225-durable-taint-driven-journal-scrubber.md)
-  adds `toas scrub` with dry-run inspection, safe needle input (no argv),
-  recursive message/audit/control taint pruning, focused-head clean-descendant
-  protection (`--focus-head`, `--export-restep`, `--force`), read-only sealed
-  segment warnings, atomic replacement, and `events.idx` rebuild.
-- **New output protection.** [Output watcher](closed/261225-proactive-secret-watcher-and-output-elision.md)
-  lets operators elide or block configured values before adopting results.
-  [Setup](../docs/capabilities.md#watch-newly-produced-output-for-secrets)
-  covers env/keyring references, formats and explicit raw redirects. A blocked
-  result stops subsequent fences without reissuing the completed command.
-- **Native results follow the transcript.** [Native projection](closed/261225-transcript-authoritative-native-tool-result-projection.md)
-  preserves edited results, retries and unrun slots. A fresh native read
-  returned the redacted body under its original call ID.
-- **Next focus & release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged
-  locally (`release_tripwire.py` is below threshold). The next release review
-  requires shedding at least 9.58 design debt (`287.09` -> `<= 277.51` across
-  top debt files such as `src/toas/runtime/step_runtime.py`,
-  `src/toas/tools_cluster/apply_patch_ops.py`, and `src/toas/config_overrides.py`)
-  before cutting the next tag, alongside reconciling open parent obligations.
+- **Session continuity.** [Rollover](closed/261225-preserve-predecessor-seed-prompt-on-rollover.md)
+  preserves opening SYSTEM and explicit USER seeds, including edited
+  `code-fences` prompts. A second historical rollover retained both turns
+  in the next model request. [Seed rules](../docs/compaction-projections.md#explicit-vim-successor-continuation)
+  cover custom prompts and refreshed tool definitions.
+- **Parallel transcripts.** The [host snapshot](closed/261225-control-plane-snapshot-and-per-surface-concurrency.md)
+  and [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md)
+  landed. [LSP multi-URI runs](open/261225-lsp-multi-uri-runs-and-editor-sidebar.md)
+  are the next client slice. Check that cancelling or continuing one
+  transcript leaves the other running and opens the intended successor.
+- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
+  The tripwire is below threshold. The next cut needs design debt at or
+  below 277.51, down from 286.97.
 
 ### Queue reading
 
