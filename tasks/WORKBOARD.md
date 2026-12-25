@@ -132,6 +132,8 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261225-durable-taint-driven-journal-scrubber]** Durable taint-driven journal scrubber
+- **[T261225-proactive-secret-watcher-and-output-elision]** Proactive secret watcher and output elision
 - **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
 <!-- WORKBOARD:NOW:END -->
 
