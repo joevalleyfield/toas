@@ -159,6 +159,14 @@ def test_document_helpers_and_outline_symbols() -> None:
     assert len(symbols) == 2
     assert "USER" in symbols[0]["name"]
     assert build_document_symbols("") == []
+    streaming = (
+        "## TOAS:USER\n\nFirst\n\n## TOAS:RUN abc123\nstreaming...\n## /TOAS:RUN abc123\n\n"
+        "## TOAS:ASSISTANT\n\nTail\n"
+    )
+    streaming_symbols = build_document_symbols(streaming)
+    assert len(streaming_symbols) == 2
+    assert streaming_symbols[1]["range"]["start"]["line"] == 8
+    assert build_document_symbols("## TOAS:BOGUS\n\nhello\n") == []
 
 
 def test_resolve_workdir_and_subprocess_host_bridge(

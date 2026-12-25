@@ -64,3 +64,6 @@ Out of scope:
 - Fixed `vscode-languageclient` `--stdio` injection (`transport: TransportKind.stdio`
   removed from executable `serverOptions`, plus `toas lsp` now accepts `--stdio`
   as a no-op flag) and hardened `isRunning()` lifecycle handling.
+- Fixed `textDocument/documentSymbol` crash in `build_document_symbols` when VS
+  Code's live Outline/Breadcrumbs queries the buffer during an active
+  `## TOAS:RUN` block or mid-keystroke invalid marker.

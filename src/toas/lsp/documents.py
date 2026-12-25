@@ -114,15 +114,35 @@ def make_finalize_run_edit(text: str, run_id: str, final_text: str) -> dict[str,
     }
 
 
+def _mask_run_regions(text: str) -> str:
+    """Blank out `## TOAS:RUN`..`## /TOAS:RUN` blocks while preserving line indices."""
+    out: list[str] = []
+    in_run = False
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("## TOAS:RUN "):
+            in_run = True
+        if in_run:
+            out.append("\n" if line.endswith("\n") else "")
+            if stripped.startswith("## /TOAS:RUN "):
+                in_run = False
+        else:
+            out.append(line)
+    return "".join(out)
+
+
 def build_document_symbols(text: str) -> list[dict[str, Any]]:
     """Project TOAS's transcript outline into LSP DocumentSymbol objects."""
     lines = text.splitlines()
-    outline = build_transcript_outline(text)
-    items = outline.get("items")
-    if not isinstance(items, list) or not lines:
+    if not lines:
         return []
+    try:
+        outline = build_transcript_outline(_mask_run_regions(text))
+    except ValueError:
+        return []
+    items = outline.get("items")
     symbols: list[dict[str, Any]] = []
-    for item in items:
+    for item in items if isinstance(items, list) else ():
         start_ln = max(0, min(len(lines) - 1, int(item["start_line"]) - 1))
         end_ln = max(start_ln, min(len(lines) - 1, int(item["end_line"]) - 1))
         symbols.append(
