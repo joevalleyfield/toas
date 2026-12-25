@@ -7,20 +7,19 @@
 
 ### Current focus — 2026-12-24
 
-- **Captured live output shipped.** [Captured live output adoption](closed/261224-captured-live-output-adoption.md)
-  suppresses raw provisional `StreamPresenter` stdout when `stdout` is
-  captured (`not sys.stdout.isatty()`) or typed callbacks handle streaming, so
-  redirected and editor-inserted `toas step` output always adopts as one turn
-  even with `TOAS_STREAM_STDOUT=1` and unsolicited native calls under
-  `lane = "none"`. Interactive terminals and typed async/editor callbacks
-  retain incremental live feedback.
-- **Next focus (ready).** [LSP frontier progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
-  is unblocked by [pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md)
-  to wire `syncing` / `llm_request_sending` `$/progress`, `inlayHint`, and
-  `hover` in `toas lsp` (`hx 25.07.1`).
-- **Adjacent ingress obligations.** [Tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  retains repeated-attempt result correlation, shared conformance, and adapter
-  boundary proof as bounded follow-ons when prioritized.
+- **Helix turn inspection shipped.** [LSP progress and inspection](closed/261224-toas-lsp-frontier-stage-and-surface-progress.md)
+  shows model dispatch before connection. The [Helix guide](../docs/helix-lsp.md)
+  covers hints and hover on the unsaved buffer. A cursor move refreshes hints
+  after completion in Helix 25.07.1. Edited or ambiguous turns omit unsupported
+  attribution. Conflicting tool outcomes omit the status badge.
+- **Next focus (decided cycle).** [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
+  still falls back to text when a native call has multiple execution attempts.
+  Run the same call twice with different results and adopt each in turn.
+  Check the next provider request against the adopted result and execution ID.
+  Use native correlation when exactly one complete attempt matches and preserve
+  textual fallback for ambiguous or edited results.
+- **Release watch.** Check the tripwire before dispatch. This closure brings
+  the count to 19 since 0.0.12.0. The twentieth closure triggers review.
 
 ### Queue reading
 
