@@ -89,6 +89,88 @@ def _recorded_requests(payload: list[dict] | dict) -> list[dict]:
         return []
 
 
+def _validated_batch_plan(
+    *,
+    calls: list[dict],
+    adopted: list[dict],
+    advertised_names: set[str],
+) -> tuple[list[str], list[dict], list[str]] | None:
+    ids = [call.get("id") for call in calls]
+    if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(
+        set(ids)
+    ) != len(ids):
+        return None
+    try:
+        plan = normalize_native_tool_calls(calls)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if (
+        len(adopted) != len(plan)
+        or any(message["role"] != "user" for message in adopted)
+        or not all(call["function"]["name"] in advertised_names for call in calls)
+    ):
+        return None
+    return (
+        [str(call_id) for call_id in ids],
+        plan,
+        [_block_digest(message["content"]) for message in adopted],
+    )
+
+
+def _execution_matches(
+    *,
+    exec_requests: list[dict],
+    exec_results: list[dict],
+    plan: list[dict],
+    plan_json: str,
+    adopted_digests: list[str],
+) -> bool:
+    if len(exec_requests) != 1 or len(exec_results) != len(plan):
+        return False
+    if json.dumps(_recorded_requests(exec_requests[0]["payload"]), sort_keys=True) != plan_json:
+        return False
+    for index, (record, expected_req, expected_digest) in enumerate(
+        zip(exec_results, plan, adopted_digests, strict=True)
+    ):
+        metadata = record.get("metadata") or {}
+        if (
+            metadata.get("operation_index") != index
+            or (record.get("payload") or {}).get("tool_name") != expected_req["tool_name"]
+            or metadata.get("transcript_digest") != expected_digest
+        ):
+            return False
+    return True
+
+
+def _select_matching_execution(
+    *,
+    records: list[dict],
+    plan: list[dict],
+    adopted_digests: list[str],
+) -> str | None:
+    requests_by_exec: dict[str, list[dict]] = defaultdict(list)
+    results_by_exec: dict[str, list[dict]] = defaultdict(list)
+    for record in records:
+        execution_id = (record.get("metadata") or {}).get("execution_id")
+        if not isinstance(execution_id, str) or not execution_id:
+            continue
+        target = requests_by_exec if record["kind"] == "tool_request" else results_by_exec
+        target[execution_id].append(record)
+    plan_json = json.dumps(plan, sort_keys=True)
+    matches = [
+        execution_id
+        for execution_id, exec_requests in requests_by_exec.items()
+        if _execution_matches(
+            exec_requests=exec_requests,
+            exec_results=results_by_exec.get(execution_id, []),
+            plan=plan,
+            plan_json=plan_json,
+            adopted_digests=adopted_digests,
+        )
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _correlate_batch(
     *,
     response: dict,
@@ -98,37 +180,21 @@ def _correlate_batch(
     provider: str = "openai",
 ) -> list[dict]:
     calls = response["tool_calls"]
-    ids = [call.get("id") for call in calls]
-    if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(
-        set(ids)
-    ) != len(ids):
+    validated = _validated_batch_plan(
+        calls=calls, adopted=adopted, advertised_names=advertised_names
+    )
+    if validated is None:
         return []
-    try:
-        plan = normalize_native_tool_calls(calls)
-    except (KeyError, TypeError, ValueError):
-        return []
-    if not all(call["function"]["name"] in advertised_names for call in calls):
-        return []
-    requests = [record for record in records if record["kind"] == "tool_request"]
-    results = [record for record in records if record["kind"] == "tool_result"]
-    if len(requests) != 1 or len(results) != len(plan) or len(adopted) != len(plan):
-        return []
-    execution_id = requests[0].get("metadata", {}).get("execution_id")
-    # The serialized form preserves scalar types that compare equal in Python.
-    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(
-        _recorded_requests(requests[0]["payload"]), sort_keys=True
+    ids, plan, adopted_digests = validated
+    if (
+        _select_matching_execution(
+            records=records,
+            plan=plan,
+            adopted_digests=adopted_digests,
+        )
+        is None
     ):
         return []
-    for index, (record, message) in enumerate(zip(results, adopted, strict=True)):
-        metadata = record.get("metadata", {})
-        if (
-            metadata.get("execution_id") != execution_id
-            or metadata.get("operation_index") != index
-            or record["payload"].get("tool_name") != plan[index]["tool_name"]
-            or message["role"] != "user"
-            or metadata.get("transcript_digest") != _block_digest(message["content"])
-        ):
-            return []
     return _render_correlated_batch(
         response=response,
         calls=calls,

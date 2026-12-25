@@ -1450,3 +1450,184 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("ambiguous", [False, True], ids=["distinct", "ambiguous"])
+def test_responses_native_repeated_attempts_correlate_adopted_or_stay_textual(
+    tmp_path, monkeypatch, capsys, ambiguous
+):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from toas import cli
+    from toas.graph import read_log
+    from toas.operator_api import llm_input_messages
+
+    captured_requests: list[dict] = []
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            captured_requests.append(body)
+            turn_idx = len(captured_requests)
+            output = (
+                [
+                    {
+                        "id": "rs_rep",
+                        "type": "reasoning",
+                        "summary": [{"type": "summary_text", "text": "Read sample."}],
+                        "encrypted_content": "gAAAA_rep_opaque",
+                        "status": "completed",
+                    },
+                    {
+                        "type": "function_call",
+                        "id": "fc_rep",
+                        "call_id": "call_rep_1",
+                        "name": "read_file",
+                        "arguments": json.dumps({"path": "sample.txt", "start_line": 1}),
+                    },
+                ]
+                if turn_idx == 1
+                else [
+                    {
+                        "id": f"msg_{turn_idx}",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": f"Ack turn {turn_idx}."}],
+                    }
+                ]
+            )
+            payload = json.dumps(
+                {
+                    "id": f"resp_{turn_idx}",
+                    "object": "response",
+                    "created_at": turn_idx,
+                    "model": "gpt-5",
+                    "status": "completed",
+                    "output": output,
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        (tmp_path / "sample.txt").write_text("older sample", encoding="utf-8")
+        state = tmp_path / ".toas"
+        state.mkdir()
+        (state / "config.toml").write_text(
+            f'[llm]\nprovider = "openai-responses"\ntarget = "native"\n'
+            f'[llm.endpoints.local]\nbase_url = "http://127.0.0.1:{port}/v1"\nmodels = ["gpt-5"]\n'
+            '[llm.targets.native]\nendpoint = "local"\nmodel = "gpt-5"\n'
+            '[llm.wire.native_lanes.endpoints.local]\nlane = "native"\nnative_tools = ["read_file"]\ningress = "native"\n'
+            '[runtime]\nstreaming_mode = "disabled"\n',
+            encoding="utf-8",
+        )
+        session = state / "session.md"
+        events_path = state / "events.jsonl"
+        monkeypatch.chdir(tmp_path)
+        for key, value in {
+            "TOAS_RPC_MODE": "off",
+            "TOAS_LLM_API_KEY": "test-key",
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }.items():
+            monkeypatch.setenv(key, value)
+
+        def run_cli(*args: str) -> str:
+            capsys.readouterr()
+            monkeypatch.setattr(sys, "argv", ["toas", *args])
+            cli.main()
+            return capsys.readouterr().out
+
+        initial = "## TOAS:USER\n\nRead sample.txt.\n"
+        session.write_text(initial, encoding="utf-8")
+        staged = run_cli("step")
+        adopted_plan = initial + "\n" + staged
+        session.write_text(adopted_plan, encoding="utf-8")
+        older_result = run_cli("step")
+        assert "older sample" in older_result
+
+        if not ambiguous:
+            (tmp_path / "sample.txt").write_text("newer sample", encoding="utf-8")
+        newer_result = run_cli("step")
+        assert ("older sample" if ambiguous else "newer sample") in newer_result
+        assert len(captured_requests) == 1
+
+        # Adopt older attempt
+        session.write_text(
+            adopted_plan + "\n" + older_result + "\n## TOAS:USER\n\nCheck older.\n",
+            encoding="utf-8",
+        )
+        assert "Ack turn 2." in run_cli("step")
+        req2_input = captured_requests[1]["input"]
+        rows = read_log(str(events_path))
+        older_msg_id = next(
+            row["id"]
+            for row in reversed(rows)
+            if row.get("role") == "user" and row.get("content") == "Check older."
+        )
+        assert (
+            llm_input_messages(
+                events_path=events_path, head_id=older_msg_id, envelope=True
+            ).messages
+            == req2_input
+        )
+        if ambiguous:
+            assert [item.get("role") for item in req2_input] == ["user", "assistant", "user"]
+            assert "function_call_output" not in json.dumps(req2_input)
+            return
+
+        assert [item.get("role") or item.get("type") for item in req2_input] == [
+            "user",
+            "reasoning",
+            "function_call",
+            "function_call_output",
+            "user",
+        ]
+        assert req2_input[3]["call_id"] == "call_rep_1"
+        assert "older sample" in req2_input[3]["output"]
+        assert "newer sample" not in req2_input[3]["output"]
+
+        # Branch in session.md to adopt newer attempt
+        session.write_text(
+            adopted_plan + "\n" + newer_result + "\n## TOAS:USER\n\nCheck newer.\n",
+            encoding="utf-8",
+        )
+        assert "Ack turn 3." in run_cli("step")
+        req3_input = captured_requests[2]["input"]
+        assert [item.get("role") or item.get("type") for item in req3_input] == [
+            "user",
+            "reasoning",
+            "function_call",
+            "function_call_output",
+            "user",
+        ]
+        assert req3_input[3]["call_id"] == "call_rep_1"
+        assert "newer sample" in req3_input[3]["output"]
+        assert "older sample" not in req3_input[3]["output"]
+        rows_after_newer = read_log(str(events_path))
+        newer_msg_id = next(
+            row["id"]
+            for row in reversed(rows_after_newer)
+            if row.get("role") == "user" and row.get("content") == "Check newer."
+        )
+        assert (
+            llm_input_messages(
+                events_path=events_path, head_id=newer_msg_id, envelope=True
+            ).messages
+            == req3_input
+        )
+    finally:
+        server.shutdown()
+        server.server_close()

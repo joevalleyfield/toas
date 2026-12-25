@@ -52,12 +52,14 @@ harness for recognition, authority, scheduling or retry policy.
   and typed async/editor callbacks (`on_llm_answer_delta` / `on_projection_delta`)
   retain incremental live feedback.
 - [Chat Completions correlation](../closed/261128-native-tool-result-correlation.md),
-  [Gemini REST correlation](../closed/261216-gemini-rest-native-result-correlation.md)
-  and [Responses API](../closed/261222-openai-responses-api-and-native-lane-dogfood.md)
+  [Gemini REST correlation](../closed/261216-gemini-rest-native-result-correlation.md),
+  [Responses API](../closed/261222-openai-responses-api-and-native-lane-dogfood.md),
+  and [Repeated-attempt correlation](../closed/261224-native-repeated-attempt-correlation.md)
   project complete unchanged adopted batches from durable results. Provider ID
   and ordered position identify proposals. Execution ID, position and result
-  digest identify outcomes. Edited, partial, ambiguous or repeated attempts
-  stay textual. [Retries](../closed/261128-native-verbatim-retry.md) carry
+  digest identify the uniquely matching complete execution occurrence adopted
+  into the working transcript. Edited, partial, ambiguous (identical-output
+  repeated attempts), or unadvertised batches stay textual. [Retries](../closed/261128-native-verbatim-retry.md) carry
   their own source. Gemini requires the retained thought signature.
 
 ### Gemini REST advertisement boundary (2026-12-02)
@@ -70,12 +72,12 @@ SSE follow-ups. Other providers need their own evidence.
 
 ## Remaining obligations
 
-Active child: [Correlate the adopted execution across repeated native tool attempts](261224-native-repeated-attempt-correlation.md) owns selecting the adopted execution occurrence when a native call batch has multiple execution attempts while preserving textual fallback for ambiguous or edited results.
-
-1. **Repeated attempts.** Select the execution occurrence actually adopted in
-   the working transcript before projecting native results. First or latest
-   journal entries can differ from the chosen result. Keep textual fallback
-   where adoption is ambiguous. An explicit selector needs operator direction.
+1. **Explicit selector for identical repeated attempts (only on operator direction).**
+   [Repeated-attempt correlation](../closed/261224-native-repeated-attempt-correlation.md)
+   selects the uniquely matching complete `execution_id` adopted in the working
+   transcript while preserving textual fallback when identical repeated
+   attempts are ambiguous. An explicit transcript selector needs separate
+   operator direction.
 2. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
    XML, executable fence and direct user tasks through production seams.
    Check source, normalized arguments, authority, first-failure policy,

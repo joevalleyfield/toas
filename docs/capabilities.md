@@ -233,9 +233,11 @@ Original text and native calls remain in `llm_call.response`, including minimal
 trace mode. With native schemas active on a supported chat target, append the
 emitted result blocks unchanged to return one complete execution batch to the
 model. TOAS correlates the original assistant calls and tool results on the
-next generation step using the provider protocol. Changed plans or
-result blocks, repeated attempts, partial batches, and older journals without
-execution evidence stay in the ordinary text projection. Gemini REST correlates
+next generation step using the provider protocol. When a native batch has
+multiple execution attempts, TOAS correlates the uniquely matching complete
+execution occurrence adopted into the transcript; ambiguous identical repeated
+attempts, changed plans or result blocks, partial batches, and older journals
+without execution evidence stay in the ordinary text projection. Gemini REST correlates
 faithfully adopted native calls and results using `functionCall` and
 `functionResponse`, retaining provider correlation fields. Full model-call trace
 shows the actual request messages. With text actions enabled, literal XML in response text has its own

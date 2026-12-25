@@ -220,7 +220,6 @@
     "src/toas/runtime/model_invocation_contracts.py:resolve_model_invocation:R0914": 17,
     "src/toas/runtime/model_observations.py:observe_endpoint_models:R0912": 14,
     "src/toas/runtime/model_observations.py:observe_endpoint_models:R1260": 16,
-    "src/toas/runtime/native_tool_results.py:_correlate_batch:R0911": 7,
     "src/toas/runtime/native_tool_results.py:project_native_tool_results:R0914": 16,
     "src/toas/runtime/offline_runner.py:<module>:C0302": 751,
     "src/toas/runtime/operator_command_config_help.py:<module>:C0302": 1376,

@@ -374,7 +374,16 @@ def test_gemini_native_advertisement_on_step_wire(
 
 
 @pytest.mark.parametrize(
-    "scenario", ["multi_call", "lane_switch", "edited_result", "openai_switch"]
+    "scenario",
+    [
+        "multi_call",
+        "lane_switch",
+        "edited_result",
+        "openai_switch",
+        "repeated_older",
+        "repeated_newer",
+        "repeated_ambiguous",
+    ],
 )
 def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsys, scenario):
     import io
@@ -445,6 +454,16 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
     result = capsys.readouterr().out
     assert "[OK] echo: first-token" in result and "sample result" in result
 
+    if scenario in {"repeated_older", "repeated_newer", "repeated_ambiguous"}:
+        if scenario != "repeated_ambiguous":
+            (tmp_path / "sample.txt").write_text("newer result", encoding="utf-8")
+        cli.run_step()
+        second_result = capsys.readouterr().out
+        assert (
+            "sample result" if scenario == "repeated_ambiguous" else "newer result"
+        ) in second_result
+        if scenario == "repeated_newer":
+            result = second_result
     if scenario == "edited_result":
         result = result.replace("first-token", "edited-token")
     if scenario == "lane_switch":
@@ -495,7 +514,8 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
 
     assert "Done." in out
     followup = gemini_requests[-1]
-    if scenario == "multi_call":
+    if scenario in {"multi_call", "repeated_older", "repeated_newer"}:
+        expected_read_text = "newer result" if scenario == "repeated_newer" else "sample result"
         assert followup["contents"][-2] == {
             "role": "model",
             "parts": [
@@ -527,7 +547,7 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
         }
         assert user_parts[1]["functionResponse"]["id"] == "call_g2"
         assert user_parts[1]["functionResponse"]["name"] == "read_file"
-        assert "sample result" in user_parts[1]["functionResponse"]["response"]["output"]
+        assert expected_read_text in user_parts[1]["functionResponse"]["response"]["output"]
         assert user_parts[2] == {"text": "Summarize."}
         audit = [
             row["payload"]
@@ -607,6 +627,9 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
         "short_result",
         "reordered_results",
         "repeated",
+        "repeated_newer",
+        "repeated_sse",
+        "repeated_ambiguous",
         "duplicate_ids",
         "partial",
         "lane_switch",
@@ -636,7 +659,7 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     state = tmp_path / ".toas"
     state.mkdir()
     (tmp_path / "sample.txt").write_text("sample result", encoding="utf-8")
-    stream = mode == "sse"
+    stream = mode in {"sse", "repeated_sse"}
     config = state / "config.toml"
     if stream:
         monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
@@ -770,10 +793,16 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         cli.run_step()
         output = capsys.readouterr().out
         assert "[OK] echo" in output
-    if mode == "repeated":
-        (tmp_path / "sample.txt").write_text("newer result", encoding="utf-8")
+    if mode in {"repeated", "repeated_newer", "repeated_sse", "repeated_ambiguous"}:
+        if mode != "repeated_ambiguous":
+            (tmp_path / "sample.txt").write_text("newer result", encoding="utf-8")
         cli.run_step()
-        assert "newer result" in capsys.readouterr().out
+        second_output = capsys.readouterr().out
+        assert (
+            "sample result" if mode == "repeated_ambiguous" else "newer result"
+        ) in second_output
+        if mode == "repeated_newer":
+            output = second_output
     assert len(requests) == 1
     records = read_log(str(events))
     assert records[: len(journal_prefix)] == journal_prefix
@@ -852,7 +881,15 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     messages = requests[-1]["messages"]
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
-    if mode in {"json", "sse", "identical_calls", "settled_claims"}:
+    if mode in {
+        "json",
+        "sse",
+        "identical_calls",
+        "settled_claims",
+        "repeated",
+        "repeated_newer",
+        "repeated_sse",
+    }:
         assert [message["role"] for message in messages] == [
             "user",
             "assistant",
@@ -871,18 +908,31 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             "content": "[OK] echo: native result",
         }
         assert messages[3]["tool_call_id"] == "second"
-        assert ("native result" if mode == "identical_calls" else "sample result") in messages[3][
-            "content"
-        ]
+        expected_result = (
+            "native result"
+            if mode == "identical_calls"
+            else "newer result"
+            if mode == "repeated_newer"
+            else "sample result"
+        )
+        assert expected_result in messages[3]["content"]
+        if mode == "repeated_newer":
+            assert "sample result" not in messages[3]["content"]
+        elif mode in {"repeated", "repeated_sse"}:
+            assert "newer result" not in messages[3]["content"]
+        if mode in {"repeated", "repeated_newer", "repeated_sse"}:
+            exec_ids = [
+                r["metadata"]["execution_id"] for r in records if r.get("kind") == "tool_request"
+            ]
+            assert len(exec_ids) == 2 and len(set(exec_ids)) == 2
         if mode == "settled_claims":
             assert "Operator-confirmed claims" in messages[-1]["content"]
             assert "Use longitude first." in messages[-1]["content"]
     else:
         assert [message["role"] for message in messages] == ["user", "assistant", "user"]
         assert "tool_calls" not in messages[1]
-        if mode == "repeated":
+        if mode == "repeated_ambiguous":
             assert "sample result" in messages[-1]["content"]
-            assert "newer result" not in messages[-1]["content"]
 
 
 @pytest.fixture
@@ -1390,6 +1440,167 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     )
     assert projected[1]["tool_calls"] == response["tool_calls"]
     assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
+
+
+def test_project_native_tool_results_handles_partial_and_corrupt_repeated_occurrences():
+    from toas.runtime.native_tool_results import (
+        project_native_tool_results,
+        rendered_result_digest,
+    )
+
+    calls = [
+        {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"a"}'}},
+        {"id": "c2", "type": "function", "function": {"name": "echo", "arguments": '{"text":"b"}'}},
+    ]
+    plan = [
+        {"tool_name": "echo", "args": {"text": "a"}},
+        {"tool_name": "echo", "args": {"text": "b"}},
+    ]
+    digest_a = rendered_result_digest({"role": "user", "content": "out-a"})
+    digest_b = rendered_result_digest({"role": "user", "content": "out-b"})
+    digest_alt = rendered_result_digest({"role": "user", "content": "out-alt"})
+    events = [
+        {
+            "kind": "llm_call",
+            "payload": {"message_id": "m2", "response": {"content": "", "tool_calls": calls}},
+        },
+        # Attempt 1: partial (only 1 of 2 results)
+        {
+            "kind": "tool_request",
+            "related_to": "m2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec_partial"},
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_partial",
+                "operation_index": 0,
+                "transcript_digest": digest_a,
+            },
+        },
+        # Attempt 2: corrupt duplicate tool_request sharing exec_dup
+        {
+            "kind": "tool_request",
+            "related_to": "m2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec_dup"},
+        },
+        {
+            "kind": "tool_request",
+            "related_to": "m2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec_dup"},
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_dup",
+                "operation_index": 0,
+                "transcript_digest": digest_a,
+            },
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_dup",
+                "operation_index": 1,
+                "transcript_digest": digest_b,
+            },
+        },
+        # Attempt 3: complete distinct occurrence
+        {
+            "kind": "tool_request",
+            "related_to": "m2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec_ok"},
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_ok",
+                "operation_index": 0,
+                "transcript_digest": digest_a,
+            },
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_ok",
+                "operation_index": 1,
+                "transcript_digest": digest_b,
+            },
+        },
+        # Attempt 4: another complete distinct occurrence with different second digest
+        {
+            "kind": "tool_request",
+            "related_to": "m2",
+            "payload": plan,
+            "metadata": {"execution_id": "exec_alt"},
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_alt",
+                "operation_index": 0,
+                "transcript_digest": digest_a,
+            },
+        },
+        {
+            "kind": "tool_result",
+            "related_to": "m2",
+            "payload": {"tool_name": "echo", "ok": True},
+            "metadata": {
+                "execution_id": "exec_alt",
+                "operation_index": 1,
+                "transcript_digest": digest_alt,
+            },
+        },
+    ]
+    base_working = [
+        {"id": "m1", "role": "user", "content": "run"},
+        {
+            "id": "m2",
+            "role": "assistant",
+            "content": "staged",
+            "metadata": {"native_tool_round_trip": True},
+        },
+    ]
+    # Unique match against exec_ok ignores partial exec_partial, corrupt exec_dup, and non-matching exec_alt.
+    projected_ok = project_native_tool_results(
+        [*base_working, {"role": "user", "content": "out-a"}, {"role": "user", "content": "out-b"}],
+        events=events,
+        advertised_names={"echo"},
+        project_text=lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs],
+    )
+    assert [m["role"] for m in projected_ok] == ["user", "assistant", "tool", "tool"]
+    assert [m["tool_call_id"] for m in projected_ok[2:]] == ["c1", "c2"]
+
+    # Non-user adopted turn falls back to text.
+    non_user_working = [
+        *base_working,
+        {"role": "assistant", "content": "out-a"},
+        {"role": "user", "content": "out-b"},
+    ]
+    projected_non_user = project_native_tool_results(
+        non_user_working,
+        events=events,
+        advertised_names={"echo"},
+        project_text=lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs],
+    )
+    assert [m["role"] for m in projected_non_user] == ["user", "assistant", "assistant", "user"]
 
 
 def test_native_call_view_mixed_chooses_exact_carriers(native_generation):
