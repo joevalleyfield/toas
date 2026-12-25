@@ -7,20 +7,20 @@
 
 ### Current focus — 2026-12-25
 
-- **0.0.13.0 tagged locally.** [Release notes](../docs/releases/0.0.13.0.md)
-  cover Helix, independent tool acceptance, bounded recovery and cross-route reasoning.
-- **Blocked-channel & authority conformance verified.** [Conformance](closed/261225-ingress-blocked-channel-and-authority-conformance.md)
-  checked blocked native channels, executable fences, and user vs. assistant authority
-  end-to-end; `CONTROL /run` now records `command_request`/`command_result` and
-  `toas flip-view` flips auto-staged and `.toas/policy.py` disallow frontiers.
-- **Transcript-authoritative native tool results.** [Native projection](closed/261225-transcript-authoritative-native-tool-result-projection.md)
-  now projects `### RESULT` turns directly from the working transcript across
-  OpenAI Chat Completions, Responses, and Gemini REST—keeping edited/faked
-  results, repeated runs, mid-batch grants/retries, and projection-time
-  `"Not executed"` stubs for unrun trailing calls on the native result lane.
-- **Next checks.** Remaining [Tool-intent ingress](open/260803-tool-intent-ingress-separation.md#remaining-obligations)
-  work is conditional on concrete gaps or consumers; the next release gate will
-  need a bounded design-metric burn-down (currently `287.12` vs `<= 277.51`).
+- **New output protection.** [Output watcher](closed/261225-proactive-secret-watcher-and-output-elision.md)
+  lets operators elide or block configured values before adopting results.
+  [Setup](../docs/capabilities.md#watch-newly-produced-output-for-secrets)
+  covers env/keyring references, formats and explicit raw redirects. A blocked
+  result stops subsequent fences without reissuing the completed command.
+- **Native results follow the transcript.** [Native projection](closed/261225-transcript-authoritative-native-tool-result-projection.md)
+  preserves edited results, retries and unrun slots. A fresh native read
+  returned the redacted body under its original call ID.
+- **Next focus.** [Journal scrubber](open/261225-durable-taint-driven-journal-scrubber.md)
+  needs a dry run on a synthetic clean sibling and tainted audit records.
+  Verify which turns would be lost and how to preserve the focused head
+  before considering an explicit destructive rewrite.
+- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
+  The next review needs design debt at or below 277.51.
 
 ### Queue reading
 
