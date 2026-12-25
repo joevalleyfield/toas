@@ -84,6 +84,10 @@ class SubprocessHostBridge:
         self._client = AsyncHostClient(self._proc, request_timeout_s=self._request_timeout_s)
         return self._client, workdir
 
+    async def warm(self, session_path: Path) -> None:
+        """Pre-spawn the host subprocess so the first step does not pay cold start."""
+        await self._ensure_client(session_path)
+
     async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
         client, workdir = await self._ensure_client(session_path)
         return await client.request(

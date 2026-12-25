@@ -97,7 +97,7 @@ function activeSessionUri() {
     vscode.window.showWarningMessage("TOAS: No active editor.");
     return null;
   }
-  return editor.document.uri.toString();
+  return client ? client.code2ProtocolConverter.asUri(editor.document.uri) : editor.document.uri.toString();
 }
 
 function activate(context) {
@@ -113,14 +113,11 @@ function activate(context) {
     }),
     vscode.commands.registerCommand("toas.editor.stepHere", async () => {
       const editor = vscode.window.activeTextEditor;
-      if (!editor) {
-        vscode.window.showWarningMessage("TOAS: No active editor.");
+      const uri = activeSessionUri();
+      if (!editor || !uri) {
         return;
       }
-      await executeLspCommand("toas.stepHere", [
-        editor.document.uri.toString(),
-        editor.selection.active.line,
-      ]);
+      await executeLspCommand("toas.stepHere", [uri, editor.selection.active.line]);
     }),
     vscode.commands.registerCommand("toas.editor.cancel", async () => {
       await executeLspCommand("toas.cancel", []);

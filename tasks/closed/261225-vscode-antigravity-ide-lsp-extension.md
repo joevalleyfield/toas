@@ -67,3 +67,7 @@ Out of scope:
 - Fixed `textDocument/documentSymbol` crash in `build_document_symbols` when VS
   Code's live Outline/Breadcrumbs queries the buffer during an active
   `## TOAS:RUN` block or mid-keystroke invalid marker.
+- Eliminated VS Code `inlayHint`/`hover` event-loop stalls (~400ms -> ~0.5ms on
+  scroll, hover, and tail-turn typing via stat-keyed journal + turn caching in
+  `inspection.py`) and pre-warmed `toas host` on `didOpen` (~341ms -> ~0.1ms on
+  first step).

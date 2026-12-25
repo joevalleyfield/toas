@@ -230,6 +230,7 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
         monkeypatch.setattr("toas.lsp.host_bridge.AsyncHostClient", _FakeClient)
 
+        await bridge.warm(nested)
         resp = await bridge.start_step(session_path=nested, session_text="## TOAS:USER\n\nhi\n")
         assert resp["ok"] is True
         q = await bridge.subscribe(run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1")
@@ -1440,6 +1441,11 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         assert "ERROR" in visible[1]["label"] and "secret" not in visible[1]["label"]
         assert await hints(2, 6) == visible[1:]
         assert await hints(0, 5) == visible[:1]
+        await change(f"{doc}\n## TOAS:USER\n\ndraft")
+        assert await hints(0, 15) == visible
+        await change(f"{doc}\n## TOAS:USER\n\ndraft typing more")
+        assert await hints(0, 15) == visible
+        await change(doc)
         assert await hover(0) is None and await hover(10) is None
         assert "user_authored" in (await hover(3))["contents"]["value"]
         info = (await hover(7))["contents"]["value"]
@@ -1568,6 +1574,12 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         ]
     )
     out = bytearray()
+    warmed: list[Path] = []
+
+    async def _warm(session_path: Path) -> None:
+        warmed.append(session_path)
+
+    host.warm = _warm  # type: ignore[attr-defined]
     srv = LspServer(host=host, timing=LspTimingConfig(request_timeout_s=0.2), write_bytes=out.extend)
 
     def _reply(chunk: bytes) -> None:

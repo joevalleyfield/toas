@@ -108,6 +108,45 @@ def _durable_turns(
     return result
 
 
+@dataclass(frozen=True)
+class _TurnsCacheEntry:
+    events_stat: tuple[int, int] | None
+    pending_key: tuple[str, int] | None
+    full_text: str
+    stable_prefix: str | None
+    turns: list[Turn]
+
+
+_EVENTS_CACHE: dict[Path, tuple[tuple[int, int], list[dict]]] = {}
+_TURNS_CACHE: dict[Path, _TurnsCacheEntry] = {}
+
+
+def _stat_events(events_path: Path) -> tuple[int, int] | None:
+    try:
+        st = events_path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _cached_logical_history(events_path: Path, stat_key: tuple[int, int] | None) -> list[dict]:
+    if stat_key is None:
+        return []
+    cached = _EVENTS_CACHE.get(events_path)
+    if cached is not None and cached[0] == stat_key:
+        return cached[1]
+    events = read_logical_history(str(events_path))
+    _EVENTS_CACHE[events_path] = (stat_key, events)
+    return events
+
+
+def _stable_prefix_for_tail_typing(text: str, headers: list[int], durable_count: int) -> str | None:
+    if durable_count <= 0 or durable_count >= len(headers):
+        return None
+    lines = text.splitlines(keepends=True)
+    return "".join(lines[: headers[-1]])
+
+
 def _inspection_turns(
     text: str, session_path: Path, workdir: Path, pending: PendingDecorations | None
 ) -> list[Turn]:
@@ -118,9 +157,23 @@ def _inspection_turns(
             pending = None
     else:
         pending = None
+    events_path = resolve_events_path(workdir)
+    stat_key = _stat_events(events_path)
+    pending_key = (pending.run_id, len(pending.markers)) if pending else None
+    cached = _TURNS_CACHE.get(session_path)
+    if cached is not None and cached.events_stat == stat_key and cached.pending_key == pending_key:
+        if cached.full_text == text:
+            return cached.turns
+        if (
+            pending_key is None
+            and cached.stable_prefix is not None
+            and text.startswith(cached.stable_prefix)
+            and "\n## TOAS:" not in text[len(cached.stable_prefix) :]
+        ):
+            return cached.turns
     try:
         turns = parse_transcript_document(text).main_turns
-        events = read_logical_history(str(resolve_events_path(workdir)))
+        events = _cached_logical_history(events_path, stat_key)
     except (ValueError, OSError):
         return []
     headers = [line - 1 for line in _scan_turn_header_lines(text)]
@@ -133,6 +186,15 @@ def _inspection_turns(
                 turns[len(prefix) :], headers[len(prefix) :], ends[len(prefix) :], pending
             )
         )
+    _TURNS_CACHE[session_path] = _TurnsCacheEntry(
+        events_stat=stat_key,
+        pending_key=pending_key,
+        full_text=text,
+        stable_prefix=(
+            _stable_prefix_for_tail_typing(text, headers, len(prefix)) if not pending else None
+        ),
+        turns=result,
+    )
     return result
 
 

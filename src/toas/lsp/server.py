@@ -159,6 +159,9 @@ class LspServer:
         uri = str(td["uri"])
         self._docs[uri] = DocumentState(uri=uri, text=str(td["text"]), version=int(td["version"]))
         self._last_uri = uri
+        warm = getattr(self._host, "warm", None)
+        if callable(warm):
+            asyncio.create_task(warm(uri_to_path(uri)))
 
     async def _on_did_change(self, params: dict[str, Any], _req_id: Any) -> None:
         td = params["textDocument"]
