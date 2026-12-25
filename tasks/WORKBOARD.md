@@ -7,6 +7,11 @@
 
 ### Current focus — 2026-12-25
 
+- **Post-hoc journal scrubbing.** [Journal scrubber](closed/261225-durable-taint-driven-journal-scrubber.md)
+  adds `toas scrub` with dry-run inspection, safe needle input (no argv),
+  recursive message/audit/control taint pruning, focused-head clean-descendant
+  protection (`--focus-head`, `--export-restep`, `--force`), read-only sealed
+  segment warnings, atomic replacement, and `events.idx` rebuild.
 - **New output protection.** [Output watcher](closed/261225-proactive-secret-watcher-and-output-elision.md)
   lets operators elide or block configured values before adopting results.
   [Setup](../docs/capabilities.md#watch-newly-produced-output-for-secrets)
@@ -15,12 +20,12 @@
 - **Native results follow the transcript.** [Native projection](closed/261225-transcript-authoritative-native-tool-result-projection.md)
   preserves edited results, retries and unrun slots. A fresh native read
   returned the redacted body under its original call ID.
-- **Next focus.** [Journal scrubber](open/261225-durable-taint-driven-journal-scrubber.md)
-  needs a dry run on a synthetic clean sibling and tainted audit records.
-  Verify which turns would be lost and how to preserve the focused head
-  before considering an explicit destructive rewrite.
-- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
-  The next review needs design debt at or below 277.51.
+- **Next focus & release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged
+  locally (`release_tripwire.py` is below threshold). The next release review
+  requires shedding at least 9.58 design debt (`287.09` -> `<= 277.51` across
+  top debt files such as `src/toas/runtime/step_runtime.py`,
+  `src/toas/tools_cluster/apply_patch_ops.py`, and `src/toas/config_overrides.py`)
+  before cutting the next tag, alongside reconciling open parent obligations.
 
 ### Queue reading
 
