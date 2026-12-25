@@ -29,6 +29,7 @@ Add keybindings and progress display to `~/.config/helix/config.toml`:
 [editor.lsp]
 display-messages = true
 display-progress-messages = true
+display-inlay-hints = true
 
 [keys.normal.space]
 t = ":lsp-workspace-command toas.step"
@@ -41,6 +42,19 @@ c = ":lsp-workspace-command toas.cancel"
   `toas host`, inserts a `## TOAS:RUN <run_id>` .. `## /TOAS:RUN <run_id>`
   region, streams deltas with live `$/progress` statusline updates, and replaces
   the `RUN` region with the finalized turn on completion.
+  Model requests report `syncing...`, `sending to <model>...` and then
+  `connected - awaiting first token` when the stream opens. A retry shows
+  its attempt number and restarts the first-token timer on connection.
+- **Turn headers (`textDocument/inlayHint`)** show the short message ID,
+  model, available turn telemetry and unambiguous tool status. While a step
+  is running, a unique submitted user turn can show its streamed decoration
+  before its ID is committed. Helix 25.07.1 requests fresh hints on the next
+  cursor motion after completion. Move the cursor to see the committed IDs.
+- **`<space>k` (`textDocument/hover`)** on a turn's header or body shows its
+  provenance, message and parent IDs, and the recorded reasoning for an
+  assistant turn. If only a presence flag or opaque items were retained,
+  hover reports the retention state. Inspection reads the live buffer and
+  journal without saving, stepping or writing history.
 - **`<space>c` (`toas.cancel`)**: Two-stage cancel. First press requests
   graceful cancellation (`cancelling`); pressing again while cancelling forces
   termination.
@@ -58,6 +72,12 @@ c = ":lsp-workspace-command toas.cancel"
     equivalent of Vim's `\S` / `ToasStepHere`) sends lines up to the cursor to
     `toas host` and streams into a `## TOAS:RUN` region right above your
     untouched tail.
+
+Hints and hover follow the matching transcript prefix on the current branch.
+Editing a turn, flipping a staged view or inserting a reply above an old tail
+can break that match. Restoring the matching text restores inspection. When
+several calls share a message ID, hover keeps the provenance and omits the
+reasoning. Mixed tool outcomes omit the status badge.
 
 ## Concurrent Editing & Undo Ergonomics
 

@@ -9,17 +9,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
-from .code_actions import build_code_actions
 from .documents import (
     DocumentState,
     apply_incremental_change,
-    build_document_symbols,
     make_append_run_edit,
     make_finalize_run_edit,
     make_replace_run_body_edit,
 )
 from .framing import encode_lsp_message, read_lsp_message, uri_to_path
-from .host_bridge import HostBridge, SubprocessHostBridge, resolve_workdir_for_session
+from .host_bridge import HostBridge, SubprocessHostBridge
+from .inspection import PendingDecorations, document_request
 from .progress import ProgressTracker
 
 _LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel"]
@@ -42,6 +41,7 @@ class LspTimingConfig:
 class _ActiveRun:
     uri: str
     run_id: str
+    pending: PendingDecorations
     cancelling: bool = False
     task: asyncio.Task[None] | None = None
 
@@ -141,8 +141,6 @@ class LspServer:
             "textDocument/didOpen": self._on_did_open,
             "textDocument/didChange": self._on_did_change,
             "textDocument/didClose": self._on_did_close,
-            "textDocument/documentSymbol": self._on_document_symbol,
-            "textDocument/codeAction": self._on_code_action,
             "workspace/executeCommand": self._on_execute_command,
             "shutdown": self._on_shutdown,
         }
@@ -160,6 +158,19 @@ class LspServer:
         handler = self._handlers.get(method)
         if handler is not None:
             await handler(params, req_id)
+        elif method in {
+            "textDocument/documentSymbol",
+            "textDocument/codeAction",
+            "textDocument/inlayHint",
+            "textDocument/hover",
+        }:
+            doc = self._docs.get(params["textDocument"]["uri"])
+            active = self._active_run
+            pending = (
+                active.pending if active and active.uri == params["textDocument"]["uri"] else None
+            )
+            result = document_request(method, doc, params, pending)
+            await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": result})
         elif req_id is not None:
             await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": None})
         return True
@@ -200,6 +211,8 @@ class LspServer:
                         "executeCommandProvider": {"commands": list(_LSP_COMMANDS)},
                         "documentSymbolProvider": True,
                         "codeActionProvider": True,
+                        "hoverProvider": True,
+                        "inlayHintProvider": True,
                     },
                     "serverInfo": {"name": "toas-lsp", "version": "0.1"},
                 },
@@ -230,29 +243,6 @@ class LspServer:
         self._docs.pop(uri, None)
         if self._last_uri == uri:
             self._last_uri = next(reversed(self._docs), None)
-
-    async def _on_document_symbol(self, params: dict[str, Any], req_id: Any) -> None:
-        uri = str(params["textDocument"]["uri"])
-        doc = self._docs.get(uri)
-        symbols = build_document_symbols(doc.text) if doc is not None else []
-        await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": symbols})
-
-    async def _on_code_action(self, params: dict[str, Any], req_id: Any) -> None:
-        uri = str(params["textDocument"]["uri"])
-        doc = self._docs.get(uri)
-        if doc is None:
-            await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": []})
-            return
-        cursor_line_0 = int((params.get("range") or {}).get("start", {}).get("line", 0))
-        events_path = resolve_workdir_for_session(uri_to_path(uri)) / ".toas" / "events.jsonl"
-        actions = build_code_actions(
-            uri=uri,
-            text=doc.text,
-            version=doc.version,
-            cursor_line_0=cursor_line_0,
-            events_path=events_path,
-        )
-        await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": actions})
 
     async def _on_execute_command(self, params: dict[str, Any], req_id: Any) -> None:
         command = str(params.get("command") or "")
@@ -333,7 +323,9 @@ class LspServer:
             err = (resp.get("error") or {}).get("message") or "step_async failed"
             await self._rpc.notify("window/showMessage", {"type": 1, "message": f"TOAS: {err}"})
             return
-        active = _ActiveRun(uri=uri, run_id=run_id)
+        active = _ActiveRun(
+            uri=uri, run_id=run_id, pending=PendingDecorations(run_id, session_text, [])
+        )
         self._active_run = active
         await self._apply_versioned_edit(
             uri, lambda text: make_append_run_edit(text, run_id, after_line=after_line)
@@ -416,6 +408,9 @@ class LspServer:
                         buf.token, kind="report", message=update[0], percentage=update[1]
                     )
                 await self._flush_run_body(buf)
+            return
+        if ev_type == "marker_decorations" and self._active_run:
+            self._active_run.pending.markers.extend(ev_payload.get("markers", []))
             return
         if ev_type == "projection_delta":
             chunk = ev_payload.get("text")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -387,7 +388,62 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
             }
         )
         # Let poll timeout fire once while not dirty, then emit two deltas within coalesce_s
+        q_live.put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "type": "marker_decorations",
+                        "payload": {
+                            "markers": [
+                                {
+                                    "role": "user",
+                                    "content": "Hi there",
+                                    "marker": "## TOAS:USER [alpha 12:00:00 5 tok m_x*abcdef]",
+                                },
+                                {
+                                    "role": "user",
+                                    "content": "missing",
+                                    "marker": "## TOAS:USER [bravo]",
+                                },
+                                {"role": "user", "content": "Hi there", "marker": None},
+                            ]
+                        },
+                    },
+                }
+            }
+        )
         await asyncio.sleep(0.03)
+        hint_request = {
+            "id": 21,
+            "method": "textDocument/inlayHint",
+            "params": {
+                "textDocument": {"uri": uri},
+                "range": {
+                    "start": {"line": 0, "character": 0},
+                    "end": {"line": 15, "character": 0},
+                },
+            },
+        }
+        await server.handle_message(hint_request)
+        pending = _decode_frames(bytes(out))[-1]["result"]
+        assert len(pending) == 1 and pending[0]["label"] == "alpha 5 tok"
+        submitted = server._docs[uri].text
+        for version, text in enumerate((submitted.replace("Hi there", "Edited"), submitted), 50):
+            await server.handle_message(
+                {
+                    "method": "textDocument/didChange",
+                    "params": {
+                        "textDocument": {"uri": uri, "version": version},
+                        "contentChanges": [{"text": text}],
+                    },
+                }
+            )
+            await server.handle_message(hint_request)
+            assert _decode_frames(bytes(out))[-1]["result"] == (
+                [] if text != submitted else pending
+            )
+        now[0] += 1.0  # Let the restored input pass the debounce window before coalescing.
         q_live.put_nowait(
             {
                 "payload": {
@@ -830,6 +886,34 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
     assert tracker.tick_ttft(10.5) is None
     assert tracker.tick_ttft(12.2) == ("awaiting first token (2s)", None)
     assert tracker.tick_ttft(12.8) is None
+    assert tracker.on_event({"type": "syncing"}, answer_chars=0, now=13.0) == ("syncing...", None)
+    assert tracker.tick_ttft(20.0) is None
+    assert tracker.on_event({"type": "llm_start"}, answer_chars=0, now=20.0)
+    assert tracker.on_event(
+        {
+            "type": "llm_request_sending",
+            "payload": {
+                "attempt": 2,
+                "max_attempts": 3,
+                "base_url": "https://secret@example.test",
+                "model": "local",
+            },
+        },
+        answer_chars=0,
+        now=21.0,
+    ) == ("sending to local... (attempt 2/3)", None)
+    assert tracker.tick_ttft(24.0) is None
+    assert tracker.on_event({"type": "llm_request_sending"}, answer_chars=0, now=24.0) == (
+        "sending to model...",
+        None,
+    )
+    assert tracker.on_event(
+        {"type": "llm_request_sending", "payload": {"model": "https://name:secret@example.test"}},
+        answer_chars=0,
+        now=24.5,
+    ) == ("sending to model...", None)
+    assert tracker.on_event({"type": "llm_start"}, answer_chars=0, now=25.0)
+    assert tracker.tick_ttft(26.1) == ("awaiting first token (1s)", None)
     assert (
         tracker.on_event(
             {"type": "prompt_progress", "payload": {"processed": 50, "total": 0}},
@@ -930,6 +1014,14 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
             }
         )
         await srv.start_step(uri)
+        for ev in (
+            {"type": "syncing", "payload": {"stage": "syncing"}},
+            {
+                "type": "llm_request_sending",
+                "payload": {"model": "local", "attempt": 1, "max_attempts": 1},
+            },
+        ):
+            q.put_nowait({"payload": {"kind": "push_event", "event": ev}})
         q.put_nowait(
             {
                 "payload": {
@@ -977,7 +1069,12 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
     progress_vals = [
         f["params"]["value"] for f in _decode_frames(bytes(out)) if f.get("method") == "$/progress"
     ]
-    assert any(v.get("message") == "connected - awaiting first token" for v in progress_vals)
+    assert [v["message"] for v in progress_vals[:4]] == [
+        "running run_1...",
+        "syncing...",
+        "sending to local...",
+        "connected - awaiting first token",
+    ]
     assert any(v.get("message") == "awaiting first token (2s)" for v in progress_vals)
     assert any(
         v.get("percentage") == 50 and "prompt 50/100" in str(v.get("message"))
@@ -1179,3 +1276,182 @@ def test_lsp_server_code_action_and_step_here_preserves_tail(tmp_path: Path) -> 
     assert "## TOAS:USER\n\nUntouched tail below.\n" in final_text
     assert final_text.index("Branched answer.") < final_text.index("Untouched tail below.")
     assert "TOAS:RUN" not in final_text
+
+
+def test_live_turn_inspection(tmp_path: Path) -> None:
+    session = tmp_path / ".toas/session.md"
+    session.parent.mkdir()
+    session.write_text("## TOAS:USER\n\nold\n", encoding="utf-8")
+    journal = session.with_name("events.jsonl")
+    user = {
+        "id": "m_abc12345",
+        "parent": "n0",
+        "role": "user",
+        "content": "prompt",
+        "metadata": {"marker": "## TOAS:USER [alpha 14:00:00 10 tok m_a*bc1234]"},
+        "provenance": {"source": "user_authored"},
+    }
+    answer = {
+        "id": "m_def12345",
+        "parent": user["id"],
+        "role": "assistant",
+        "content": "answer",
+        "provenance": {"source": "llm_generated"},
+    }
+    call: dict[str, Any] = {
+        "kind": "llm_call",
+        "payload": {
+            "message_id": answer["id"],
+            "response_model": "local",
+            "endpoint_base_url": "secret",
+            "response": {
+                "reasoning_content": "first reasoning\n```\n[link](https://example.test)",
+                "reasoning_items": ["secret"],
+            },
+        },
+    }
+    other = {**user, "id": "m_ghi12345", "content": "old"}
+    other_answer = {**answer, "id": "m_jkl12345", "parent": other["id"]}
+    other_call = {
+        "kind": "llm_call",
+        "payload": {
+            **call["payload"],
+            "message_id": other_answer["id"],
+            "response": {"reasoning_content": "second reasoning"},
+        },
+    }
+    events = [
+        user,
+        answer,
+        call,
+        other,
+        other_answer,
+        other_call,
+        {
+            "kind": "tool_result",
+            "related_to": answer["id"],
+            "payload": {"ok": False, "error": "secret"},
+        },
+    ]
+
+    def write_events() -> None:
+        journal.write_text("".join(json.dumps(item) + "\n" for item in events), encoding="utf-8")
+
+    write_events()
+    doc = "# title\n## TOAS:USER\n\nprompt\n\n## TOAS:ASSISTANT\n\nanswer\n"
+    result = bytearray()
+    host = _FakeHost()
+    srv = LspServer(host=host, write_bytes=result.extend)
+    td = {"uri": session.as_uri()}
+
+    async def request(method: str, **params: Any) -> Any:
+        result.clear()
+        await srv.handle_message({"id": 1, "method": method, "params": params})
+        return _decode_frames(bytes(result))[0]["result"]
+
+    async def hover(line: int) -> Any:
+        return await request(
+            "textDocument/hover", textDocument=td, position={"line": line, "character": 0}
+        )
+
+    async def hints(start: int = 0, end: int = 9) -> Any:
+        return await request(
+            "textDocument/inlayHint",
+            textDocument=td,
+            range={"start": {"line": start, "character": 0}, "end": {"line": end, "character": 0}},
+        )
+
+    async def change(text: str) -> None:
+        await srv.handle_message(
+            {
+                "method": "textDocument/didChange",
+                "params": {
+                    "textDocument": {**td, "version": 2},
+                    "contentChanges": [{"text": text}],
+                },
+            }
+        )
+
+    async def scenario() -> None:
+        caps = (await request("initialize"))["capabilities"]
+        assert caps["hoverProvider"] and caps["inlayHintProvider"]
+        assert await hover(5) is None and await hints() == []
+        await srv.handle_message(
+            {
+                "method": "textDocument/didOpen",
+                "params": {"textDocument": {**td, "version": 1, "text": doc}},
+            }
+        )
+        journal.unlink()
+        assert await hints() == [] and await hover(5) is None
+        write_events()
+        before = journal.read_bytes()
+        visible = await hints()
+        assert [h["position"]["line"] for h in visible] == [1, 5]
+        assert "alpha" in visible[0]["label"] and "m_a*bc1234" in visible[0]["label"]
+        assert "local" in visible[1]["label"] and "m_d*ef1234" in visible[1]["label"]
+        assert "ERROR" in visible[1]["label"] and "secret" not in visible[1]["label"]
+        assert await hints(2, 6) == visible[1:]
+        assert await hints(0, 5) == visible[:1]
+        assert await hover(0) is None and await hover(10) is None
+        assert "user_authored" in (await hover(3))["contents"]["value"]
+        info = (await hover(7))["contents"]["value"]
+        assert "llm_generated" in info and "first reasoning" in info and "local" in info
+        assert "secret" not in info and "second reasoning" not in info
+        assert info.startswith("````text")
+        assert "first reasoning" in (await hover(5))["contents"]["value"]
+        await change(doc.replace("prompt", "changed"))
+        assert await hover(5) is None and await hints() == []
+        await change(doc.replace("answer", "edited"))
+        assert await hover(5) is None and await hints() == visible[:1]
+        await change(doc + "\n## TOAS:ASSISTANT\n\nanswer\n")
+        assert await hover(9) is None
+        await change(doc.replace("prompt", "old"))
+        assert "second reasoning" in (await hover(7))["contents"]["value"]
+        await change("## TOAS:BAD\n")
+        assert await hover(0) is None and await hints() == []
+        await change(doc)
+        assert journal.read_bytes() == before and not host.step_calls
+        assert session.read_text(encoding="utf-8") == "## TOAS:USER\n\nold\n"
+        answer["metadata"] = {"marker": "## TOAS:ASSISTANT [status=OK]"}
+        events.append({"kind": "tool_result", "related_to": answer["id"], "payload": {"ok": True}})
+        write_events()
+        assert (await hints())[1]["label"] == "m_d*ef1234 local"
+        assert "llm_generated" in (await hover(7))["contents"]["value"]
+        events.pop()
+        answer.pop("metadata")
+        events.append({"kind": "tool_result", "related_to": other["id"], "payload": {"ok": True}})
+        write_events()
+        await change(doc.replace("prompt", "old"))
+        assert "OK" in (await hints())[0]["label"]
+        await change(doc)
+        events.pop()
+        events.append(
+            {**call, "payload": {**call["payload"], "response": {"reasoning_content": "ambiguous"}}}
+        )
+        write_events()
+        assert "first reasoning" not in (await hover(7))["contents"]["value"]
+        events.pop()
+        events.append({**answer, "id": "m_xyz12345"})
+        write_events()
+        assert await hover(7) is None
+        events.pop()
+        call["payload"]["response"] = {"reasoning_items": ["secret"]}
+        write_events()
+        assert "opaque" in (await hover(7))["contents"]["value"]
+        assert "secret" not in (await hover(7))["contents"]["value"]
+        call["payload"]["response"] = {}
+        call["payload"]["response_has_reasoning_content"] = True
+        write_events()
+        assert "not retained" in (await hover(7))["contents"]["value"]
+        call["payload"]["response_has_reasoning_content"] = False
+        write_events()
+        assert "no reasoning recorded" in (await hover(7))["contents"]["value"]
+        user["provenance"] = {"source": "user_correction", "corrects": "m_abc12345"}
+        write_events()
+        assert "corrects m_abc12345" in (await hover(1))["contents"]["value"]
+        journal.write_text("{", encoding="utf-8")
+        assert await hover(7) is None and await hints() == []
+        await srv.close()
+
+    asyncio.run(scenario())

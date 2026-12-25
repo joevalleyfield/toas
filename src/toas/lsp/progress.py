@@ -2,8 +2,26 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
+
+
+def display_model(model: object) -> str:
+    """Only display a model name, never a URL, query string, or credential."""
+    if isinstance(model, str) and re.fullmatch(r"[\w./:+ -]{1,100}", model) and "://" not in model:
+        return model.strip()
+    return ""
+
+
+def _sending_message(payload: dict[str, Any]) -> str:
+    name = display_model(payload.get("model"))
+    attempt = payload.get("attempt")
+    limit = payload.get("max_attempts")
+    suffix = ""
+    if isinstance(attempt, int) and isinstance(limit, int) and 1 < attempt <= limit:
+        suffix = f" (attempt {attempt}/{limit})"
+    return f"sending to {name or 'model'}...{suffix}"
 
 
 def _format_prompt_progress(payload: dict[str, Any]) -> tuple[str, int | None] | None:
@@ -48,7 +66,12 @@ class ProgressTracker:
         ev_type = str(event.get("type") or "")
         payload = event.get("payload") or {}
         result: tuple[str, int | None] | None = None
-        if ev_type == "llm_start":
+        if ev_type in {"syncing", "llm_request_sending"}:
+            self.awaiting_first_token_since = None
+            self.reasoning_chars = 0
+            message = "syncing..." if ev_type == "syncing" else _sending_message(payload)
+            result = (message, None)
+        elif ev_type == "llm_start":
             self.awaiting_first_token_since = now
             self.last_ttft_sec = 0
             result = ("connected - awaiting first token", None)

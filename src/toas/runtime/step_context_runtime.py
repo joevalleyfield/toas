@@ -4,7 +4,6 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -24,10 +23,18 @@ from ..graph import (
     active_command_context,
     active_policy_state,
     active_workspace_scope,
-    list_heads,
     message_lineage,
 )
 from ..transcript import _lcp, parse_transcript_document, transcript_directive_matches
+from .lineage_alignment import (
+    PathEvidence,
+    better_reconciled_prefix,
+    bind_boundary,
+    path_evidence,
+)
+from .lineage_alignment import (
+    select_best_prefix_head_id as select_best_prefix_head_id,
+)
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 
 logger = logging.getLogger(__name__)
@@ -142,172 +149,6 @@ def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
 
 
 @dataclass(frozen=True)
-class _PrefixCandidate:
-    head_id: str | None
-    lineage: list[dict]
-    start: int
-
-
-@dataclass(frozen=True)
-class _PathEvidence:
-    boundaries: list[tuple[str, int]]
-    historical_parent: str | None = None
-
-
-def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
-    candidate = Path(path)
-    if not candidate.is_absolute():
-        candidate = workdir / candidate
-    try:
-        return candidate.resolve().relative_to(workdir.resolve()).as_posix()
-    except ValueError:
-        return None
-
-
-def _session_boundaries(
-    events: list[dict], requested_path: str | None
-) -> tuple[list[tuple[str, int]], str | None]:
-    boundaries = []
-    historical_parent = None
-    for event in reversed(events):
-        payload = event.get("payload")
-        if not isinstance(payload, dict):
-            continue
-        successor_path = payload.get("successor_path")
-        if not isinstance(successor_path, str) or successor_path != requested_path:
-            continue
-        if event.get("kind") == "session_successor":
-            candidate = payload.get("continuation_parent_id")
-            offset = 1
-        elif event.get("kind") == "session_rotation":
-            boundary_ids = payload.get("boundary_message_ids")
-            candidate = boundary_ids[0] if isinstance(boundary_ids, list) and boundary_ids else None
-            offset = 0
-        else:
-            continue
-        if isinstance(candidate, str):
-            boundaries.append((candidate, offset))
-            if historical_parent is None and payload.get("historical_handoff") is True:
-                historical_parent = candidate
-    return boundaries, historical_parent
-
-
-def _path_evidence(
-    events: list[dict],
-    *,
-    session_path: str | Path | None,
-    workdir: str | Path | None,
-) -> _PathEvidence:
-    if session_path is None:
-        return _PathEvidence([])
-    root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
-    requested_path = _workspace_relative_path(session_path, workdir=root)
-    boundaries, historical_parent = _session_boundaries(events, requested_path)
-    return _PathEvidence(boundaries, historical_parent)
-
-
-def _bind_boundary(
-    lineage: list[dict], boundaries: list[tuple[str, int]]
-) -> tuple[int, int | None]:
-    positions = {event["id"]: index for index, event in enumerate(lineage)}
-    return next(
-        (
-            (positions[identity] + offset, offset)
-            for identity, offset in boundaries
-            if identity in positions
-        ),
-        (0, None),
-    )
-
-
-def _rank_prefix_candidates(
-    *,
-    events: list[dict],
-    turns: list[dict],
-    head_ids: list[str | None],
-    message_lineage_fn: Callable[..., list[dict]],
-    evidence: _PathEvidence,
-) -> tuple[int, list[_PrefixCandidate], str | None]:
-    best_head = head_ids[0]
-    best_score = (0, False)
-    best_len = -1
-    best_candidates: list[_PrefixCandidate] = []
-    for head_id in head_ids:
-        lineage = message_lineage_fn(events, head_id=head_id)
-        start, offset = _bind_boundary(lineage, evidence.boundaries)
-        if evidence.historical_parent is not None and not start:
-            continue
-        length = _lcp(turns, lineage[start:])
-        if length == 0:
-            if best_score[0] == 0 and len(lineage) > best_len:
-                best_head, best_len = head_id, len(lineage)
-            continue
-        score = (length, offset is not None)
-        if score < best_score:
-            continue
-        if score > best_score:
-            best_candidates.clear()
-            best_score = score
-        best_candidates.append(_PrefixCandidate(head_id, lineage, start))
-    return best_score[0], best_candidates, best_head
-
-
-def _better_reconciled_prefix(
-    *,
-    events: list[dict],
-    turns: list[dict],
-    lineage: list[dict],
-    bind_index: int,
-    boundary_offset: int | None,
-    evidence: _PathEvidence,
-) -> tuple[list[dict], list[dict], int, bool]:
-    """Return comparison lineage, active lineage, bind index, and root-start flag."""
-    successor_view = boundary_offset != 0 and any(offset == 1 for _, offset in evidence.boundaries)
-    incumbent_head = lineage[-1]["id"] if lineage else None
-    best_length, best_candidates, _ = _rank_prefix_candidates(
-        events=events,
-        turns=turns,
-        head_ids=[head["id"] for head in list_heads(events)],
-        message_lineage_fn=message_lineage,
-        evidence=evidence,
-    )
-    if best_length == 0:
-        if evidence.historical_parent is not None:
-            boundary = message_lineage(events, head_id=evidence.historical_parent)
-            return boundary, boundary, len(boundary), False
-        return lineage, ([] if successor_view else lineage), bind_index, successor_view
-
-    if any(candidate.head_id == incumbent_head for candidate in best_candidates):
-        return lineage, lineage[: bind_index + best_length], bind_index, False
-    winner = best_candidates[0]
-    prefix = winner.lineage[: winner.start + best_length]
-    return prefix, prefix, winner.start, False
-
-
-def select_best_prefix_head_id(
-    *,
-    events: list[dict],
-    turns: list[dict],
-    candidates: list[str | None],
-    message_lineage_fn: Callable[..., list[dict]],
-    session_path: str | Path | None = None,
-    workdir: str | Path | None = None,
-) -> str | None:
-    """Select the head with the longest aligned transcript prefix."""
-    evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
-    best_length, best_candidates, best_head = _rank_prefix_candidates(
-        events=events,
-        turns=turns,
-        head_ids=candidates,
-        message_lineage_fn=message_lineage_fn,
-        evidence=evidence,
-    )
-    if best_length == 0:
-        return best_head
-    return max(best_candidates, key=lambda c: len(c.lineage)).head_id
-
-
-@dataclass(frozen=True)
 class MatchedPredecessor:
     lineage: list[dict]
     handoff_scope: list[dict]
@@ -340,10 +181,10 @@ def match_predecessor_for_handoff(
 
 
 def _workspace_at_boundary(
-    events: list[dict], *, lineage: list[dict], evidence: _PathEvidence
+    events: list[dict], *, lineage: list[dict], evidence: PathEvidence
 ) -> dict:
     """A successor reconstructs workspace policy from its editable turns."""
-    bind_index, boundary = _bind_boundary(lineage, evidence.boundaries)
+    bind_index, boundary = bind_boundary(lineage, evidence.boundaries)
     start = bind_index if boundary == 1 else 0
     lineage_ids = {event["id"] for event in lineage[start:]}
     scoped_events = (
@@ -382,15 +223,15 @@ def build_runtime_context(
     selected_head: str | None = None,
     ordinary_turns: list[dict] | None = None,
 ):
-    evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
+    evidence = path_evidence(events, session_path=session_path, workdir=workdir)
     comparison_lineage = message_lineage(
         events, head_id=selected_head or evidence.historical_parent
     )
     lineage = comparison_lineage
-    bind_index, boundary_offset = _bind_boundary(lineage, evidence.boundaries)
+    bind_index, boundary_offset = bind_boundary(lineage, evidence.boundaries)
     starts_at_root = False
     if ordinary_turns and selected_head is None and lineage:
-        comparison_lineage, lineage, bind_index, starts_at_root = _better_reconciled_prefix(
+        comparison_lineage, lineage, bind_index, starts_at_root = better_reconciled_prefix(
             events=events,
             turns=ordinary_turns,
             lineage=lineage,
