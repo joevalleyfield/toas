@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,35 +109,83 @@ def _durable_turns(
     return result
 
 
+_TAIL_SAMPLE_BYTES = 256
+
+
+@dataclass(frozen=True)
+class _EventsCacheEntry:
+    stat_key: tuple[int, int, int, int]
+    tail_bytes: bytes
+    events: list[dict]
+
+
 @dataclass(frozen=True)
 class _TurnsCacheEntry:
-    events_stat: tuple[int, int] | None
-    pending_key: tuple[str, int] | None
+    events_stat: tuple[int, int, int, int] | None
     full_text: str
     stable_prefix: str | None
-    turns: list[Turn]
+    durable_turns: list[Turn]
 
 
-_EVENTS_CACHE: dict[Path, tuple[tuple[int, int], list[dict]]] = {}
+_EVENTS_CACHE: dict[Path, _EventsCacheEntry] = {}
 _TURNS_CACHE: dict[Path, _TurnsCacheEntry] = {}
 
 
-def _stat_events(events_path: Path) -> tuple[int, int] | None:
+def _stat_events(events_path: Path) -> tuple[int, int, int, int] | None:
     try:
         st = events_path.stat()
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size)
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def _cached_logical_history(events_path: Path, stat_key: tuple[int, int] | None) -> list[dict]:
+def _read_tail_sample(events_path: Path, size: int) -> bytes:
+    sample_len = min(_TAIL_SAMPLE_BYTES, size)
+    with events_path.open("rb") as fh:
+        fh.seek(size - sample_len)
+        return fh.read(sample_len)
+
+
+def _try_tail_append(
+    events_path: Path, cached: _EventsCacheEntry, stat_key: tuple[int, int, int, int]
+) -> _EventsCacheEntry | None:
+    prev_size = cached.stat_key[3]
+    if cached.stat_key[:2] != stat_key[:2] or prev_size <= 0 or stat_key[3] <= prev_size:
+        return None
+    sample_len = len(cached.tail_bytes)
+    with events_path.open("rb") as fh:
+        fh.seek(prev_size - sample_len)
+        if fh.read(sample_len) != cached.tail_bytes:
+            return None
+        delta = fh.read()
+    try:
+        appended = [json.loads(line) for line in delta.decode("utf-8").splitlines() if line.strip()]
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if any(isinstance(rec, dict) and rec.get("kind") == "rollover_carryover" for rec in appended):
+        return None
+    return _EventsCacheEntry(
+        stat_key, (cached.tail_bytes + delta)[-_TAIL_SAMPLE_BYTES:], [*cached.events, *appended]
+    )
+
+
+def _cached_logical_history(
+    events_path: Path, stat_key: tuple[int, int, int, int] | None
+) -> list[dict]:
     if stat_key is None:
         return []
     cached = _EVENTS_CACHE.get(events_path)
-    if cached is not None and cached[0] == stat_key:
-        return cached[1]
+    if cached is not None:
+        if cached.stat_key == stat_key:
+            return cached.events
+        appended = _try_tail_append(events_path, cached, stat_key)
+        if appended is not None:
+            _EVENTS_CACHE[events_path] = appended
+            return appended.events
     events = read_logical_history(str(events_path))
-    _EVENTS_CACHE[events_path] = (stat_key, events)
+    _EVENTS_CACHE[events_path] = _EventsCacheEntry(
+        stat_key, _read_tail_sample(events_path, stat_key[3]), events
+    )
     return events
 
 
@@ -147,23 +196,33 @@ def _stable_prefix_for_tail_typing(text: str, headers: list[int], durable_count:
     return "".join(lines[: headers[-1]])
 
 
+def _layer_pending(
+    text: str, durable: list[Turn], pending: PendingDecorations | None
+) -> list[Turn]:
+    if pending is None or not pending.markers:
+        return durable
+    turns = parse_transcript_document(text).main_turns
+    headers = [line - 1 for line in _scan_turn_header_lines(text)]
+    ends = [*headers[1:], len(text.splitlines())]
+    n = len(durable)
+    return [*durable, *_pending_turns(turns[n:], headers[n:], ends[n:], pending)]
+
+
 def _lookup_cached_turns(
     session_path: Path,
     text: str,
-    stat_key: tuple[int, int] | None,
+    stat_key: tuple[int, int, int, int] | None,
     pending: PendingDecorations | None,
 ) -> list[Turn] | None:
     cached = _TURNS_CACHE.get(session_path)
     if cached is None:
         return None
-    pending_key = (pending.run_id, len(pending.markers)) if pending else None
-    same_state = cached.events_stat == stat_key and cached.pending_key == pending_key
-    if cached.full_text == text and (same_state or (pending is not None and not pending.markers)):
-        return cached.turns
+    if cached.full_text == text and (cached.events_stat == stat_key or pending is not None):
+        return _layer_pending(text, cached.durable_turns, pending)
     prefix = cached.stable_prefix
-    if same_state and pending_key is None and prefix is not None:
+    if cached.events_stat == stat_key and pending is None and prefix is not None:
         if text.startswith(prefix) and "\n## TOAS:" not in text[len(prefix) :]:
-            return cached.turns
+            return cached.durable_turns
     return None
 
 
@@ -179,7 +238,6 @@ def _inspection_turns(
         pending = None
     events_path = resolve_events_path(workdir)
     stat_key = _stat_events(events_path)
-    pending_key = (pending.run_id, len(pending.markers)) if pending else None
     cached_turns = _lookup_cached_turns(session_path, text, stat_key, pending)
     if cached_turns is not None:
         return cached_turns
@@ -191,23 +249,16 @@ def _inspection_turns(
     headers = [line - 1 for line in _scan_turn_header_lines(text)]
     ends = [*headers[1:], len(text.splitlines())]
     prefix = aligned_prefix(events, turns, session_path=session_path, workdir=workdir)
-    result = _durable_turns(events, prefix, headers, ends)
-    if pending:
-        result.extend(
-            _pending_turns(
-                turns[len(prefix) :], headers[len(prefix) :], ends[len(prefix) :], pending
-            )
-        )
+    durable = _durable_turns(events, prefix, headers, ends)
     _TURNS_CACHE[session_path] = _TurnsCacheEntry(
         events_stat=stat_key,
-        pending_key=pending_key,
         full_text=text,
         stable_prefix=(
             _stable_prefix_for_tail_typing(text, headers, len(prefix)) if not pending else None
         ),
-        turns=result,
+        durable_turns=durable,
     )
-    return result
+    return _layer_pending(text, durable, pending)
 
 
 def _hover(turn: Turn) -> dict[str, Any]:

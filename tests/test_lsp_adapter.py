@@ -1468,6 +1468,29 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         journal.write_bytes(before + b"\n")
         assert await hints(0, 15) == visible
         srv._active_run = None
+        await change(doc)
+        # Verified tail-append fast path, in-place rewrite/expunge fallback, partial JSON, and rollover_carryover fallback
+        with journal.open("ab") as fh:
+            fh.write((json.dumps({"kind": "run", "payload": {"status": "started"}}) + "\n").encode())
+        assert await hints(0, 15) == visible
+        # In-place rewrite (same inode, larger size, changed tail bytes) must fall back cleanly
+        with journal.open("r+b") as fh:
+            fh.seek(0)
+            fh.write(
+                b" "
+                + before
+                + (json.dumps({"kind": "run", "payload": {"status": "rewritten_longer"}}) + "\n").encode()
+            )
+            fh.truncate()
+        assert await hints(0, 15) == visible
+        # Appended rollover_carryover triggers full logical-history reload
+        with journal.open("ab") as fh:
+            fh.write((json.dumps({"kind": "rollover_carryover"}) + "\n").encode())
+        assert await hints(0, 15) == visible
+        # Partial/invalid JSON line appended falls back cleanly without crashing
+        with journal.open("ab") as fh:
+            fh.write(b"{not-json\n")
+        assert await hints(0, 15) == []
         journal.write_bytes(before)
         await change(doc)
         assert await hover(0) is None and await hover(10) is None
