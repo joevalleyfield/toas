@@ -97,6 +97,7 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
+  - 261225-preserve-continued-plan-progress Preserve continued plan progress across correction and adoption (depends on `260803-first-failure-plan-recovery`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -129,6 +130,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261225-preserve-continued-plan-progress]** Preserve continued plan progress across correction and adoption
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
