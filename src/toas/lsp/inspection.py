@@ -233,6 +233,7 @@ def document_request(
             version=doc.version,
             cursor_line_0=int((params.get("range") or {}).get("start", {}).get("line", 0)),
             events_path=resolve_events_path(workdir),
+            active_run_id=pending.run_id if pending else None,
         )
     turns = _inspection_turns(doc.text, path, workdir, pending)
     if method == "textDocument/inlayHint":

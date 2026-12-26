@@ -32,21 +32,37 @@ display-progress-messages = true
 display-inlay-hints = true
 
 [keys.normal.space]
-t = ":lsp-workspace-command toas.step"
-c = ":lsp-workspace-command toas.cancel"
-r = ":lsp-workspace-command toas.continue"
 b = ":lsp-workspace-command toas.board"
 ```
 
 ## Usage
 
-- **`<space>t` (`toas.step`)**: Sends the live buffer text (`session_text`) to
-  `toas host`, inserts a `## TOAS:RUN <run_id>` .. `## /TOAS:RUN <run_id>`
-  region, streams deltas with live `$/progress` statusline updates, and replaces
-  the `RUN` region with the finalized turn on completion.
+Use **`<space>a`** in the transcript you want to act on. Helix sends that
+document's URI with each TOAS action. Use the arrow keys and Enter to choose
+an action. `ge` moves to the tail, where **Step** is available alongside
+any applicable rollover and staged-view changes.
+
+- **TOAS: Step** (`toas.step`) sends the entire live buffer to `toas host`,
+  inserts a `## TOAS:RUN <run_id>` .. `## /TOAS:RUN <run_id>` region and
+  streams deltas until it replaces that region with the finalized turn.
   Model requests report `syncing...`, `sending to <model>...` and then
   `connected - awaiting first token` when the stream opens. A retry shows
   its attempt number and restarts the first-token timer on connection.
+- **TOAS: Step here** (`toas.stepHere`) above the tail submits through the
+  cursor line and inserts the result above the untouched tail.
+- **TOAS: Cancel run** (`toas.cancel`) appears in a running transcript.
+  Select it once for graceful cancellation and again while cancelling to
+  force termination. Each action carries the run ID for that document.
+- **TOAS: Rollover to new session** (`toas.continue`) appears at the tail
+  when the transcript contains a recorded `/compact` handoff and the workspace
+  has no continuation blocker. Save the transcript first. The host checks
+  the live text against the saved file at suggestion and commit, carries the
+  saved tail forward and attaches the new session to that exact handoff.
+  Helix opens the successor via `window/showDocument`.
+- **TOAS: Flip view** changes staged views in place. On a disallowed user
+  frontier, choose among `grant-session`, `grant-workspace`, `edit`, `run` and
+  `bounded`. On a staged assistant tool turn, choose among `python`, `mixed`,
+  `diff`, `json`, `yaml` and `original`.
 - **Turn headers (`textDocument/inlayHint`)** show the short message ID,
   model, available turn telemetry and unambiguous tool status. While a step
   is running, a unique submitted user turn can show its streamed decoration
@@ -57,14 +73,6 @@ b = ":lsp-workspace-command toas.board"
   assistant turn. If only a presence flag or opaque items were retained,
   hover reports the retention state. Inspection reads the live buffer and
   journal without saving, stepping or writing history.
-- **`<space>c` (`toas.cancel`)**: Two-stage cancel scoped to the target URI
-  (explicit `[uri]` argument or the most recently opened/edited buffer).
-  First press requests graceful cancellation (`cancelling`); pressing again
-  while cancelling forces termination without disturbing concurrent runs on
-  other open transcripts.
-- **`<space>r` (`toas.continue`)**: Runs two-step `session_continue` on the
-  target URI (succeeds even while other transcripts are streaming) and opens the
-  new rolled-over transcript directly in Helix via `window/showDocument`.
 - **`<space>b` (`toas.board`)**: Queries the workspace `toas host`
   `control_plane_snapshot` across active/open workspaces and displays the
   3-tier plain-text control-plane board (`attention`, `active`, `ready`/`idle`)
@@ -74,19 +82,6 @@ b = ":lsp-workspace-command toas.board"
 - **`<space>s` (`textDocument/documentSymbol`)**: Opens Helix's native symbol
   picker populated by `toas outline` to jump directly to any turn or intention
   tail.
-- **`<space>a` (`textDocument/codeAction`)**: Context-aware actions on the live
-  (even unsaved) buffer:
-  - At `ge` after a compaction/handoff turn (when unblocked): offers
-    **`TOAS: Rollover to new session`** (`toas.continue`).
-  - At `ge` on a staged `USER` disallow frontier (`/run`, `/shell add ...`):
-    flips in-place between `grant-session`, `grant-workspace`, `edit`, `run`,
-    and `bounded`.
-  - At `ge` on a staged `ASSISTANT` tool turn: flips in-place between `python`,
-    `mixed`, `diff`, `json`, `yaml`, and `original`.
-  - Anywhere mid-transcript (above `ge`): **`TOAS: Step here`** (Helix
-    equivalent of Vim's `\S` / `ToasStepHere`) sends lines up to the cursor to
-    `toas host` and streams into a `## TOAS:RUN` region right above your
-    untouched tail.
 
 Hints and hover follow the matching transcript prefix on the current branch.
 Editing a turn, flipping a staged view or inserting a reply above an old tail
@@ -96,6 +91,17 @@ reasoning. Mixed tool outcomes omit the status badge.
 
 ## Multi-URI Concurrency & Control Plane
 
+- For `workspace/executeCommand`, pass `[uri]` to `toas.step`, `toas.continue`
+  and `toas.cancel`. Pass `[uri, line]` to `toas.stepHere` with a zero-based
+  line. Step and rollover require an open file document. Cancel requires a
+  matching active run and accepts `[uri, run_id]` to guard against stale
+  selections. A run can still be cancelled explicitly after its buffer closes.
+- The argument-less step, cancel and rollover shortcuts work only when one
+  document is open and no other document has a pending or active run. This
+  counts every Markdown buffer attached to the server. When multiple buffers
+  are open, use `<space>a` in the intended transcript. Ambiguous or invalid
+  targets return an error and display a message before any host command runs.
+  Background inspection and streaming edits never select a target.
 - `toas lsp` tracks active runs per document URI (`1` active run per URI,
   concurrent across multiple open `.toas/*.md` transcripts) and manages one
   `toas host serve --stdio-json` process per workspace root.

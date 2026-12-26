@@ -133,6 +133,14 @@ def test_validate_session_continue_payload_accepts_suggest_and_commit_shapes():
     assert validate_session_continue_payload(
         {"ignore_preceding_graph": True, "exclude_tail": False}
     ) == {"ignore_preceding_graph": True, "exclude_tail": False}
+    with pytest.raises(RuntimeError, match="session_text"):
+        validate_session_continue_payload({"session": "a.md", "session_text": 1})
+    with pytest.raises(RuntimeError, match="session must"):
+        validate_session_continue_payload({"session_text": "text"})
+    with pytest.raises(RuntimeError, match="handoff_id"):
+        validate_session_continue_payload(
+            {"session": "a.md", "session_text": "text", "accepted_name": "next"}
+        )
     with pytest.raises(RuntimeError, match="accepted_name must be non-empty string"):
         validate_session_continue_payload({"accepted_name": ""})
     with pytest.raises(RuntimeError, match="exclude_tail must be bool"):

@@ -79,8 +79,9 @@ set runtimepath^=/path/to/toas/vim
 
 Configure [`toas lsp`](docs/helix-lsp.md) to step an unsaved transcript,
 follow model and tool progress, and inspect turn provenance. In Helix,
-`<space>a` offers **Step here** above the existing tail and view changes
-on staged plans. Use `<space>k` to inspect a turn.
+`<space>a` offers **Step**, **Step here** above the tail, **Cancel run**
+during a step, rollover after a saved handoff, and staged view changes.
+Choose the action in the intended transcript. Use `<space>k` to inspect a turn.
 
 ### Direct Shell Shorthand vs. Assistant Shell Policy
 

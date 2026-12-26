@@ -100,6 +100,7 @@ from .runtime.request_ops import (  # noqa: F401
     resolve_events_path,
     resolve_session_path,
 )
+from .runtime.session_file_edges import SavedTranscript
 from .runtime.session_rotation import continue_session as continue_runtime_session
 
 
@@ -158,7 +159,7 @@ def run_step(**kwargs) -> None:
 
 def run_session_continue(
     *,
-    predecessor_path: str | None = None,
+    predecessor_path: str | SavedTranscript | None = None,
     accepted_name: str | None = None,
     ignore_preceding_graph: bool = False,
     exclude_tail: bool = False,

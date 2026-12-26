@@ -115,6 +115,11 @@ def validate_session_continue_payload(payload: object) -> dict:
     _validate_optional_nonempty_str(out, "session")
     _validate_optional_nonempty_str(out, "accepted_name")
     _validate_optional_nonempty_str(out, "handoff_id")
+    if "session_text" in out:
+        _validate_nonempty_str(out, "session")
+        _validate_nonempty_str(out, "session_text")
+        if "accepted_name" in out:
+            _validate_nonempty_str(out, "handoff_id")
     for key in ("ignore_preceding_graph", "exclude_tail"):
         if key in out and not isinstance(out.get(key), bool):
             raise RuntimeError(f"{key} must be bool")

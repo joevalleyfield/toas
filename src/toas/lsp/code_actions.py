@@ -1,4 +1,4 @@
-"""LSP `textDocument/codeAction` builder for `toas.stepHere` and in-place `flip-view`."""
+"""LSP `textDocument/codeAction` builder for document commands and in-place view changes."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import active_compaction_projection, read_log
+from ..graph import read_log
 from ..runtime.disallow_frontier_views import (
     DISALLOW_VIEWS,
     flip_disallow_turn_content,
     resolve_disallow_context,
 )
 from ..runtime.intention_outline import _scan_turn_header_lines
+from ..runtime.session_handoff import find_handoff, recorded_predecessor
 from ..runtime.session_rotation import continuation_blocker
 from ..runtime.staged_call_views import (
     STAGED_CALL_VIEWS,
@@ -20,6 +21,8 @@ from ..runtime.staged_call_views import (
     flip_staged_turn_content,
 )
 from ..transcript import parse_transcript_document
+from .framing import uri_to_path
+from .host_bridge import resolve_workdir_for_session
 
 
 @dataclass(frozen=True)
@@ -147,23 +150,34 @@ def _flip_actions_for_turn(
     )
 
 
-def _rollover_action_if_compacted(uri: str, events_path: Path | None) -> list[dict[str, Any]]:
+def _command_action(title: str, command: str, args: list[Any]) -> dict[str, Any]:
+    return {
+        "title": title,
+        "kind": "refactor",
+        "command": {"title": title, "command": command, "arguments": args},
+    }
+
+
+def _rollover_action_if_compacted(
+    uri: str, events_path: Path | None, turns: list[dict]
+) -> list[dict[str, Any]]:
     if events_path is None or not events_path.exists():
         return []
     events = read_log(str(events_path))
-    if not active_compaction_projection(events) or continuation_blocker(events) is not None:
+    if continuation_blocker(events) is not None:
         return []
-    return [
-        {
-            "title": "TOAS: Rollover to new session",
-            "kind": "refactor",
-            "command": {
-                "title": "TOAS: Rollover to new session",
-                "command": "toas.continue",
-                "arguments": [uri],
-            },
-        }
-    ]
+    predecessor = uri_to_path(uri)
+    try:
+        recorded_predecessor(
+            events,
+            turns,
+            predecessor=predecessor,
+            workdir=resolve_workdir_for_session(predecessor),
+            index=find_handoff(turns)["assistant_index"],
+        )
+    except RuntimeError:
+        return []
+    return [_command_action("TOAS: Rollover to new session", "toas.continue", [uri])]
 
 
 def build_code_actions(
@@ -173,39 +187,43 @@ def build_code_actions(
     version: int,
     cursor_line_0: int,
     events_path: Path | None = None,
+    active_run_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build context-aware LSP CodeActions for `cursor_line_0`."""
+    if active_run_id:
+        return [_command_action("TOAS: Cancel run", "toas.cancel", [uri, active_run_id])]
     lines = text.splitlines()
     if not lines:
         return []
-    doc = _DocContext(uri=uri, version=version, lines=lines)
     clamped_line_0 = max(0, min(len(lines) - 1, cursor_line_0))
-    step_here: dict[str, Any] = {
-        "title": f"TOAS: Step here (after line {clamped_line_0 + 1})",
-        "kind": "refactor",
-        "command": {
-            "title": "TOAS: Step here",
-            "command": "toas.stepHere",
-            "arguments": [uri, clamped_line_0],
-        },
-    }
+    step_here = _command_action(
+        f"TOAS: Step here (after line {clamped_line_0 + 1})", "toas.stepHere", [uri, clamped_line_0]
+    )
+    step = _command_action("TOAS: Step", "toas.step", [uri])
     try:
         turns = parse_transcript_document(text).main_turns
     except ValueError:
-        return [step_here]
+        return [step_here, step]
     header_lines = _scan_turn_header_lines(text)
     turn_idx = _turn_index_at_line(header_lines, len(lines), clamped_line_0 + 1)
     flip_actions = (
         _flip_actions_for_turn(
-            doc, turns=turns, header_lines=header_lines, turn_idx=turn_idx, events_path=events_path
+            _DocContext(uri=uri, version=version, lines=lines),
+            turns=turns,
+            header_lines=header_lines,
+            turn_idx=turn_idx,
+            events_path=events_path,
         )
         if (turn_idx is not None and turn_idx < len(turns))
         else []
     )
     if _is_at_tail(lines, clamped_line_0):
-        tail_actions = [*_rollover_action_if_compacted(uri, events_path), *flip_actions]
-        ordered = tail_actions if tail_actions else [step_here]
+        ordered = [
+            *_rollover_action_if_compacted(uri, events_path, turns),
+            *flip_actions,
+            step,
+        ]
     else:
-        ordered = [step_here, *flip_actions]
+        ordered = [step_here, *flip_actions, step]
     ordered[0]["isPreferred"] = True
     return ordered

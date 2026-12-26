@@ -7,6 +7,7 @@ const registeredCommands = new Map();
 const notificationHandlers = new Map();
 const executedLspCommands = [];
 const openedDocs = [];
+const warnings = [];
 let activeEditor = null;
 let mockRunning = true;
 let mockSnapshot = null;
@@ -67,7 +68,7 @@ const mockVscode = {
       createdTreeView = { id, opts, description: "", dispose: () => {} };
       return createdTreeView;
     },
-    showWarningMessage: () => {},
+    showWarningMessage: (message) => warnings.push(message),
     showInformationMessage: () => {},
     showErrorMessage: () => {},
     showTextDocument: async (doc, opts) => {
@@ -211,18 +212,18 @@ async function runTests() {
   await registeredCommands.get("toas.board.cancel")(children[1]);
   assert.deepStrictEqual(executedLspCommands.slice(0, 2), [
     { command: "toas.step", arguments: ["file:///ws/repo/.toas/notes.md"] },
-    { command: "toas.cancel", arguments: ["file:///ws/repo/.toas/billing.md"] },
+    { command: "toas.cancel", arguments: ["file:///ws/repo/.toas/billing.md", "r_live"] },
   ]);
 
-  // toas.editor.cancel targets active editor URI when present, [] otherwise
+  // toas.editor.cancel requires an active editor
   activeEditor = { document: { uri: mockVscode.Uri.parse("file:///ws/repo/.toas/billing.md") } };
   await registeredCommands.get("toas.editor.cancel")();
   activeEditor = null;
   await registeredCommands.get("toas.editor.cancel")();
-  assert.deepStrictEqual(executedLspCommands.slice(2, 4), [
+  assert.deepStrictEqual(executedLspCommands.slice(2), [
     { command: "toas.cancel", arguments: ["file:///ws/repo/.toas/billing.md"] },
-    { command: "toas.cancel", arguments: [] },
   ]);
+  assert.deepStrictEqual(warnings, ["TOAS: No active editor."]);
 
   // Server notification triggers tree refresh
   const beforeRefreshes = refreshEvents;

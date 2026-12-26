@@ -8,6 +8,7 @@ from typing import Any
 
 from ..config import apply_overrides, config_from_discovered_paths
 from ..graph import active_config_overrides, active_surface_id, surface_bindings
+from .session_file_edges import SavedTranscript
 
 
 def capture_stdout(fn, *args, **kwargs) -> str:
@@ -110,7 +111,11 @@ def run_op_capture_stdout(op: str, payload: dict, *, cli_module: Any, capture_st
         )
     if op == "session_continue":
         kwargs = {
-            "predecessor_path": payload.get("session"),
+            "predecessor_path": (
+                SavedTranscript(payload["session"], payload["session_text"])
+                if "session_text" in payload
+                else payload.get("session")
+            ),
             "accepted_name": payload.get("accepted_name"),
         }
         kwargs.update(

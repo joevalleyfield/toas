@@ -14,18 +14,16 @@ from ..config import (
     config_from_discovered_paths,
 )
 from ..graph import (
-    active_compaction_projection,
     active_config_overrides,
     active_policy_state,
     active_surface_id,
-    message_lineage,
     read_log,
     surface_bindings,
     write_session_successor_record,
 )
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
-from ..prompts import PromptRenderOptions, load_prompt_ref
-from ..transcript import extract_transcript_title, parse_transcript, render_transcript
+from ..prompts import PromptRenderOptions
+from ..transcript import extract_transcript_title, render_transcript
 from .operator_command_parse import split_operator_command
 from .operator_command_workspace import workspace_grant_commands
 from .operator_config_endpoint_ops import (
@@ -36,16 +34,19 @@ from .operator_config_endpoint_ops import (
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .scratch_retention import prune_continuation_spills
-from .session_file_edges import read_text_preserve_newlines
+from .session_file_edges import SavedTranscript, read_text_preserve_newlines
+from .session_handoff import (
+    leading_graph_start as _leading_graph_start,
+)
+from .session_handoff import (
+    resolve_handoff,
+)
 from .session_naming import handoff_shell_entries
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
 from .session_seed import continuation_seed
-from .session_step_edges import extract_operator_command_tail
 from .step_context_runtime import (
-    MatchedPredecessor,
     flatten_nested_config,
-    match_predecessor_for_handoff,
 )
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
@@ -265,106 +266,10 @@ def _workspace_path(path: str | Path, *, workdir: Path, label: str) -> Path:
     return candidate
 
 
-def _command_is(
-    node: dict, name: str, *, allowed_args: tuple[tuple[str, ...], ...] = ((),)
-) -> bool:
-    if node.get("role") != "user":
-        return False
-    command = extract_operator_command_tail(str(node.get("content", "")))
-    return command is not None and command[0] == name and tuple(command[1]) in allowed_args
-
-
-def _visible_prompt_is(node: dict, prompt_ref: str) -> bool:
-    return node.get("role") == "user" and str(node.get("content", "")) == load_prompt_ref(
-        prompt_ref
-    )
-
-
-def _visible_compaction_prompt_is(node: dict) -> bool:
-    return any(
-        _visible_prompt_is(node, prompt_ref)
-        for prompt_ref in ("compaction/handoff_v1", "compaction/handoff_v2")
-    )
-
-
-def _find_handoff(nodes: list[dict]) -> dict:
-    for assistant_index in range(len(nodes) - 1, -1, -1):
-        if nodes[assistant_index].get("role") != "assistant":
-            continue
-        compact_args = ((), ("--verbose",))
-        if assistant_index >= 1 and _command_is(
-            nodes[assistant_index - 1], "compact", allowed_args=compact_args
-        ):
-            return {
-                "handoff": str(nodes[assistant_index].get("content", "")),
-                "assistant_index": assistant_index,
-                "command_index": assistant_index - 1,
-            }
-        if (
-            assistant_index >= 2
-            and _visible_compaction_prompt_is(nodes[assistant_index - 1])
-            and _command_is(nodes[assistant_index - 2], "compact", allowed_args=compact_args)
-        ):
-            return {
-                "handoff": str(nodes[assistant_index].get("content", "")),
-                "assistant_index": assistant_index,
-                "command_index": assistant_index - 2,
-            }
-    raise RuntimeError(
-        "session continuation requires /compact followed by an assistant handoff at the end of the last user turn"
-    )
-
-
-def _leading_graph_start(nodes: list[dict], *, command_index: int) -> int:
-    if command_index >= 2 and _command_is(nodes[command_index - 2], "concept-graph"):
-        graph_assistant = command_index - 1
-        if nodes[graph_assistant].get("role") == "assistant":
-            return command_index - 2
-    if (
-        command_index >= 3
-        and _command_is(nodes[command_index - 3], "concept-graph")
-        and _visible_prompt_is(nodes[command_index - 2], "concept-graph/projection_v1")
-        and nodes[command_index - 1].get("role") == "assistant"
-    ):
-        return command_index - 3
-    return command_index
-
-
-def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dict]:
-    refusal = f"historical continuation requires an exact recorded handoff ID: {handoff_id}"
-    if not any(
-        event.get("id") == handoff_id and event.get("role") == "assistant" for event in events
-    ):
-        raise RuntimeError(refusal)
-    nodes = message_lineage(events, head_id=handoff_id)
-    projection = active_compaction_projection(events, head_id=handoff_id)
-    if not projection or projection["payload"]["projection_message_id"] != handoff_id:
-        raise RuntimeError(refusal)
-    payload = projection["payload"]
-    node_ids = [node["id"] for node in nodes[:-1]]
-    source_ids = payload.get("source_message_ids", ())
-    source_head = payload.get("source_head_id")
-    if (
-        (source_head is not None and source_head not in node_ids)
-        or not isinstance(source_ids, list)
-        or [node_id for node_id in node_ids if node_id in source_ids] != source_ids
-    ):
-        raise RuntimeError(f"historical handoff has inconsistent source lineage: {handoff_id}")
-    # Historical successors attach after the selected handoff. Its ancestors
-    # belong to the previous transcript, including its opening and grants.
-    parents = {
-        event["payload"]["continuation_parent_id"]
-        for event in events
-        if event.get("kind") == "session_successor" and event["payload"].get("historical_handoff")
-    }
-    start = max((i + 1 for i, node in enumerate(nodes[:-1]) if node["id"] in parents), default=0)
-    return nodes[start:]
-
-
 def _continuation_inputs(
     *,
     workdir: Path,
-    predecessor_path: str | None,
+    predecessor_path: str | SavedTranscript | None,
     handoff_id: str | None,
     ignore_preceding_graph: bool = False,
     exclude_tail: bool = False,
@@ -376,43 +281,36 @@ def _continuation_inputs(
         raise RuntimeError(blocker)
 
     file_config = config_from_discovered_paths(workdir=workdir)
-    requested = predecessor_path or (
-        file_config.session.transcript_path
-        if handoff_id is not None
-        else _default_predecessor_path(file_config, events)
-    )
+    requested: str | Path | None
+    if isinstance(predecessor_path, SavedTranscript):
+        document, requested = predecessor_path, predecessor_path.path
+    else:
+        document, requested = None, predecessor_path
+    if not requested:
+        requested = (
+            file_config.session.transcript_path
+            if handoff_id is not None
+            else _default_predecessor_path(file_config, events)
+        )
     predecessor = _workspace_path(requested, workdir=workdir, label="predecessor")
-    if not predecessor.is_file() and handoff_id is None:
+    if not predecessor.is_file() and (document is not None or handoff_id is None):
         raise RuntimeError(f"predecessor transcript does not exist: {predecessor}")
     predecessor_text = read_text_preserve_newlines(predecessor) if predecessor.is_file() else ""
-    nodes = (
-        parse_transcript(predecessor_text)
-        if handoff_id is None
-        else _historical_handoff_lineage(events, handoff_id)
+    source = resolve_handoff(
+        events,
+        workdir=workdir,
+        predecessor=predecessor,
+        text=predecessor_text,
+        document=document,
+        handoff_id=handoff_id,
     )
-    handoff_info = _find_handoff(nodes)
-    if handoff_id is None:
-        matched = match_predecessor_for_handoff(
-            events,
-            workdir=workdir,
-            predecessor=predecessor,
-            text=predecessor_text,
-            nodes=nodes,
-            handoff_index=int(handoff_info["assistant_index"]),
-        )
-        provenance_lineage = message_lineage(events)
-        continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
-    else:
-        matched = MatchedPredecessor(nodes, nodes)
-        continuation_parent_id = handoff_id
-    if handoff_id is not None and handoff_info["assistant_index"] != len(nodes) - 1:
-        raise RuntimeError(f"historical handoff lacks its compaction command: {handoff_id}")
+    nodes, handoff_info, matched = source.nodes, source.info, source.matched
     handoff = str(handoff_info["handoff"])
     policy_head_id = matched.lineage[-1]["id"] if matched.lineage else None
     lineage_ids = {node["id"] for node in matched.lineage}
     policy_journal = (
         events
-        if handoff_id is None
+        if source.handoff_id is None
         else [event for event in events if event.get("kind") != "session_successor"]
     )
     policy = active_policy_state(policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids)
@@ -474,7 +372,8 @@ def _continuation_inputs(
         "workspace_commands": workspace_grant_commands(
             workdir=workdir, events=events, matched=matched.handoff_scope
         ),
-        "continuation_parent_id": continuation_parent_id,
+        "continuation_parent_id": source.parent,
+        "handoff_id": source.handoff_id,
         "config": config,
     }
 
@@ -633,7 +532,7 @@ def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical
 def continue_session(
     *,
     workdir: str | Path,
-    predecessor_path: str | None = None,
+    predecessor_path: str | SavedTranscript | None = None,
     handoff_id: str | None = None,
     accepted_name: str | None = None,
     today: date | datetime | None = None,
@@ -664,6 +563,7 @@ def continue_session(
         today=today,
         name_format=active_format,
     )
+    handoff_id = inputs["handoff_id"]
     handoff_result = {"handoff_id": handoff_id} if handoff_id is not None else {}
     if accepted_name is None:
         target = _resolve_target_path(suggestion, sessions_dir=inputs["predecessor"].parent)

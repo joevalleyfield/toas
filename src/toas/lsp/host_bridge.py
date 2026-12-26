@@ -35,6 +35,8 @@ class HostBridge(Protocol):
         *,
         session_path: Path,
         accepted_name: str | None = None,
+        session_text: str | None = None,
+        handoff_id: str | None = None,
     ) -> dict[str, Any]: ...
 
     async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]: ...
@@ -169,9 +171,15 @@ class SubprocessHostBridge:
         *,
         session_path: Path,
         accepted_name: str | None = None,
+        session_text: str | None = None,
+        handoff_id: str | None = None,
     ) -> dict[str, Any]:
         client, workdir = await self._ensure_client(session_path)
         payload: dict[str, Any] = {"workdir": str(workdir), "session": str(session_path)}
+        if session_text is not None:
+            payload["session_text"] = session_text
+        if handoff_id is not None:
+            payload["handoff_id"] = handoff_id
         if accepted_name is not None:
             payload["accepted_name"] = accepted_name
         return await client.request(

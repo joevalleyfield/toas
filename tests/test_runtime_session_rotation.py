@@ -2232,6 +2232,66 @@ def test_duplicate_sibling_journal_refused_regardless_of_successor_records(tmp_p
     assert journal.read_bytes() == before
 
 
+def test_editor_continuation_matches_saved_handoff_across_sibling_step(tmp_path, monkeypatch):
+    from toas import cli
+    from toas.runtime.request_ops import capture_stdout, run_op_capture_stdout
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    path, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""), newline="\r\n")
+    journal = path.with_name("events.jsonl")
+    source = message_lineage(read_log(str(journal)))
+    parent = source[-1]["id"]
+    write_compaction_projection_record(
+        str(journal),
+        projection_message_id=parent,
+        source_message_ids=[node["id"] for node in source[:-2]],
+        source_head_id=source[1]["id"],
+        prompt_ref="compaction/handoff_v2",
+    )
+    write_message_events(str(journal), [{"parent": "n0", "role": "user", "content": "Other tab"}])
+    text = path.read_text() + "\n## TOAS:USER\n\n$ echo saved-tail\n"
+    path.write_bytes(text.replace("\n", "\r\n").encode())
+    original = path.read_bytes()
+    before = journal.read_bytes()
+
+    def rollover(**params):
+        return json.loads(
+            run_op_capture_stdout(
+                "session_continue",
+                {
+                    "session": str(path),
+                    "session_text": text,
+                    **params,
+                },
+                cli_module=cli,
+                capture_stdout=capture_stdout,
+            )
+        )
+
+    assert rollover()["handoff_id"] == parent
+    with pytest.raises(RuntimeError, match="save"):
+        rollover(accepted_name="unsaved", session_text=text + "Unsaved", handoff_id=parent)
+    with pytest.raises(RuntimeError, match="handoff"):
+        rollover(accepted_name="wrong", handoff_id=source[0]["id"])
+    assert journal.read_bytes() == before
+    result = rollover(accepted_name="next", handoff_id=parent)
+    successor = tmp_path / result["successor_path"]
+    assert "$ echo saved-tail" in successor.read_text()
+    assert path.read_bytes() == original
+    assert journal.read_bytes().startswith(before)
+    assert read_log(str(journal))[-1]["payload"]["continuation_parent_id"] == parent
+    assert "saved-tail" in capture_stdout(cli.run_step, session_path=str(successor))
+    lineage = message_lineage(read_log(str(journal)))
+    assert lineage[len(source)]["parent"] == parent
+    assert "Other tab" not in {row["content"] for row in lineage}
+
+    path.write_text(text.replace("old work", "unrecorded edit"))
+    with pytest.raises(RuntimeError, match="recorded handoff"):
+        rollover(session_text=path.read_text(), accepted_name="unmatched", handoff_id=parent)
+    assert not path.with_name("session-unmatched.md").exists()
+
+
 def test_cli_historical_continuation_replays_selected_journal_and_isolates_successors(
     tmp_path, monkeypatch, capsys
 ):

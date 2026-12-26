@@ -94,8 +94,17 @@ class _FakeHost:
         *,
         session_path: Path,
         accepted_name: str | None = None,
+        session_text: str | None = None,
+        handoff_id: str | None = None,
     ) -> dict[str, Any]:
-        self.continue_calls.append({"session_path": session_path, "accepted_name": accepted_name})
+        self.continue_calls.append(
+            {
+                "session_path": session_path,
+                "accepted_name": accepted_name,
+                "session_text": session_text,
+                "handoff_id": handoff_id,
+            }
+        )
         return (
             self.continue_resps.pop(0)
             if self.continue_resps
@@ -264,7 +273,7 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         assert cancel_resp["ok"] is True
         cont_suggest = await bridge.session_continue(session_path=nested)
         cont_commit = await bridge.session_continue(
-            session_path=nested, accepted_name="261225-next"
+            session_path=nested, accepted_name="261225-next", session_text="text", handoff_id="m_2"
         )
         assert cont_suggest["ok"] is True and cont_commit["ok"] is True
         assert spawn_count == 1
@@ -438,7 +447,7 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
         assert len(host.sub_calls) == 2
         assert host.sub_calls[1]["since_seq"] == 1
 
-        # Second step using Helix's empty arguments=[] (falls back to _last_uri) with delayed live flush + coalesce
+        # Second step using Helix's empty arguments=[] (single open document) with delayed live flush + coalesce
         q_live: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
         async def _sub_live(**_kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
@@ -557,7 +566,7 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
                 "params": {"textDocument": {"uri": uri}},
             }
         )
-        # Unknown request returns null result; unknown didChange creates doc; didClose clears last_uri
+        # Unknown request returns null result; unknown didChange does not open a document
         assert await server.handle_message(
             {"jsonrpc": "2.0", "id": 4, "method": "custom/ping", "params": {}}
         )
@@ -612,7 +621,7 @@ def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) ->
         )
         await srv_err.start_step(uri)
         await srv_err.start_step("file:///missing.md")
-        await srv_err.cancel_active()
+        await srv_err.cancel_active(uri)
         msgs = _decode_frames(bytes(out_err))
         assert any(
             m.get("method") == "window/showMessage" and "backend down" in m["params"]["message"]
@@ -1165,10 +1174,14 @@ def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
     malformed = build_code_actions(uri=uri, text="## TOAS:BADMARKER\n", version=1, cursor_line_0=0)
     assert malformed[0]["command"]["command"] == "toas.stepHere"
 
-    # Plain prose assistant turn at tail -> fallback to stepHere
+    # A tail step submits the full live document, including trailing whitespace.
     prose_doc = "## TOAS:USER\n\nhi\n\n## TOAS:ASSISTANT\n\njust prose\n"
     prose_actions = build_code_actions(uri=uri, text=prose_doc, version=1, cursor_line_0=6)
-    assert len(prose_actions) == 1 and prose_actions[0]["command"]["command"] == "toas.stepHere"
+    assert prose_actions[0]["command"] == {
+        "title": "TOAS: Step",
+        "command": "toas.step",
+        "arguments": [uri],
+    }
 
     # Disallow USER frontier at tail (`ge`) -> grant-session / grant-workspace flip actions at top
     disallow_doc = (
@@ -1212,10 +1225,13 @@ def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
         cursor_line_0=len(assistant_tool_doc.splitlines()) - 1,
     )
     assert asst_tail[0]["title"].startswith("TOAS: Flip view -> python")
+    assert asst_tail[-1]["command"]["arguments"] == [uri]
+    assert asst_tail[-1]["command"]["command"] == "toas.step"
     asst_with_tail = assistant_tool_doc + "\n## TOAS:USER\n\nlater note\n"
     mid_actions = build_code_actions(uri=uri, text=asst_with_tail, version=2, cursor_line_0=6)
     assert mid_actions[0]["command"]["command"] == "toas.stepHere"
     assert any(a["title"].startswith("TOAS: Flip view -> python") for a in mid_actions[1:])
+    assert mid_actions[-1]["command"]["command"] == "toas.step"
 
     policy_disallow_doc = (
         "## TOAS:USER\n\nread file\n\n"
@@ -1234,6 +1250,7 @@ def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
     assert policy_titles == [
         "TOAS: Flip view -> bounded (next)",
         "TOAS: Flip view -> edit",
+        "TOAS: Step",
     ]
 
 
@@ -1605,7 +1622,7 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
     uri = session_path.as_uri()
     events_path = tmp_path / ".toas" / "events.jsonl"
     compacted_events = [
-        {"id": "m_1", "parent": None, "role": "user", "content": "hi"},
+        {"id": "m_1", "parent": None, "role": "user", "content": "/compact"},
         {"id": "m_2", "parent": "m_1", "role": "assistant", "content": "handoff summary"},
         {
             "kind": "compaction_projection",
@@ -1617,10 +1634,11 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
             },
         },
     ]
+    compacted_events.append({"id": "m_3", "parent": "n0", "role": "user", "content": "B"})
     events_path.write_text(
         "\n".join(json.dumps(e) for e in compacted_events) + "\n", encoding="utf-8"
     )
-    doc_text = "## TOAS:USER\n\nhi\n\n## TOAS:ASSISTANT\n\nhandoff summary\n"
+    doc_text = "## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\nhandoff summary\n"
     actions = build_code_actions(
         uri=uri,
         text=doc_text,
@@ -1635,6 +1653,12 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         "arguments": [uri],
     }
 
+    assert (
+        build_code_actions(
+            uri=uri, text="## TOAS:USER\n\nB\n", version=1, cursor_line_0=2, events_path=events_path
+        )[0]["command"]["command"]
+        == "toas.step"
+    )
     # Active run blocker suppresses rollover codeAction
     blocked_events = [
         *compacted_events,
@@ -1650,13 +1674,19 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         cursor_line_0=len(doc_text.splitlines()) - 1,
         events_path=events_path,
     )
+    assert actions[-1]["command"]["command"] == "toas.step"
     assert all(a["title"] != "TOAS: Rollover to new session" for a in blocked_actions)
 
     # LspServer toas.continue: happy path (relative + absolute), active-run refusal, suggest failure, commit failure
     abs_successor = tmp_path / ".toas" / "session-261225-abs.md"
     host = _FakeHost(
         continue_resps=[
-            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-next"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps({"handoff_id": "m_2", "suggested_name": "261225-next"})
+                },
+            },
             {
                 "ok": True,
                 "payload": {
@@ -1665,7 +1695,12 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
                     )
                 },
             },
-            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-abs"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps({"handoff_id": "m_2", "suggested_name": "261225-abs"})
+                },
+            },
             {
                 "ok": True,
                 "payload": {
@@ -1675,8 +1710,14 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
                 },
             },
             {"ok": False, "error": {"message": "no handoff"}},
-            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-fail"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps({"handoff_id": "m_2", "suggested_name": "261225-fail"})
+                },
+            },
             {"ok": True, "payload": {"stdout": json.dumps({"status": "failed"})}},
+            {"ok": True, "payload": {"suggested_name": "edited", "handoff_id": "m_2"}},
         ]
     )
     out = bytearray()
@@ -1737,12 +1778,49 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
         )
         await srv.continue_session(uri)
         srv._active_runs.clear()
+        # A change between suggestion and commit must stop the rollover.
+        original = host.session_continue
+
+        async def edit_during_suggestion(**kwargs: Any) -> dict[str, Any]:
+            reply = await original(**kwargs)
+            await srv.handle_message(
+                {
+                    "method": "textDocument/didChange",
+                    "params": {
+                        "textDocument": {"uri": uri, "version": 2},
+                        "contentChanges": [{"text": doc_text + "new tail"}],
+                    },
+                }
+            )
+            return reply
+
+        host.session_continue = edit_during_suggestion  # type: ignore[method-assign]
+        await srv.continue_session(uri)
+        assert host.continue_calls[-1]["accepted_name"] is None
+        await srv.handle_message(
+            {"method": "textDocument/didClose", "params": {"textDocument": {"uri": uri}}}
+        )
+        await srv.continue_session(uri)
         await srv.close()
 
     asyncio.run(scenario())
     frames = _decode_frames(bytes(out))
     show_docs = [f for f in frames if f.get("method") == "window/showDocument"]
     assert len(show_docs) == 2
+    assert host.continue_calls[:2] == [
+        {
+            "session_path": session_path,
+            "accepted_name": None,
+            "session_text": doc_text,
+            "handoff_id": None,
+        },
+        {
+            "session_path": session_path,
+            "accepted_name": "261225-next",
+            "session_text": doc_text,
+            "handoff_id": "m_2",
+        },
+    ]
     assert show_docs[0]["params"] == {
         "uri": (tmp_path / ".toas" / "session-261225-next.md").resolve().as_uri(),
         "takeFocus": True,
@@ -1751,6 +1829,7 @@ def test_rollover_code_action_and_toas_continue_command(tmp_path: Path) -> None:
     show_msgs = [f["params"]["message"] for f in frames if f.get("method") == "window/showMessage"]
     assert any("no handoff" in m for m in show_msgs)
     assert any("commit failed" in m for m in show_msgs)
+    assert any("changed during rollover" in m for m in show_msgs)
     assert any("active" in m for m in show_msgs)
 
 
@@ -1797,7 +1876,12 @@ def test_lsp_multi_uri_concurrent_runs_cancel_and_continue(tmp_path: Path) -> No
 
     host = _MultiRunHost(
         continue_resps=[
-            {"ok": True, "payload": {"stdout": json.dumps({"suggested_name": "261225-gamma2"})}},
+            {
+                "ok": True,
+                "payload": {
+                    "stdout": json.dumps({"handoff_id": "m_2", "suggested_name": "261225-gamma2"})
+                },
+            },
             {
                 "ok": True,
                 "payload": {
@@ -2320,144 +2404,118 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_helix_buffer_switch_updates_last_uri_on_document_request(tmp_path: Path) -> None:
-    path_a = (tmp_path / ".toas" / "a.md").resolve()
-    path_b = (tmp_path / ".toas" / "b.md").resolve()
-    path_unknown = (tmp_path / ".toas" / "unknown.md").resolve()
-    path_a.parent.mkdir(parents=True)
-    path_a.write_text("## TOAS:USER\n\na\n", encoding="utf-8")
-    path_b.write_text("## TOAS:USER\n\nb\n", encoding="utf-8")
-    uri_a = path_a.as_uri()
-    uri_b = path_b.as_uri()
-    uri_unknown = path_unknown.as_uri()
+def test_document_actions_ignore_background_activity_and_reject_unsafe_targets(
+    tmp_path: Path,
+) -> None:
+    path_a, path_b = (tmp_path / ".toas" / "a.md", tmp_path / ".toas" / "b.md")
+    uri_a, uri_b = path_a.as_uri(), path_b.as_uri()
+    host = _FakeHost()
+    out = bytearray()
+    server = LspServer(host=host, write_bytes=out.extend)
+    point = {"line": 2, "character": 0}
+    span = {"start": point, "end": point}
 
-    class _MultiRunHost(_FakeHost):
-        def __init__(self) -> None:
-            super().__init__()
-            self._runs_by_path = {str(path_a): "run_a", str(path_b): "run_b"}
-            self._queues: dict[str, asyncio.Queue[dict[str, Any]]] = {
-                "run_a": asyncio.Queue(),
-                "run_b": asyncio.Queue(),
-            }
+    async def send(method: str, **params: Any) -> dict[str, Any]:
+        out.clear()
+        await server.handle_message({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        frames = _decode_frames(out)
+        reply = next(frame for frame in frames if frame.get("id") == 1)
+        if "error" in reply:
+            assert any(
+                frame.get("method") == "window/showMessage" and "URI" in frame["params"]["message"]
+                for frame in frames
+            )
+        return reply
 
-        async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
-            self.step_calls.append({"session_path": session_path, "session_text": session_text})
-            return {"ok": True, "payload": {"run_id": self._runs_by_path[str(session_path)]}}
-
-        async def subscribe(
-            self,
-            *,
-            run_id: str,
-            since_seq: int,
-            timeout_s: float,
-            request_id: str,
-            session_path: Path,
-        ) -> asyncio.Queue[dict[str, Any]]:
-            self.sub_calls.append({"run_id": run_id, "session_path": session_path})
-            return self._queues[run_id]
+    async def execute(command: str, *args: object) -> dict[str, Any]:
+        return await send("workspace/executeCommand", command=command, arguments=list(args))
 
     async def scenario() -> None:
-        host = _MultiRunHost()
-        out = bytearray()
-        srv = LspServer(
-            host=host,
-            timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, poll_interval_s=0.02),
-            write_bytes=out.extend,
-        )
-        await srv.handle_message(
+        for uri in (uri_b, uri_a):
+            await server.handle_message(
+                {
+                    "method": "textDocument/didOpen",
+                    "params": {
+                        "textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\na\n"}
+                    },
+                }
+            )
+        actions = await send("textDocument/codeAction", textDocument={"uri": uri_a}, range=span)
+        step = actions["result"][0]["command"]
+        await send("textDocument/inlayHint", textDocument={"uri": uri_b}, range=span)
+        await server.handle_message(
             {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {"rootUri": tmp_path.as_uri()},
-            }
-        )
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "method": "textDocument/didOpen",
-                "params": {
-                    "textDocument": {"uri": uri_a, "version": 1, "text": "## TOAS:USER\n\na\n"}
-                },
-            }
-        )
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "workspace/executeCommand",
-                "params": {"command": "toas.step"},
-            }
-        )
-        await asyncio.sleep(0.02)
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "method": "textDocument/didOpen",
-                "params": {
-                    "textDocument": {"uri": uri_b, "version": 1, "text": "## TOAS:USER\n\nb\n"}
-                },
-            }
-        )
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
                 "method": "textDocument/didChange",
                 "params": {
                     "textDocument": {"uri": uri_b, "version": 2},
-                    "contentChanges": [{"text": "## TOAS:USER\n\nb edited\n"}],
+                    "contentChanges": [{"text": "edited B"}],
                 },
             }
         )
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "workspace/executeCommand",
-                "params": {"command": "toas.step"},
-            }
+        for command in ("toas.step", "toas.stepHere", "toas.cancel", "toas.continue"):
+            assert "error" in await execute(command)
+        assert not host.step_calls and not host.continue_calls and not host.cancel_calls
+        assert (await send("workspace/executeCommand", **step))["result"]["ok"]
+        await asyncio.sleep(0)
+        assert host.step_calls == [{"session_path": path_a, "session_text": "## TOAS:USER\n\na\n"}]
+        actions = await send("textDocument/codeAction", textDocument={"uri": uri_a}, range=span)
+        cancel = actions["result"][0]["command"]
+        assert cancel["command"] == "toas.cancel"
+        await server.handle_message(
+            {"method": "textDocument/didClose", "params": {"textDocument": {"uri": uri_a}}}
         )
-        await asyncio.sleep(0.02)
-        # Switch back to A without editing A (Helix emits inlayHint for the active view)
-        await srv.handle_message(
+        for command in ("toas.step", "toas.continue", "toas.cancel"):
+            assert "error" in await execute(command)
+        await server.handle_message(
+            {"method": "textDocument/didClose", "params": {"textDocument": {"uri": uri_b}}}
+        )
+        assert "error" in await execute("toas.cancel")
+        assert "error" in await execute("toas.cancel", uri_a, "old_run")
+        assert (await send("workspace/executeCommand", **cancel))["result"]["ok"]
+        await asyncio.sleep(0)
+        assert host.cancel_calls == [{"run_id": "run_1", "session_path": path_a}]
+        await server.close()
+
+    asyncio.run(scenario())
+
+
+def test_single_document_rejects_invalid_arguments_without_falling_back(tmp_path: Path) -> None:
+    uri = (tmp_path / "session.md").as_uri()
+    host = _FakeHost()
+    out = bytearray()
+    server = LspServer(host=host, write_bytes=out.extend)
+
+    async def scenario() -> None:
+        await server.handle_message(
             {
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "textDocument/inlayHint",
+                "method": "textDocument/didOpen",
                 "params": {
-                    "textDocument": {"uri": uri_a},
-                    "range": {
-                        "start": {"line": 0, "character": 0},
-                        "end": {"line": 5, "character": 0},
-                    },
+                    "textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\na\n"}
                 },
             }
         )
-        # Non-open document request must not hijack _last_uri
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 5,
-                "method": "textDocument/inlayHint",
-                "params": {
-                    "textDocument": {"uri": uri_unknown},
-                    "range": {
-                        "start": {"line": 0, "character": 0},
-                        "end": {"line": 5, "character": 0},
-                    },
-                },
-            }
-        )
-        await srv.handle_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 6,
-                "method": "workspace/executeCommand",
-                "params": {"command": "toas.cancel", "arguments": []},
-            }
-        )
-        await asyncio.sleep(0.03)
-        assert host.cancel_calls == [{"run_id": "run_a", "session_path": path_a}]
-        await srv.close()
+        for command, args in (
+            ("toas.step", [None]),
+            ("toas.step", ["untitled:session.md"]),
+            ("toas.step", [uri, 1]),
+            ("toas.step", "file:///wrong.md"),
+            ("toas.continue", [(tmp_path / "closed.md").as_uri()]),
+            ("toas.cancel", [uri]),
+            ("toas.stepHere", [uri]),
+            ("toas.stepHere", [uri, True]),
+            ("toas.stepHere", [uri, 100]),
+        ):
+            out.clear()
+            await server.handle_message(
+                {
+                    "method": "workspace/executeCommand",
+                    "id": 1,
+                    "params": {"command": command, "arguments": args},
+                }
+            )
+            assert _decode_frames(out)[-1]["error"]["code"] == -32602
+        await asyncio.sleep(0)
+        assert not host.step_calls and not host.continue_calls and not host.cancel_calls
+        await server.close()
 
     asyncio.run(scenario())

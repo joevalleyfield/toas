@@ -20,7 +20,9 @@ instead.
 
 ## Commands & Default Keybindings
 
-All commands operate on the live (even unsaved) buffer:
+Step and Step Here use the active editor's live text. Cancel requires an
+active editor or a selected sidebar run. Save before rollover so the host
+can verify the transcript and its recorded handoff.
 
 | Action | Command Palette | macOS | Windows / Linux |
 | --- | --- | --- | --- |
@@ -39,7 +41,7 @@ Built-in LSP features work automatically on matching files (`**/session*.md` by 
   - **Dismiss / Mark Seen**: hides the attention badge on terminal runs in client-local memory only (no durable sidecar files).
   - **Refresh**: manually re-queries `toas/controlPlaneSnapshot`.
 
-- **Quick Fix / Code Actions (`Cmd+.` / `Ctrl+.`)**: `TOAS: Rollover to new session` after `/compact`, in-place `flip-view` on staged turns, and `TOAS: Step here` mid-transcript.
+- **Quick Fix / Code Actions (`Cmd+.` / `Ctrl+.`)**: `TOAS: Step`, `TOAS: Step here` mid-transcript, `TOAS: Cancel run` during a step, `TOAS: Rollover to new session` after a recorded `/compact`, and in-place view changes on staged turns.
 - **Outline & Go to Symbol (`Cmd+Shift+O` / `Ctrl+Shift+O`)**: Jump across turns and intention tails.
 - **Inlay Hints**: Inline short message IDs, model, duration/tokens, and tool status on turn headers.
 - **Hover**: Provenance, message/parent IDs, and recorded reasoning.

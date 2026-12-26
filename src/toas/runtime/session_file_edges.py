@@ -1,4 +1,13 @@
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class SavedTranscript:
+    """An editor requires the saved predecessor to agree with its live buffer."""
+
+    path: str
+    text: str
 
 
 def read_text_preserve_newlines(path: Path) -> str:

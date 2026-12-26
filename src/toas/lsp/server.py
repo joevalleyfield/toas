@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import urlparse
 
 from .board import (
     fetch_control_plane_snapshots,
@@ -36,6 +37,20 @@ _DOCUMENT_METHODS = {
     "textDocument/inlayHint",
     "textDocument/hover",
 }
+
+
+def _file_document_uri(uri: object) -> str:
+    if not isinstance(uri, str) or not uri.strip():
+        raise ValueError("invalid document URI")
+    parsed = urlparse(uri)
+    if (
+        parsed.scheme != "file"
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith("/")
+    ):
+        raise ValueError("expected a file URI for the transcript")
+    return uri
 
 
 def _default_stdout_writer(data: bytes) -> None:
@@ -71,7 +86,6 @@ class LspServer:
         self._rpc = RpcChannel(write_bytes, request_timeout_s=self._timing.request_timeout_s)
         self._clock = clock
         self._docs: dict[str, DocumentState] = {}
-        self._last_uri: str | None = None
         self._active_runs: dict[str, _ActiveRun] = {}
         self._starting_uris: set[str] = set()
         self._workspace_folders: list[Path] = []
@@ -100,8 +114,6 @@ class LspServer:
             await handler(params, req_id)
         elif method in _DOCUMENT_METHODS:
             uri = params["textDocument"]["uri"]
-            if uri in self._docs:
-                self._last_uri = uri
             active = self._active_runs.get(uri)
             result = document_request(
                 method, self._docs.get(uri), params, active.pending if active else None
@@ -164,7 +176,6 @@ class LspServer:
         td = params["textDocument"]
         uri = str(td["uri"])
         self._docs[uri] = DocumentState(uri=uri, text=str(td["text"]), version=int(td["version"]))
-        self._last_uri = uri
         warm = getattr(self._host, "warm", None)
         if callable(warm):
             asyncio.create_task(warm(uri_to_path(uri)))
@@ -174,8 +185,7 @@ class LspServer:
         uri = str(td["uri"])
         doc = self._docs.get(uri)
         if doc is None:
-            doc = DocumentState(uri=uri, text="", version=0)
-            self._docs[uri] = doc
+            return
         for change in params.get("contentChanges", []):
             doc.text = apply_incremental_change(doc.text, change)
         doc.version = int(td["version"])
@@ -184,13 +194,10 @@ class LspServer:
         else:
             doc.expected_self_text = None
             doc.last_change_ts = self._clock()
-        self._last_uri = uri
 
     async def _on_did_close(self, params: dict[str, Any], _req_id: Any) -> None:
         uri = str(params["textDocument"]["uri"])
         self._docs.pop(uri, None)
-        if self._last_uri == uri:
-            self._last_uri = next(reversed(self._docs), None)
 
     def _snapshot_workdirs(self, params: Any) -> list[Path]:
         known_fn = getattr(self._host, "known_workdirs", None)
@@ -254,38 +261,64 @@ class LspServer:
 
     async def _on_execute_command(self, params: dict[str, Any], req_id: Any) -> None:
         command = str(params.get("command") or "")
-        args = params.get("arguments")
+        args = params.get("arguments", [])
         if command == "toas.board":
             await self._execute_board_command(args, req_id)
+            return
+        try:
+            uri, after_line = self._command_target(command, args)
+        except ValueError as exc:
+            message = f"{command}: {exc}. Use a document code action or pass the target URI."
+            await self._rpc.show_error(message)
+            await self._rpc.send(
+                {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": message}}
+            )
             return
         await self._rpc.send(
             {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "command": command}}
         )
-        target_uri = self._resolve_target_uri(args)
-        if target_uri is None:
-            return
-        if command == "toas.step":
-            asyncio.create_task(self.start_step(target_uri))
-        elif command == "toas.stepHere":
-            after_line = (
-                args[1]
-                if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int))
-                else None
-            )
-            asyncio.create_task(self.start_step(target_uri, after_line=after_line))
-        elif command == "toas.cancel":
-            asyncio.create_task(self.cancel_active(target_uri))
+        if command == "toas.cancel":
+            asyncio.create_task(self.cancel_active(uri))
         elif command == "toas.continue":
-            asyncio.create_task(self.continue_session(target_uri))
+            asyncio.create_task(self.continue_session(uri))
+        else:
+            asyncio.create_task(self.start_step(uri, after_line=after_line))
 
     async def _on_shutdown(self, _params: dict[str, Any], req_id: Any) -> None:
         await self.close()
         await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": None})
 
-    def _resolve_target_uri(self, arguments: Any) -> str | None:
-        if isinstance(arguments, list) and arguments and isinstance(arguments[0], str):
-            return arguments[0]
-        return self._last_uri
+    def _command_target(self, command: str, args: Any) -> tuple[str, int | None]:
+        if command not in _LSP_COMMANDS or not isinstance(args, list):
+            raise ValueError("invalid command or arguments")
+        if not args:
+            candidates = self._docs.keys() | self._active_runs.keys() | self._starting_uris
+            if len(candidates) != 1 or not self._docs:
+                raise ValueError("expected exactly one open transcript and no other runs")
+            args = [next(iter(candidates))]
+        uri, *rest = args
+        uri = _file_document_uri(uri)
+        if command == "toas.cancel":
+            run = self._active_runs.get(uri)
+            if run is None or (rest and rest != [run.run_id]):
+                raise ValueError("no matching active run")
+            return uri, None
+        doc = self._docs.get(uri)
+        if doc is None:
+            raise ValueError("open the target transcript first")
+        if uri in self._active_runs or uri in self._starting_uris:
+            raise ValueError("a run is active on this transcript")
+        if command == "toas.stepHere":
+            if (
+                len(rest) != 1
+                or type(rest[0]) is not int
+                or not 0 <= rest[0] <= doc.text.count("\n")
+            ):
+                raise ValueError("expected a current zero-based cursor line after the URI")
+            return uri, rest[0]
+        if rest:
+            raise ValueError("unexpected extra arguments")
+        return uri, None
 
     async def _emit_control_plane_changed(self, *, uri: str, reason: str) -> None:
         await self._rpc.notify(
@@ -341,10 +374,9 @@ class LspServer:
         )
         active.task = asyncio.create_task(stream_run(active, ctx))
 
-    async def cancel_active(self, uri: str | None = None) -> None:
+    async def cancel_active(self, uri: str) -> None:
         """Cancel the active run for `uri` (two-stage: graceful first, force on repeat)."""
-        target_uri = uri if uri is not None else self._last_uri
-        active = self._active_runs.get(target_uri) if target_uri is not None else None
+        active = self._active_runs.get(uri)
         if active is None:
             return
         active.cancelling = True
@@ -356,15 +388,31 @@ class LspServer:
         if uri in self._active_runs:
             await self._rpc.show_error("cannot rollover while a run is active")
             return
+        doc = self._docs.get(uri)
+        if doc is None:
+            await self._rpc.show_error("open the target transcript before rollover")
+            return
         session_path = uri_to_path(uri)
-        suggest_resp = await self._host.session_continue(session_path=session_path)
+        text = doc.text
+        suggest_resp = await self._host.session_continue(
+            session_path=session_path, session_text=text
+        )
         suggest = parse_continue_payload(suggest_resp)
         suggested_name = str((suggest or {}).get("suggested_name") or "").strip()
-        if not suggested_name:
-            await self._rpc.show_error("session rollover failed to suggest a name", suggest_resp)
+        handoff_id = str((suggest or {}).get("handoff_id") or "").strip()
+        if not suggested_name or not handoff_id:
+            await self._rpc.show_error(
+                "session rollover requires a recorded handoff and suggested name", suggest_resp
+            )
+            return
+        if self._docs.get(uri) is not doc or doc.text != text:
+            await self._rpc.show_error("transcript changed during rollover. Save and retry")
             return
         commit_resp = await self._host.session_continue(
-            session_path=session_path, accepted_name=suggested_name
+            session_path=session_path,
+            accepted_name=suggested_name,
+            session_text=text,
+            handoff_id=handoff_id,
         )
         commit = parse_continue_payload(commit_resp)
         successor_rel = str((commit or {}).get("successor_path") or "").strip()
