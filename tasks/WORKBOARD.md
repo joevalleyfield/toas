@@ -7,17 +7,19 @@
 
 ### Current focus — 2026-12-25
 
-- **Parallel transcripts.** All three control-plane slices are closed:
-  [host snapshot](closed/261225-control-plane-snapshot-and-per-surface-concurrency.md),
-  [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md), and
-  [LSP multi-URI runs & sidebar](closed/261225-lsp-multi-uri-runs-and-editor-sidebar.md).
-  Vim (`:ToasBoard`) and `toas lsp` / VS Code / Helix (`toas.board`, **TOAS
-  Control Plane** sidebar) now drive concurrent transcripts per workspace with
-  surface-scoped cancel and rollover.
-- **Lineage & storage.** [Merkle forward-walk alignment](open/261225-merkle-forward-walk-lineage-alignment.md)
-  is the next ready slice: `O(turns)` content-addressed prefix walk in
-  `lineage_alignment.py` and moving the verified tail-append hot-log cache from
-  `lsp/inspection.py` down to `graph.py`.
+- **Branched transcripts.** [Forward-walk alignment](closed/261225-merkle-forward-walk-lineage-alignment.md)
+  is closed. Ordinary and STATE steps share prefix selection. LSP reuses the
+  index for edits against one hot snapshot and restores hover and hints when
+  text matches again. With 1,500 sibling heads and 180 shared turns, warm
+  hover took 1.5 ms locally, down from about 80 ms.
+- **Next, editor handoff.** Review [alternative frontends](open/260509-alternative-operator-frontends.md)
+  against the shipped [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md)
+  and [LSP sidebar](closed/261225-lsp-multi-uri-runs-and-editor-sidebar.md).
+  Test an operator switching between two running transcripts, editing one and
+  returning to the other. Compare how each client preserves the submitted
+  text and identifies the result. Resolve the frontend evaluation and update
+  the [parallelism parent](open/260626-transcript-parallelism-design-pressures.md)
+  with any verified remaining gap.
 - **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
   The tripwire is below threshold. The next cut needs design debt at or
   below 277.51, down from 286.97 (`step_runtime.py`, `apply_patch_ops.py`,
