@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-import time
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -65,6 +65,7 @@ class SubprocessHostBridge:
 
     def __init__(self, *, request_timeout_s: float = 10.0) -> None:
         self._request_timeout_s = request_timeout_s
+        self._request_ids = count(1)
         self._hosts: dict[Path, _WorkspaceHost] = {}
 
     def known_workdirs(self) -> list[Path]:
@@ -131,7 +132,7 @@ class SubprocessHostBridge:
                 "session_path": str(session_path),
                 "session_text": session_text,
             },
-            request_id=f"lsp-step-{int(time.time() * 1000)}",
+            request_id=f"lsp-step-{next(self._request_ids)}",
         )
 
     async def subscribe(
@@ -163,7 +164,7 @@ class SubprocessHostBridge:
         return await client.request(
             "cancel",
             {"run_id": run_id, "workdir": str(workdir)},
-            request_id=f"lsp-cancel-{int(time.time() * 1000)}",
+            request_id=f"lsp-cancel-{next(self._request_ids)}",
         )
 
     async def session_continue(
@@ -185,7 +186,7 @@ class SubprocessHostBridge:
         return await client.request(
             "session_continue",
             payload,
-            request_id=f"lsp-continue-{int(time.time() * 1000)}",
+            request_id=f"lsp-continue-{next(self._request_ids)}",
         )
 
     async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]:
@@ -193,7 +194,7 @@ class SubprocessHostBridge:
         return await client.request(
             "control_plane_snapshot",
             {"workdir": str(resolved_workdir)},
-            request_id=f"lsp-snap-{int(time.time() * 1000)}",
+            request_id=f"lsp-snap-{next(self._request_ids)}",
         )
 
     async def close(self) -> None:

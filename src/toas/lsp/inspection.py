@@ -10,11 +10,13 @@ from typing import Any
 from ..graph import format_short_message_id
 from ..graph_hot_log import HotLogReader
 from ..graph_message_edges import message_event_map
+from ..runtime.control_plane import normalize_surface_path
 from ..runtime.intention_outline import _scan_turn_header_lines
 from ..runtime.lineage_alignment import PrefixIndex, path_evidence
 from ..runtime.markdown_fence import sized_backtick_fence
 from ..runtime.recorded_reasoning import calls_by_message, recorded_model, retained_reasoning
 from ..runtime.request_ops import resolve_events_path
+from ..runtime.run_recovery import answer_projections, edited_answer
 from ..runtime.turn_telemetry import parse_turn_stamp
 from ..transcript import parse_transcript_document
 from .code_actions import build_code_actions
@@ -38,6 +40,7 @@ class Turn:
     event: dict | None
     label: str
     call: dict | None
+    run_ids: tuple[str, ...] = ()
 
 
 def _stamp_label(marker: str, *, status: str | None = None) -> str:
@@ -101,15 +104,54 @@ class _Inspection:
     short_ids: dict[str, str]
     calls: dict[str, list[dict]]
     statuses: dict[str, str]
+    projections: dict[str, list[tuple[str, str]]]
 
-    def durable_turns(self, turns: list[dict], headers: list[int], ends: list[int]) -> list[Turn]:
-        result = []
-        for line, end, event in zip(headers, ends, self.index.visible(turns), strict=False):
-            mid = event["id"]
-            matching = self.calls.get(mid, [])
-            call = matching[0] if event["role"] == "assistant" and len(matching) == 1 else None
-            label = _label(event, self.short_ids[mid], call, self.statuses.get(mid))
-            result.append(Turn(line, end, event, label, call))
+    def turn(
+        self, line: int, end: int, event: dict | None, *, run_ids: tuple[str, ...] = ()
+    ) -> Turn:
+        if event is None:
+            return Turn(line, end, None, "", None, run_ids)
+        mid = event["id"]
+        matching = self.calls.get(mid, [])
+        call = matching[0] if event["role"] == "assistant" and len(matching) == 1 else None
+        label = _label(event, self.short_ids[mid], call, self.statuses.get(mid))
+        if run_ids:
+            label = f"candidate · earlier submission · {label}"
+        return Turn(line, end, event, label, call, run_ids)
+
+    def durable_turns(
+        self, text: str, turns: list[dict], headers: list[int], ends: list[int]
+    ) -> list[Turn]:
+        visible = self.index.visible(turns)
+        result = [
+            self.turn(line, end, event)
+            for line, end, event in zip(headers, ends, visible, strict=False)
+        ]
+        position = next(
+            (i for i in range(len(visible), len(turns)) if turns[i]["role"] == "assistant"), None
+        )
+        # An aligned prompt followed by an unmatched answer is an answer edit.
+        if (
+            position is None
+            or position == len(visible)
+            or position >= len(headers)
+            or not self.projections
+        ):
+            return result
+        lines = text.splitlines()
+        blocks = [
+            "\n".join(lines[start:end]).rstrip("\n")
+            for start, end in zip(headers, ends, strict=True)
+        ]
+        candidate = edited_answer(
+            self.index, self.projections, turns[: position + 1], blocks, position=position
+        )
+        if candidate:
+            result.append(
+                self.turn(
+                    headers[position], ends[position], candidate.event, run_ids=candidate.run_ids
+                )
+            )
         return result
 
 
@@ -140,14 +182,14 @@ def _layer_pending(
     turns = parse_transcript_document(text).main_turns
     headers = [line - 1 for line in _scan_turn_header_lines(text)]
     ends = [*headers[1:], len(text.splitlines())]
-    n = len(durable)
+    n = len(durable) - sum(bool(turn.run_ids) for turn in durable)
     return [*durable, *_pending_turns(turns[n:], headers[n:], ends[n:], pending)]
 
 
 def _inspection_turns(
     text: str, session_path: Path, workdir: Path, pending: PendingDecorations | None
 ) -> list[Turn]:
-    """Pair physical headers with contiguous, unambiguous durable turns."""
+    """Inspect the aligned prefix and any separate recorded answer candidate."""
     if pending and (region := find_run_region(text, pending.run_id)):
         text = "".join(text.splitlines(keepends=True)[: region[0]])
         if not text.startswith(pending.submitted):
@@ -175,8 +217,9 @@ def _inspection_turns(
             _short_ids(events),
             calls_by_message(events),
             _tool_statuses(events),
+            answer_projections(events, normalize_surface_path(workdir, session_path)),
         )
-    durable = inspection.durable_turns(turns, headers, ends)
+    durable = inspection.durable_turns(text, turns, headers, ends)
     _TURNS_CACHE[session_path] = _TurnsCacheEntry(
         inspection=inspection,
         full_text=text,
@@ -187,12 +230,20 @@ def _inspection_turns(
 
 def _hover(turn: Turn) -> dict[str, Any]:
     event = turn.event
-    assert event is not None
+    if event is None:
+        body = "Ambiguous answer · text match only\n" + "\n".join(
+            f"toas recover {run_id}" for run_id in turn.run_ids
+        )
+        return {"contents": {"kind": "plaintext", "value": body}}
     prov = event.get("provenance", {})
     source = prov.get("source", "unknown")
     if source == "user_correction" and isinstance(prov.get("corrects"), str):
         source += f" (corrects {prov['corrects']})"
     body = f"{event['role']} · {turn.label}\nProvenance: {source}\nMessage: {event['id']}\nParent: {event.get('parent')}"
+    if turn.run_ids:
+        body += (
+            f"\nText match only. Inspect the earlier submission with toas recover {turn.run_ids[0]}"
+        )
     if turn.call is not None:
         body += f"\n\nReasoning\n{retained_reasoning(turn.call).body}"
     fence = sized_backtick_fence(body)
@@ -206,7 +257,7 @@ def _hints(text: str, turns: list[Turn], span: dict) -> list[dict]:
     hints = []
     for turn in turns:
         column = len(lines[turn.line].encode("utf-16-le")) // 2
-        if start <= (turn.line, column) < end:
+        if turn.label and start <= (turn.line, column) < end:
             hints.append(
                 {
                     "position": {"line": turn.line, "character": column},
@@ -240,6 +291,10 @@ def document_request(
         return _hints(doc.text, turns, params["range"])
     line = params["position"]["line"]
     return next(
-        (_hover(turn) for turn in turns if turn.event is not None and turn.line <= line < turn.end),
+        (
+            _hover(turn)
+            for turn in turns
+            if (turn.event is not None or turn.run_ids) and turn.line <= line < turn.end
+        ),
         None,
     )

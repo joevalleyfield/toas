@@ -94,6 +94,25 @@ can break that match. Restoring the matching text restores inspection. When
 several calls share a message ID, hover keeps the provenance and omits the
 reasoning. Mixed tool outcomes omit the status badge.
 
+If you edit a prompt above RUN, the reply still belongs to the earlier
+submission. Hover over the answer to inspect it, including after saving and
+reopening the file. A **candidate · earlier submission** hint means the
+answer matches a single recorded completion on this transcript path. Hover
+shows that completion's message, parent, available reasoning and a
+`toas recover <run_id>` command to inspect the recorded submission.
+The edited prompt gets no badge from the earlier run. The next step uses
+the text in the buffer.
+
+The candidate is a text match. A pasted copy can look identical. Inspection
+requires an unchanged assistant block at the same turn position, with only
+user turns changed before it and a uniquely aligned recorded projection.
+An old tail after a `stepHere` reply can remain in place. Repeated copies
+or identical completions on the same path give recovery commands in hover
+without a message ID, hint or reasoning. Edited answers, projections that
+rewrite the submitted prefix and older runs without recovery data may have
+no candidate. Use the run ID from the RUN marker or recovery notice to
+inspect a specific completion.
+
 ## Multi-URI Concurrency & Control Plane
 
 - For `workspace/executeCommand`, pass `[uri]` to `toas.step`, `toas.recover`, `toas.continue`

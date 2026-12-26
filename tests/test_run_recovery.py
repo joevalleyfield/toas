@@ -143,3 +143,93 @@ def test_recovery_consumed_step_directive(tmp_path, monkeypatch, capsys):
     assert "### RESULT" in restored and "/step" not in restored
     recover(monkeypatch, "--session", "unsaved.md", "--json")
     assert json.loads(capsys.readouterr().out)["state"] == "available"
+
+
+def test_lsp_inspection_after_prompt_edit(tmp_path, monkeypatch):
+    from toas.lsp.documents import DocumentState
+    from toas.lsp.inspection import document_request
+    from toas.runtime import step_generation_runtime as generation
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    work = tmp_path / ".toas"
+    work.mkdir()
+    a, b = work / "a.md", work / "b.md"
+    prompt = "## TOAS:USER\n\noriginal A\n"
+
+    def generate(messages, **kwargs):
+        response = {"content": "same", "reasoning_content": "reason for " + messages[-1]["content"]}
+        return {"role": "assistant", "content": "same", "response": response}
+
+    monkeypatch.setattr(generation, "generate_assistant_message", generate)
+    run = complete(tmp_path, session_path=str(a), session_text=prompt)
+    complete(tmp_path, session_path=str(b), session_text=prompt.replace("A\n", "B\n"))
+    journal = work / "events.jsonl"
+    before = journal.read_bytes()
+    events = read_log(str(journal))
+    answer = next(e for e in events if e.get("role") == "assistant")
+    text = prompt.replace("original A", "edited") + "\n## TOAS:ASSISTANT\n\nsame\n\n"
+
+    def inspect(path, body):
+        doc = DocumentState(path.as_uri(), body, 1)
+        span = {"start": {"line": 0, "character": 0}, "end": {"line": 30, "character": 0}}
+        hints = document_request("textDocument/inlayHint", doc, {"range": span}, None)
+        hover = document_request("textDocument/hover", doc, {"position": {"line": 6}}, None)
+        return hints, hover["contents"]["value"] if hover else ""
+
+    hints, hover = inspect(a, text)
+    assert [h["position"]["line"] for h in hints] == [4]
+    assert "candidate" in hints[0]["label"] and "earlier submission" in hints[0]["label"]
+    assert f"toas recover {run}" in hover and "candidate" in hover
+    assert answer["id"] in hover and answer["parent"] in hover
+    assert "reason for original A" in hover and "original B" not in hover
+    assert inspect(a, text.replace("\n", "\r\n")) == (hints, hover)
+    assert "reason for original B" in inspect(b, text)[1]
+    assert inspect(a, text + "## TOAS:USER\n\nold tail\n") == (hints, hover)
+    for changed in [
+        text.replace("same", "edited answer"),
+        text.replace("same", "same "),
+        "## TOAS:USER\n\nextra\n\n" + text,
+        text.replace("## TOAS:USER", "## TOAS:ASSISTANT"),
+    ]:
+        assert inspect(a, changed) == ([], "")
+    assert inspect(work / "c.md", text) == ([], "")
+    copied, ambiguous = inspect(a, text + "## TOAS:ASSISTANT\n\nsame\n")
+    assert copied == [] and f"toas recover {run}" in ambiguous and "Reasoning" not in ambiguous
+    aligned, info = inspect(a, text.replace("edited", "original A"))
+    assert len(aligned) == 2 and "candidate" not in info
+    assert journal.read_bytes() == before
+
+    # A second call for the same message cannot supply unique reasoning.
+    call = next(e for e in events if e.get("kind") == "llm_call")
+    with journal.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(call) + "\n")
+    _, info = inspect(a, text)
+    assert answer["id"] in info and "Reasoning" not in info
+    journal.write_bytes(before)
+
+    # A recovery without an unambiguous generated lineage is inspectable by run ID alone.
+    for identity, source in [
+        ("missing", "## TOAS:USER\n\nmissing\n"),
+        ("bad", "## TOAS:SYSTEM\n\n## TOAS:SYSTEM\n"),
+    ]:
+        block = f"## TOAS:ASSISTANT\n\n{identity}\n"
+        write_run_record(
+            str(journal),
+            run_id=identity,
+            status="succeeded",
+            recovery={"session_path": ".toas/a.md", "submitted": source, "suffix": block},
+        )
+        labels, info = inspect(a, text.replace("same", identity))
+        assert labels == [] and f"toas recover {identity}" in info and answer["id"] not in info
+
+    replaced, info = inspect(a, text.replace("edited", "original A").replace("same", "missing"))
+    assert len(replaced) == 1 and not info
+
+    repeat = complete(
+        tmp_path, session_path=str(a), session_text=prompt.replace("original", "repeat")
+    )
+    hints, ambiguous = inspect(a, text)
+    assert hints == [] and "Ambiguous" in ambiguous and answer["id"] not in ambiguous
+    assert "Reasoning" not in ambiguous and f"toas recover {run}" in ambiguous
+    assert f"toas recover {repeat}" in ambiguous

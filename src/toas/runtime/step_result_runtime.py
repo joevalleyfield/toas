@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ..operator_api import StepError
 
-from ..graph import maybe_seal_hot_journal, read_log, write_staged_recovery_record
+from .. import graph
 from ..graph_journal_lock_edges import journal_write_lock
 from .executable_grants import ExecutableGrantDenial
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
@@ -161,7 +161,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             )
 
         if bind_parent is not None and persisted_message_nodes:
-            # An empty selected lineage starts at the root, even with other journal heads.
+            # Explicit branch parents on the first node take precedence.
             persisted_message_nodes[0] = {"parent": bind_parent, **persisted_message_nodes[0]}
         materialized = deps.persist_messages_and_llm_calls(events_path, persisted_message_nodes)
         frontier: dict | None = None
@@ -211,7 +211,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         if isinstance(source_message_id, str):
             for node in append_set:
                 if (node.get("metadata") or {}).get("transient_projection") == "mixed_turn_retry":
-                    write_staged_recovery_record(
+                    graph.write_staged_recovery_record(
                         str(events_path),
                         related_to=source_message_id,
                         role=str(node.get("role", "user")),
@@ -225,10 +225,10 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
                 if materialized and isinstance(materialized[-1].get("id"), str)
                 else materialized_head_id
             )
-            maybe_seal_hot_journal(
+            graph.maybe_seal_hot_journal(
                 str(events_path),
                 configured_limit_mb=configured_limit_mb,
-                events=read_log(str(events_path)),
+                events=graph.read_log(str(events_path)),
                 head_id=carryover_head,
             )
     return StepPersistenceResult(
@@ -314,7 +314,8 @@ def persist_step_outputs(req: StepPersistRequest) -> str:
         stream_state=req.outputs.stream_state,
         injected_control_command=req.injected_control_command,
         writeback_transcript=req.writeback_transcript,
-        bind_parent=req.bind_parent,
+        # A concurrent commit during generation must not change the selected parent.
+        bind_parent=req.bind_parent or req.materialized_head_id or graph._VIRTUAL_ROOT_SENTINEL_ID,
     )
     callbacks = req.outputs.callbacks
     if callbacks.on_projection_nodes is not None:

@@ -277,6 +277,22 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         )
         assert cont_suggest["ok"] is True and cont_commit["ok"] is True
         assert spawn_count == 1
+
+        # The host client keys outstanding replies by request ID. Two requests
+        # of the same kind can share a wall-clock tick in the same workspace.
+        with monkeypatch.context() as clock:
+            clock.setattr("time.time", lambda: 100.0)
+            replies = await asyncio.gather(
+                bridge.start_step(session_path=nested, session_text="a"),
+                bridge.start_step(session_path=standalone, session_text="b"),
+                bridge.cancel(run_id="a", session_path=nested),
+                bridge.cancel(run_id="b", session_path=standalone),
+                bridge.session_continue(session_path=nested),
+                bridge.session_continue(session_path=standalone),
+                bridge.control_plane_snapshot(workdir=tmp_path),
+                bridge.control_plane_snapshot(workdir=tmp_path),
+            )
+        assert len({reply["request_id"] for reply in replies}) == len(replies)
         await bridge.close()
         assert fake_proc.terminated is True
 

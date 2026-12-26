@@ -578,7 +578,7 @@ block or one with an edited paused transcript requires `--force`.
 Transport/runtime surfaces:
 - daemon-backed async run/watch/cancel
 - Unix socket and Windows transport support
-- [`toas lsp`](helix-lsp.md) serves live Markdown buffers over stdio with concurrent per-URI runs, per-workspace `toas host` isolation, document-targeted `toas.step`, `toas.stepHere`, `toas.recover`, `toas.boardStep`, `toas.cancel` and `toas.continue`, `toas.board` (`workspace/executeCommand`), `toas/controlPlaneSnapshot` + `toas/controlPlaneChanged` for thin editor UIs (including the VS Code / Antigravity **TOAS Control Plane** sidebar TreeView), turn navigation, branching at the cursor and staged view changes. Hints and hover follow the aligned transcript prefix.
+- [`toas lsp`](helix-lsp.md) serves live Markdown buffers over stdio with concurrent per-URI runs, per-workspace `toas host` isolation, document-targeted `toas.step`, `toas.stepHere`, `toas.recover`, `toas.boardStep`, `toas.cancel` and `toas.continue`, `toas.board` (`workspace/executeCommand`), `toas/controlPlaneSnapshot` + `toas/controlPlaneChanged` for thin editor UIs (including the VS Code / Antigravity **TOAS Control Plane** sidebar TreeView), turn navigation, branching at the cursor and staged view changes. Hints and hover follow the aligned transcript prefix. After a prompt edit, an unchanged reply can show a labeled earlier-submission candidate from the same surface. Ambiguous answers offer recovery commands in hover.
   With multiple open documents or detached runs, commands require the target URI.
   Editor rollover validates the saved transcript and binds the successor to its
   matching recorded handoff, even after another transcript advances.

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..graph import read_logical_history
 from ..graph_hot_log import HotLogReader
+from ..transcript import parse_transcript_document
 from .control_plane import normalize_surface_path
 from .rendering_edges import apply_newline_style
 from .request_ops import resolve_events_path
@@ -17,6 +19,7 @@ from .session_step_edges import redact_secret_lines
 if TYPE_CHECKING:
     from ..operator_api import StepOutcome
     from .async_activity_store_impl import AsyncRun
+    from .lineage_alignment import PrefixIndex
 
 
 _HOT_LOG = HotLogReader()
@@ -82,6 +85,78 @@ class RunRecovery:
         return "diverged"
 
 
+def completed_projections(events: list[dict], surface: str | None) -> Iterator[tuple[str, dict]]:
+    """Read completed projections from the caller's journal snapshot, newest first."""
+    for event in reversed(events):
+        if event.get("kind") != "run":
+            continue
+        payload = event["payload"]
+        if payload.get("status") != "succeeded":
+            continue
+        recovery = payload.get("recovery")
+        if not recovery or (surface is not None and recovery["session_path"] != surface):
+            continue
+        yield payload["run_id"], recovery
+
+
+@dataclass(frozen=True)
+class RecordedAnswer:
+    run_ids: tuple[str, ...]
+    event: dict | None = None
+
+
+def answer_projections(events: list[dict], surface: str) -> dict[str, list[tuple[str, str]]]:
+    """Index exact appended blocks without copying each run's entire transcript."""
+    projections: dict[str, list[tuple[str, str]]] = {}
+    for run_id, recovery in completed_projections(events, surface):
+        block = recovery.get("suffix", "").strip("\n")
+        if block.startswith("## TOAS:ASSISTANT"):
+            projections.setdefault(block, []).append((run_id, recovery["submitted"]))
+    return projections
+
+
+def edited_answer(
+    index: PrefixIndex,
+    projections: dict[str, list[tuple[str, str]]],
+    turns: list[dict],
+    blocks: list[str],
+    *,
+    position: int,
+) -> RecordedAnswer | None:
+    """Inspect only the first unmatched assistant and its submitted prefix."""
+    block = blocks[position]
+    matches = projections.get(block, [])
+    if not matches:
+        return None
+    run_ids = tuple(identity for identity, _ in matches)
+    if len(matches) != 1 or blocks.count(block) != 1:
+        return RecordedAnswer(run_ids)
+
+    _, submitted = matches[0]
+    try:
+        original = parse_transcript_document(submitted + "\n" + block).main_turns
+    except ValueError:
+        return RecordedAnswer(run_ids)
+    if (
+        len(original) != len(turns)
+        or original[-1] != turns[-1]
+        or original[-2]["role"] != "user"
+        or original[:-1] == turns[:-1]
+        or any(
+            old != new and (old["role"] != "user" or new["role"] != "user")
+            for old, new in zip(original[:-1], turns[:-1], strict=True)
+        )
+    ):
+        return None
+    visible = index.visible(original)
+    if (
+        len(visible) != len(original)
+        or visible[-1].get("provenance", {}).get("source") != "llm_generated"
+    ):
+        return RecordedAnswer(run_ids)
+    return RecordedAnswer(run_ids, visible[-1])
+
+
 def find_recovery(
     workdir: Path,
     session_path: str | Path | None,
@@ -93,19 +168,13 @@ def find_recovery(
     surface = normalize_surface_path(workdir, session_path) if session_path else None
     path = resolve_events_path(workdir)
     events = read_logical_history(str(path)) if archived else _HOT_LOG.read(path)
-    for event in reversed(events):
-        if event.get("kind") != "run":
-            continue
-        payload = event["payload"]
-        if payload.get("status") != "succeeded" or (run_id and payload["run_id"] != run_id):
-            continue
-        recovery = payload.get("recovery")
-        if not recovery or (surface is not None and recovery["session_path"] != surface):
+    for identity, recovery in completed_projections(events, surface):
+        if run_id and identity != run_id:
             continue
         submitted = recovery["submitted"]
         transcript = recovery.get("transcript", submitted + recovery.get("suffix", ""))
         return RunRecovery(
-            payload["run_id"],
+            identity,
             recovery["session_path"],
             submitted,
             transcript,

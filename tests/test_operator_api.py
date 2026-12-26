@@ -2849,3 +2849,42 @@ def test_source_local_message_integrity_refuses_duplicate_siblings():
         SystemExit, match=r"fatal durable-history corruption: duplicate_sibling.*'n1' and 'n2'"
     ):
         ensure_events_have_source_local_message_integrity(corrupt_events)
+
+
+@pytest.mark.parametrize("existing_tip", [False, True])
+def test_step_keeps_selected_parent_when_other_step_commits_during_generation(
+    tmp_path, monkeypatch, existing_tip
+):
+    from toas.graph import message_lineage, read_log, write_message_events
+
+    monkeypatch.chdir(tmp_path)
+    journal = str(tmp_path / ".toas/events.jsonl")
+    prefix = ""
+    selected = "n0"
+    if existing_tip:
+        prior = write_message_events(
+            journal,
+            [
+                {"role": "user", "content": "first"},
+                {"role": "assistant", "content": "prior"},
+            ],
+        )
+        selected = prior[-1]["id"]
+        prefix = "## TOAS:USER\n\nfirst\n\n## TOAS:ASSISTANT\n\nprior\n\n"
+
+    def generate(*args, **kwargs):
+        write_message_events(
+            journal,
+            [
+                {"parent": selected, "role": "user", "content": "other"},
+                {"role": "assistant", "content": "other answer"},
+            ],
+        )
+        return {"role": "assistant", "content": "mine"}
+
+    step_once(session_text=prefix + "## TOAS:USER\n\nsubmitted\n", generate=generate)
+    events = read_log(journal)
+    submitted = next(e for e in events if e.get("content") == "submitted")
+    assert submitted["parent"] == selected
+    assert [e["content"] for e in message_lineage(events)][-2:] == ["submitted", "mine"]
+    assert all("other" not in e["content"] for e in message_lineage(events))
