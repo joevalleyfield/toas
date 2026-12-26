@@ -65,6 +65,12 @@ def test_run_op_capture_stdout_step_and_history():
         "step", {"max_turns": 4}, cli_module=_CliStub, capture_stdout=_capture
     )
     assert out == "ok\n"
+    run_op_capture_stdout(
+        "step",
+        {"session": "b.md", "host_session_path": "a.md", "max_turns": 2},
+        cli_module=_CliStub,
+        capture_stdout=_capture,
+    )
     out = run_op_capture_stdout(
         "history", {"limit": 3}, cli_module=_CliStub, capture_stdout=_capture
     )
@@ -79,6 +85,7 @@ def test_run_op_capture_stdout_step_and_history():
     assert calls == [
         ("run_step", (), {}),
         ("run_step", (), {"max_turns": 4}),
+        ("run_step", (), {"session_path": "b.md", "max_turns": 2}),
         ("run_history", (3,), {}),
         ("run_history", (3,), {"source_tokens": ["segments", "hot"], "anchor_id": "hot:n2"}),
     ]

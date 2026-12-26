@@ -35,7 +35,7 @@ from .model_targets import resolve_branch_native_lane
 from .shell_runtime import active_shell_runtime
 from .step_context_runtime import resolve_runtime_generation_context, workspace_scope_for_transcript
 from .step_generation_runtime import GenerationRunner, StepCliDeps
-from .step_options import PreviewOptions, StreamCallbacks, StreamOptions
+from .step_options import PreviewOptions, StateSessionFiles, StreamCallbacks, StreamOptions
 
 CHANNEL_PROFILES: dict[str, tuple[str, bool, tuple[str, ...]]] = {
     "help": ("channel/help-reference_v1", False, ("capability_help",)),
@@ -61,10 +61,9 @@ class ChannelProjection:
 @dataclass(frozen=True)
 class ChannelStepRequest:
     deps: StepCliDeps
-    events_path: Path
+    files: StateSessionFiles
     events: list[dict]
     document: TranscriptDocument
-    normalized_transcript: str
     preview: PreviewOptions = PreviewOptions()
     callbacks: StreamCallbacks = StreamCallbacks()
     stream: StreamOptions = StreamOptions()
@@ -78,7 +77,6 @@ class _ChannelRunContext:
     generation_runner: GenerationRunner
     stream_state: dict[str, object]
     config_sources: dict[str, str] | None = None
-    session_path: Path | None = None
 
 
 def build_channel_projection(
@@ -290,14 +288,14 @@ def _persist_channel_frontier_consequences(
     operator_config,
 ) -> None:
     result_nodes = [node for node in consequences if node.get("role") == "result"]
-    with journal_write_lock(str(request.events_path)):
+    with journal_write_lock(str(request.files.events_path)):
         _, tip_id = _persist_channel_turns_locked(
-            request.events_path, projection=projection, generated_node=None
+            request.files.events_path, projection=projection, generated_node=None
         )
-        side_lineage = _lineage(read_log(str(request.events_path)), head_id=tip_id)
+        side_lineage = _lineage(read_log(str(request.files.events_path)), head_id=tip_id)
         frontier_record = {**projection.authored_turns[-1], "id": tip_id}
         request.deps.stitch_frontier_records(
-            events_path=request.events_path,
+            events_path=request.files.events_path,
             materialized=[frontier_record],
             operator_config=operator_config,
             result_nodes=result_nodes,
@@ -306,10 +304,10 @@ def _persist_channel_frontier_consequences(
             frontier=frontier_record,
         )
     request.deps.apply_result_side_effects(
-        events_path=request.events_path,
+        events_path=request.files.events_path,
         result_nodes=result_nodes,
         operator_config=operator_config,
-        session_path=request.deps.resolve_session_path(request.events),
+        session_path=request.files.session_path,
         session_newline="\n",
         source_message_id=tip_id,
     )
@@ -335,15 +333,15 @@ def _channel_frontier_env(
     cmd_ctx = active_command_context(request.events, head_id=head_id)
     ws_ctx = workspace_scope_for_transcript(
         request.events,
-        text=request.normalized_transcript,
-        session_path=context.session_path,
+        text=request.files.normalized_transcript,
+        session_path=request.files.session_path,
         turns=request.document.main_turns,
     )
     base_env = FrontierRunEnv(
         step_mod=step_mod,
         events=request.events,
         working=projection.authored_turns,
-        transcript=request.normalized_transcript,
+        transcript=request.files.normalized_transcript,
         config=config,
         config_sources=context.config_sources,
         already_executed_indices=set(),
@@ -436,7 +434,7 @@ def _try_channel_frontier_intents(
         quiescent=False,
         turns_executed=1,
         rendered_text=rendered,
-        transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
+        transcript=_append_rendered_to_transcript(request.files.normalized_transcript, rendered),
     )
 
 
@@ -518,7 +516,7 @@ def run_channel_step(
         channel_id=projection.channel_id,
         kind=projection.kind,
         authored_turns=projection.authored_turns,
-        events_path=request.events_path,
+        events_path=request.files.events_path,
         explicit_id=projection.explicit_id,
     )
     projected_messages = project_llm_input_from_messages(projection.request_turns)
@@ -533,7 +531,7 @@ def run_channel_step(
     if not (projection.authored_turns and projection.authored_turns[-1]["role"] == "user"):
         if request.preview.active:
             return _preview_no_inference(request)
-        persist_channel_turns(request.events_path, projection=projection, generated_node=None)
+        persist_channel_turns(request.files.events_path, projection=projection, generated_node=None)
         rendered = _emit_channel_nodes(
             request=request,
             nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}],
@@ -544,7 +542,9 @@ def run_channel_step(
             quiescent=True,
             turns_executed=0,
             rendered_text=rendered,
-            transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
+            transcript=_append_rendered_to_transcript(
+                request.files.normalized_transcript, rendered
+            ),
         )
     packet: dict[str, Any] = {
         "request_messages": projected_messages,
@@ -572,7 +572,9 @@ def run_channel_step(
         else context.generation_runner.generate_state_packet(packet)
     )
     assistant_node = _normalize_inner_node(raw_node)
-    persist_channel_turns(request.events_path, projection=projection, generated_node=assistant_node)
+    persist_channel_turns(
+        request.files.events_path, projection=projection, generated_node=assistant_node
+    )
     rendered = _emit_channel_nodes(
         request=request, nodes=[assistant_node], stream_state=context.stream_state
     )
@@ -581,13 +583,11 @@ def run_channel_step(
         quiescent=True,
         turns_executed=1,
         rendered_text=rendered,
-        transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
+        transcript=_append_rendered_to_transcript(request.files.normalized_transcript, rendered),
     )
 
 
-def run_active_channel_step(
-    request: ChannelStepRequest, *, infer_from: str | None = None, session_path: Path | None = None
-):
+def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | None = None):
     if infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     main_lineage = message_lineage(request.events) if request.events else []
@@ -598,7 +598,7 @@ def run_active_channel_step(
     try:
         _, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
             deps=request.deps,
-            events_path=request.events_path,
+            events_path=request.files.events_path,
             events=request.events,
             head_id=step_head_id,
             lineage_ids=step_lineage_ids,
@@ -609,7 +609,5 @@ def run_active_channel_step(
     request.stream.apply_to_runner(generation_runner)
     return run_channel_step(
         request,
-        context=_ChannelRunContext(
-            main_lineage, generation_runner, stream_state, config_sources, session_path
-        ),
+        context=_ChannelRunContext(main_lineage, generation_runner, stream_state, config_sources),
     )

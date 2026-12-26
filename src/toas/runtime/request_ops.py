@@ -2,12 +2,13 @@ import io
 import logging
 import os
 import re
+from collections.abc import Callable
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any
 
 from ..config import apply_overrides, config_from_discovered_paths
-from ..graph import active_config_overrides, active_surface_id, surface_bindings
+from ..graph import active_config_overrides, active_surface_id, read_log, surface_bindings
 from .session_file_edges import SavedTranscript
 
 
@@ -35,8 +36,8 @@ def resolve_events_path(workspace_root: Path | None = None) -> Path:
     return preferred
 
 
-def resolve_session_path(events: list[dict] | None = None) -> Path:
-    file_config = config_from_discovered_paths(workdir=Path.cwd())
+def resolve_session_path(events: list[dict] | None = None, *, workdir: Path | None = None) -> Path:
+    file_config = config_from_discovered_paths(workdir=workdir or Path.cwd())
     operator_config = file_config
     if events is not None:
         session_overrides = active_config_overrides(events)
@@ -50,15 +51,35 @@ def resolve_session_path(events: list[dict] | None = None) -> Path:
     return Path(transcript_path)
 
 
+def step_request_kwargs(
+    payload: dict, *, normalize_path: Callable[[str], str], workdir: Path | None = None
+) -> dict[str, Any]:
+    """Keep sync kwargs sparse. Async admission supplies a workspace to pin an implicit path."""
+    requested = (
+        payload.get("session_path") or payload.get("session") or payload.get("host_session_path")
+    )
+    session_path = requested.strip() if isinstance(requested, str) else ""
+    if not session_path and workdir is not None:
+        events = read_log(str(resolve_events_path(workdir)))
+        session_path = str(resolve_session_path(events, workdir=workdir))
+    kwargs: dict[str, Any] = {}
+    if session_path:
+        kwargs["session_path"] = normalize_path(session_path)
+    if payload.get("max_turns") is not None:
+        kwargs["max_turns"] = int(payload["max_turns"])
+    return kwargs
+
+
 logger = logging.getLogger(__name__)
 
 
 def run_op_capture_stdout(op: str, payload: dict, *, cli_module: Any, capture_stdout: Any) -> str:
     if op == "step":
-        kwargs: dict[str, Any] = {}
-        if "max_turns" in payload:
-            kwargs["max_turns"] = int(payload["max_turns"])
-        return capture_stdout(cli_module.run_step, **kwargs)
+        from .async_start_adapter import normalize_workdir
+
+        return capture_stdout(
+            cli_module.run_step, **step_request_kwargs(payload, normalize_path=normalize_workdir)
+        )
     if op == "heads":
         if "source_tokens" not in payload:
             return capture_stdout(cli_module.run_heads)

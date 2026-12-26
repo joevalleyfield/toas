@@ -92,11 +92,7 @@ def default_surface_path(workdir: str | Path) -> str:
 
 def create_and_register_surface_run(options: Any, *, create_run_fn: Any) -> _store.AsyncRun:
     """Enforce 1 active run per (workdir, session_path) and register the AsyncRun atomically."""
-    session_path = (
-        normalize_surface_path(options.workdir, options.requested_session_path)
-        if options.requested_session_path is not None
-        else default_surface_path(options.workdir)
-    )
+    session_path = normalize_surface_path(options.workdir, options.session_path)
     with _SURFACE_REGISTER_LOCK:
         with _store._RUNS_LOCK:
             existing_runs = list(_store._RUNS.values())

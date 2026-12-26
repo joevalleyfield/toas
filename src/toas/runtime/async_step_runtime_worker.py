@@ -26,6 +26,7 @@ from .async_activity_store_api import (
 )
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
+from .request_ops import step_request_kwargs
 from .shell_time_limit import ShellRunCancelled, active_shell_run
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 from .tool_stream_context import tool_stream_emitter
@@ -46,7 +47,7 @@ class _RunCancelledBrokenPipe(BrokenPipeError):
 class AsyncStepStartOptions:
     run_id: str
     workdir: str
-    requested_session_path: str | None
+    session_path: str
     thinking_enabled: bool
     prompt_progress_enabled: bool
     debug_prompt_progress_enabled: bool
@@ -692,7 +693,7 @@ def start_async_step(
     run = create_and_register_surface_run(options, create_run_fn=create_and_register_run)
     step_options = StepRunOptions(
         target=StepTargetOptions(
-            session_path=options.requested_session_path, session_text=options.session_text
+            session_path=options.session_path, session_text=options.session_text
         ),
         callbacks=_AsyncRunStreamAdapter(run).callbacks(options),
         stream=StreamOptions(
@@ -743,12 +744,13 @@ def _resolve_async_step_start_options(
     prompt_progress_enabled = prompt_progress_stream_enabled_fn(workdir)
     stream_enabled, stream_source, runtime_streaming_mode = _resolve_shell_stream_policy(workdir)
     run_mode = "cold_asyncio" if asyncio_runtime_enabled() else "cold"
-    raw_max_turns = payload.get("max_turns")
-    max_turns = int(raw_max_turns) if raw_max_turns is not None else None
+    step_kwargs = step_request_kwargs(
+        payload, normalize_path=normalize_workdir_fn, workdir=Path(workdir)
+    )
     options = AsyncStepStartOptions(
         run_id=run_id,
         workdir=workdir,
-        requested_session_path=_requested_session_path(payload),
+        session_path=step_kwargs["session_path"],
         session_text=payload.get("session_text"),
         thinking_enabled=thinking_enabled,
         prompt_progress_enabled=prompt_progress_enabled,
@@ -759,19 +761,10 @@ def _resolve_async_step_start_options(
         stream_source=stream_source,
         runtime_streaming_mode=runtime_streaming_mode,
         run_mode=run_mode,
-        max_turns=max_turns,
+        max_turns=step_kwargs.get("max_turns"),
     )
     _log_async_step_start(options)
     return options
-
-
-def _requested_session_path(payload: dict) -> str | None:
-    requested = (
-        payload.get("session_path") or payload.get("session") or payload.get("host_session_path")
-    )
-    if isinstance(requested, str):
-        return requested.strip() or None
-    return None
 
 
 def _resolve_shell_stream_policy(workdir: str) -> tuple[bool, str, str | None]:

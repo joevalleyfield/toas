@@ -54,6 +54,44 @@ def test_handle_request_step_returns_stdout_and_applies_step(tmp_path, monkeypat
     assert '"role": "assistant", "content": "hi"' in events
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"session_path": ".toas/b.md", "session": ".toas/session.md"},
+        {"session": ".toas/b.md", "host_session_path": ".toas/session.md"},
+        {"host_session_path": ".toas/b.md"},
+    ],
+)
+def test_handle_request_step_uses_requested_path(tmp_path, monkeypatch, payload):
+    monkeypatch.chdir(tmp_path)
+    _write_configured_session(tmp_path, "## TOAS:USER\n\n$ echo A >> effects\n")
+    Path(".toas/b.md").write_text("## TOAS:USER\n\n$ echo B >> effects\n", encoding="utf-8")
+    response = handle_request({"request_id": "r1", "op": "step", "payload": payload})
+    assert response["ok"], response
+    assert Path("effects").read_text(encoding="utf-8").split() == ["B"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"session_path": 42},
+        {"session": " "},
+        {"host_session_path": None},
+        {"session_text": "## TOAS:USER\n\nunsaved"},
+        {"surface_id": "b"},
+    ],
+)
+def test_handle_request_step_rejects_invalid_target_before_execution(
+    tmp_path, monkeypatch, payload
+):
+    monkeypatch.chdir(tmp_path)
+    _write_configured_session(tmp_path, "## TOAS:USER\n\n$ echo A >> effects\n")
+    response = handle_request({"request_id": "r1", "op": "step", "payload": payload})
+    assert response["ok"] is False
+    assert response["error"]["code"] == "op_error"
+    assert not Path("effects").exists()
+
+
 def test_handle_request_step_uses_configured_session_transcript_path(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("toas.toml").write_text(

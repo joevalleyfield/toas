@@ -37,15 +37,29 @@ def _validate_optional_positive_int(payload: dict, key: str) -> None:
         raise RuntimeError(f"{key} must be int > 0")
 
 
-def validate_step_async_payload(payload: object) -> dict:
+def _validate_step_fields(payload: object) -> dict:
     out = validate_payload_object(payload)
     _validate_optional_nonempty_str(out, "workdir")
     _validate_optional_nonempty_str(out, "session_path")
     _validate_optional_nonempty_str(out, "session")
     _validate_optional_nonempty_str(out, "host_session_path")
+    _validate_optional_positive_int(out, "max_turns")
+    if "surface_id" in out:
+        raise RuntimeError("surface_id is unsupported in step RPC. Supply session_path.")
+    return out
+
+
+def validate_step_payload(payload: object) -> dict:
+    out = _validate_step_fields(payload)
+    if "session_text" in out:
+        raise RuntimeError("session_text requires step_async")
+    return out
+
+
+def validate_step_async_payload(payload: object) -> dict:
+    out = _validate_step_fields(payload)
     if "session_text" in out and not isinstance(out["session_text"], str):
         raise RuntimeError("session_text must be string")
-    _validate_optional_positive_int(out, "max_turns")
     return out
 
 
@@ -142,6 +156,7 @@ def payload_validators(
     return {
         "status": validate_status,
         "control_plane_snapshot": validate_control_plane_snapshot_payload,
+        "step": validate_step_payload,
         "step_async": validate_step_async,
         "step_async_cold": validate_step_async,
         "watch": validate_watch,

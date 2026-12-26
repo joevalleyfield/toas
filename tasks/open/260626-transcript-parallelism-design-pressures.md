@@ -252,3 +252,4 @@ End-to-end verification across concurrent runs in headless Vim and `toas lsp` / 
 
 4. [Concurrent delivery and parentage](../closed/261226-lsp-host-request-identity.md) keeps host requests distinct and pins the selected parent before generation. Both simultaneous steps finalize on their own surfaces and align to their own submitted prefixes.
 5. [Board host visibility](../closed/261226-board-host-visibility.md) (closed — `toas board` now attaches to `toas daemon` RPC when present and reports explicit observer scope/limits in text and `--json` for unattached/multi-host runs).
+6. [Async surface admission](../closed/261226-pin-async-surface-target.md) keeps the admitted transcript through duplicate checks, execution and recovery. Channel writes use the stepped transcript even when another surface is selected.

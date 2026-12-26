@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 
 from toas import cli
-from toas.graph import read_log, write_run_record
+from toas.graph import (
+    read_log,
+    write_config_override_record,
+    write_run_record,
+    write_surface_bind_record,
+    write_surface_select_record,
+)
 from toas.runtime.async_activity_store_api import watch_async_step
 from toas.runtime.async_start_adapter import start_async_step
 
@@ -30,6 +36,63 @@ def complete(workdir: Path, **payload: object) -> str:
             return run_id
         time.sleep(0.01)
     pytest.fail("step did not complete")
+
+
+def test_implicit_recovery_uses_legacy_journal_override_in_requested_workspace(
+    tmp_path, monkeypatch
+):
+    from toas.runtime.control_plane import build_control_plane_snapshot
+
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / "repo"
+    (workspace / ".toas").mkdir(parents=True)
+    (workspace / ".toas/config.toml").write_text(
+        '[session]\ntranscript_path = "file.md"\n', encoding="utf-8"
+    )
+    journal = workspace / "events.jsonl"
+    write_config_override_record(str(journal), {"session": {"transcript_path": "override.md"}})
+    prefix = journal.read_bytes()
+    submitted = "## TOAS:USER\n\n$ echo A >> effects && echo output-A\n"
+    run_id = complete(workspace, session_text=submitted)
+    assert journal.read_bytes().startswith(prefix)
+    assert (workspace / "effects").read_text(encoding="utf-8").split() == ["A"]
+    record = read_log(str(journal))[-1]["payload"]["recovery"]
+    assert record["session_path"] == "override.md"
+    assert record["submitted"] == submitted and "output-A" in record["suffix"]
+    (row,) = build_control_plane_snapshot(workdir=workspace)["surfaces"]
+    assert row["session_path"] == "override.md" and row["tier"] == "ready"
+    assert row["run"]["run_id"] == run_id
+
+
+def test_bounded_unsaved_step_keeps_admitted_surface_after_selection_change(tmp_path, monkeypatch):
+    from toas import cli_session_commands
+    from toas.runtime import step_generation_runtime as generation
+
+    monkeypatch.chdir(tmp_path)
+    journal = str(tmp_path / ".toas/events.jsonl")
+    for name in "ab":
+        write_surface_bind_record(journal, surface_id=name, transcript_path=f".toas/{name}.md")
+    write_surface_select_record(journal, surface_id="a")
+    targets = []
+    run_step = cli_session_commands.run_step
+
+    def record_target(**kwargs):
+        targets.append(kwargs["session_path"])
+        return run_step(**kwargs)
+
+    def generate(messages, **kwargs):
+        write_surface_select_record(journal, surface_id="b")
+        content = "```yaml\n- tool_name: echo\n  args: {text: second-turn}\n```"
+        return {"role": "assistant", "content": content, "response": {"content": content}}
+
+    monkeypatch.setattr(cli_session_commands, "run_step", record_target)
+    monkeypatch.setattr(generation, "generate_assistant_message", generate)
+    submitted = "## TOAS:USER\n\nUnsaved input\n"
+    complete(tmp_path, session_text=submitted, max_turns=2)
+    assert targets == [".toas/a.md", ".toas/a.md"]
+    record = read_log(journal)[-1]["payload"]["recovery"]
+    assert record["session_path"] == ".toas/a.md" and record["submitted"] == submitted
+    assert "### RESULT" in record["suffix"] and "second-turn" in record["suffix"]
 
 
 def test_recover_shell_after_other_surface_and_continue(tmp_path, monkeypatch, capsys):

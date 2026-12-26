@@ -168,6 +168,16 @@ Session/transcript selection precedence for `step` surfaces (normative):
 4. effective config transcript path (`session.transcript_path`, including durable config overrides)
 5. fallback default `.toas/session.md`
 
+Both `step` and `step_async` RPC requests accept the session path or host
+default above. Supply a path for a bound surface. Only `step_async` accepts
+unsaved `session_text`.
+
+An async start chooses its transcript once in the requested workspace. The host
+uses that path for duplicate checks, the board, every turn and recovery.
+Selecting another surface affects later starts. Unsaved editor text supplies the
+content for the chosen path. A channel command that writes to the transcript,
+such as `/abridge`, writes to the transcript being stepped.
+
 Transcript lane semantics:
 - `TOAS:USER` and `TOAS:ASSISTANT` are message lanes.
 - `TOAS:CONTROL` is an operator-command lane for slash-command/frontier control work (for example `/help`, `/config`, `/prompt`) and is durable in history.

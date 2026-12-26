@@ -17,6 +17,8 @@ from toas.graph import (
     read_log,
     read_logical_history,
     write_message_events,
+    write_surface_bind_record,
+    write_surface_select_record,
 )
 from toas.operator_api import llm_input_messages
 from toas.prompts import load_prompt_ref
@@ -465,6 +467,29 @@ def _run_step_async_and_collect(workdir: Path, **payload) -> tuple[dict, list[di
             return batch, events
         time.sleep(0.01)
     raise AssertionError("step_async did not finish before timeout")
+
+
+@pytest.mark.parametrize("async_step", [False, True])
+def test_open_channel_abridge_writes_only_explicit_transcript(tmp_path, monkeypatch, async_step):
+    monkeypatch.chdir(tmp_path)
+    selected = _write_session(tmp_path, "## TOAS:USER\n\nKeep A untouched\n")
+    original = selected.read_bytes()
+    journal = str(selected.with_name("events.jsonl"))
+    write_surface_bind_record(journal, surface_id="alpha", transcript_path=".toas/session.md")
+    write_surface_select_record(journal, surface_id="alpha")
+    other = selected.with_name("b.md")
+    other.write_text(
+        "## TOAS:USER\n\n$ echo B\n\n### RESULT\n\nabcdef\n\n"
+        "## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\n/abridge --threshold 0\n",
+        encoding="utf-8",
+    )
+    if async_step:
+        batch, _ = _run_step_async_and_collect(tmp_path, session_path=".toas/b.md")
+        assert batch["status"] == "succeeded", batch
+    else:
+        assert cli_session_commands.run_step(session_path=".toas/b.md").completed
+    assert selected.read_bytes() == original
+    assert "collapsed]" in other.read_text(encoding="utf-8")
 
 
 def test_step_async_open_channel_reasoning_fallback_suppresses_duplicate_projection(

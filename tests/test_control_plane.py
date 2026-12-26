@@ -56,11 +56,11 @@ def test_normalize_surface_path_relative_absolute_and_external(
     assert control_plane.default_surface_path(work) == ".toas/session.md"
 
 
-def _surface_run_opts(run_id: str, workdir: str, session_path: str | None) -> SimpleNamespace:
+def _surface_run_opts(run_id: str, workdir: str, session_path: str) -> SimpleNamespace:
     return SimpleNamespace(
         run_id=run_id,
         workdir=workdir,
-        requested_session_path=session_path,
+        session_path=session_path,
         thinking_enabled=False,
         prompt_progress_enabled=False,
         run_mode="cold",
@@ -298,21 +298,27 @@ def test_control_plane_snapshot_joins_runs_bindings_and_coordination_tiers(tmp_p
     assert "ready 1m" in rendered
 
 
+@pytest.mark.parametrize("implicit_first", [True, False])
 def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, implicit_first: bool
 ):
     workdir = tmp_path / "repo"
     (workdir / ".toas").mkdir(parents=True)
     (workdir / ".toas" / "a.md").write_text("USER:\nhello a\n", encoding="utf-8")
     (workdir / ".toas" / "b.md").write_text("USER:\nhello b\n", encoding="utf-8")
+    journal = str(workdir / ".toas/events.jsonl")
+    for name in "ab":
+        write_surface_bind_record(journal, surface_id=name, transcript_path=f".toas/{name}.md")
+    write_surface_select_record(journal, surface_id="a")
 
     started = threading.Event()
     release = threading.Event()
+    targets = []
 
     def _fake_step_bounded(*, options, is_cancelled):
-        _ = (options, is_cancelled)
         started.set()
         release.wait(timeout=5.0)
+        targets.append(options.target.session_path)
         return None
 
     import toas.operator_api as operator_api
@@ -332,38 +338,42 @@ def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
     )
     assert bad["ok"] is False
 
+    implicit = {"workdir": str(workdir)}
+    explicit = {**implicit, "session_path": str(workdir / ".toas/a.md")}
+    first, duplicate = (implicit, explicit) if implicit_first else (explicit, implicit)
     # Start surface A.
     resp_a = runtime.handle_request(
         {
             "protocol_version": 1,
             "request_id": "step-a",
             "op": "step_async",
-            "payload": {"workdir": str(workdir), "session_path": ".toas/a.md"},
+            "payload": first,
         }
     )
     assert resp_a["ok"] is True
     run_a_id = resp_a["payload"]["run_id"]
     assert started.wait(timeout=3.0)
 
-    # Second concurrent step_async on surface A (using absolute path) is rejected.
+    # The absolute path and selection identify the same active run.
     dup_a = runtime.handle_request(
         {
             "protocol_version": 1,
             "request_id": "step-a-dup",
             "op": "step_async",
-            "payload": {"workdir": str(workdir), "session_path": str(workdir / ".toas" / "a.md")},
+            "payload": duplicate,
         }
     )
     assert dup_a["ok"] is False
     assert run_a_id in dup_a["error"]["message"]
 
-    # Concurrent step_async on distinct surface B succeeds.
+    # Change selection before the worker inspects its target.
+    write_surface_select_record(journal, surface_id="b")
     resp_b = runtime.handle_request(
         {
             "protocol_version": 1,
             "request_id": "step-b",
             "op": "step_async",
-            "payload": {"workdir": str(workdir), "session_path": ".toas/b.md"},
+            "payload": implicit,
         }
     )
     assert resp_b["ok"] is True
@@ -381,6 +391,10 @@ def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
     snap = snap_resp["payload"]
     assert snap["counts"]["active"] == 2
     assert {row["session_path"] for row in snap["surfaces"]} == {".toas/a.md", ".toas/b.md"}
+    assert {row["surface_id"]: row["run"]["run_id"] for row in snap["surfaces"]} == {
+        "a": run_a_id,
+        "b": resp_b["payload"]["run_id"],
+    }
     assert snap["observer"]["scope"] == "session_host"
     assert snap["observer"]["attached"] is True
     assert snap["observer"]["endpoint"] == "stdio"
@@ -392,6 +406,7 @@ def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
         threads = [r.reader_thread for r in store._RUNS.values() if r.reader_thread is not None]
     for thread in threads:
         thread.join(timeout=3.0)
+    assert sorted(targets) == sorted([first.get("session_path", ".toas/a.md"), ".toas/b.md"])
 
 
 def test_cli_board_text_json_and_usage_errors(

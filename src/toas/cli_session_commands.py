@@ -436,7 +436,11 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
                 opts,
                 max_turns=effective_max_turns,
                 command_error_feedback=None,
-                target=replace(opts.target, session_text=normalized_transcript),
+                target=replace(
+                    opts.target,
+                    session_path=str(resolved_session_path),
+                    session_text=normalized_transcript,
+                ),
             ),
             run_step_fn=run_step,
         )
@@ -449,10 +453,9 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
         return run_active_channel_step(
             ChannelStepRequest(
                 deps,
-                events_path,
+                files,
                 events,
                 document,
-                normalized_transcript,
                 opts.preview,
                 opts.callbacks,
                 opts.stream,
@@ -460,7 +463,6 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
                 preview_request_display,
             ),
             infer_from=opts.target.infer_from,
-            session_path=resolved_session_path,
         )
     return _run_main_transcript_step(
         deps=deps,

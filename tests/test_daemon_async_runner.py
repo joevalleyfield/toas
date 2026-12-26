@@ -426,7 +426,7 @@ def test_start_async_step_uses_stream_fallback_on_discovery_error(monkeypatch, t
 
     monkeypatch.setattr(dar.importlib, "import_module", _import)
     out = dar.start_async_step(
-        {"workdir": str(tmp_path)},
+        {"workdir": str(tmp_path), "session_path": ".toas/session.md"},
         normalize_workdir_fn=lambda p: p,
         thinking_stream_enabled_fn=lambda _wd: False,
         prompt_progress_stream_enabled_fn=lambda _wd: False,
@@ -2493,22 +2493,19 @@ def test_resolve_async_step_start_options_parses_max_turns(tmp_path):
     assert options_none.max_turns is None
 
 
-def test_requested_session_path_returns_none_for_non_string_value(monkeypatch):
-    from toas.runtime.async_step_runtime_worker import _requested_session_path
+def test_step_target_precedence(tmp_path, monkeypatch):
+    from toas.runtime.request_ops import step_request_kwargs
 
-    assert _requested_session_path({"session_path": 42}) is None
-    assert _requested_session_path({}) is None
+    def target(payload):
+        return step_request_kwargs(payload, normalize_path=str, workdir=tmp_path)["session_path"]
 
-
-def test_requested_session_path_uses_host_session_path_payload(monkeypatch):
     monkeypatch.setenv("TOAS_HOST_SESSION_PATH", ".toas/leaked.md")
-    from toas.runtime.async_step_runtime_worker import _requested_session_path
-
-    assert (
-        _requested_session_path({"host_session_path": ".toas/session-docs.md"})
-        == ".toas/session-docs.md"
-    )
-    assert _requested_session_path({}) is None
+    host = {"host_session_path": ".toas/session-docs.md"}
+    assert target(host) == ".toas/session-docs.md"
+    assert target({**host, "session": "manual.md"}) == "manual.md"
+    assert target({**host, "session_path": "a.md"}) == "a.md"
+    assert target({"session_path": 42}) == ".toas/session.md"
+    assert target({}) == ".toas/session.md"
 
 
 def test_append_frontier_debug_logs_when_debug_enabled(caplog):

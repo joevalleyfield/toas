@@ -62,6 +62,7 @@ from .runtime.recorded_reasoning import (
 from .runtime.recorded_reasoning import (
     reasoning_text as reasoning_text,
 )
+from .runtime.request_ops import resolve_session_path
 from .runtime.step_options import StepRunOptions, bounded_turn_feedback
 from .tools_cluster.event_graph import (
     ConsequenceProjection,
@@ -517,9 +518,7 @@ def _active_channel_input_turns(
     events: list[dict], *, workdir: Path, head_id: str | None = None
 ) -> list[dict] | None:
     try:
-        text = (workdir / _resolve_session_path(events, workdir=workdir)).read_text(
-            encoding="utf-8"
-        )
+        text = (workdir / resolve_session_path(events, workdir=workdir)).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     try:
@@ -1004,7 +1003,7 @@ def _graph_stitch_diagnostic_lines(
 
 def session_path_text(*, events_path: Path) -> SessionPathOutcome:
     events = read_log(str(events_path))
-    return SessionPathOutcome(path=_resolve_session_path(events, workdir=Path.cwd()).as_posix())
+    return SessionPathOutcome(path=resolve_session_path(events).as_posix())
 
 
 def surface_lines(*, events_path: Path) -> SurfaceLinesOutcome:
@@ -1203,18 +1202,6 @@ def _prov_summary(counts: dict[str, int]) -> str:
     if unknown:
         parts.append(f"?:{unknown}")
     return " ".join(parts) if parts else "?"
-
-
-def _resolve_session_path(events: list[dict], *, workdir: Path) -> Path:
-    file_config = config_from_discovered_paths(workdir=workdir)
-    operator_config = apply_overrides(file_config, active_config_overrides(events))
-    selected_surface_id = active_surface_id(events)
-    if isinstance(selected_surface_id, str) and selected_surface_id:
-        bound_path = surface_bindings(events).get(selected_surface_id)
-        if isinstance(bound_path, str) and bound_path.strip():
-            return Path(bound_path.strip())
-    transcript_path = operator_config.session.transcript_path.strip() or ".toas/session.md"
-    return Path(transcript_path)
 
 
 def _provenance_marker(event: dict) -> str:
