@@ -848,6 +848,42 @@ def test_cancel_async_step_llm_observation_stage_records_intent_without_closing(
     assert closer_calls["count"] == 0
 
 
+def test_cancel_async_step_first_token_wait_closes_on_first_cancel_and_escalates():
+    closer_calls = {"count": 0}
+    run = drs.AsyncRun(run_id="r2-first-token-cancel", workdir="/tmp", process=None)
+    run.meta["cancel_closer"] = lambda: closer_calls.__setitem__("count", closer_calls["count"] + 1)
+    drs.emit_stream_event(run, "llm_start", {}, lane="llm_answer", phase="start")
+    drs.register_run(run)
+
+    first = drs.cancel_async_step({"run_id": run.run_id})
+    assert first["status"] == "cancelling"
+    assert closer_calls["count"] == 1
+    with run.lock:
+        assert run.cancel_requested is True
+        assert "cancel_intent_at" not in run.meta
+
+    forced = drs.cancel_async_step({"run_id": run.run_id})
+    assert forced["status"] == "cancelled"
+    assert forced["forced"] is True
+    assert forced["error"] == "cancel escalated by operator; forced termination"
+
+
+def test_cancel_async_step_post_first_token_preserves_observation_stage():
+    closer_calls = {"count": 0}
+    run = drs.AsyncRun(run_id="r2-post-token-cancel", workdir="/tmp", process=None)
+    run.meta["cancel_closer"] = lambda: closer_calls.__setitem__("count", closer_calls["count"] + 1)
+    drs.emit_stream_event(run, "llm_start", {}, lane="llm_answer", phase="start")
+    drs.emit_stream_event(run, "llm_delta", {"text": "hi"}, lane="llm_answer", phase="delta")
+    drs.register_run(run)
+
+    first = drs.cancel_async_step({"run_id": run.run_id})
+    assert first["status"] == "cancelling"
+    assert closer_calls["count"] == 0
+    with run.lock:
+        assert run.cancel_requested is False
+        assert isinstance(run.meta.get("cancel_intent_at"), float)
+
+
 def test_watch_async_step_llm_observation_timeout_sends_close_and_terminalizes(monkeypatch):
     closer_calls = {"count": 0}
     run = drs.AsyncRun(run_id="r2-llm-timeout", workdir="/tmp", process=None)

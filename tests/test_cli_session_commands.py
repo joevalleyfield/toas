@@ -2414,6 +2414,71 @@ def test_generation_runner_execute_with_retry_error_context_includes_transport(m
         runner.execute_with_retry(plan)
 
 
+def test_generation_runner_execute_with_retry_unwinds_cancelled_active_run(monkeypatch, tmp_path):
+    import pytest
+
+    from toas.runtime.async_activity_store_api import AsyncRun
+    from toas.runtime.shell_time_limit import ShellRunCancelled, active_shell_run
+
+    audits: list[dict] = []
+    monkeypatch.setattr(sgr, "model_name", lambda _s: "m")
+    monkeypatch.setattr(sgr, "write_llm_call_record", lambda _p, **kw: audits.append(kw))
+    runner = GenerationRunner(
+        deps=sgr.build_step_cli_deps(),
+        operator_config=OperatorConfig(),
+        base_settings=Settings(
+            "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+        ),
+        settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
+        policy=type("P", (), {"extra_body": {}})(),
+        events_path=tmp_path / "events.jsonl",
+        stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
+    )
+    plan = type(
+        "Plan",
+        (),
+        {
+            "attempts": 2,
+            "retry_delay_s": 0.0,
+            "messages": [{"role": "user", "content": "x"}],
+            "selected_settings": Settings(
+                "http://localhost:8080/v1", "k", "base-model", False, "chat_messages", True
+            ),
+            "selected_endpoint_source": "env",
+            "selected_model_source": "env",
+            "selected_api_key_source": "env",
+        },
+    )()
+
+    # 1) Pre-cancelled run exits immediately without auditing or calling the model.
+    pre_run = AsyncRun(run_id="r-pre", workdir=str(tmp_path), process=None, cancel_requested=True)
+    with active_shell_run(pre_run), pytest.raises(ShellRunCancelled, match="run cancelled by user"):
+        runner.execute_with_retry(plan)
+    assert audits == []
+
+    # 2) Run cancelled mid-call (returning partial node) records cancelled audit & unwinds.
+    mid_run = AsyncRun(run_id="r-mid", workdir=str(tmp_path), process=None)
+
+    def _return_after_cancel(_plan):
+        mid_run.cancel_requested = True
+        return {"role": "assistant", "content": "partial"}
+
+    monkeypatch.setattr(runner, "_call_model_once", _return_after_cancel)
+    with active_shell_run(mid_run), pytest.raises(ShellRunCancelled, match="run cancelled by user"):
+        runner.execute_with_retry(plan)
+    assert len(audits) == 1
+    assert audits[0]["error_class"] == "cancelled"
+    assert "run cancelled by user" in audits[0]["error"]
+
+    # 3) Record failures False skips audit even when exception occurs on cancelled run.
+    monkeypatch.setattr(
+        runner, "_call_model_once", lambda _p: (_ for _ in ()).throw(RuntimeError("socket closed"))
+    )
+    with active_shell_run(mid_run), pytest.raises(ShellRunCancelled, match="run cancelled by user"):
+        runner.execute_with_retry(plan, record_failures=False)
+    assert len(audits) == 1
+
+
 def test_generation_runner_call_model_once_debug_prompt_progress_swallow_write_errors(monkeypatch):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 

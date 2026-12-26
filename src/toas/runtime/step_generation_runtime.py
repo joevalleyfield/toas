@@ -27,6 +27,12 @@ from ..step import resolve_selected_endpoint, resolve_selected_model
 from ..step import step as step_fn
 from .continuation_affinity import prepare_model_wire_inputs
 from .endpoint_throttler import EndpointThrottler
+from .generation_error_audit import (
+    GenerationAuditContext,
+    abort_generation_if_cancelled,
+    format_generation_error_context,
+    write_generation_error_audit,
+)
 from .model_invocation_contracts import (
     GenerationCompletion,
     GenerationOutcome,
@@ -40,6 +46,7 @@ from .model_invocation_contracts import (
 from .model_targets import resolve_route_native_lane
 from .native_tool_advertisement import ModelToolPolicy, build_native_tool_advertisement
 from .native_tool_ingress import project_model_actions
+from .shell_time_limit import ShellRunCancelled, is_active_run_cancelled
 
 
 class StructuredGenerationFailure(TerminalGenerationFailure):
@@ -303,14 +310,25 @@ class GenerationRunner:
             self.on_llm_prompt_progress = saved_progress
 
     def execute_with_retry(self, plan, *, record_failures: bool = True):
+        audit_ctx = GenerationAuditContext(
+            events_path=self.events_path,
+            invocation_port=self.invocation_port,
+            settings_sources=self.settings_sources,
+        )
         last_error: Exception | None = None
         last_error_class: str | None = None
         last_error_context = ""
         for attempt in range(1, plan.attempts + 1):
+            if is_active_run_cancelled():
+                raise ShellRunCancelled("run cancelled by user")
             token = _GENERATION_ATTEMPT.set(attempt)
             try:
                 node = self._call_model_once(plan)
             except Exception as exc:
+                abort_generation_if_cancelled(
+                    audit_ctx, plan, attempt=attempt, record_failures=record_failures, cause=exc
+                )
+                last_error_context = format_generation_error_context(audit_ctx, plan)
                 classified = self.invocation_port.classify_error(exc)
                 last_error = classified
                 last_error_class = (
@@ -318,33 +336,13 @@ class GenerationRunner:
                     if isinstance(classified, self.invocation_port.transient_error)
                     else "permanent"
                 )
-                context_bits = [
-                    f"endpoint={plan.selected_settings.llm_base_url}",
-                    f"endpoint_source={plan.selected_endpoint_source}",
-                    f"model={self.invocation_port.model_name(plan.selected_settings)}",
-                    f"model_source={plan.selected_model_source}",
-                    f"api_key_source={plan.selected_api_key_source}",
-                ]
-                if plan.selected_settings.llm_transport_mode != "chat_messages":
-                    context_bits.append(f"transport={plan.selected_settings.llm_transport_mode}")
-                context_bits.append(f"transport_source={self.settings_sources['transport']}")
-                last_error_context = ", ".join(context_bits)
                 if record_failures:
-                    self.invocation_port.write_audit(
-                        str(self.events_path),
-                        request_messages=plan.messages,
-                        requested_model=self.invocation_port.model_name(plan.selected_settings),
+                    write_generation_error_audit(
+                        audit_ctx,
+                        plan,
                         error=f"{classified} ({last_error_context})",
                         error_class=last_error_class,
                         attempt=attempt,
-                        max_attempts=plan.attempts,
-                        trace_mode=plan.selected_settings.llm_trace,
-                        transport_mode=(
-                            plan.selected_settings.llm_transport_mode
-                            if plan.selected_settings.llm_transport_mode != "chat_messages"
-                            else None
-                        ),
-                        **plan_provenance_fields(plan),
                     )
                 if (
                     isinstance(classified, self.invocation_port.permanent_error)
@@ -356,7 +354,9 @@ class GenerationRunner:
                 continue
             finally:
                 _GENERATION_ATTEMPT.reset(token)
-
+            abort_generation_if_cancelled(
+                audit_ctx, plan, attempt=attempt, record_failures=record_failures
+            )
             return GenerationOutcome(node=node, attempt=attempt, max_attempts=plan.attempts)
 
         assert last_error is not None

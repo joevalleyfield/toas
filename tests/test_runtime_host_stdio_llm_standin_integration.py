@@ -22,6 +22,7 @@ _STREAM_DELAY_S = 0.03
 _STREAM_SCRIPT: list[dict[str, object]] | None = None
 _REJECT_NULL_MAX_TOKENS = False
 _FORCED_ERROR_RESPONSE: dict[str, object] | None = None
+_STREAM_SCRIPT_RESOLVER: object = None
 
 
 class _ResubscribingStream:
@@ -148,7 +149,9 @@ def _default_stream_script() -> list[dict[str, object]]:
     return script
 
 
-def _active_stream_script() -> list[dict[str, object]]:
+def _active_stream_script(raw_body: bytes = b"") -> list[dict[str, object]]:
+    if callable(_STREAM_SCRIPT_RESOLVER):
+        return list(_STREAM_SCRIPT_RESOLVER(raw_body))
     return list(_STREAM_SCRIPT) if _STREAM_SCRIPT is not None else _default_stream_script()
 
 
@@ -200,7 +203,7 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
         self.send_header("Connection", "keep-alive")
         self.end_headers()
         first_chunk_sent = False
-        for action in _active_stream_script():
+        for action in _active_stream_script(raw):
             kind = action.get("kind")
             if kind == "chunk":
                 if action.get("wait_for_gate"):
@@ -217,8 +220,11 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
                 if gemini:
                     delta = action.get("delta") or {}
                     payload = {"candidates": [{"content": {"parts": [{"text": delta["content"]}]}}]}
-                self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
-                self.wfile.flush()
+                try:
+                    self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
+                    self.wfile.flush()
+                except OSError:
+                    return
                 if not first_chunk_sent:
                     _FIRST_CHUNK_SENT.set()
                     first_chunk_sent = True
@@ -230,8 +236,11 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
                 if gemini:
                     self.close_connection = True
                     return
-                self.wfile.write(b"data: [DONE]\n\n")
-                self.wfile.flush()
+                try:
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except OSError:
+                    return
                 return
             if kind == "invalid_json":
                 self.wfile.write(b"data: {not-json}\n\n")
@@ -1121,3 +1130,244 @@ def test_host_stdio_user_lane_tool_pacing_shape(tmp_path: Path) -> None:
     assert out["tool_bytes"] >= 200
     assert out["tool_delta_count"] >= 5
     assert out["emit_events_count"] >= 5
+
+
+def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        global _FORCED_ERROR_RESPONSE, _STREAM_SCRIPT_RESOLVER
+        _STREAM_GATE.clear()
+        _FIRST_CHUNK_SENT.clear()
+        _FORCED_ERROR_RESPONSE = None
+        captured_requests: list[list[dict]] = []
+
+        def _resolve_script(raw_body: bytes) -> list[dict[str, object]]:
+            body = json.loads(raw_body.decode("utf-8"))
+            captured_requests.append(body.get("messages", []))
+            prompt_blob = json.dumps(body.get("messages", []))
+            if "Say beta." in prompt_blob:
+                return [
+                    _stream_chunk(reasoning="thinking ", wait_for_gate=True),
+                    _stream_chunk(content="beta"),
+                    {"kind": "done"},
+                ]
+            if "Say gamma." in prompt_blob:
+                return [_stream_chunk(content="gamma"), {"kind": "done"}]
+            return [_stream_chunk(content="alpha", delay_s=0.15), {"kind": "done"}]
+
+        _STREAM_SCRIPT_RESOLVER = _resolve_script
+        (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
+        path_a = tmp_path / ".toas" / "a.md"
+        path_b = tmp_path / ".toas" / "b.md"
+        raw_a = "## TOAS:USER\n\nSay alpha.\n"
+        raw_b = "## TOAS:USER\n\nSay beta.\n"
+        path_a.write_text(raw_a, encoding="utf-8")
+        path_b.write_text(raw_b, encoding="utf-8")
+
+        llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
+        env = _host_env()
+        env["TOAS_HOST_STDIO_JSON"] = "1"
+        env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
+        env["TOAS_RPC_MODE"] = "off"
+        env["TOAS_LLM_PROVIDER"] = "openai"
+        env["TOAS_LLM_BASE_URL"] = llm_base_url
+        env["TOAS_LLM_MODEL"] = "fake-model"
+        env["TOAS_LLM_API_KEY"] = "not-needed"
+        env["TOAS_STREAM_THINKING"] = "1"
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "toas",
+            "host",
+            "serve",
+            "--owner-pid",
+            str(os.getpid()),
+            "--stdio-json",
+            cwd=str(tmp_path),
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        client = AsyncHostClient(proc, request_timeout_s=10.0)
+        try:
+            step_a = await client.request(
+                "step_async",
+                {"workdir": str(tmp_path), "session_path": str(path_a), "session_text": raw_a},
+                request_id="step-a",
+            )
+            step_b = await client.request(
+                "step_async",
+                {"workdir": str(tmp_path), "session_path": str(path_b), "session_text": raw_b},
+                request_id="step-b",
+            )
+            run_a = step_a["payload"]["run_id"]
+            run_b = step_b["payload"]["run_id"]
+            q_a = await _subscribe(client, {"run_id": run_a, "timeout_s": 5.0}, request_id="sub-a")
+            q_b = await _subscribe(client, {"run_id": run_b, "timeout_s": 5.0}, request_id="sub-b")
+
+            # Wait until B enters the post-headers first-token wait (`llm_start`).
+            b_frames: list[dict] = []
+            while True:
+                frame = await asyncio.wait_for(q_b.get(), timeout=8.0)
+                b_frames.append(frame)
+                pl = frame.get("payload") or {}
+                if (
+                    pl.get("kind") == "push_event"
+                    and (pl.get("event") or {}).get("type") == "llm_start"
+                ):
+                    break
+
+            # One cancel during the first-token wait starts cooperative cancellation;
+            # then release the held SSE frame (simulating a late reasoning+answer+DONE burst).
+            cancel_resp = await client.request("cancel", {"run_id": run_b}, request_id="cancel-b")
+            assert (cancel_resp.get("payload") or {}).get("status") == "cancelling"
+            await asyncio.sleep(0.15)
+            _STREAM_GATE.set()
+
+            b_complete: dict[str, object] = {}
+            while True:
+                frame = await asyncio.wait_for(q_b.get(), timeout=8.0)
+                b_frames.append(frame)
+                pl = frame.get("payload") or {}
+                if pl.get("kind") == "push_complete" and pl.get("complete") is True:
+                    b_complete = pl
+                    break
+
+            a_complete: dict[str, object] = {}
+            while True:
+                frame = await asyncio.wait_for(q_a.get(), timeout=8.0)
+                pl = frame.get("payload") or {}
+                if pl.get("kind") == "push_complete" and pl.get("complete") is True:
+                    a_complete = pl
+                    break
+
+            assert a_complete.get("status") == "succeeded"
+            assert b_complete.get("status") == "cancelled"
+            assert b_complete.get("error") is None
+
+            b_pushed_events = [
+                (fr.get("payload") or {}).get("event") or {}
+                for fr in b_frames
+                if (fr.get("payload") or {}).get("kind") == "push_event"
+            ]
+            assert all(
+                ev.get("type") not in {"error", "llm_reasoning", "llm_delta", "projection_delta"}
+                for ev in b_pushed_events
+            )
+            assert [
+                ev["payload"]["status"] for ev in b_pushed_events if ev.get("type") == "run_done"
+            ] == ["cancelled"]
+
+            watch_b = await client.request(
+                "watch",
+                {"run_id": run_b, "offset": 0, "since_seq": 0, "mode": "poll"},
+                request_id="watch-b",
+            )
+            assert watch_b["payload"]["status"] == "cancelled"
+            assert "error" not in watch_b["payload"]
+
+            late_sub = await _subscribe(
+                client, {"run_id": run_b, "timeout_s": 3.0}, request_id="late-sub-b"
+            )
+            while True:
+                pl = (await asyncio.wait_for(late_sub.get(), timeout=5.0))["payload"]
+                if pl["kind"] == "push_complete":
+                    assert pl["complete"] is True
+                    assert pl["status"] == "cancelled"
+                    break
+
+            board = await client.request(
+                "control_plane_snapshot", {"workdir": str(tmp_path)}, request_id="board"
+            )
+            surfaces = {row["session_path"]: row for row in board["payload"]["surfaces"]}
+            assert surfaces[".toas/a.md"]["tier"] == "ready"
+            assert surfaces[".toas/a.md"]["run"]["status"] == "succeeded"
+            assert surfaces[".toas/b.md"]["tier"] == "attention"
+            assert surfaces[".toas/b.md"]["run"]["status"] == "cancelled"
+            assert surfaces[".toas/b.md"]["detail"] == "cancelled"
+
+            journal_path = tmp_path / ".toas" / "events.jsonl"
+            journal_before_retry = journal_path.read_bytes()
+            records = [
+                json.loads(line) for line in journal_before_retry.decode("utf-8").splitlines()
+            ]
+            b_run_statuses = [
+                rec["payload"]["status"]
+                for rec in records
+                if rec.get("kind") == "run" and rec["payload"]["run_id"] == run_b
+            ]
+            assert b_run_statuses == ["started", "cancelled"]
+            assert any(
+                rec.get("kind") == "llm_call"
+                and rec["payload"].get("error_class") == "cancelled"
+                and "run cancelled by user" in rec["payload"].get("error", "")
+                for rec in records
+            )
+            assert not any(
+                rec.get("role") == "assistant" and rec.get("content") == "beta" for rec in records
+            )
+            assert not any(rec.get("kind") in {"tool_request", "tool_result"} for rec in records)
+            assert path_a.read_text(encoding="utf-8") == raw_a
+            assert path_b.read_text(encoding="utf-8") == raw_b
+
+            # Genuine provider error (HTTP 400) still reports failed cleanly.
+            _FORCED_ERROR_RESPONSE = {
+                "error": {
+                    "code": 400,
+                    "message": "bad upstream request",
+                    "type": "invalid_request_error",
+                }
+            }
+            step_err = await client.request(
+                "step_async",
+                {"workdir": str(tmp_path), "session_path": str(path_b), "session_text": raw_b},
+                request_id="step-err",
+            )
+            run_err = step_err["payload"]["run_id"]
+            q_err = await _subscribe(
+                client, {"run_id": run_err, "timeout_s": 5.0}, request_id="sub-err"
+            )
+            while True:
+                pl = (await asyncio.wait_for(q_err.get(), timeout=8.0))["payload"]
+                if pl.get("kind") == "push_complete" and pl.get("complete") is True:
+                    assert pl["status"] == "failed"
+                    break
+            _FORCED_ERROR_RESPONSE = None
+
+            # Fresh retry from edited text submits only the edited turn and preserves prior journal prefix.
+            journal_before_gamma = journal_path.read_bytes()
+            edited_b = "## TOAS:USER\n\nSay gamma.\n"
+            step_retry = await client.request(
+                "step_async",
+                {"workdir": str(tmp_path), "session_path": str(path_b), "session_text": edited_b},
+                request_id="step-retry",
+            )
+            run_retry = step_retry["payload"]["run_id"]
+            q_retry = await _subscribe(
+                client, {"run_id": run_retry, "timeout_s": 5.0}, request_id="sub-retry"
+            )
+            while True:
+                pl = (await asyncio.wait_for(q_retry.get(), timeout=8.0))["payload"]
+                if pl.get("kind") == "push_complete" and pl.get("complete") is True:
+                    assert pl["status"] == "succeeded"
+                    break
+            assert journal_path.read_bytes().startswith(journal_before_gamma)
+            assert path_b.read_text(encoding="utf-8") == raw_b
+            gamma_req = next(req for req in captured_requests if "Say gamma." in json.dumps(req))
+            assert "Say beta." not in json.dumps(gamma_req)
+            assert "beta" not in json.dumps(gamma_req)
+        finally:
+            _STREAM_GATE.set()
+            _FORCED_ERROR_RESPONSE = None
+            _STREAM_SCRIPT_RESOLVER = None
+            await client.close()
+            if proc.returncode is None:
+                proc.terminate()
+                await proc.wait()
+            llm_server.shutdown()
+            llm_server.server_close()
+            llm_thread.join(timeout=1.0)
+
+    asyncio.run(scenario())

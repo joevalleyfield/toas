@@ -11,7 +11,11 @@ from dataclasses import dataclass, field
 from ..runtime.activity_health import build_activity_health
 from ..runtime.async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from ..runtime.error_log import error_log as error_log
-from ..runtime.event_classification import event_policy
+from ..runtime.event_classification import (
+    EVENT_META_FLAGS,
+    LOGGED_STREAM_EVENT_TYPES,
+    event_policy,
+)
 from ..runtime.watch_envelope_adapter import watch_response_with_envelopes
 
 logger = logging.getLogger(__name__)
@@ -93,7 +97,9 @@ def cancel_timeout_s() -> float:
 
 def _supports_cancel_observation_stage(run: AsyncRun) -> bool:
     with run.lock:
-        return run.process is None and callable(run.meta.get("cancel_closer"))
+        if run.process is not None or not callable(run.meta.get("cancel_closer")):
+            return False
+        return not (run.meta.get("llm_start_seen") and not run.meta.get("llm_token_seen"))
 
 
 def _cancel_observation_intent_at(run: AsyncRun) -> float | None:
@@ -209,33 +215,15 @@ def emit_stream_event(
                 f"(run_id={run.run_id} seq={run.event_seq})"
             )
     run.events.append(event)
-    if event_type in {"llm_delta", "llm_reasoning", "prompt_progress", "llm_start"}:
-        run.meta["llm_activity_seen"] = True
-    if event_type == "projection_delta":
-        run.meta["projection_activity_seen"] = True
-    if event_type == "projection_done":
-        run.meta["projection_done_seen"] = True
+    for flag in EVENT_META_FLAGS.get(event_type, ()):
+        run.meta[flag] = True
     if event_type in {"llm_delta", "llm_reasoning", "projection_delta", "llm_start"}:
         run.meta["last_llm_activity_at"] = event["ts"]
     if event_type == "llm_delta" and lane == "llm_answer":
         text = payload.get("text")
         if isinstance(text, str) and text:
             run.llm_answer_bytes += len(text)
-    if event_type in {
-        "syncing",
-        "llm_request_sending",
-        "prompt_progress",
-        "llm_start",
-        "llm_delta",
-        "llm_done",
-        "run_done",
-        "error",
-        "tool_start",
-        "tool_done",
-        "tool_progress",
-        "projection_delta",
-        "projection_done",
-    }:
+    if event_type in LOGGED_STREAM_EVENT_TYPES:
         preview = ""
         if event_type == "llm_delta":
             text = payload.get("text", "")

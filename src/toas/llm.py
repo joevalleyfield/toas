@@ -1354,7 +1354,7 @@ class GeminiRESTDriver:
             raise TransientGenerationError(f"Gemini connection error: {exc.reason}") from exc
         except llm_gemini_wire.GeminiWireError as exc:
             raise self._map_wire_error(exc) from exc
-        except GenerationError:
+        except (BrokenPipeError, GenerationError):
             raise
         except Exception as exc:
             raise TransientGenerationError(str(exc)) from exc

@@ -131,7 +131,7 @@ def format_final_block(buf: StreamBuffer) -> str:
     body = buf.answer.strip()
     if status == "succeeded":
         return f"## TOAS:ASSISTANT\n\n{body}\n" if body else ""
-    tag = f"[error: {error}]" if error else f"[{status}]"
+    tag = f"[{status}]" if status == "cancelled" or not error else f"[error: {error}]"
     if body:
         return f"## TOAS:ASSISTANT\n\n{body}\n\n{tag}\n"
     return f"## TOAS:ASSISTANT\n\n{tag}\n"

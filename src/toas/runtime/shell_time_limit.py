@@ -133,6 +133,11 @@ def current_active_run() -> AsyncRun | None:
     return _ACTIVE_SHELL_RUN.get()
 
 
+def is_active_run_cancelled() -> bool:
+    run = _ACTIVE_SHELL_RUN.get()
+    return bool(run is not None and run.cancel_requested)
+
+
 def has_active_shell_run() -> bool:
     return _ACTIVE_SHELL_RUN.get() is not None or _ACTIVE_EXECUTION_LIMIT.get() is not None
 

@@ -901,6 +901,14 @@ def test_format_final_block_branches() -> None:
         == "## TOAS:ASSISTANT\n\npart\n\n[cancelled]\n"
     )
     assert (
+        _format_final_block(
+            _StreamBuffer(
+                "r", "u", answer="", terminal=("cancelled", "cancel escalated by operator")
+            )
+        )
+        == "## TOAS:ASSISTANT\n\n[cancelled]\n"
+    )
+    assert (
         _format_final_block(_StreamBuffer("r", "u", answer="", terminal=("failed", "oops")))
         == "## TOAS:ASSISTANT\n\n[error: oops]\n"
     )

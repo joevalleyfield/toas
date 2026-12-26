@@ -98,6 +98,34 @@ def event_policy(kind: str) -> EventPolicy:
     return policy
 
 
+EVENT_META_FLAGS: dict[str, tuple[str, ...]] = {
+    "llm_start": ("llm_activity_seen", "llm_start_seen"),
+    "llm_delta": ("llm_activity_seen", "llm_token_seen"),
+    "llm_reasoning": ("llm_activity_seen", "llm_token_seen"),
+    "prompt_progress": ("llm_activity_seen", "llm_token_seen"),
+    "projection_delta": ("projection_activity_seen", "llm_token_seen"),
+    "projection_done": ("projection_done_seen",),
+}
+
+LOGGED_STREAM_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "syncing",
+        "llm_request_sending",
+        "prompt_progress",
+        "llm_start",
+        "llm_delta",
+        "llm_done",
+        "run_done",
+        "error",
+        "tool_start",
+        "tool_done",
+        "tool_progress",
+        "projection_delta",
+        "projection_done",
+    }
+)
+
+
 def should_persist_event(kind: str) -> bool:
     return event_policy(kind).durable
 

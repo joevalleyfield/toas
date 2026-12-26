@@ -131,7 +131,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261226-first-token-cancel-reports-failure]** Preserve cancellation during the first-token wait
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -197,10 +196,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261226-lsp-explicit-command-targets]** Target the intended transcript in LSP editors
+- **[T261226-first-token-cancel-reports-failure]** Preserve cancellation during the first-token wait
 - **[T261225-vscode-antigravity-ide-lsp-extension]** - `vscode/` contains the working extension and concise install/usage docs.
 - **[T261225-vim-parallel-surfaces-and-control-plane-board]** Vim Parallel Surfaces and Control-Plane Board
 - **[T261225-transcript-authoritative-native-tool-result-projection]** Project native tool results from the working transcript
-- **[T261225-toas-lsp-rollover-continue]** Add post-compaction rollover (`toas.continue`) and `window/showDocument` to `toas lsp`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
