@@ -192,11 +192,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261226-windows-ci-0-0-14-0-test-deadlines]** Unblock Windows CI test deadlines for 0.0.14.0
 - **[T261226-recover-closed-editor-runs]** Recover completed steps after editor closure
 - **[T261226-lsp-host-request-identity]** Keep concurrent LSP host requests distinct
 - **[T261226-lsp-explicit-command-targets]** Target the intended transcript in LSP editors
 - **[T261226-inspect-edited-run-provenance]** Inspect a completed LSP answer after editing its prompt
-- **[T261226-first-token-cancel-reports-failure]** Preserve cancellation during the first-token wait
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -321,6 +321,7 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
                 "USERPROFILE": str(tmp_path / "home"),
                 "TOAS_LLM_API_KEY": "test-key",
                 "TOAS_HOST_IGNORE_OWNER_CHECK": "1",
+                "TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S": "8.0",
                 "NO_PROXY": "127.0.0.1,localhost",
                 "no_proxy": "127.0.0.1,localhost",
             }
