@@ -486,7 +486,7 @@ def test_latest_control_intent_uses_normal_frontier_and_embeds_result(monkeypatc
         "resolve_runtime_generation_context",
         lambda **_kwargs: (object(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
     )
-    monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
+    monkeypatch.setattr(step_runtime, "frontier_has_callable_intent", lambda **_kwargs: True)
     monkeypatch.setattr(cli_state_input, "persist_step_outputs", lambda *_args, **_kwargs: "")
 
     updated, resolved_input_turns, _events, intent_resolved = (
@@ -590,7 +590,7 @@ def test_plain_user_observation_does_not_enter_conversation_step_runtime(monkeyp
         "build_step_kwargs",
         lambda **_kwargs: {},
     )
-    monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: False)
+    monkeypatch.setattr(step_runtime, "frontier_has_callable_intent", lambda **_kwargs: False)
 
     def unexpected_conversation_step(*_args, **_kwargs):
         raise AssertionError("plain state observation must not enter conversation inference")
@@ -1279,7 +1279,7 @@ def test_state_input_resolution_no_inputs_and_callable_without_results(monkeypat
     monkeypatch.setattr(cli_state_input, "build_step_kwargs", lambda **_kwargs: {})
     from toas.runtime import step_runtime
 
-    monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
+    monkeypatch.setattr(step_runtime, "frontier_has_callable_intent", lambda **_kwargs: True)
     resolved = cli_state_input.resolve_state_input_turns(
         deps=deps,
         files=files,
@@ -1492,7 +1492,7 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
         {"role": "user", "content": "### RESULT\n\nnew result"},
         {"role": "user", "content": "$ echo maybe"},
     ]
-    monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
+    monkeypatch.setattr(step_runtime, "frontier_has_callable_intent", lambda **_kwargs: True)
     cli_state_step.run_state_step(
         StateStepRequest(
             deps=SimpleNamespace(),

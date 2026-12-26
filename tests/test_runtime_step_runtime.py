@@ -9,42 +9,103 @@ import pytest
 
 import toas.step as real_step_mod
 from toas.config import OperatorConfig, SessionPolicy, ShellPolicy, apply_overrides
+from toas.runtime import frontier_consequences
 from toas.runtime import frontier_resolution as frontier_mod
-from toas.runtime.operator_command_workspace import reduce_workspace_scope
-from toas.runtime.step_runtime import (
+from toas.runtime.branch_declarations import (
+    adjacent_config_load_resolution as _adjacent_config_load_resolution,
+)
+from toas.runtime.branch_declarations import (
+    apply_live_config_update as _apply_live_config_update,
+)
+from toas.runtime.branch_declarations import (
+    branch_command_context_from_direct_declarations as _branch_command_context_from_direct_declarations,
+)
+from toas.runtime.branch_declarations import (
+    branch_config_from_direct_declarations as _branch_config_from_direct_declarations,
+)
+from toas.runtime.frontier_consequences import (
+    build_config_diagnostic_warning_node as _build_config_diagnostic_warning_node,
+)
+from toas.runtime.frontier_consequences import (
+    execute_frontier_consequences as _execute_frontier_consequences,
+)
+from toas.runtime.frontier_consequences import (
+    has_config_diagnostic as _has_config_diagnostic,
+)
+from toas.runtime.frontier_consequences import (
+    resolve_execution_dependencies as _resolve_execution_dependencies,
+)
+from toas.runtime.frontier_consequences import (
+    route_frontier_consequence_path as _route_frontier_consequence_path,
+)
+from toas.runtime.frontier_intents import (
     FrontierIntents,
+    frontier_has_callable_intent,
+)
+from toas.runtime.frontier_intents import (
+    collect_frontier_intents as _collect_frontier_intents,
+)
+from toas.runtime.frontier_intents import (
+    frontier_callable_near_miss_error as _frontier_callable_near_miss_error,
+)
+from toas.runtime.frontier_intents import (
+    select_assistant_plan_candidates as _select_assistant_plan_candidates,
+)
+from toas.runtime.frontier_plan_execution import (
     FrontierRunEnv,
     PlanCallContext,
-    _adjacent_config_load_resolution,
-    _append_plan_recovery_consequence,
-    _apply_live_config_update,
+    build_plan_recovery_consequence,
+    build_repair_frontier,
+)
+from toas.runtime.frontier_plan_execution import (
+    build_assistant_auto_staged_plan as _build_assistant_auto_staged_plan,
+)
+from toas.runtime.frontier_plan_execution import (
+    handle_assistant_non_plan_frontier as _handle_assistant_non_plan_frontier,
+)
+from toas.runtime.frontier_plan_execution import (
+    handle_plan_frontier as _handle_plan_frontier,
+)
+from toas.runtime.frontier_plan_execution import (
+    repair_command_arg as _repair_command_arg,
+)
+from toas.runtime.frontier_plan_execution import (
+    should_auto_stage_assistant_shell_block as _should_auto_stage_assistant_shell_block,
+)
+from toas.runtime.frontier_plan_execution import (
+    should_project_assistant_single_shell as _should_project_assistant_single_shell,
+)
+from toas.runtime.frontier_user_execution import (
+    handle_user_generation_fallback as _handle_user_generation_fallback,
+)
+from toas.runtime.frontier_user_execution import (
+    handle_user_or_control_frontier as _handle_user_or_control_frontier,
+)
+from toas.runtime.frontier_user_execution import (
+    run_user_intent_candidate as _run_user_intent_candidate,
+)
+from toas.runtime.operator_command_workspace import reduce_workspace_scope
+from toas.runtime.step_options import StepRuntimeOptions
+from toas.runtime.step_runtime import (
     _bootstrap_seed_consequences,
-    _branch_command_context_from_direct_declarations,
-    _branch_config_from_direct_declarations,
-    _build_assistant_auto_staged_plan,
     _build_bootstrap_node,
-    _build_new_transcript_nodes,
-    _build_repair_frontier,
-    _build_run_step_frontier_context,
-    _collect_frontier_intents,
-    _decorate_step_telemetry,
-    _execute_frontier_consequences,
-    _frontier_callable_near_miss_error,
-    _frontier_has_callable_intent,
-    _handle_assistant_non_plan_frontier,
-    _handle_plan_frontier,
-    _handle_user_generation_fallback,
-    _handle_user_or_control_frontier,
-    _map_lcp_index_to_lineage_boundary_index,
-    _repair_command_arg,
-    _resolve_execution_dependencies,
-    _route_frontier_consequence_path,
-    _run_user_intent_candidate,
-    _should_auto_stage_assistant_shell_block,
-    _should_project_assistant_single_shell,
-    _stabilize_lcp_for_assistant_tail_replay,
-    _working_with_transcript_tail_frontier,
     run_step,
+)
+from toas.runtime.step_telemetry import decorate_result_telemetry, decorate_user_telemetry
+from toas.runtime.transcript_reconciliation import (
+    build_new_transcript_nodes as _build_new_transcript_nodes,
+)
+from toas.runtime.transcript_reconciliation import (
+    build_run_step_frontier_context as _build_run_step_frontier_context,
+)
+from toas.runtime.transcript_reconciliation import (
+    map_lcp_index_to_lineage_boundary_index as _map_lcp_index_to_lineage_boundary_index,
+)
+from toas.runtime.transcript_reconciliation import (
+    stabilize_lcp_for_assistant_tail_replay as _stabilize_lcp_for_assistant_tail_replay,
+)
+from toas.runtime.transcript_reconciliation import (
+    working_with_transcript_tail_frontier as _working_with_transcript_tail_frontier,
 )
 
 
@@ -104,14 +165,14 @@ def test_run_step_bootstrap_empty_transcript_uses_bootstrap_prompt(monkeypatch):
 
 
 def test_run_step_returns_early_when_consequence_handler_requests_it(mocker):
-    import toas.runtime.step_runtime as sr
-
     transcript = """\
 ## TOAS:USER
 hello
 """
     consequence = {"role": "result", "content": "guarded"}
-    mocker.patch.object(sr, "_execute_frontier_consequences", return_value=([consequence], True))
+    mocker.patch.object(
+        frontier_consequences, "execute_frontier_consequences", return_value=([consequence], True)
+    )
 
     new_nodes, out = run_step(transcript, [], generate=lambda _working: [])
 
@@ -166,8 +227,6 @@ def test_build_new_transcript_nodes_marks_exact_assistant_restep():
         ],
         bind_index=0,
         anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
     )
 
     assert nodes[-1]["provenance"] == {"source": "assistant_restep", "restep_of": "n2"}
@@ -187,8 +246,6 @@ def test_build_new_transcript_nodes_marks_positional_control_restep():
         ],
         bind_index=0,
         anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
     )
 
     assert nodes[-1]["provenance"] == {"source": "control_restep", "restep_of": "n2"}
@@ -523,7 +580,7 @@ def test_frontier_callable_near_miss_error_guard_edges():
 
 def test_frontier_has_callable_intent_returns_false_for_missing_frontier():
     assert (
-        _frontier_has_callable_intent(
+        frontier_has_callable_intent(
             step_mod=SimpleNamespace(), frontier=None, working=[], config=OperatorConfig()
         )
         is False
@@ -594,24 +651,30 @@ def test_working_with_transcript_tail_frontier_uses_transcript_when_reconstructe
 
 
 def test_step_runtime_helper_dependency_resolution_uses_explicit_functions():
+    from toas.runtime.frontier_plan_execution import CommandWorkspaceState
+
     step_mod = SimpleNamespace(_execute_plan=lambda *_args, **_kwargs: [])
     gen = lambda _w: [{"role": "assistant", "content": "x"}]
     exe = lambda _w, _p: [{"role": "result", "content": "ok"}]
     out_gen, out_exe = _resolve_execution_dependencies(
-        step_mod=step_mod,
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        generate=gen,
-        execute=exe,
-        events=[],
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            generate=gen,
+            execute=exe,
+            events=[],
+            workspace=CommandWorkspaceState(
+                command_cwd=".", workspace_mode="strict", workspace_roots=["."]
+            ),
+        )
     )
     assert out_gen is gen
     assert out_exe is exe
 
 
 def test_resolve_execution_dependencies_wires_discovered_executable_policy(tmp_path):
+    from toas.runtime.frontier_plan_execution import CommandWorkspaceState
+
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
     policy_file = toas_dir / "policy.py"
@@ -633,14 +696,16 @@ def test_resolve_execution_dependencies_wires_discovered_executable_policy(tmp_p
         resolve_effective_shell_stream_stdout=lambda _c, _e: False,
     )
     _, exe = _resolve_execution_dependencies(
-        step_mod=step_mod,
-        command_cwd=str(tmp_path),
-        workspace_mode="strict",
-        workspace_roots=[str(tmp_path)],
-        config=OperatorConfig(),
-        generate=None,
-        execute=None,
-        events=[],
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            generate=None,
+            execute=None,
+            events=[],
+            workspace=CommandWorkspaceState(
+                command_cwd=str(tmp_path), workspace_mode="strict", workspace_roots=[str(tmp_path)]
+            ),
+        )
     )
     exe([{"role": "assistant"}], [{"tool_name": "shell", "args": {"argv": ["ls"]}}])
     assert "executable_grant_policy" in captured
@@ -767,8 +832,6 @@ def test_step_runtime_helper_build_new_transcript_nodes_smoke():
         log=[],
         bind_index=None,
         anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
     )
     assert bind_index == 0
     assert lcp_index == 0
@@ -793,8 +856,6 @@ def test_build_new_transcript_nodes_marks_user_correction_of_generated_user():
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
     )
 
     assert nodes[0]["provenance"] == {"source": "user_correction", "corrects": "n-generated"}
@@ -825,8 +886,6 @@ C
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
 
     assert bind_index == 0
@@ -862,8 +921,6 @@ next
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n3",
-        storage_tip_parent="n3",
     )
 
     assert bind_index == 0
@@ -905,8 +962,6 @@ A revised
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent=bind_parent,
-        storage_tip_parent=storage_tip_parent,
     )
 
     assert lcp_index == 0
@@ -944,8 +999,6 @@ real work
         lineage=first_lineage,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
 
     assert first_lcp == 0
@@ -962,8 +1015,6 @@ real work
         lineage=second_lineage,
         bind_index=None,
         anchor_index=None,
-        bind_parent=second_lineage[-1]["id"],
-        storage_tip_parent=second_lineage[-1]["id"],
     )
 
     assert second_lcp == 2
@@ -990,8 +1041,6 @@ def test_build_new_transcript_nodes_non_root_whitespace_only_edit_stays_in_linea
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n1",
-        storage_tip_parent="n1",
     )
     assert nodes == []
 
@@ -1022,8 +1071,6 @@ B-regenerated
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n3",
-        storage_tip_parent="n3",
     )
 
     assert lcp_index == 1
@@ -1066,8 +1113,6 @@ D2
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n3",
-        storage_tip_parent="n3",
     )
 
     assert lcp_index == 1
@@ -1102,8 +1147,6 @@ B-alt
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
 
     assert lcp_index == 1
@@ -1169,8 +1212,6 @@ B
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n1",
-        storage_tip_parent="n1",
     )
 
     assert lcp_index == 2
@@ -1198,8 +1239,6 @@ green
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n0",
-        storage_tip_parent="n0",
     )
 
     assert lcp_index == 1
@@ -1234,8 +1273,6 @@ failure
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
 
     assert lcp_index == 0
@@ -1266,8 +1303,6 @@ C
         lineage=[],
         bind_index=None,
         anchor_index=None,
-        bind_parent=None,
-        storage_tip_parent=None,
     )
     assert i1 == 0
     assert [node["role"] for node in n1] == ["user", "assistant", "user"]
@@ -1299,8 +1334,6 @@ ok
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
     assert i2 == 2
     assert len(n2) == 1
@@ -1336,8 +1369,6 @@ fail
         lineage=log2,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n3",
-        storage_tip_parent="n3",
     )
     assert i3 == 2
     assert len(n3) == 1
@@ -1381,8 +1412,6 @@ Z2
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n4",
-        storage_tip_parent="n4",
     )
 
     # Shared prefix should keep A/B boundary (index 2) rather than collapsing
@@ -1422,8 +1451,6 @@ C
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n2",
     )
     b = _build_new_transcript_nodes(
         step_mod=step_mod,
@@ -1432,8 +1459,6 @@ C
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n2",
-        storage_tip_parent="n999",
     )
 
     assert a[0] == b[0]  # bind_index
@@ -1490,8 +1515,6 @@ Z2
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent=bind_parent,
-        storage_tip_parent=storage_tip_parent,
     )
 
     # Shared prefix is A/B => boundary id n1. Tail rewrite should branch there.
@@ -1533,8 +1556,6 @@ def test_build_new_transcript_nodes_s17_long_suffix_rewrite_branches_from_last_s
         lineage=log,
         bind_index=None,
         anchor_index=None,
-        bind_parent="n24",
-        storage_tip_parent="n24",
     )
 
     # Shared prefix is exactly first seven turns.
@@ -1660,8 +1681,6 @@ Z2 edited
         lineage=log,
         bind_index=None,
         anchor_index=anchor_index,
-        bind_parent="n4",
-        storage_tip_parent="n4",
     )
 
     # Anchor fallback remains 0; shared-prefix behavior is still protected by LCP.
@@ -1713,8 +1732,6 @@ Z2
         lineage=log,
         bind_index=None,
         anchor_index=0,
-        bind_parent="n3",
-        storage_tip_parent="n3",
     )
     assert nodes
     first_parent = nodes[0].get("parent")
@@ -2111,13 +2128,15 @@ def test_step_runtime_helper_user_generation_fallback_guard_and_generate_paths()
     )
     consequences: list[dict] = []
     should_return_early = _handle_user_generation_fallback(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            working=[{"role": "user", "content": "prompt"}],
+            config=OperatorConfig(),
+            generate=lambda _working: [{"role": "assistant", "content": "x"}],
+        ),
         frontier={"role": "user", "content": "prompt"},
         consequences=consequences,
         candidates=[],
-        working=[{"role": "user", "content": "prompt"}],
-        config=OperatorConfig(),
-        generate=lambda _working: [{"role": "assistant", "content": "x"}],
     )
     assert should_return_early is True
     assert consequences == [{"role": "result", "content": "guarded"}]
@@ -2128,13 +2147,15 @@ def test_step_runtime_helper_user_generation_fallback_guard_and_generate_paths()
     )
     consequences2: list[dict] = []
     should_return_early2 = _handle_user_generation_fallback(
-        step_mod=step_mod2,
+        FrontierRunEnv(
+            step_mod=step_mod2,
+            working=[{"role": "user", "content": "prompt"}],
+            config=OperatorConfig(),
+            generate=lambda _working: [{"role": "assistant", "content": "x"}],
+        ),
         frontier={"role": "user", "content": "prompt"},
         consequences=consequences2,
         candidates=[],
-        working=[{"role": "user", "content": "prompt"}],
-        config=OperatorConfig(),
-        generate=lambda _working: [{"role": "assistant", "content": "x"}],
     )
     assert should_return_early2 is False
     assert consequences2 == [{"role": "assistant", "content": "x"}]
@@ -2172,6 +2193,8 @@ def test_collect_frontier_intents_stream_stdout_override_beats_ambient_env(monke
 
 
 def test_resolve_execution_dependencies_stream_stdout_override_beats_resolver():
+    from toas.runtime.frontier_plan_execution import CommandWorkspaceState
+
     seen = {}
     step_mod = SimpleNamespace(
         resolve_effective_env_modifiers=lambda _working: {},
@@ -2180,15 +2203,17 @@ def test_resolve_execution_dependencies_stream_stdout_override_beats_resolver():
         _execute_plan=lambda _plan, **kwargs: seen.update(kwargs) or [],
     )
     _generate, execute = _resolve_execution_dependencies(
-        step_mod=step_mod,
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(shell=ShellPolicy(assistant_timeout_s=900)),
-        config_sources={"shell.assistant_timeout_s": "session_override"},
-        generate=None,
-        execute=None,
-        events=[],
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(shell=ShellPolicy(assistant_timeout_s=900)),
+            config_sources={"shell.assistant_timeout_s": "session_override"},
+            generate=None,
+            execute=None,
+            events=[],
+            workspace=CommandWorkspaceState(
+                command_cwd=".", workspace_mode="strict", workspace_roots=["."]
+            ),
+        ),
         stream_stdout_enabled=False,
     )
 
@@ -2519,15 +2544,14 @@ def test_append_plan_recovery_consequence_splits_failed_call_from_forward_plan()
     ]
     consequences = list(results)
 
-    staged = _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery = build_plan_recovery_consequence(
         plan=plan,
         results=results,
         frontier_content="",
     )
 
-    assert staged is True
-    recovery = consequences[-1]
+    assert recovery is not None
+    consequences.append(recovery)
     assert real_step_mod.extract_plan_with_status(recovery["content"], yaml_position="tail")[0] == [
         plan[1]
     ]
@@ -2567,15 +2591,14 @@ def test_append_plan_recovery_consequence_apply_patch_prunes_applied_hunks():
         f"```yaml\n- tool_name: apply_patch\n  args:\n    patch: |\n      {original_patch}\n```"
     )
 
-    staged = _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery = build_plan_recovery_consequence(
         plan=plan,
         results=results,
         frontier_content=frontier_content,
     )
 
-    assert staged is True
-    recovery = consequences[-1]
+    assert recovery is not None
+    consequences.append(recovery)
     extracted_plan, _ = real_step_mod.extract_plan_with_status(
         recovery["content"], yaml_position="tail"
     )
@@ -2590,14 +2613,13 @@ def test_append_plan_recovery_consequence_can_disable_failure_recovery():
     consequences = [result]
 
     assert (
-        _append_plan_recovery_consequence(
-            consequences=consequences,
+        build_plan_recovery_consequence(
             plan=[{"tool_name": "echo", "args": {"text": "retry"}}],
             results=[result],
             frontier_content="",
             allow_failure_recovery=False,
         )
-        is False
+        is None
     )
     assert consequences == [result]
 
@@ -2626,15 +2648,13 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     ]
     consequences = list(results)
 
-    assert (
-        _append_plan_recovery_consequence(
-            consequences=consequences,
-            plan=plan,
-            results=results,
-            frontier_content=content,
-        )
-        is True
+    node = build_plan_recovery_consequence(
+        plan=plan,
+        results=results,
+        frontier_content=content,
     )
+    assert node is not None
+    consequences.append(node)
 
     recovery = consequences[-1]["content"]
     source = frontier_mod.extract_plan_source(content, plan=plan)
@@ -2670,15 +2690,13 @@ Remaining forward plan (staged; not yet executable):
     results = [_result("failed", payload={"tool_name": "echo", "ok": False})]
     consequences = list(results)
 
-    assert (
-        _append_plan_recovery_consequence(
-            consequences=consequences,
-            plan=[retry],
-            results=results,
-            frontier_content=frontier_content,
-        )
-        is True
+    node = build_plan_recovery_consequence(
+        plan=[retry],
+        results=results,
+        frontier_content=frontier_content,
     )
+    assert node is not None
+    consequences.append(node)
     recovery = consequences[-1]["content"]
     assert "# preserve retry" in recovery
     assert "# preserve tail" not in recovery
@@ -2696,14 +2714,13 @@ def test_append_plan_recovery_consequence_leaves_completed_nonzero_shell_result_
     )
     consequences = [completed_result, result]
 
-    staged = _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery = build_plan_recovery_consequence(
         plan=[completed, shell, later],
         results=[completed_result, result],
         frontier_content="",
     )
 
-    assert staged is False
+    assert recovery is None
     assert consequences == [completed_result, result]
 
 
@@ -2716,14 +2733,13 @@ def test_append_plan_recovery_consequence_discards_staged_suffix_after_nonzero_s
     )
     consequences = [result]
 
-    staged = _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery = build_plan_recovery_consequence(
         plan=[shell],
         results=[result],
         frontier_content=real_step_mod._render_plan_recovery(shell, remainder),
     )
 
-    assert staged is False
+    assert recovery is None
     assert consequences == [result]
 
 
@@ -2742,14 +2758,14 @@ def test_append_plan_recovery_consequence_retries_shell_failure_without_complete
     )
     consequences = [result]
 
-    staged = _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery = build_plan_recovery_consequence(
         plan=[shell],
         results=[result],
         frontier_content="",
     )
 
-    assert staged is True
+    assert recovery is not None
+    consequences.append(recovery)
     assert real_step_mod.extract_plan_with_status(
         consequences[-1]["content"], yaml_position="tail"
     )[0] == [shell]
@@ -2974,7 +2990,7 @@ def test_handle_plan_frontier_keeps_legacy_heal_fallback_for_unclassified_result
     ],
 )
 def test_build_repair_frontier_rejects_unsupported_repairs(suggestion):
-    assert _build_repair_frontier(result={"repair_suggestion": suggestion}) is None
+    assert build_repair_frontier(results=[{"repair_suggestion": suggestion}]) is None
 
 
 def test_build_repair_frontier_renders_supported_single_repair():
@@ -2986,7 +3002,7 @@ def test_build_repair_frontier_renders_supported_single_repair():
         }
     }
 
-    assert _build_repair_frontier(result=result)["content"] == "/heal search_indent=4"
+    assert build_repair_frontier(results=[result])["content"] == "/heal search_indent=4"
 
 
 def test_stabilize_lcp_for_assistant_tail_replay_promotes_n_minus_1_to_full_match():
@@ -3071,8 +3087,6 @@ B
         lineage=[],
         bind_index=None,
         anchor_index=None,
-        bind_parent="n0",
-        storage_tip_parent="n0",
     )
     assert lcp_index == 1
     assert nodes[0].get("parent") is None
@@ -3102,10 +3116,9 @@ operation:
 
 
 def test_step_runtime_callable_frontier_no_consequences_raises(mocker):
-    import toas.runtime.step_runtime as sr
-    from toas.runtime.step_runtime import run_step
-
-    mocker.patch.object(sr, "_execute_frontier_consequences", return_value=([], False))
+    mocker.patch.object(
+        frontier_consequences, "execute_frontier_consequences", return_value=([], False)
+    )
     transcript = """\
 ## TOAS:USER
 $ echo hi
@@ -3121,8 +3134,11 @@ def test_decorate_step_telemetry_disabled():
     new_nodes = [{"role": "user", "content": "hi"}]
     consequences = [{"role": "result", "content": "ok"}]
     config = OperatorConfig(session=SessionPolicy(telemetry_decorations="off"))
-    res_nodes, res_cons = _decorate_step_telemetry(
-        new_from_transcript=new_nodes,
+    res_nodes = decorate_user_telemetry(
+        new_from_transcript=new_nodes, working=[], events=[], config=config
+    )
+    res_cons = decorate_result_telemetry(
+        new_from_transcript=res_nodes,
         consequences=consequences,
         frontier=None,
         working=[],
@@ -3158,8 +3174,11 @@ def test_decorate_step_telemetry_human_user_and_results():
     ]
     config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact"))
 
-    res_nodes, res_cons = _decorate_step_telemetry(
-        new_from_transcript=new_nodes,
+    res_nodes = decorate_user_telemetry(
+        new_from_transcript=new_nodes, working=working, events=events, config=config
+    )
+    res_cons = decorate_result_telemetry(
+        new_from_transcript=res_nodes,
         consequences=consequences,
         frontier=frontier,
         working=working,
@@ -3658,12 +3677,8 @@ def test_run_step_user_turn_with_result_and_commentary_gets_handle():
         {"role": "assistant", "content": "running command", "turn_id": "bravo"},
     ]
     config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact"))
-    from toas.runtime.step_runtime import _decorate_step_telemetry
-
-    res_nodes, _ = _decorate_step_telemetry(
+    res_nodes = decorate_user_telemetry(
         new_from_transcript=new_nodes,
-        consequences=[],
-        frontier=None,
         working=[*events, *new_nodes],
         events=events,
         config=config,
@@ -3783,8 +3798,6 @@ second step
 
 
 def test_build_config_diagnostic_warning_node_role_assignment():
-    from toas.runtime.step_runtime import _build_config_diagnostic_warning_node
-
     node_control = _build_config_diagnostic_warning_node(
         "test notice", frontier={"role": "control"}
     )
@@ -3803,8 +3816,6 @@ def test_build_config_diagnostic_warning_node_role_assignment():
 
 
 def test_has_config_diagnostic_helper():
-    from toas.runtime.step_runtime import _has_config_diagnostic
-
     consequences = [{"content": "```toas-output source=config.diagnostic\nwarning\n```"}]
     assert (
         _has_config_diagnostic(working=[], consequences=consequences, signature="warning") is True
@@ -4082,15 +4093,6 @@ def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_
 
 
 def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, monkeypatch):
-    from toas.runtime.step_runtime import (
-        FrontierIntents,
-        FrontierRunEnv,
-        PlanCallContext,
-        _append_plan_recovery_consequence,
-        _handle_plan_frontier,
-        run_step,
-    )
-
     monkeypatch.chdir(tmp_path)
     # 1. Leading python exec toolset=toas authorization denial stops later candidate and stages it.
     assistant_auth = (
@@ -4143,8 +4145,6 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
         "toas.echo(text='third')\n"
         "```\n"
     )
-    from toas.runtime.step_runtime import _select_assistant_plan_candidates
-
     cands = _select_assistant_plan_candidates(content=py_content, plan=None, yaml_position="any")
     consequences: list[dict] = []
     partial_result = {
@@ -4157,8 +4157,7 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
             "unapplied_patch": "rest-patch",
         },
     }
-    _append_plan_recovery_consequence(
-        consequences=consequences,
+    recovery_node = build_plan_recovery_consequence(
         plan=cands[0]["value"],
         results=[partial_result],
         frontier_content=py_content,
@@ -4166,6 +4165,8 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
             plan=cands[0]["value"], candidate=cands[0], following_candidates=cands[1:]
         ),
     )
+    assert recovery_node is not None
+    consequences.append(recovery_node)
     assert "patch='rest-patch'" in consequences[-1]["content"]
     assert "```python staged toolset=toas" in consequences[-1]["content"]
     assert "block_id=b1" in consequences[-1]["content"]
@@ -4417,3 +4418,51 @@ def test_mixed_user_retry_retains_python_staged_operands(
     _, executed = run_step("## TOAS:USER\n\n" + promoted[-1]["content"] + "\n", [])
     assert executed[-1]["payload"]["ok"] is True
     assert (tmp_path / "marker.txt").read_bytes() == b"exact text"
+
+
+def test_run_step_evaluates_frontier_intents_single_pass(monkeypatch):
+    from toas.runtime import frontier_intents as fi
+
+    calls = 0
+    real_collect = fi._collect_intents_with_tail_operator
+
+    def counted_collect(**kwargs):
+        nonlocal calls
+        calls += 1
+        return real_collect(**kwargs)
+
+    monkeypatch.setattr(fi, "_collect_intents_with_tail_operator", counted_collect)
+    transcript = "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: echo\n  args: {text: once}\n```\n"
+    _, out = run_step(transcript, [])
+    assert len(out) == 1
+    assert out[0]["payload"]["ok"] is True
+    assert calls == 1
+
+
+def test_run_step_options_rejects_unknown_kwargs_and_accepts_typed_options():
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        run_step("## TOAS:USER\n\nhi\n", [], bogus_runtime_flag=True)
+
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        real_step_mod.step("## TOAS:USER\n\nhi\n", [], bogus_step_flag=True)
+
+    _, out = run_step(
+        "## TOAS:USER\n\nhi\n",
+        [],
+        options=StepRuntimeOptions(
+            generate=lambda _working: {"role": "assistant", "content": "ok"}
+        ),
+    )
+    assert out == [{"role": "assistant", "content": "ok"}]
+
+    cfg, applied = _branch_config_from_direct_declarations(
+        step_mod=real_step_mod,
+        working=[
+            {"role": "control", "content": "/config unset unknown.key\n/config load a b c"},
+            {"role": "user", "content": "next"},
+        ],
+        baseline_config=OperatorConfig(),
+        events=[],
+    )
+    assert applied is False
+    assert cfg == OperatorConfig()

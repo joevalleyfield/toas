@@ -218,7 +218,7 @@ def _preview_unresolved_intent(
         active_config_overrides(events, head_id=preview_head_id),
     )
     prefix_messages = [t for t in part.prefix_turns if t.get("role") not in {"state", "state-diff"}]
-    if not step_runtime_mod._frontier_has_callable_intent(
+    if not step_runtime_mod.frontier_has_callable_intent(
         step_mod=step_mod,
         frontier=cleaned_input_turns[-1],
         working=[*prefix_messages, *cleaned_input_turns],

@@ -16,7 +16,12 @@ from .executable_grants import ExecutableGrantDenial
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .settled_claims import append_claim_deltas
 from .step_generation_runtime import StepCliDeps
-from .step_options import StepPersistRequest, StepRunOptions, feeds_back_tool_errors
+from .step_options import (
+    StepPersistRequest,
+    StepRunOptions,
+    StepRuntimeOptions,
+    feeds_back_tool_errors,
+)
 
 _DURABLE_SIDE_EFFECT_KEYS = {
     "command_context",
@@ -255,6 +260,17 @@ def build_step_kwargs(
     """Assemble keyword arguments accepted by ``deps.step_fn`` from runtime context and options."""
     params = inspect.signature(deps.step_fn).parameters
     opts = options or StepRunOptions()
+    if "options" in params:
+        return {
+            "options": StepRuntimeOptions.from_runtime_context(
+                runtime_ctx,
+                operator_config=operator_config,
+                config_sources=config_sources,
+                generation_fn=generation_fn,
+                options=opts,
+                events_path=runtime_ctx.get("events_path") or deps.resolve_events_path(),
+            )
+        }
     candidates: dict[str, Any] = {
         "command_cwd": runtime_ctx.get("command_cwd"),
         "previous_command_cwd": runtime_ctx.get("previous_command_cwd"),

@@ -1976,6 +1976,40 @@ def test_build_step_kwargs_does_not_pass_injected_control():
     assert "injected_control" not in kwargs
 
 
+def test_build_step_kwargs_threads_preview_events_path_and_marker_callback(tmp_path):
+    from toas.runtime.step_options import PreviewOptions, StepRunOptions, StreamCallbacks
+    from toas.runtime.step_result_runtime import build_step_kwargs
+
+    def fake_step(
+        transcript,
+        log,
+        *,
+        generate=None,
+        events_path=None,
+        preview=False,
+        on_marker_decorations=None,
+    ):
+        return (transcript, log, generate, events_path, preview, on_marker_decorations)
+
+    marker_cb = lambda _markers: None
+    events_path = tmp_path / "events.jsonl"
+    kwargs = build_step_kwargs(
+        deps=SimpleNamespace(step_fn=fake_step, resolve_events_path=lambda: events_path),
+        runtime_ctx={"events": []},
+        operator_config=OperatorConfig(),
+        config_sources={},
+        generation_fn=lambda _working: None,
+        options=StepRunOptions(
+            preview=PreviewOptions(preview=True),
+            callbacks=StreamCallbacks(on_marker_decorations=marker_cb),
+        ),
+    )
+
+    assert kwargs["events_path"] == events_path
+    assert kwargs["preview"] is True
+    assert kwargs["on_marker_decorations"] is marker_cb
+
+
 def test_settings_with_stream_mode_clones_settings_with_replaced_mode():
     settings = Settings("http://model", "secret", "model", False, "chat_messages", True)
 

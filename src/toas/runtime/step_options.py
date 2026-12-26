@@ -205,6 +205,26 @@ _RUN_STEP_OPTION_MAP: dict[str, tuple[str | None, str]] = {
 }
 
 
+def _apply_grouped_kwargs(
+    base: Any,
+    kwargs: dict[str, Any],
+    allowed: dict[str, tuple[str | None, str]],
+) -> Any:
+    if not kwargs:
+        return base
+    grouped: dict[str | None, dict[str, Any]] = {}
+    for key, value in kwargs.items():
+        if key not in allowed:
+            raise TypeError(f"got an unexpected keyword argument {key!r}")
+        group_attr, field_name = allowed[key]
+        grouped.setdefault(group_attr, {})[field_name] = value
+    top_updates = dict(grouped.pop(None, {}))
+    for group_attr, updates in grouped.items():
+        assert group_attr is not None
+        top_updates[group_attr] = replace(getattr(base, group_attr), **updates)
+    return replace(base, **top_updates)
+
+
 @dataclass(frozen=True)
 class StepRunOptions:
     """Grouped invocation options shared across operator_api and CLI step entrypoints."""
@@ -229,22 +249,10 @@ class StepRunOptions:
         allow_command_error_feedback: bool = True,
     ) -> StepRunOptions:
         opts = base or cls()
-        if not kwargs:
-            return opts
         allowed = _RUN_STEP_OPTION_MAP if generate_key == "generate_override" else _API_OPTION_MAP
-        grouped: dict[str | None, dict[str, Any]] = {}
-        for key, value in kwargs.items():
-            if key not in allowed or (
-                not allow_command_error_feedback and key == "command_error_feedback"
-            ):
-                raise TypeError(f"got an unexpected keyword argument {key!r}")
-            group_attr, field_name = allowed[key]
-            grouped.setdefault(group_attr, {})[field_name] = value
-        top_updates = dict(grouped.pop(None, {}))
-        for group_attr, updates in grouped.items():
-            assert group_attr is not None
-            top_updates[group_attr] = replace(getattr(opts, group_attr), **updates)
-        return replace(opts, **top_updates)
+        if not allow_command_error_feedback and "command_error_feedback" in kwargs:
+            raise TypeError("got an unexpected keyword argument 'command_error_feedback'")
+        return _apply_grouped_kwargs(opts, kwargs, allowed)
 
     def to_run_step_kwargs(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -254,6 +262,117 @@ class StepRunOptions:
             if value != default:
                 out[rs_key or api_key] = value
         return out
+
+
+@dataclass(frozen=True)
+class StepWorkspaceOptions:
+    """Workspace path and boundary controls for a single runtime step."""
+
+    command_cwd: str = "."
+    previous_command_cwd: str | None = None
+    workspace_mode: str = "strict"
+    workspace_roots: list[str] | None = None
+
+
+@dataclass(frozen=True)
+class StepConfigOptions:
+    """Configuration and source-attribution inputs for a single runtime step."""
+
+    config: Any = None
+    config_sources: dict[str, str] | None = None
+    file_config: Any = None
+
+
+@dataclass(frozen=True)
+class StepSessionOptions:
+    """Durable event/session bindings for a single runtime step."""
+
+    events: list[dict] | None = None
+    bind_index: int = 0
+    already_executed_indices: Any = None
+    session_path: Path | None = None
+    events_path: Path | None = None
+
+
+_STEP_RUNTIME_OPTION_MAP: dict[str, tuple[str | None, str]] = {
+    "generate": (None, "generate"),
+    "execute": (None, "execute"),
+    "command_cwd": ("workspace", "command_cwd"),
+    "previous_command_cwd": ("workspace", "previous_command_cwd"),
+    "workspace_mode": ("workspace", "workspace_mode"),
+    "workspace_roots": ("workspace", "workspace_roots"),
+    "config": ("config_state", "config"),
+    "config_sources": ("config_state", "config_sources"),
+    "file_config": ("config_state", "file_config"),
+    "events": ("session", "events"),
+    "bind_index": ("session", "bind_index"),
+    "already_executed_indices": ("session", "already_executed_indices"),
+    "session_path": ("session", "session_path"),
+    "events_path": ("session", "events_path"),
+    "stream_stdout_enabled": (None, "stream_stdout_enabled"),
+    "preview": (None, "preview"),
+    "on_marker_decorations": (None, "on_marker_decorations"),
+}
+
+
+@dataclass(frozen=True)
+class StepRuntimeOptions:
+    """Grouped runtime options for ``step_runtime.run_step`` and ``step.step``."""
+
+    generate: Any = None
+    execute: Any = None
+    workspace: StepWorkspaceOptions = StepWorkspaceOptions()
+    config_state: StepConfigOptions = StepConfigOptions()
+    session: StepSessionOptions = StepSessionOptions()
+    stream_stdout_enabled: bool | None = None
+    preview: bool = False
+    on_marker_decorations: Callable[[list[dict]], None] | None = None
+
+    @classmethod
+    def from_kwargs(
+        cls,
+        kwargs: dict[str, Any],
+        *,
+        base: StepRuntimeOptions | None = None,
+    ) -> StepRuntimeOptions:
+        return _apply_grouped_kwargs(base or cls(), kwargs, _STEP_RUNTIME_OPTION_MAP)
+
+    @classmethod
+    def from_runtime_context(
+        cls,
+        runtime_ctx: dict[str, Any],
+        *,
+        operator_config: Any,
+        config_sources: Any,
+        generation_fn: Any,
+        options: StepRunOptions | None = None,
+        events_path: Path | None = None,
+    ) -> StepRuntimeOptions:
+        """Assemble StepRuntimeOptions from runtime context and CLI StepRunOptions."""
+        opts = options or StepRunOptions()
+        return cls(
+            generate=generation_fn,
+            workspace=StepWorkspaceOptions(
+                command_cwd=runtime_ctx.get("command_cwd") or ".",
+                previous_command_cwd=runtime_ctx.get("previous_command_cwd"),
+                workspace_mode=runtime_ctx.get("workspace_mode") or "strict",
+                workspace_roots=runtime_ctx.get("workspace_roots"),
+            ),
+            config_state=StepConfigOptions(
+                config=operator_config,
+                config_sources=config_sources,
+                file_config=runtime_ctx.get("file_config"),
+            ),
+            session=StepSessionOptions(
+                events=runtime_ctx.get("events"),
+                bind_index=runtime_ctx.get("bind_index") or 0,
+                session_path=runtime_ctx.get("session_path"),
+                events_path=events_path,
+            ),
+            stream_stdout_enabled=opts.stream.stream_stdout_enabled,
+            preview=opts.preview.active,
+            on_marker_decorations=opts.callbacks.on_marker_decorations,
+        )
 
 
 @dataclass(frozen=True)

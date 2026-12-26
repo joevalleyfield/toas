@@ -319,13 +319,12 @@ def _run(
     for node in nodes:
         if isinstance(node, dict):
             node["source_reference"] = provenance
-    from .step_runtime import _append_plan_recovery_consequence
+    from .frontier_plan_execution import build_plan_recovery_consequence
 
     operations = [
         (selection, offset) for selection in selections for offset in range(len(selection.plan))
     ]
-    _append_plan_recovery_consequence(
-        consequences=nodes,
+    recovery_node = build_plan_recovery_consequence(
         plan=plan,
         results=nodes,
         frontier_content="",
@@ -338,6 +337,8 @@ def _run(
             recovery_provenance={"source_reference": provenance},
         ),
     )
+    if recovery_node is not None:
+        nodes.append(recovery_node)
     return nodes
 
 

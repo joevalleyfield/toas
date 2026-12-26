@@ -4829,14 +4829,14 @@ def test_run_step_local_end_to_end_control_sequence_emits_no_boundary_lag_signat
 def test_capture_red_case_build_new_transcript_nodes_inputs_for_reduction(monkeypatch, tmp_path):
     import json
 
-    import toas.runtime.step_runtime as sr
+    import toas.runtime.transcript_reconciliation as tr
 
     monkeypatch.chdir(tmp_path)
     Path(".toas").mkdir(parents=True, exist_ok=True)
     session_path = Path(".toas/session.md")
 
     captured = {}
-    real_build = sr._build_new_transcript_nodes
+    real_build = tr.build_new_transcript_nodes
 
     def wrapped_build_new_transcript_nodes(**kwargs):
         # Capture the second call (the red-producing control/tail-rewrite step)
@@ -4846,7 +4846,7 @@ def test_capture_red_case_build_new_transcript_nodes_inputs_for_reduction(monkey
             captured["kwargs"] = kwargs
         return real_build(**kwargs)
 
-    monkeypatch.setattr(sr, "_build_new_transcript_nodes", wrapped_build_new_transcript_nodes)
+    monkeypatch.setattr(tr, "build_new_transcript_nodes", wrapped_build_new_transcript_nodes)
     monkeypatch.setattr(cli, "_rpc_stdout", lambda _op: False)
     monkeypatch.setattr(
         sgr,
@@ -4874,8 +4874,8 @@ def test_capture_red_case_build_new_transcript_nodes_inputs_for_reduction(monkey
         "lineage": k["lineage"],
         "bind_index": k["bind_index"],
         "anchor_index": k["anchor_index"],
-        "bind_parent": k["bind_parent"],
-        "storage_tip_parent": k["storage_tip_parent"],
+        "bind_parent": k.get("bind_parent"),
+        "storage_tip_parent": k.get("storage_tip_parent"),
     }
     out = tmp_path / "toas-red-build-input.json"
     out.write_text(json.dumps(dump, ensure_ascii=True, indent=2), encoding="utf-8")
@@ -4887,7 +4887,7 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
 ):
     import importlib
 
-    import toas.runtime.step_runtime as sr
+    import toas.runtime.transcript_reconciliation as tr
 
     monkeypatch.chdir(tmp_path)
     Path(".toas").mkdir(parents=True, exist_ok=True)
@@ -4898,7 +4898,7 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
     cmod = importlib.import_module("toas.cli_session_commands")
     real_ctx = cmod._build_runtime_context
     real_kwargs = srr.build_step_kwargs
-    real_build = sr._build_new_transcript_nodes
+    real_build = tr.build_new_transcript_nodes
 
     trace = []
 
@@ -4958,7 +4958,7 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
 
     monkeypatch.setattr(cmod, "_build_runtime_context", wrapped_ctx)
     monkeypatch.setattr(cmod, "build_step_kwargs", wrapped_kwargs)
-    monkeypatch.setattr(sr, "_build_new_transcript_nodes", wrapped_build)
+    monkeypatch.setattr(tr, "build_new_transcript_nodes", wrapped_build)
     monkeypatch.setattr(cli, "_rpc_stdout", lambda _op: False)
     monkeypatch.setattr(
         sgr,
@@ -4996,14 +4996,14 @@ def test_run_step_local_interaction_trace_three_step_control_rewrite_sequence(
 ):
     import importlib
 
-    import toas.runtime.step_runtime as sr
+    import toas.runtime.transcript_reconciliation as tr
 
     monkeypatch.chdir(tmp_path)
     Path(".toas").mkdir(parents=True, exist_ok=True)
     session_path = Path(".toas/session.md")
 
     importlib.import_module("toas.cli_session_commands")
-    real_build = sr._build_new_transcript_nodes
+    real_build = tr.build_new_transcript_nodes
 
     builds = []
 
@@ -5021,7 +5021,7 @@ def test_run_step_local_interaction_trace_three_step_control_rewrite_sequence(
         )
         return bind_index, lcp_index, nodes, divergence_parent, diagnostics
 
-    monkeypatch.setattr(sr, "_build_new_transcript_nodes", wrapped_build)
+    monkeypatch.setattr(tr, "build_new_transcript_nodes", wrapped_build)
     monkeypatch.setattr(cli, "_rpc_stdout", lambda _op: False)
     monkeypatch.setattr(
         sgr,
@@ -5062,7 +5062,7 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
     import importlib
     import json
 
-    import toas.runtime.step_runtime as sr
+    import toas.runtime.transcript_reconciliation as tr
 
     monkeypatch.setattr(
         sgr,
@@ -5079,7 +5079,7 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
     cmod = importlib.import_module("toas.cli_session_commands")
     real_ctx = cmod._build_runtime_context
     real_kwargs = srr.build_step_kwargs
-    real_build = sr._build_new_transcript_nodes
+    real_build = tr.build_new_transcript_nodes
 
     trace = []
 
@@ -5145,7 +5145,7 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
                 "i": lcp_index,
                 "lineage_len_in": len(lineage),
                 "parsed_nodes_len": len(
-                    sr.importlib.import_module("toas.step").parse_transcript(
+                    importlib.import_module("toas.step").parse_transcript(
                         kwargs.get("transcript", "")
                     )
                 ),

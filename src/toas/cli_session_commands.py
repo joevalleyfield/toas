@@ -158,13 +158,13 @@ def _classify_ordinary_quiescence(
     operator_config: Any,
 ) -> tuple[bool, bool]:
     from . import step as step_mod
-    from .runtime.step_runtime import _frontier_has_callable_intent
+    from .runtime.step_runtime import frontier_has_callable_intent
 
     if not append_set:
         return False, True
     last_node = append_set[-1]
     if last_node.get("role") == "assistant":
-        has_callable = _frontier_has_callable_intent(
+        has_callable = frontier_has_callable_intent(
             step_mod=step_mod,
             frontier=last_node,
             working=[*runtime_ctx["log"], *append_set],

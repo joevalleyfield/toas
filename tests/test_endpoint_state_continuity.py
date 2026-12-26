@@ -7,7 +7,7 @@ import toas.step as step_mod
 from toas.cli_session_commands import run_step
 from toas.config import OperatorConfig
 from toas.graph import read_log
-from toas.runtime.step_runtime import _branch_config_from_direct_declarations
+from toas.runtime.branch_declarations import branch_config_from_direct_declarations
 
 
 @pytest.mark.parametrize("remove", [False, True])
@@ -21,7 +21,7 @@ def test_endpoint_declarations_replay_in_order_and_ignore_invalid_or_external_op
     ]
     if remove:
         declarations.append("/config endpoint remove local")
-    config, applied = _branch_config_from_direct_declarations(
+    config, applied = branch_config_from_direct_declarations(
         step_mod=step_mod,
         working=[{"role": "user", "content": command} for command in declarations]
         + [{"role": "user", "content": "/config endpoint list"}],

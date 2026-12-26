@@ -153,7 +153,7 @@ def _run_callable_state_input(
     callbacks: StreamCallbacks,
 ) -> tuple[list[dict], list[dict], bool]:
     from . import step as step_mod
-    from .runtime.step_runtime import _frontier_has_callable_intent
+    from .runtime.step_runtime import frontier_has_callable_intent
 
     # Earlier USER and CONTROL turns provide context. Only the active turn
     # can select an ordinary command during this step.
@@ -163,7 +163,7 @@ def _run_callable_state_input(
         resolved_inputs[-1],
     ]
     plan = _prepare_input_runtime(deps, files, step_working)
-    if not _frontier_has_callable_intent(
+    if not frontier_has_callable_intent(
         step_mod=step_mod,
         frontier=resolved_inputs[-1],
         working=step_working,

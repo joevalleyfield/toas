@@ -315,29 +315,59 @@ def _persist_channel_frontier_consequences(
     )
 
 
-def _has_channel_frontier_candidates(
-    step_runtime, frontier: dict[str, Any], intents: Any, config
-) -> bool:
-    if frontier["role"] == "user":
-        return bool(
-            intents.staged_plan
-            or step_runtime._select_user_intent_candidates(
-                content=frontier["content"],
-                plan=intents.plan,
-                shell_command=intents.shell_command,
-                shell_argv=intents.shell_argv,
-                yaml_position=config.extraction.yaml_position,
-                include_plan_candidates=not intents.turn_inert,
-                operator_commands=intents.operator_commands,
-            )
-        )
-    return bool(
-        step_runtime._select_assistant_plan_candidates(
-            content=frontier["content"],
-            plan=intents.plan,
-            yaml_position=config.extraction.yaml_position,
-        )
+def _channel_frontier_env(
+    request: ChannelStepRequest,
+    *,
+    projection: ChannelProjection,
+    context: _ChannelRunContext,
+    step_mod,
+    stream_stdout_enabled: bool,
+) -> tuple[Any, Any]:
+    from .frontier_consequences import resolve_execution_dependencies
+    from .frontier_plan_execution import CommandWorkspaceState, FrontierRunEnv
+
+    config, _ = resolve_branch_native_lane(
+        context.generation_runner.operator_config,
+        working=context.main_lineage,
+        events=request.events,
     )
+    head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
+    cmd_ctx = active_command_context(request.events, head_id=head_id)
+    ws_ctx = workspace_scope_for_transcript(
+        request.events,
+        text=request.normalized_transcript,
+        session_path=context.session_path,
+        turns=request.document.main_turns,
+    )
+    base_env = FrontierRunEnv(
+        step_mod=step_mod,
+        events=request.events,
+        working=projection.authored_turns,
+        transcript=request.normalized_transcript,
+        config=config,
+        config_sources=context.config_sources,
+        already_executed_indices=set(),
+        workspace=CommandWorkspaceState(
+            command_cwd=cmd_ctx[0],
+            previous_command_cwd=cmd_ctx[1],
+            workspace_mode=ws_ctx[0],
+            workspace_roots=ws_ctx[1],
+        ),
+    )
+    _, execute_fn = resolve_execution_dependencies(
+        base_env,
+        stream_stdout_enabled=stream_stdout_enabled,
+    )
+    if config.capability_advertisement.lane == "native":
+        config = replace(
+            config,
+            capability_advertisement=replace(
+                config.capability_advertisement,
+                native_tools=projection.native_tools,
+                hidden_tools=(),
+            ),
+        )
+    return replace(base_env, execute=execute_fn, config=config), config
 
 
 def _try_channel_frontier_intents(
@@ -347,7 +377,8 @@ def _try_channel_frontier_intents(
     context: _ChannelRunContext,
 ):
     from ..operator_api import StepOutcome
-    from . import step_runtime
+    from .frontier_consequences import route_frontier_consequence_path
+    from .frontier_intents import analyze_frontier_intents, has_channel_frontier_candidates
 
     step_mod = importlib.import_module("toas.step")
     config, _ = resolve_branch_native_lane(
@@ -356,49 +387,24 @@ def _try_channel_frontier_intents(
         events=request.events,
     )
     frontier = dict(projection.authored_turns[-1])
-    intents = step_runtime._collect_frontier_intents(
+    analysis = analyze_frontier_intents(
         step_mod=step_mod,
         frontier=frontier,
         working=projection.authored_turns,
         config=config,
         stream_stdout_enabled=request.stream.stream_stdout_enabled,
     )
-    if not _has_channel_frontier_candidates(step_runtime, frontier, intents, config):
+    if not has_channel_frontier_candidates(frontier, analysis, config):
         return None
     if request.preview.active:
         return _preview_no_inference(request)
 
-    head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
-    cmd_ctx = active_command_context(request.events, head_id=head_id)
-    ws_ctx = workspace_scope_for_transcript(
-        request.events,
-        text=request.normalized_transcript,
-        session_path=context.session_path,
-        turns=request.document.main_turns,
-    )
-    _, execute_fn = step_runtime._resolve_execution_dependencies(
+    env, config = _channel_frontier_env(
+        request,
+        projection=projection,
+        context=context,
         step_mod=step_mod,
-        command_cwd=cmd_ctx[0],
-        workspace_mode=ws_ctx[0],
-        workspace_roots=ws_ctx[1],
-        config=config,
-        generate=None,
-        execute=None,
-        events=request.events,
-        config_sources=context.config_sources,
-        stream_stdout_enabled=intents.stream_stdout_enabled,
-    )
-    config = (
-        replace(
-            config,
-            capability_advertisement=replace(
-                config.capability_advertisement,
-                native_tools=projection.native_tools,
-                hidden_tools=(),
-            ),
-        )
-        if config.capability_advertisement.lane == "native"
-        else config
+        stream_stdout_enabled=analysis.intents.stream_stdout_enabled,
     )
     consequences: list[dict] = []
     with (
@@ -406,28 +412,13 @@ def _try_channel_frontier_intents(
         active_spill_policy(config.spill),
         active_tool_visibility(capability=config.capability_advertisement),
     ):
-        step_runtime._route_frontier_consequence_path(
-            step_runtime.FrontierRunEnv(
-                step_mod=step_mod,
-                events=request.events,
-                working=projection.authored_turns,
-                transcript=request.normalized_transcript,
-                execute=execute_fn,
-                generate=None,
-                config=config,
-                config_sources=context.config_sources,
-                already_executed_indices=set(),
-                workspace=step_runtime.CommandWorkspaceState(
-                    command_cwd=cmd_ctx[0],
-                    previous_command_cwd=cmd_ctx[1],
-                    workspace_mode=ws_ctx[0],
-                    workspace_roots=ws_ctx[1],
-                ),
-            ),
+        route_frontier_consequence_path(
+            env,
             frontier=frontier,
             consequences=consequences,
-            intents=intents,
+            intents=analysis.intents,
             preview=False,
+            assistant_candidates=analysis.assistant_candidates,
         )
     _persist_channel_frontier_consequences(
         request,
