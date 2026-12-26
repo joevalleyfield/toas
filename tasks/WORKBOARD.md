@@ -7,18 +7,19 @@
 
 ### Current focus — 2026-12-26
 
-- **Editor targeting.** [Explicit LSP document targets](closed/261226-lsp-explicit-command-targets.md)
-  closed. Helix actions carry the document URI and cancel also checks the
-  run ID. Ambiguous commands stop before dispatch. After a step in B, rollover
-  on A now binds the successor to A's saved handoff. The [parallelism parent](open/260626-transcript-parallelism-design-pressures.md)
-  retains recovery after buffer closure and provenance after mid-run edits.
-- **Next.** [First-token cancellation](open/261226-first-token-cancel-reports-failure.md)
-  stopped B independently of A in two live Helix trials. B displayed a
-  traceback and the journal recorded failure. Trace how the cancellation
-  reaches generation error handling and the terminal run audit.
-- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
-  The tripwire is below threshold. The next cut needs design debt at or
-  below 277.51, down from 286.77.
+- **First-token cancel & targeting.** [First-token cancellation](closed/261226-first-token-cancel-reports-failure.md)
+  and [explicit LSP document targets](closed/261226-lsp-explicit-command-targets.md)
+  are closed. A single cancel during pre-headers or the first-token wait now
+  unwinds cleanly as `cancelled` across subscriptions, `watch`, the journal, the
+  board, and LSP editors without leaking a traceback or `failed` run audit, while
+  mid-stream two-stage observation remains intact.
+- **Next.** Retain recovery after buffer closure and provenance after mid-run
+  edits under the [parallelism parent](open/260626-transcript-parallelism-design-pressures.md),
+  or take a bounded design-metric burn-down slice on `src/toas/runtime/step_runtime.py`
+  (top debt file at `20.27`) before the next release review.
+- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally (`1d` ago,
+  `17/20` closed tasks toward tripwire). The next cut needs design debt at or
+  below 277.51, down from 286.50.
 
 ### Queue reading
 
