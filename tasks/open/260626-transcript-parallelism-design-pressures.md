@@ -251,3 +251,4 @@ End-to-end verification across concurrent runs in headless Vim and `toas lsp` / 
 3. **LSP command targeting:** [Explicit document targets](../closed/261226-lsp-explicit-command-targets.md) closed the targeting gap. Document actions carry the URI, ambiguous commands fail before dispatch, and rollover binds the successor to the transcript's recorded handoff.
 
 4. [Concurrent delivery and parentage](../closed/261226-lsp-host-request-identity.md) keeps host requests distinct and pins the selected parent before generation. Both simultaneous steps finalize on their own surfaces and align to their own submitted prefixes.
+5. [Board host visibility](261226-board-host-visibility.md) tracks the terminal observer's view. The editor's host can see its own live runs while a standalone board can report zero.
