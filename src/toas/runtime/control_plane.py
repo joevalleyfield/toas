@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -19,6 +20,52 @@ _ATTENTION_COORD_STATUSES = {"blocked", "off_track", "reached_barrier"}
 _TIER_RANK = {"attention": 0, "active": 1, "ready": 2, "idle": 3}
 _TIER_GLYPH = {"attention": "!", "active": "▸", "ready": " ", "idle": " "}
 _SURFACE_REGISTER_LOCK = threading.Lock()
+_OBSERVER_SPEC: dict[str, tuple[str, str, str]] = {
+    "local_process": (
+        "self_process",
+        "local CLI only",
+        "live runs in editor hosts (toas lsp, Vim) or daemon are not visible here; use the starting editor's board.",
+    ),
+    "daemon_rpc": (
+        "daemon",
+        "daemon RPC",
+        "live runs from this daemon only; editor stdio hosts (toas lsp, Vim local_host) are separate.",
+    ),
+    "session_host": (
+        "session_host",
+        "session host",
+        "live runs from this host only; other editors, terminals, or daemon processes are separate.",
+    ),
+}
+
+
+def build_observer_info(
+    *,
+    scope: str = "local_process",
+    pid: int | None = None,
+    attached: bool = False,
+    endpoint: str | None = None,
+    rpc_fallback_reason: str | None = None,
+) -> dict[str, Any]:
+    """Build structured observer-scope metadata describing which live run table produced a snapshot."""
+    source, label, limit = _OBSERVER_SPEC[scope]
+    resolved_pid = int(pid) if pid is not None else os.getpid()
+    if scope == "local_process" and rpc_fallback_reason:
+        note = f"Daemon RPC unavailable ({rpc_fallback_reason}); showing {label} — {limit}"
+    else:
+        note = f"{label[0].upper()}{label[1:]}; {limit}"
+    info: dict[str, Any] = {
+        "scope": scope,
+        "pid": resolved_pid,
+        "attached": attached,
+        "live_runs_source": source,
+        "endpoint": endpoint,
+        "cross_host_visible": False,
+        "note": note,
+    }
+    if rpc_fallback_reason:
+        info["rpc_fallback_reason"] = rpc_fallback_reason
+    return info
 
 
 def normalize_surface_path(workdir: str | Path, raw_path: str | Path) -> str:
@@ -231,7 +278,10 @@ def _build_surface_row(
 
 
 def build_control_plane_snapshot(
-    *, workdir: str | Path, now: float | None = None
+    *,
+    workdir: str | Path,
+    now: float | None = None,
+    observer: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a read-only control-plane snapshot over live runs and hot events.jsonl."""
     resolved_workdir = str(Path(normalize_workdir(str(workdir))).resolve())
@@ -266,7 +316,39 @@ def build_control_plane_snapshot(
         "generated_at": ts,
         "counts": counts,
         "surfaces": rows,
+        "observer": observer
+        if observer is not None
+        else build_observer_info(scope="local_process", attached=False),
     }
+
+
+def _display_endpoint(workdir: object, endpoint: object) -> str:
+    if not isinstance(endpoint, str) or not endpoint:
+        return ""
+    if workdir and not endpoint.startswith(r"\\"):
+        try:
+            return Path(endpoint).resolve().relative_to(Path(str(workdir)).resolve()).as_posix()
+        except ValueError:
+            pass
+    return endpoint
+
+
+def _render_observer_line(snapshot: dict[str, Any]) -> str | None:
+    observer = snapshot.get("observer")
+    if not isinstance(observer, dict):
+        return None
+    scope = str(observer.get("scope") or "local_process")
+    pid = observer.get("pid")
+    pid_part = f"pid={pid}" if isinstance(pid, int) else "pid=?"
+    endpoint_part = _display_endpoint(snapshot.get("workdir"), observer.get("endpoint"))
+    fallback = str(observer.get("rpc_fallback_reason") or "").strip()
+    if scope == "daemon_rpc":
+        target = f"{pid_part}, endpoint={endpoint_part}" if endpoint_part else pid_part
+        return f"Scope: daemon RPC ({target}) — {_OBSERVER_SPEC['daemon_rpc'][2]}"
+    if scope == "session_host":
+        return f"Scope: session host ({pid_part}) — {_OBSERVER_SPEC['session_host'][2]}"
+    extra = f"; daemon RPC failed: {fallback}" if fallback else ""
+    return f"Scope: local CLI only ({pid_part}, unattached{extra}) — {_OBSERVER_SPEC['local_process'][2]}"
 
 
 def _state_label(row: dict[str, Any]) -> str:
@@ -283,23 +365,31 @@ def _surface_label(row: dict[str, Any]) -> str:
     return str(row["session_path"])
 
 
-def render_control_plane_snapshot(snapshot: dict[str, Any]) -> str:
-    """Render a control-plane snapshot into a compact plain-text board."""
+def _render_header_lines(snapshot: dict[str, Any]) -> list[str]:
     workspace_name = Path(str(snapshot.get("workdir") or ".")).name or "."
     counts = snapshot["counts"]
-    header = (
+    lines = [
         f"TOAS Control Plane ({workspace_name})  "
         f"[{counts['active']} active | {counts['attention']} attn | {counts['ready']} ready]"
-    )
+    ]
+    scope_line = _render_observer_line(snapshot)
+    if scope_line is not None:
+        lines.append(scope_line)
+    return lines
+
+
+def render_control_plane_snapshot(snapshot: dict[str, Any]) -> str:
+    """Render a control-plane snapshot into a compact plain-text board."""
+    lines = _render_header_lines(snapshot)
     surfaces = snapshot["surfaces"]
     if not surfaces:
-        return f"{header}\n\n(no active or bound surfaces)"
+        return "\n".join([*lines, "", "(no active or bound surfaces)"])
 
     rendered_rows = [(_surface_label(row), _state_label(row), row) for row in surfaces]
     name_width = max(len(label) for label, _, _ in rendered_rows)
     state_width = max(len(state) for _, state, _ in rendered_rows)
 
-    lines = [header, ""]
+    lines.append("")
     for label, state, row in rendered_rows:
         coord = row.get("coordination")
         tag = f"[{coord['status']}] " if coord is not None else ""

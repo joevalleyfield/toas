@@ -2337,6 +2337,19 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
         empty_board = await req(3, "workspace/executeCommand", {"command": "toas.board"})
         assert "no active or open workspaces" in empty_board["result"]["rendered"]
 
+        # 1b) Single workspace snapshot preserves host observer metadata
+        snap_ws1["payload"]["observer"] = {
+            "scope": "session_host",
+            "pid": 4321,
+            "attached": True,
+            "live_runs_source": "session_host",
+            "endpoint": "stdio",
+            "cross_host_visible": False,
+        }
+        single_ws1 = (await req(13, "toas/controlPlaneSnapshot", {"workdir": str(ws1)}))["result"]
+        assert single_ws1["observer"]["scope"] == "session_host"
+        assert single_ws1["observer"]["pid"] == 4321
+
         # 2) Initialize with workspaceFolders covering ws1 and ws2
         await req(
             4,

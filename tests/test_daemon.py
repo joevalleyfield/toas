@@ -424,3 +424,19 @@ def test_handle_request_step_stdout_excludes_live_shell_progress(tmp_path, monke
     assert stdout.count("rate = 1.2") == 1
     assert "## TOAS:USER\nrate = 1.2" in stdout
     assert "rate = 1.2" not in capsys.readouterr().out
+
+
+def test_handle_request_control_plane_snapshot_tags_daemon_observer(tmp_path):
+    response = handle_request(
+        {
+            "request_id": "snap-1",
+            "op": "control_plane_snapshot",
+            "payload": {"workdir": str(tmp_path)},
+        }
+    )
+
+    assert response["ok"] is True
+    observer = response["payload"]["observer"]
+    assert observer["scope"] == "daemon_rpc"
+    assert observer["attached"] is True
+    assert observer["live_runs_source"] == "daemon"

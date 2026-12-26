@@ -92,12 +92,14 @@ async def fetch_control_plane_snapshots(
             rows.append(_annotate_row(row, snap_workdir))
 
     rows.sort(key=_row_sort_key)
-    aggregated = {
+    aggregated: dict[str, Any] = {
         "workdir": workspaces[0].get("workdir") if len(workspaces) == 1 else None,
         "counts": counts,
         "surfaces": rows,
         "workspaces": workspaces,
     }
+    if len(workspaces) == 1 and isinstance(workspaces[0].get("observer"), dict):
+        aggregated["observer"] = workspaces[0]["observer"]
     return aggregated, workspaces, None
 
 

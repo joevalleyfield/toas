@@ -236,6 +236,12 @@ LSP_USAGE = (
     "serve a stdio Language Server Protocol adapter over `toas host` for Helix and other LSP editors\n"
     "supports workspace commands `toas.step` and `toas.cancel`, `$/progress`, and `documentSymbol`"
 )
+BOARD_USAGE = (
+    "usage: toas board [--json] [--workdir <path>] [--local]\n"
+    "show the read-only control-plane board for a workspace\n"
+    "queries `toas daemon` RPC when attached unless `--local` or `TOAS_RPC_MODE=off` is set;\n"
+    "stdio editor hosts (`toas lsp`, Vim `local_host`) keep separate process-local run tables"
+)
 
 _SUBCOMMAND_HELP: dict[str, str] = {
     "step": STEP_HELP,
@@ -273,6 +279,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "outline": OUTLINE_USAGE,
     "flip-view": FLIP_VIEW_USAGE,
     "lsp": LSP_USAGE,
+    "board": BOARD_USAGE,
     "recover": (
         "usage: toas recover [<run_id>] [--session <path>] [--json [--stdin]]\n"
         "Print the completed transcript for a background run or the latest run on a surface. "

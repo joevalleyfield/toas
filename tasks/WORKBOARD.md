@@ -7,14 +7,17 @@
 
 ### Current focus — 2026-12-26
 
-- **Concurrent editor steps.** [LSP inspection](closed/261226-inspect-edited-run-provenance.md)
-  shows a labeled earlier submission after a prompt edit. [Concurrent requests](closed/261226-lsp-host-request-identity.md)
-  now reach both buffers and keep each step's original parent.
-- **Next.** [Board host visibility](open/261226-board-host-visibility.md)
-  tracks why a standalone board can show zero while the editor has active
-  work. Check explicit host attachment and make the observer's scope clear.
+- **Board host visibility.** [Board host visibility](closed/261226-board-host-visibility.md)
+  wires `toas board` to `toas daemon` RPC when active and surfaces explicit
+  `Scope:` and `observer` metadata across local CLI, daemon RPC, and stdio
+  editor session hosts.
+- **Next.** Burn down design-metric debt (`259.76` toward `<= 250.93` for the
+  3.4% `0.0.15.0` gate; top debt files `apply_patch_ops.py`,
+  `config_overrides.py`, `turn_telemetry.py`) or pick a bounded operator slice
+  from [parallelism pressures](open/260626-transcript-parallelism-design-pressures.md)
+  or [ingress separation](open/260803-tool-intent-ingress-separation.md).
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) covers 21 closures
-  since 0.0.13.0. Design debt fell to 259.76, a 9.58% reduction.
+  since 0.0.13.0. Design debt is `259.76` (target `<= 250.93` for `0.0.15.0`).
 
 ### Queue reading
 
@@ -99,7 +102,6 @@ Neither dated vote is a literal current queue.
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
-    - 261226-board-host-visibility Identify which host a board can see (related `261225-control-plane-snapshot-and-per-surface-concurrency`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
@@ -128,7 +130,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261226-board-host-visibility]** Identify which host a board can see
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

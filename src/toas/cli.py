@@ -95,8 +95,8 @@ USAGE = """Usage:
   toas ancestry <message_id> [--depth <n>] [--full]
   toas diff <head_a> <head_b> [--full]
   toas index [rebuild]
-  toas daemon [start|stop|status]
-  toas service [start|stop|status]   (alias: daemon)
+  toas daemon|service [start|stop|status]
+  toas board [--json] [--workdir <path>] [--local]
   toas host serve [--owner-pid <pid>]
   toas transport [serve|stop]        (alias: host)
   toas surface [list|bind|select|rebind] ...

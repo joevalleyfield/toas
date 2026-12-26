@@ -381,6 +381,10 @@ def test_host_rpc_control_plane_snapshot_and_concurrent_step_async(
     snap = snap_resp["payload"]
     assert snap["counts"]["active"] == 2
     assert {row["session_path"] for row in snap["surfaces"]} == {".toas/a.md", ".toas/b.md"}
+    assert snap["observer"]["scope"] == "session_host"
+    assert snap["observer"]["attached"] is True
+    assert snap["observer"]["endpoint"] == "stdio"
+    assert "Scope: session host" in render_control_plane_snapshot(snap)
 
     release.set()
     # Wait for both worker threads to finish cleanly.
@@ -404,12 +408,21 @@ def test_cli_board_text_json_and_usage_errors(
     out_text = capsys.readouterr().out
     assert ".toas/auth.md (auth)" in out_text
     assert "idle" in out_text
+    assert "Scope: local CLI only" in out_text
+    assert "unattached" in out_text
 
     monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir), "--json"])
     cli.main()
     payload = json.loads(capsys.readouterr().out)
     assert payload["counts"] == {"active": 0, "attention": 0, "ready": 0, "idle": 1}
     assert payload["surfaces"][0]["surface_id"] == "auth"
+    assert payload["observer"]["scope"] == "local_process"
+    assert payload["observer"]["attached"] is False
+    assert payload["observer"]["cross_host_visible"] is False
+
+    from toas.cli_usage import BOARD_USAGE, get_subcommand_help
+
+    assert get_subcommand_help("board") == BOARD_USAGE
 
     for bad_argv in (
         ["toas", "board", "--unknown"],
@@ -419,3 +432,152 @@ def test_cli_board_text_json_and_usage_errors(
         monkeypatch.setattr("sys.argv", bad_argv)
         with pytest.raises(SystemExit, match="usage: toas board"):
             cli.main()
+
+
+def test_cli_board_attaches_to_daemon_rpc_and_falls_back_cleanly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    from toas import cli_control_plane, daemon
+    from toas.rpc_client import RpcClientError
+
+    workdir = (tmp_path / "repo").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+
+    # Simulate live active, ready, and cancelled runs owned by the daemon process.
+    store.register_run(
+        store.AsyncRun(
+            run_id="r-act",
+            workdir=str(workdir),
+            process=None,
+            status="running",
+            started_at=100.0,
+            updated_at=110.0,
+            meta={"session_path": ".toas/a.md", "phase": "syncing"},
+        )
+    )
+    store.register_run(
+        store.AsyncRun(
+            run_id="r-ready",
+            workdir=str(workdir),
+            process=None,
+            status="succeeded",
+            started_at=80.0,
+            updated_at=90.0,
+            meta={"session_path": ".toas/b.md"},
+        )
+    )
+    store.register_run(
+        store.AsyncRun(
+            run_id="r-cancel",
+            workdir=str(workdir),
+            process=None,
+            status="cancelled",
+            started_at=70.0,
+            updated_at=75.0,
+            meta={"session_path": ".toas/c.md"},
+        )
+    )
+
+    sock = workdir / ".toas" / "toas.sock"
+    sock.write_text("", encoding="utf-8")
+
+    def _fake_rpc_request(op: str, payload: dict | None = None, *, endpoint=None):
+        assert op == "control_plane_snapshot"
+        assert endpoint == sock
+        resp = daemon.handle_request(
+            {
+                "protocol_version": 1,
+                "request_id": "cli-1",
+                "op": op,
+                "payload": payload or {},
+            }
+        )
+        assert resp["ok"] is True
+        return resp["payload"]
+
+    monkeypatch.setattr(cli_control_plane, "default_endpoint", lambda _cwd=None: sock)
+    monkeypatch.setattr(cli_control_plane, "endpoint_exists", lambda p: p == sock)
+    monkeypatch.setattr(cli_control_plane, "rpc_request", _fake_rpc_request)
+    monkeypatch.setenv("TOAS_RPC_MODE", "auto")
+
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir)])
+    cli.main()
+    daemon_text = capsys.readouterr().out
+    assert "Scope: daemon RPC" in daemon_text
+    assert "endpoint=.toas/toas.sock" in daemon_text
+    assert "[1 active | 1 attn | 1 ready]" in daemon_text
+    assert ".toas/a.md" in daemon_text
+    assert ".toas/b.md" in daemon_text
+    assert ".toas/c.md" in daemon_text
+
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir), "--json"])
+    cli.main()
+    daemon_json = json.loads(capsys.readouterr().out)
+    assert "envelope" not in daemon_json
+    assert daemon_json["observer"]["scope"] == "daemon_rpc"
+    assert daemon_json["observer"]["attached"] is True
+    assert daemon_json["observer"]["live_runs_source"] == "daemon"
+    assert daemon_json["counts"] == {"active": 1, "attention": 1, "ready": 1, "idle": 0}
+
+    # --local bypasses daemon RPC even when endpoint exists.
+    with store._RUNS_LOCK:
+        saved_runs = dict(store._RUNS)
+        store._RUNS.clear()
+    try:
+        monkeypatch.setattr(
+            "sys.argv", ["toas", "board", "--workdir", str(workdir), "--local", "--json"]
+        )
+        cli.main()
+        local_json = json.loads(capsys.readouterr().out)
+        assert local_json["observer"]["scope"] == "local_process"
+        assert local_json["observer"]["attached"] is False
+        assert local_json["counts"] == {"active": 0, "attention": 0, "ready": 0, "idle": 0}
+    finally:
+        with store._RUNS_LOCK:
+            store._RUNS.update(saved_runs)
+
+    # Windows named-pipe branch (str endpoint + toas.pid) and fallback on RpcClientError.
+    pipe_endpoint = r"\\.\pipe\toas-test123"
+    (workdir / ".toas" / "toas.pid").write_text("999", encoding="utf-8")
+    monkeypatch.setattr(cli_control_plane, "default_endpoint", lambda _cwd=None: pipe_endpoint)
+
+    def _fail_rpc(*_args, **_kwargs):
+        raise RpcClientError("transport_error: pipe unavailable")
+
+    monkeypatch.setattr(cli_control_plane, "rpc_request", _fail_rpc)
+    monkeypatch.setenv("TOAS_RPC_MODE", "on")
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir)])
+    cli.main()
+    fallback_text = capsys.readouterr().out
+    assert "Scope: local CLI only" in fallback_text
+    assert "daemon RPC failed: transport_error: pipe unavailable" in fallback_text
+
+    # Test auto mode on Windows-style str endpoint + external endpoint display.
+    monkeypatch.setenv("TOAS_RPC_MODE", "auto")
+    monkeypatch.setattr(
+        cli_control_plane,
+        "rpc_request",
+        lambda op, payload=None, *, endpoint=None: {
+            "workdir": str(workdir),
+            "generated_at": 100.0,
+            "counts": {"active": 0, "attention": 0, "ready": 0, "idle": 0},
+            "surfaces": [],
+            "observer": {"pid": 321},
+        },
+    )
+    monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir)])
+    cli.main()
+    pipe_text = capsys.readouterr().out
+    assert f"endpoint={pipe_endpoint}" in pipe_text
+
+    outside_sock = tmp_path / "outside.sock"
+    snap_outside = build_control_plane_snapshot(
+        workdir=workdir,
+        now=100.0,
+        observer=cli_control_plane.build_observer_info(
+            scope="daemon_rpc", pid=55, attached=True, endpoint=str(outside_sock)
+        ),
+    )
+    assert f"endpoint={outside_sock}" in render_control_plane_snapshot(snap_outside)

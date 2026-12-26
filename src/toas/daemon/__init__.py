@@ -20,6 +20,7 @@ from ..rpc_transport import (
     make_server,
 )
 from ..runtime.async_activity_store_api import has_active_runs
+from ..runtime.control_plane import build_observer_info
 from ..runtime.model_backend_lifecycle import (
     ModelBackendLifecycle,
     make_graph_event_writer,
@@ -123,7 +124,19 @@ def _request_handler_runtime():
 
 
 def handle_request(request: dict) -> dict:
-    return _request_handler_runtime().handle_request(request)
+    resp = _request_handler_runtime().handle_request(request)
+    if (
+        isinstance(request, dict)
+        and request.get("op") == "control_plane_snapshot"
+        and resp.get("ok")
+        and isinstance(resp.get("payload"), dict)
+    ):
+        resp["payload"]["observer"] = build_observer_info(
+            scope="daemon_rpc",
+            attached=True,
+            endpoint=endpoint_label(default_endpoint()),
+        )
+    return resp
 
 
 def serve_forever():
