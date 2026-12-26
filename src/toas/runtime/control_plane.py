@@ -12,10 +12,11 @@ from ..config import config_from_discovered_paths
 from ..graph import latest_coordination_states, read_log, surface_bindings
 from . import async_activity_store_impl as _store
 from .async_start_adapter import normalize_workdir
+from .control_plane_journal import project_journal_runs
 from .request_ops import resolve_events_path
 
 _ACTIVE_RUN_STATUSES = {"running", "cancelling"}
-_ATTENTION_RUN_STATUSES = {"failed", "cancelled"}
+_ATTENTION_RUN_STATUSES = {"failed", "cancelled", "orphaned", "blocked", "turn_limit"}
 _ATTENTION_COORD_STATUSES = {"blocked", "off_track", "reached_barrier"}
 _TIER_RANK = {"attention": 0, "active": 1, "ready": 2, "idle": 3}
 _TIER_GLYPH = {"attention": "!", "active": "▸", "ready": " ", "idle": " "}
@@ -23,18 +24,18 @@ _SURFACE_REGISTER_LOCK = threading.Lock()
 _OBSERVER_SPEC: dict[str, tuple[str, str, str]] = {
     "local_process": (
         "self_process",
-        "local CLI only",
-        "live runs in editor hosts (toas lsp, Vim) or daemon are not visible here; use the starting editor's board.",
+        "local CLI + journal",
+        "cross-process runs are projected from events.jsonl with PID liveness checks.",
     ),
     "daemon_rpc": (
         "daemon",
-        "daemon RPC",
-        "live runs from this daemon only; editor stdio hosts (toas lsp, Vim local_host) are separate.",
+        "daemon RPC + journal",
+        "live runs from this daemon plus cross-process runs from events.jsonl.",
     ),
     "session_host": (
         "session_host",
-        "session host",
-        "live runs from this host only; other editors, terminals, or daemon processes are separate.",
+        "session host + journal",
+        "live runs from this host plus cross-process runs from events.jsonl.",
     ),
 }
 
@@ -60,7 +61,8 @@ def build_observer_info(
         "attached": attached,
         "live_runs_source": source,
         "endpoint": endpoint,
-        "cross_host_visible": False,
+        "cross_host_visible": True,
+        "journal_runs_included": True,
         "note": note,
     }
     if rpc_fallback_reason:
@@ -183,15 +185,29 @@ def _coordination_by_surface(events: list[dict[str, Any]]) -> dict[str, dict[str
     return chosen
 
 
-def _run_sort_key(run: dict[str, Any]) -> tuple[int, float, float]:
+def _run_sort_key(run: dict[str, Any]) -> tuple[int, float, int, int, float]:
     active = 1 if run["status"] in _ACTIVE_RUN_STATUSES else 0
-    return (active, float(run["updated_at"]), float(run["started_at"]))
+    is_live = 1 if run.get("source", "live") == "live" else 0
+    return (
+        active,
+        float(run["updated_at"]),
+        int(run.get("order", 0)),
+        is_live,
+        float(run["started_at"]),
+    )
 
 
-def _runs_by_surface(workdir: str) -> dict[str, dict[str, Any]]:
+def _runs_by_surface(
+    workdir: str, events: list[dict[str, Any]], *, now: float
+) -> dict[str, dict[str, Any]]:
     chosen: dict[str, dict[str, Any]] = {}
     fallback_path: str | None = None
+    live_ids: set[str] = set()
+    self_pid = os.getpid()
     for run in snapshot_runs(workdir=workdir):
+        run["source"] = "live"
+        run["host_pid"] = self_pid
+        live_ids.add(run["run_id"])
         session_path = run.get("session_path")
         if not isinstance(session_path, str) or not session_path:
             if fallback_path is None:
@@ -200,6 +216,13 @@ def _runs_by_surface(workdir: str) -> dict[str, dict[str, Any]]:
         prev = chosen.get(session_path)
         if prev is None or _run_sort_key(run) >= _run_sort_key(prev):
             chosen[session_path] = run
+    for projected in project_journal_runs(
+        workdir, events, now=now, live_ids=live_ids, normalize_path_fn=normalize_surface_path
+    ):
+        session_path = projected["session_path"]
+        prev = chosen.get(session_path)
+        if prev is None or _run_sort_key(projected) >= _run_sort_key(prev):
+            chosen[session_path] = projected
     return chosen
 
 
@@ -227,14 +250,14 @@ def _coord_attention_detail(coord: dict[str, Any]) -> str:
 
 
 def _row_detail(run: dict[str, Any] | None, coord: dict[str, Any] | None, *, now: float) -> str:
-    if run is not None and run["status"] == "failed":
+    if run is not None and run["status"] in {"failed", "orphaned"}:
         error_text = str(run.get("error") or "").strip()
-        return error_text.splitlines()[0] if error_text else "failed"
+        return error_text.splitlines()[0] if error_text else str(run["status"])
     if coord is not None and coord["status"] in _ATTENTION_COORD_STATUSES:
         return _coord_attention_detail(coord)
     if run is not None:
         status = run["status"]
-        if status in _ACTIVE_RUN_STATUSES:
+        if status in _ACTIVE_RUN_STATUSES or status in {"blocked", "turn_limit"}:
             return str(run.get("phase") or status)
         if status == "cancelled":
             return "cancelled"
@@ -252,6 +275,8 @@ def _build_run_view(run: dict[str, Any], *, now: float) -> dict[str, Any]:
         "elapsed_s": max(0.0, elapsed_ref - float(run["started_at"])),
         "phase": run.get("phase") or "",
         "error": run.get("error"),
+        "source": run.get("source", "live"),
+        "host_pid": run.get("host_pid"),
     }
 
 
@@ -287,7 +312,7 @@ def build_control_plane_snapshot(
 
     aliases = _surface_aliases_by_path(resolved_workdir, events)
     coords = _coordination_by_surface(events)
-    runs = _runs_by_surface(resolved_workdir)
+    runs = _runs_by_surface(resolved_workdir, events, now=ts)
 
     rows = [
         _build_surface_row(
@@ -340,11 +365,14 @@ def _render_observer_line(snapshot: dict[str, Any]) -> str | None:
     fallback = str(observer.get("rpc_fallback_reason") or "").strip()
     if scope == "daemon_rpc":
         target = f"{pid_part}, endpoint={endpoint_part}" if endpoint_part else pid_part
-        return f"Scope: daemon RPC ({target}) — {_OBSERVER_SPEC['daemon_rpc'][2]}"
+        return f"Scope: daemon RPC + journal ({target}) — {_OBSERVER_SPEC['daemon_rpc'][2]}"
     if scope == "session_host":
-        return f"Scope: session host ({pid_part}) — {_OBSERVER_SPEC['session_host'][2]}"
+        return f"Scope: session host + journal ({pid_part}) — {_OBSERVER_SPEC['session_host'][2]}"
     extra = f"; daemon RPC failed: {fallback}" if fallback else ""
-    return f"Scope: local CLI only ({pid_part}, unattached{extra}) — {_OBSERVER_SPEC['local_process'][2]}"
+    return (
+        f"Scope: local CLI + journal ({pid_part}, unattached{extra}) — "
+        f"{_OBSERVER_SPEC['local_process'][2]}"
+    )
 
 
 def _state_label(row: dict[str, Any]) -> str:

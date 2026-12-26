@@ -13,6 +13,7 @@ from .graph import (
 )
 from .graph_message_edges import closed_state_episode_ranges
 from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
+from .runtime.control_plane_journal import run_with_journal_record
 from .runtime.executable_grants import executable_grant_pause
 from .runtime.presentation_edges import preview_request_display
 from .runtime.session_file_edges import SavedTranscript
@@ -431,18 +432,23 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
     if effective_max_turns > 1:
         from .operator_api import step_bounded
 
-        return step_bounded(
-            options=replace(
-                opts,
-                max_turns=effective_max_turns,
-                command_error_feedback=None,
-                target=replace(
-                    opts.target,
-                    session_path=str(resolved_session_path),
-                    session_text=normalized_transcript,
+        return run_with_journal_record(
+            events_path,
+            resolved_session_path,
+            record=not opts.preview.active,
+            run_fn=lambda: step_bounded(
+                options=replace(
+                    opts,
+                    max_turns=effective_max_turns,
+                    command_error_feedback=None,
+                    target=replace(
+                        opts.target,
+                        session_path=str(resolved_session_path),
+                        session_text=normalized_transcript,
+                    ),
                 ),
+                run_step_fn=run_step,
             ),
-            run_step_fn=run_step,
         )
 
     files = StateSessionFiles(

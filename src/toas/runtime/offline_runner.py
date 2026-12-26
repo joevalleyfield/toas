@@ -21,10 +21,10 @@ from ..graph import (
     message_lineage,
     read_log,
     read_logical_history,
-    write_run_record,
 )
 from ..operator_api import StepError, StepOutcome, step_bounded
 from ..transcript import parse_transcript, render_transcript
+from .control_plane_journal import write_surface_run_record
 from .offline_replay_edges import reconstruct_paused_transcript
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .request_ops import resolve_events_path, resolve_session_path
@@ -224,11 +224,11 @@ def write_block_record(
         payload["transcript_sha256"] = transcript_sha256
     record = {"kind": "block", "payload": payload}
     append_nodes(str(events_path), [record])
-    write_run_record(
-        str(events_path),
+    write_surface_run_record(
+        events_path,
         run_id=packet.run_id,
         status="blocked",
-        workdir=str(Path.cwd()),
+        session_path=packet.session_path,
         detail=f"{packet.block_id}: {packet.summary}",
     )
     return record
@@ -529,6 +529,7 @@ def run_offline(
     with journal_write_lock(session):
         _ensure_session_unblocked(events_file, session, now=(opts.clock or time.time)())
         before = read_text_preserve_newlines(session)
+        write_surface_run_record(events_file, run_id=run_id, status="started", session_path=session)
         step_opts = StepRunOptions(
             target=StepTargetOptions(session_path=str(session), session_text=before),
             callbacks=StreamCallbacks(on_projection_delta=lambda _delta: None),
@@ -552,12 +553,10 @@ def run_offline(
                 classification=classification,
             )
         status = _map_non_block_status(outcome)
-        write_run_record(
-            str(events_file),
-            run_id=run_id,
-            status="succeeded" if status == "quiescent" else status,
-            workdir=str(Path.cwd()),
-            detail=str(outcome.error) if outcome.error is not None else status,
+        term_status = "succeeded" if status == "quiescent" else status
+        detail = str(outcome.error) if outcome.error is not None else status
+        write_surface_run_record(
+            events_file, run_id=run_id, status=term_status, session_path=session, detail=detail
         )
         return OfflineRunOutcome(run_id, status, outcome.turns_executed, outcome)
 
@@ -640,11 +639,11 @@ def resume_offline(
             forced=(expired or edited) and force,
             transcript_edited=edited,
         )
-        write_run_record(
-            str(events_path),
+        write_surface_run_record(
+            events_path,
             run_id=packet.run_id,
             status="running",
-            workdir=str(Path.cwd()),
+            session_path=session_path,
             detail=f"resumed {packet.block_id}",
         )
     return run_offline(

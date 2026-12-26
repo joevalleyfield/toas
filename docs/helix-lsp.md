@@ -81,7 +81,7 @@ any applicable rollover and staged-view changes.
 - **`<space>b` (`toas.board`)**: Queries the workspace `toas host`
   `control_plane_snapshot` across active/open workspaces and displays the
   3-tier plain-text control-plane board (`attention`, `active`, `ready`/`idle`)
-  with a `Scope:` line identifying that `session host` process via
+  with a `Scope:` line identifying that `session host + journal` view via
   `window/showMessage` (and returns the rendered text and aggregated snapshot in
   the command result). Pass `[uri]` or `[workdir]` to filter to one workspace.
 - **`<space>s` (`textDocument/documentSymbol`)**: Opens Helix's native symbol

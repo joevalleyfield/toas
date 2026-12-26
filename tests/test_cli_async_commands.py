@@ -903,7 +903,7 @@ def test_write_run_event_swallows_exceptions(monkeypatch):
     from toas.runtime.async_start_adapter import write_run_event
 
     monkeypatch.setattr(
-        "toas.runtime.async_start_adapter.write_run_record",
+        "toas.runtime.async_start_adapter.write_run_spec",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("disk full")),
     )
     write_run_event("/tmp/workdir", "run-1", "started")

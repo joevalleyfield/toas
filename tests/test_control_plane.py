@@ -423,7 +423,7 @@ def test_cli_board_text_json_and_usage_errors(
     out_text = capsys.readouterr().out
     assert ".toas/auth.md (auth)" in out_text
     assert "idle" in out_text
-    assert "Scope: local CLI only" in out_text
+    assert "Scope: local CLI + journal" in out_text
     assert "unattached" in out_text
 
     monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir), "--json"])
@@ -433,7 +433,8 @@ def test_cli_board_text_json_and_usage_errors(
     assert payload["surfaces"][0]["surface_id"] == "auth"
     assert payload["observer"]["scope"] == "local_process"
     assert payload["observer"]["attached"] is False
-    assert payload["observer"]["cross_host_visible"] is False
+    assert payload["observer"]["cross_host_visible"] is True
+    assert payload["observer"]["journal_runs_included"] is True
 
     from toas.cli_usage import BOARD_USAGE, get_subcommand_help
 
@@ -566,7 +567,7 @@ def test_cli_board_attaches_to_daemon_rpc_and_falls_back_cleanly(
     monkeypatch.setattr("sys.argv", ["toas", "board", "--workdir", str(workdir)])
     cli.main()
     fallback_text = capsys.readouterr().out
-    assert "Scope: local CLI only" in fallback_text
+    assert "Scope: local CLI + journal" in fallback_text
     assert "daemon RPC failed: transport_error: pipe unavailable" in fallback_text
 
     # Test auto mode on Windows-style str endpoint + external endpoint display.
@@ -596,3 +597,240 @@ def test_cli_board_attaches_to_daemon_rpc_and_falls_back_cleanly(
         ),
     )
     assert f"endpoint={outside_sock}" in render_control_plane_snapshot(snap_outside)
+
+
+def test_journal_runs_projection_liveness_orphans_and_superseding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from toas.graph import append_nodes
+    from toas.graph_record_writers import RunRecordSpec, write_run_spec
+    from toas.runtime import control_plane_journal
+    from toas.runtime.async_start_adapter import write_run_event
+
+    workdir = (tmp_path / "repo").resolve()
+    other_workdir = (tmp_path / "other").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(control_plane_journal, "is_pid_running", lambda pid: pid == 4242)
+
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-alive",
+            status="started",
+            workdir=str(workdir),
+            session_path=".toas/a.md",
+            host_pid=4242,
+            timestamp=100.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-old-orphan",
+            status="started",
+            workdir=str(workdir),
+            session_path=".toas/b.md",
+            host_pid=9999,
+            timestamp=50.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-newer-ok",
+            status="succeeded",
+            workdir=str(workdir),
+            recovery={"session_path": ".toas/b.md"},
+            timestamp=90.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-dead",
+            status="started",
+            workdir=str(workdir),
+            session_path=".toas/c.md",
+            host_pid=8888,
+            timestamp=80.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-nopid",
+            status="running",
+            workdir=str(workdir),
+            session_path=".toas/d.md",
+            timestamp=70.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-blocked",
+            status="blocked",
+            workdir=str(workdir),
+            session_path=".toas/e.md",
+            detail="blk_1: grant denied",
+            host_pid=4242,
+            timestamp=85.0,
+        ),
+    )
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-failed",
+            status="failed",
+            workdir=str(workdir),
+            session_path=".toas/f.md",
+            detail="boom\ntrace",
+            timestamp=86.0,
+        ),
+    )
+    append_nodes(
+        str(events_path),
+        [
+            {"kind": "run", "payload": "bad"},
+            {"kind": "run", "payload": {"run_id": "", "status": "started"}},
+            {
+                "kind": "run",
+                "payload": {
+                    "run_id": "r-other",
+                    "status": "started",
+                    "workdir": str(other_workdir),
+                    "session_path": ".toas/other.md",
+                    "host_pid": 4242,
+                },
+            },
+            {
+                "kind": "run",
+                "payload": {
+                    "run_id": "r-unknown",
+                    "status": "mystery_state",
+                    "workdir": str(workdir),
+                    "session_path": ".toas/unknown.md",
+                },
+            },
+            {
+                "kind": "run",
+                "payload": {
+                    "run_id": "r-nosession",
+                    "status": "started",
+                    "workdir": str(workdir),
+                },
+            },
+        ],
+    )
+    store.register_run(
+        store.AsyncRun(
+            run_id="r-live-win",
+            workdir=str(workdir),
+            process=None,
+            status="running",
+            started_at=105.0,
+            updated_at=110.0,
+            meta={"session_path": ".toas/g.md", "phase": "streaming"},
+        )
+    )
+    write_run_event(str(workdir), "r-live-win", "started")
+    write_run_event(
+        str(workdir),
+        "r-rec-only",
+        "succeeded",
+        recovery={"session_path": ".toas/h.md"},
+    )
+
+    snap = build_control_plane_snapshot(workdir=workdir, now=120.0)
+    by_path = {row["session_path"]: row for row in snap["surfaces"]}
+
+    assert by_path[".toas/a.md"]["tier"] == "active"
+    assert by_path[".toas/a.md"]["run"]["source"] == "journal"
+    assert by_path[".toas/a.md"]["run"]["host_pid"] == 4242
+    assert "pid=4242, journal" in by_path[".toas/a.md"]["detail"]
+
+    assert by_path[".toas/b.md"]["tier"] == "ready"
+    assert by_path[".toas/b.md"]["run"]["run_id"] == "r-newer-ok"
+
+    assert by_path[".toas/c.md"]["tier"] == "attention"
+    assert by_path[".toas/c.md"]["run"]["status"] == "orphaned"
+    assert "pid=8888 exited" in by_path[".toas/c.md"]["detail"]
+
+    assert by_path[".toas/d.md"]["tier"] == "attention"
+    assert by_path[".toas/d.md"]["detail"] == "orphaned (process exited)"
+
+    assert by_path[".toas/e.md"]["tier"] == "attention"
+    assert by_path[".toas/e.md"]["detail"] == "blk_1: grant denied"
+
+    assert by_path[".toas/f.md"]["tier"] == "attention"
+    assert by_path[".toas/f.md"]["detail"] == "boom"
+
+    assert by_path[".toas/g.md"]["run"]["source"] == "live"
+    assert by_path[".toas/g.md"]["detail"] == "streaming"
+
+    assert by_path[".toas/h.md"]["tier"] == "ready"
+    assert ".toas/other.md" not in by_path
+    assert ".toas/unknown.md" not in by_path
+
+    rendered = render_control_plane_snapshot(snap)
+    assert "Scope: local CLI + journal" in rendered
+    assert ".toas/a.md" in rendered
+    assert ".toas/c.md" in rendered
+
+
+def test_sync_multiturn_step_writes_run_records_to_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from toas import cli_session_commands
+    from toas.graph import read_log
+    from toas.runtime.step_options import PreviewOptions, StepRunOptions, StepTargetOptions
+
+    workdir = (tmp_path / "repo").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    session = workdir / ".toas" / "session.md"
+    session.write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    monkeypatch.chdir(workdir)
+
+    class _FakeOutcome:
+        error = None
+
+    monkeypatch.setattr("toas.operator_api.step_bounded", lambda **_kw: _FakeOutcome())
+    cli_session_commands.run_step(
+        options=StepRunOptions(
+            target=StepTargetOptions(session_path=str(session)),
+            preview=PreviewOptions(preview=True),
+            max_turns=2,
+        )
+    )
+    assert read_log(str(events_path)) == []
+
+    cli_session_commands.run_step(
+        options=StepRunOptions(
+            target=StepTargetOptions(session_path=str(session)),
+            max_turns=2,
+        )
+    )
+    runs = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"]
+    assert [r["status"] for r in runs] == ["started", "succeeded"]
+    assert runs[0]["session_path"] == ".toas/session.md"
+    assert runs[0]["host_pid"] > 0
+
+    def _boom(**_kw):
+        raise RuntimeError("step crash")
+
+    monkeypatch.setattr("toas.operator_api.step_bounded", _boom)
+    with pytest.raises(RuntimeError, match="step crash"):
+        cli_session_commands.run_step(
+            options=StepRunOptions(
+                target=StepTargetOptions(session_path=str(session)),
+                max_turns=2,
+            )
+        )
+    runs_after = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"]
+    assert [r["status"] for r in runs_after[-2:]] == ["started", "failed"]
+    assert runs_after[-1]["detail"] == "step crash"

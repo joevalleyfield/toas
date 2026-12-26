@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
 def write_anchor_record(path: str, *, offset: int, node_id: str, append_nodes_fn) -> dict:
     record = {"kind": "anchor", "payload": {"offset": offset, "node_id": node_id}}
     append_nodes_fn(path, [record])
@@ -152,6 +158,43 @@ def write_surface_guardrail_record(
     return record
 
 
+@dataclass(frozen=True)
+class RunRecordSpec:
+    run_id: str
+    status: str
+    workdir: str | None = None
+    detail: str | None = None
+    recovery: dict | None = None
+    session_path: str | None = None
+    host_pid: int | None = None
+    timestamp: float | None = None
+
+
+def write_run_spec(path: str, spec: RunRecordSpec) -> dict:
+    from .graph import append_nodes
+
+    payload: dict[str, Any] = {"run_id": spec.run_id, "status": spec.status}
+    for key, val in (
+        ("recovery", spec.recovery),
+        ("workdir", spec.workdir if isinstance(spec.workdir, str) and spec.workdir else None),
+        ("detail", spec.detail if isinstance(spec.detail, str) and spec.detail else None),
+        (
+            "session_path",
+            spec.session_path if isinstance(spec.session_path, str) and spec.session_path else None,
+        ),
+        (
+            "host_pid",
+            spec.host_pid if isinstance(spec.host_pid, int) and spec.host_pid > 0 else None,
+        ),
+        ("timestamp", float(spec.timestamp) if spec.timestamp is not None else None),
+    ):
+        if val is not None:
+            payload[key] = val
+    record = {"kind": "run", "payload": payload}
+    append_nodes(path, [record])
+    return record
+
+
 def write_run_record(
     path: str,
     *,
@@ -161,18 +204,16 @@ def write_run_record(
     detail: str | None = None,
     recovery: dict | None = None,
 ) -> dict:
-    from .graph import append_nodes
-
-    payload: dict = {"run_id": run_id, "status": status}
-    if recovery is not None:
-        payload["recovery"] = recovery
-    if isinstance(workdir, str) and workdir:
-        payload["workdir"] = workdir
-    if isinstance(detail, str) and detail:
-        payload["detail"] = detail
-    record = {"kind": "run", "payload": payload}
-    append_nodes(path, [record])
-    return record
+    return write_run_spec(
+        path,
+        RunRecordSpec(
+            run_id=run_id,
+            status=status,
+            workdir=workdir,
+            detail=detail,
+            recovery=recovery,
+        ),
+    )
 
 
 def write_backend_lifecycle_record(

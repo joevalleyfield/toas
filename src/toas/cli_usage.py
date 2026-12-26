@@ -239,8 +239,8 @@ LSP_USAGE = (
 BOARD_USAGE = (
     "usage: toas board [--json] [--workdir <path>] [--local]\n"
     "show the read-only control-plane board for a workspace\n"
-    "queries `toas daemon` RPC when attached unless `--local` or `TOAS_RPC_MODE=off` is set;\n"
-    "stdio editor hosts (`toas lsp`, Vim `local_host`) keep separate process-local run tables"
+    "queries `toas daemon` RPC when attached unless `--local` or `TOAS_RPC_MODE=off` is set,\n"
+    "and projects cross-process runs from hot `events.jsonl` with host PID liveness checks"
 )
 
 _SUBCOMMAND_HELP: dict[str, str] = {
