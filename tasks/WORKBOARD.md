@@ -7,21 +7,14 @@
 
 ### Current focus — 2026-12-26
 
-- **Step runtime & repair.** [Step runtime decomposition](closed/261226-decompose-step-runtime-frontier.md)
-  consolidated frontier intent evaluation into a single pass, introduced
-  typed `StepRuntimeOptions`, and split `step_runtime.py` into focused
-  `<= 500`-line modules (`branch_declarations`, `transcript_reconciliation`,
-  `step_telemetry`, `frontier_intents`, `frontier_plan_execution`,
-  `frontier_user_execution`, `frontier_consequences`), cutting design-metric
-  debt to `259.76` (`-9.58%` vs `0.0.13.0`).
-- **Next.** One closure remains before the volume tripwire triggers the next
-  release review (`19/20`). Target missing LSP `inlayHint` / `hover` provenance
-  after a mid-run prompt edit tracked under the
-  [parallelism parent](open/260626-transcript-parallelism-design-pressures.md),
-  then cut the next epoch-0 release on a green gate.
-- **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally (`1d` ago,
-  `19/20` closed tasks toward tripwire); the `3.4%` design-metric burn-down
-  gate is already green (`259.76 <= 277.51`).
+- **Concurrent editor steps.** [LSP inspection](closed/261226-inspect-edited-run-provenance.md)
+  shows a labeled earlier submission after a prompt edit. [Concurrent requests](closed/261226-lsp-host-request-identity.md)
+  now reach both buffers and keep each step's original parent.
+- **Next.** [Board host visibility](open/261226-board-host-visibility.md)
+  tracks why a standalone board can show zero while the editor has active
+  work. Check explicit host attachment and make the observer's scope clear.
+- **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) covers 21 closures
+  since 0.0.13.0. Design debt fell to 259.76, a 9.58% reduction.
 
 ### Queue reading
 
@@ -177,11 +170,10 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed for the
-  [zero-match successor fix](closed/260825-successor-binding-and-continuation-probes.md#first-successor-step-with-zero-matching-turns--2026-12-13)
-  on 2026-12-13 with 4,872 passes, nine skips, 100.00% statement coverage,
-  all 17 acceptance scenarios, Ruff, and mypy. Fresh CLI replays covered
-  parentage, command audit, carried directory edits, and model projection.
+- **macOS:** The [release review](recurring/runs/2026-12-26-release-review-weekly-tagged-lane.md)
+  records 5,992 passes, nine skips, 100% statement coverage and 18 acceptance
+  passes. Real stdio trials covered simultaneous LSP requests, edited prompts
+  and continuation. Fresh CLI processes preserved parentage across commits.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
