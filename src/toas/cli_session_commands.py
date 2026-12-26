@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 from .cli_state_step import run_state_step
 from .graph import (
     ensure_message_graph_integrity,
-    list_heads,
     message_lineage,
     read_log,
 )
@@ -80,15 +79,9 @@ def _derive_best_prefix_head_id(
 
     if not (nodes := step_mod.parse_transcript(normalized_transcript)):
         return None
-    candidates: list[str | None] = [None]
-    for head in list_heads(events):
-        head_id = head.get("id")
-        if isinstance(head_id, str) and head_id not in candidates:
-            candidates.append(head_id)
     return select_best_prefix_head_id(
         events=events,
         turns=nodes,
-        candidates=candidates,
         message_lineage_fn=message_lineage,
         session_path=session_path,
         workdir=workdir,

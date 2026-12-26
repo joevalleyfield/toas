@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import format_short_message_id, read_log
+from ..graph import format_short_message_id
+from ..graph_hot_log import HotLogReader
+from ..graph_message_edges import message_event_map
 from ..runtime.intention_outline import _scan_turn_header_lines
-from ..runtime.lineage_alignment import aligned_prefix
+from ..runtime.lineage_alignment import PrefixIndex, path_evidence
 from ..runtime.markdown_fence import sized_backtick_fence
 from ..runtime.recorded_reasoning import calls_by_message, recorded_model, retained_reasoning
 from ..runtime.request_ops import resolve_events_path
@@ -93,103 +94,42 @@ def _tool_statuses(events: list[dict]) -> dict[str, str]:
     return {mid: labels.get(frozenset(flags), "") for mid, flags in outcomes.items()}
 
 
-def _durable_turns(
-    events: list[dict], prefix: list[dict], headers: list[int], ends: list[int]
-) -> list[Turn]:
-    ids = [item["id"] for item in events if isinstance(item.get("id"), str)]
-    calls = calls_by_message(events)
-    statuses = _tool_statuses(events)
-    result = []
-    for line, end, event in zip(headers, ends, prefix, strict=False):
-        mid = event["id"]
-        short = format_short_message_id(mid, ids)
-        matching = calls.get(mid, [])
-        call = matching[0] if event["role"] == "assistant" and len(matching) == 1 else None
-        result.append(Turn(line, end, event, _label(event, short, call, statuses.get(mid)), call))
-    return result
-
-
-_TAIL_SAMPLE_BYTES = 256
-
-
 @dataclass(frozen=True)
-class _EventsCacheEntry:
-    stat_key: tuple[int, int, int, int]
-    tail_bytes: bytes
+class _Inspection:
     events: list[dict]
+    index: PrefixIndex
+    short_ids: dict[str, str]
+    calls: dict[str, list[dict]]
+    statuses: dict[str, str]
+
+    def durable_turns(self, turns: list[dict], headers: list[int], ends: list[int]) -> list[Turn]:
+        result = []
+        for line, end, event in zip(headers, ends, self.index.visible(turns), strict=False):
+            mid = event["id"]
+            matching = self.calls.get(mid, [])
+            call = matching[0] if event["role"] == "assistant" and len(matching) == 1 else None
+            label = _label(event, self.short_ids[mid], call, self.statuses.get(mid))
+            result.append(Turn(line, end, event, label, call))
+        return result
+
+
+def _short_ids(events: list[dict]) -> dict[str, str]:
+    # Only adjacent sorted IDs can share the longest prefix with a given ID.
+    ids = sorted({item["id"] for item in events if isinstance(item.get("id"), str)})
+    return {
+        mid: format_short_message_id(mid, ids[max(0, i - 1) : i + 2]) for i, mid in enumerate(ids)
+    }
 
 
 @dataclass(frozen=True)
 class _TurnsCacheEntry:
-    events_stat: tuple[int, int, int, int] | None
+    inspection: _Inspection
     full_text: str
-    stable_prefix: str | None
     durable_turns: list[Turn]
 
 
-_EVENTS_CACHE: dict[Path, _EventsCacheEntry] = {}
+_HOT_LOG = HotLogReader()
 _TURNS_CACHE: dict[Path, _TurnsCacheEntry] = {}
-
-
-def _stat_events(events_path: Path) -> tuple[int, int, int, int] | None:
-    try:
-        st = events_path.stat()
-    except OSError:
-        return None
-    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
-
-
-def _read_tail_sample(events_path: Path, size: int) -> bytes:
-    sample_len = min(_TAIL_SAMPLE_BYTES, size)
-    with events_path.open("rb") as fh:
-        fh.seek(size - sample_len)
-        return fh.read(sample_len)
-
-
-def _try_tail_append(
-    events_path: Path, cached: _EventsCacheEntry, stat_key: tuple[int, int, int, int]
-) -> _EventsCacheEntry | None:
-    prev_size = cached.stat_key[3]
-    if cached.stat_key[:2] != stat_key[:2] or prev_size <= 0 or stat_key[3] <= prev_size:
-        return None
-    sample_len = len(cached.tail_bytes)
-    with events_path.open("rb") as fh:
-        fh.seek(prev_size - sample_len)
-        if fh.read(sample_len) != cached.tail_bytes:
-            return None
-        delta = fh.read()
-    try:
-        appended = [json.loads(line) for line in delta.decode("utf-8").splitlines() if line.strip()]
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    return _EventsCacheEntry(
-        stat_key, (cached.tail_bytes + delta)[-_TAIL_SAMPLE_BYTES:], [*cached.events, *appended]
-    )
-
-
-def _cached_hot_log(events_path: Path, stat_key: tuple[int, int, int, int] | None) -> list[dict]:
-    if stat_key is None:
-        return []
-    cached = _EVENTS_CACHE.get(events_path)
-    if cached is not None:
-        if cached.stat_key == stat_key:
-            return cached.events
-        appended = _try_tail_append(events_path, cached, stat_key)
-        if appended is not None:
-            _EVENTS_CACHE[events_path] = appended
-            return appended.events
-    events = read_log(str(events_path))
-    _EVENTS_CACHE[events_path] = _EventsCacheEntry(
-        stat_key, _read_tail_sample(events_path, stat_key[3]), events
-    )
-    return events
-
-
-def _stable_prefix_for_tail_typing(text: str, headers: list[int], durable_count: int) -> str | None:
-    if durable_count <= 0 or durable_count >= len(headers):
-        return None
-    lines = text.splitlines(keepends=True)
-    return "".join(lines[: headers[-1]])
 
 
 def _layer_pending(
@@ -204,24 +144,6 @@ def _layer_pending(
     return [*durable, *_pending_turns(turns[n:], headers[n:], ends[n:], pending)]
 
 
-def _lookup_cached_turns(
-    session_path: Path,
-    text: str,
-    stat_key: tuple[int, int, int, int] | None,
-    pending: PendingDecorations | None,
-) -> list[Turn] | None:
-    cached = _TURNS_CACHE.get(session_path)
-    if cached is None:
-        return None
-    if cached.full_text == text and (cached.events_stat == stat_key or pending is not None):
-        return _layer_pending(text, cached.durable_turns, pending)
-    prefix = cached.stable_prefix
-    if cached.events_stat == stat_key and pending is None and prefix is not None:
-        if text.startswith(prefix) and "\n## TOAS:" not in text[len(prefix) :]:
-            return cached.durable_turns
-    return None
-
-
 def _inspection_turns(
     text: str, session_path: Path, workdir: Path, pending: PendingDecorations | None
 ) -> list[Turn]:
@@ -233,25 +155,31 @@ def _inspection_turns(
     else:
         pending = None
     events_path = resolve_events_path(workdir)
-    stat_key = _stat_events(events_path)
-    cached_turns = _lookup_cached_turns(session_path, text, stat_key, pending)
-    if cached_turns is not None:
-        return cached_turns
     try:
+        events = _HOT_LOG.read(events_path)
+        cached = _TURNS_CACHE.get(session_path)
+        if cached is not None and cached.inspection.events is events and cached.full_text == text:
+            return _layer_pending(text, cached.durable_turns, pending)
         turns = parse_transcript_document(text).main_turns
-        events = _cached_hot_log(events_path, stat_key)
     except (ValueError, OSError):
         return []
     headers = [line - 1 for line in _scan_turn_header_lines(text)]
     ends = [*headers[1:], len(text.splitlines())]
-    prefix = aligned_prefix(events, turns, session_path=session_path, workdir=workdir)
-    durable = _durable_turns(events, prefix, headers, ends)
+    if cached is not None and cached.inspection.events is events:
+        inspection = cached.inspection
+    else:
+        evidence = path_evidence(events, session_path=session_path, workdir=workdir)
+        inspection = _Inspection(
+            events,
+            PrefixIndex(message_event_map(events), evidence),
+            _short_ids(events),
+            calls_by_message(events),
+            _tool_statuses(events),
+        )
+    durable = inspection.durable_turns(turns, headers, ends)
     _TURNS_CACHE[session_path] = _TurnsCacheEntry(
-        events_stat=stat_key,
+        inspection=inspection,
         full_text=text,
-        stable_prefix=(
-            _stable_prefix_for_tail_typing(text, headers, len(prefix)) if not pending else None
-        ),
         durable_turns=durable,
     )
     return _layer_pending(text, durable, pending)

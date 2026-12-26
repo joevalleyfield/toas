@@ -2944,7 +2944,6 @@ def test_derive_best_prefix_head_id(monkeypatch):
     transcript = "## TOAS:USER\n\nhello\n\n## TOAS:ASSISTANT\n\nworld"
 
     # Mock list_heads and message_lineage to return deterministic head nodes and lineage logs
-    monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}])
 
     def mock_lineage(evs, head_id=None):
         if head_id == "n2":
@@ -2969,7 +2968,7 @@ def test_derive_best_prefix_head_id(monkeypatch):
     )
 
     # 5. shorter head is skipped when a longer match exists
-    monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}, {"id": "n4"}])
+    events.append({"id": "n4", "parent": None, "role": "assistant", "content": "other"})
 
     def mixed_lineage(evs, head_id=None):
         if head_id == "n2":

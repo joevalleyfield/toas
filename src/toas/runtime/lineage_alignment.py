@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..graph import list_heads, message_lineage
+from ..graph import _message_id_sort_key, list_heads, message_id_for, message_lineage
+from ..graph_message_edges import message_channel, message_event_map
 from ..transcript import _lcp
-
-
-@dataclass(frozen=True)
-class _PrefixCandidate:
-    head_id: str | None
-    lineage: list[dict]
-    start: int
 
 
 @dataclass(frozen=True)
@@ -87,72 +82,217 @@ def bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tup
     )
 
 
-def _fast_lineage_lookup(
-    events: list[dict],
-    message_lineage_fn: Callable[..., list[dict]],
-) -> Callable[[str | None], list[dict]]:
-    """Build an O(depth) lineage resolver when using the default `message_lineage`."""
-    by_id: dict[str, dict] = (
-        {
-            event["id"]: event
-            for event in events
-            if isinstance(event, dict)
-            and "role" in event
-            and "content" in event
-            and isinstance(event.get("id"), str)
-        }
-        if message_lineage_fn is message_lineage
-        else {}
-    )
+@dataclass(frozen=True)
+class _Head:
+    candidate: str | None
+    order: int
+    depth: int
+    start: int
 
-    def _resolve(head_id: str | None) -> list[dict]:
-        if not isinstance(head_id, str) or head_id not in by_id:
-            return message_lineage_fn(events, head_id=head_id)
+
+@dataclass
+class _Choices:
+    """The two orders needed by reconciliation and CLI selection."""
+
+    first: _Head
+    longest: _Head
+
+    def merge(self, other: _Choices) -> None:
+        if other.first.order < self.first.order:
+            self.first = other.first
+        if (-other.longest.depth, other.longest.order) < (-self.longest.depth, self.longest.order):
+            self.longest = other.longest
+
+
+@dataclass
+class _Edges:
+    # Ordinary edges are addressed directly. Keep every strip-equivalent alternative,
+    # including legacy IDs and channel ancestors, even when the hash also hits.
+    exact: set[str] = field(default_factory=set)
+    alternatives: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+
+    def add(self, parent: str | None, event: dict) -> None:
+        role, content, mid = event["role"], event["content"], event["id"]
+        stripped = content.strip()
+        if content == stripped and mid == message_id_for(parent=parent, role=role, content=content):
+            self.exact.add(mid)
+        else:
+            self.alternatives.setdefault((role, stripped), []).append(mid)
+
+    def match(self, parent: str | None, turn: dict) -> list[str]:
+        role, content = turn["role"], turn["content"].strip()
+        mid = message_id_for(parent=parent, role=role, content=content)
+        alternatives = self.alternatives.get((role, content), [])
+        return [mid, *alternatives] if mid in self.exact else alternatives
+
+
+@dataclass
+class _Walk:
+    start: int
+    bound: bool
+    choices: dict[str | None, _Choices] = field(default_factory=dict)
+    edges: dict[str | None, _Edges] = field(default_factory=dict)
+
+    def include(self, mid: str | None, choices: _Choices) -> None:
+        if mid in self.choices:
+            self.choices[mid].merge(choices)
+        else:
+            self.choices[mid] = _Choices(choices.first, choices.longest)
+
+
+@dataclass
+class _Match:
+    score: tuple[int, bool] = (0, False)
+    first: _Head | None = None
+    longest: _Head | None = None
+    ends: list[str] = field(default_factory=list)
+
+    def consider(self, walk: _Walk, depth: int, mid: str | None) -> None:
+        score = (depth, walk.bound and depth > 0)
+        if score < self.score:
+            return
+        choices = walk.choices[mid]
+        if score > self.score or self.first is None or self.longest is None:
+            self.score, self.first, self.longest = score, choices.first, choices.longest
+            self.ends.clear()
+        else:
+            merged = _Choices(self.first, self.longest)
+            merged.merge(choices)
+            self.first, self.longest = merged.first, merged.longest
+        if mid is not None and depth:
+            self.ends.append(mid)
+
+
+_Boundary = tuple[str, int] | None
+
+
+class PrefixIndex:
+    """Compile one hot snapshot and candidate scope, then walk only matching edges."""
+
+    def __init__(
+        self,
+        by_id: dict[str, dict],
+        evidence: PathEvidence,
+        *,
+        candidates: list[str | None] | None = None,
+        include_latest: bool = False,
+    ) -> None:
+        self.by_id = by_id
+        self.parents: dict[str, str | None] = {}
+        self.depth: dict[str, int] = {}
+        self.walks: dict[_Boundary, _Walk] = {}
+        self.heads: dict[str, _Head] = {}
+        order = self._ordered_nodes()
+        active = self._boundaries(order, evidence)
+        for position, (candidate, mid) in enumerate(self._scope(candidates, include_latest)):
+            boundary = active[mid]
+            start = self.depth[boundary[0]] - 1 + boundary[1] if boundary else 0
+            if evidence.historical_parent is not None and not start:
+                continue
+            head = _Head(candidate, position, self.depth.get(mid or "", 0), start)
+            if mid is not None:
+                self.heads.setdefault(mid, head)
+            walk = self.walks.setdefault(boundary, _Walk(start, boundary is not None))
+            walk.include(mid, _Choices(head, head))
+        self._propagate(order)
+
+    def _ordered_nodes(self) -> list[str]:
+        children: dict[str | None, list[str]] = defaultdict(list)
+        for mid, event in self.by_id.items():
+            parent = event.get("parent")
+            self.parents[mid] = parent if parent in self.by_id else None
+            children[self.parents[mid]].append(mid)
+        order = children[None]
+        for mid in order:
+            self.depth[mid] = self.depth.get(self.parents[mid] or "", 0) + 1
+            order.extend(children[mid])
+        return order
+
+    def _scope(
+        self, candidates: list[str | None] | None, include_latest: bool
+    ) -> Iterator[tuple[str | None, str | None]]:
+        main = [mid for mid, event in self.by_id.items() if message_channel(event) is None]
+        latest = main[-1] if main else None
+        if candidates is not None:
+            for candidate in candidates:
+                yield candidate, latest if candidate is None else candidate
+            return
+        if include_latest:
+            yield None, latest
+        parents = {self.parents[mid] for mid in main}
+        for mid in sorted((mid for mid in main if mid not in parents), key=_message_id_sort_key):
+            yield mid, mid
+
+    def _boundaries(self, order: list[str], evidence: PathEvidence) -> dict[str | None, _Boundary]:
+        # bind_boundary gives precedence to the newest record on each lineage.
+        ranks = {
+            mid: (rank, (mid, offset))
+            for rank, (mid, offset) in reversed(list(enumerate(evidence.boundaries)))
+        }
+        active: dict[str | None, tuple[int, _Boundary]] = {None: (len(evidence.boundaries), None)}
+        for mid in order:
+            prior = active[self.parents[mid]]
+            active[mid] = min(prior, ranks.get(mid, prior))
+        return {mid: boundary for mid, (_, boundary) in active.items()}
+
+    def _propagate(self, order: list[str]) -> None:
+        # A node can serve several session starts. Visit only the groups that
+        # actually reach it, collapsing all descendant heads in each group.
+        pending: dict[str | None, list[_Boundary]] = defaultdict(list)
+        for boundary, walk in self.walks.items():
+            for mid in walk.choices:
+                pending[mid].append(boundary)
+        for mid in reversed(order):
+            parent = self.parents[mid]
+            for boundary in pending[mid]:
+                group = self.walks[boundary]
+                if self.depth[mid] > group.start:
+                    if parent not in group.choices:
+                        pending[parent].append(boundary)
+                    group.include(parent, group.choices[mid])
+                    group.edges.setdefault(parent, _Edges()).add(parent, self.by_id[mid])
+
+    def match(self, turns: list[dict]) -> _Match:
+        result = _Match()
+        for boundary, walk in self.walks.items():
+            initial = None
+            if boundary:
+                initial = boundary[0] if boundary[1] else self.parents[boundary[0]]
+            frontier = [initial]
+            result.consider(walk, 0, initial)
+            for depth, turn in enumerate(turns, 1):
+                frontier = [
+                    child
+                    for parent in frontier
+                    if (edges := walk.edges.get(parent))
+                    for child in edges.match(parent, turn)
+                ]
+                if not frontier:
+                    break
+                for mid in frontier:
+                    result.consider(walk, depth, mid)
+        return result
+
+    def lineage(self, mid: str | None, *, limit: int | None = None) -> list[dict]:
         chain: list[dict] = []
-        seen: set[str] = set()
-        cur: str | None = head_id
-        while cur is not None and cur in by_id and cur not in seen:
-            seen.add(cur)
-            ev = by_id[cur]
-            chain.append(ev)
-            parent = ev.get("parent")
-            cur = parent if isinstance(parent, str) else None
+        while mid is not None and (limit is None or len(chain) < limit):
+            chain.append(self.by_id[mid])
+            mid = self.parents[mid]
         chain.reverse()
         return chain
 
-    return _resolve
-
-
-def _rank_prefix_candidates(
-    *,
-    events: list[dict],
-    turns: list[dict],
-    head_ids: list[str | None],
-    message_lineage_fn: Callable[..., list[dict]],
-    evidence: PathEvidence,
-) -> tuple[int, list[_PrefixCandidate], str | None]:
-    resolve_lineage = _fast_lineage_lookup(events, message_lineage_fn)
-    best_head = next(iter(head_ids), None)
-    best_score = (0, False)
-    best_len = -1
-    best_candidates: list[_PrefixCandidate] = []
-    for head_id in head_ids:
-        lineage = resolve_lineage(head_id)
-        start, offset = bind_boundary(lineage, evidence.boundaries)
-        if evidence.historical_parent is not None and not start:
-            continue
-        length = _lcp(turns, lineage[start:])
-        if length == 0:
-            if best_score[0] == 0 and len(lineage) > best_len:
-                best_head, best_len = head_id, len(lineage)
-            continue
-        if (length, offset is not None) < best_score:
-            continue
-        if (length, offset is not None) > best_score:
-            best_candidates.clear()
-            best_score = (length, offset is not None)
-        best_candidates.append(_PrefixCandidate(head_id, lineage, start))
-    return best_score[0], best_candidates, best_head
+    def visible(self, turns: list[dict]) -> list[dict]:
+        result = self.match(turns)
+        length = result.score[0]
+        if not length:
+            return []
+        paths = [self.lineage(mid, limit=length) for mid in result.ends]
+        prefix = []
+        for column in zip(*paths, strict=True):
+            if any(item["id"] != column[0]["id"] for item in column):
+                break
+            prefix.append(column[0])
+        return prefix
 
 
 def better_reconciled_prefix(
@@ -166,65 +306,84 @@ def better_reconciled_prefix(
 ) -> tuple[list[dict], list[dict], int, bool]:
     """Return comparison lineage, active lineage, bind index, and root-start flag."""
     successor_view = boundary_offset != 0 and any(offset == 1 for _, offset in evidence.boundaries)
-    incumbent_head = lineage[-1]["id"] if lineage else None
-    best_length, best_candidates, _ = _rank_prefix_candidates(
-        events=events,
-        turns=turns,
-        head_ids=[head["id"] for head in list_heads(events)],
-        message_lineage_fn=message_lineage,
-        evidence=evidence,
-    )
-    if best_length == 0:
+    index = PrefixIndex(message_event_map(events), evidence)
+    match = index.match(turns)
+    length = match.score[0]
+    if not length:
         if evidence.historical_parent is not None:
             boundary = message_lineage(events, head_id=evidence.historical_parent)
             return boundary, boundary, len(boundary), False
         return lineage, ([] if successor_view else lineage), bind_index, successor_view
 
-    if any(candidate.head_id == incumbent_head for candidate in best_candidates):
-        return lineage, lineage[: bind_index + best_length], bind_index, False
-    winner = best_candidates[0]
-    prefix = winner.lineage[: winner.start + best_length]
+    incumbent = index.heads.get(lineage[-1]["id"]) if lineage else None
+    if (
+        incumbent
+        and (_lcp(turns, lineage[bind_index:]), boundary_offset is not None) == match.score
+    ):
+        return lineage, lineage[: bind_index + length], bind_index, False
+    assert match.first is not None
+    winner = match.first
+    prefix = index.lineage(winner.candidate)[: winner.start + length]
     return prefix, prefix, winner.start, False
+
+
+def _resolved_head(
+    events: list[dict],
+    turns: list[dict],
+    candidates: list[str | None],
+    *,
+    resolver: Callable[..., list[dict]],
+    evidence: PathEvidence,
+) -> str | None:
+    """Opaque resolvers and abbreviated IDs may supply lineages outside the graph."""
+    best = next(iter(candidates), None)
+    score = (0, False, -1)
+    for candidate in candidates:
+        lineage = resolver(events, head_id=candidate)
+        start, offset = bind_boundary(lineage, evidence.boundaries)
+        if evidence.historical_parent is not None and not start:
+            continue
+        length = _lcp(turns, lineage[start:])
+        rank = (length, bool(length and offset is not None), len(lineage))
+        if rank > score:
+            best, score = candidate, rank
+    return best
 
 
 def select_best_prefix_head_id(
     *,
     events: list[dict],
     turns: list[dict],
-    candidates: list[str | None],
-    message_lineage_fn: Callable[..., list[dict]],
+    candidates: list[str | None] | None = None,
+    message_lineage_fn: Callable[..., list[dict]] = message_lineage,
     session_path: str | Path | None = None,
     workdir: str | Path | None = None,
 ) -> str | None:
-    """Select the head with the longest aligned transcript prefix."""
+    """Select the longest aligned head. The default scope starts with the latest turn."""
     evidence = path_evidence(events, session_path=session_path, workdir=workdir)
-    best_length, best_candidates, best_head = _rank_prefix_candidates(
-        events=events,
-        turns=turns,
-        head_ids=candidates,
-        message_lineage_fn=message_lineage_fn,
-        evidence=evidence,
-    )
-    if best_length == 0:
-        return best_head
-    return max(best_candidates, key=lambda c: len(c.lineage)).head_id
+    by_id = message_event_map(events)
+    if message_lineage_fn is not message_lineage or (
+        candidates and any(mid is not None and mid not in by_id for mid in candidates)
+    ):
+        if candidates is None:
+            candidates = [None, *(head["id"] for head in list_heads(events))]
+        return _resolved_head(
+            events, turns, candidates, resolver=message_lineage_fn, evidence=evidence
+        )
+    index = PrefixIndex(by_id, evidence, candidates=candidates, include_latest=True)
+    winner = index.match(turns).longest
+    return winner.candidate if winner else next(iter(candidates or []), None)
 
 
 def aligned_prefix(
-    events: list[dict], turns: list[dict], *, session_path: Path, workdir: Path
+    events: list[dict],
+    turns: list[dict],
+    *,
+    session_path: Path,
+    workdir: Path,
 ) -> list[dict]:
     """Return only the visible prefix whose IDs agree across the best matching heads."""
-    length, candidates, _ = _rank_prefix_candidates(
-        events=events,
-        turns=turns,
-        head_ids=[head["id"] for head in list_heads(events)],
-        message_lineage_fn=message_lineage,
-        evidence=path_evidence(events, session_path=session_path, workdir=workdir),
+    index = PrefixIndex(
+        message_event_map(events), path_evidence(events, session_path=session_path, workdir=workdir)
     )
-    prefix: list[dict] = []
-    for index in range(length):
-        matches = [candidate.lineage[candidate.start + index] for candidate in candidates]
-        if any(item["id"] != matches[0]["id"] for item in matches):
-            break
-        prefix.append(matches[0])
-    return prefix
+    return index.visible(turns)

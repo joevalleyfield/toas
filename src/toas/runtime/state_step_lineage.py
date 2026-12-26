@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import append_state_step_records, read_log
+from ..graph import append_state_step_records, message_lineage, read_log
 from ..graph import state_step_records as _state_step_records
 from ..graph_message_edges import message_channel
+from ..transcript import _lcp
+from .lineage_alignment import select_best_prefix_head_id
 from .state_step_format import parse_state_turn
 from .state_step_templates import _merge_patch
 
@@ -52,7 +54,7 @@ def _resolve_explicit_anchor_lineage(
     anchor_ref: str,
     is_explicit_anchor: bool,
 ) -> StateLineageReconciliation | None:
-    from ..graph import message_lineage, resolve_message_id_matches
+    from ..graph import resolve_message_id_matches
 
     matches = resolve_message_id_matches(events, anchor_ref)
     if not matches:
@@ -92,40 +94,6 @@ def _resolve_explicit_anchor_lineage(
     )
 
 
-def _select_best_lineage(
-    events: list[dict[str, Any]],
-    transcript_turns: list[dict[str, Any]],
-) -> tuple[str | None, int, list[dict[str, Any]]]:
-    from ..graph import list_heads, message_lineage
-    from ..transcript import _lcp
-
-    candidates: list[str | None] = [None]
-    for head in list_heads(events):
-        head_id = head.get("id")
-        if isinstance(head_id, str) and head_id not in candidates:
-            candidates.append(head_id)
-
-    best_head: str | None = None
-    best_lcp = -1
-    best_len = -1
-    best_lineage: list[dict[str, Any]] = []
-
-    for head_id in candidates:
-        lineage = message_lineage(events, head_id=head_id)
-        log = [
-            {"role": event["role"], "content": event["content"], "id": event.get("id")}
-            for event in lineage
-        ]
-        lcp = _lcp(transcript_turns, log)
-        if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
-            best_head = head_id
-            best_lcp = lcp
-            best_len = len(log)
-            best_lineage = lineage
-
-    return best_head, max(0, best_lcp), best_lineage
-
-
 def reconcile_state_lineage(
     *,
     events: list[dict[str, Any]],
@@ -133,7 +101,9 @@ def reconcile_state_lineage(
     state_index: int,
 ) -> StateLineageReconciliation:
     """Reconcile parsed transcript turns against heads and message lineage."""
-    best_head, effective_lcp, best_lineage = _select_best_lineage(events, transcript_turns)
+    best_head = select_best_prefix_head_id(events=events, turns=transcript_turns)
+    best_lineage = message_lineage(events, head_id=best_head)
+    effective_lcp = _lcp(transcript_turns, best_lineage)
     if effective_lcp == 0 and 0 <= state_index < len(transcript_turns):
         anchor_ref, is_explicit_anchor = _extract_explicit_state_anchor(
             transcript_turns[state_index]

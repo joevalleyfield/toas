@@ -1531,6 +1531,9 @@ def test_live_turn_inspection(tmp_path: Path) -> None:
         assert await hover(5) is None and await hints() == []
         await change(doc.replace("answer", "edited"))
         assert await hover(5) is None and await hints() == visible[:1]
+        await change(doc)
+        assert await hover(7) == {"contents": {"kind": "markdown", "value": info}}
+        assert await hints() == visible
         await change(doc + "\n## TOAS:ASSISTANT\n\nanswer\n")
         assert await hover(9) is None
         await change(doc.replace("prompt", "old"))
