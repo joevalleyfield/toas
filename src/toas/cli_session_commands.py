@@ -15,6 +15,7 @@ from .graph_message_edges import closed_state_episode_ranges
 from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
 from .runtime.executable_grants import executable_grant_pause
 from .runtime.presentation_edges import preview_request_display
+from .runtime.session_file_edges import SavedTranscript
 from .runtime.session_file_edges import (
     write_text_with_newline_style as _write_text_with_newline_style,
 )
@@ -411,14 +412,20 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
     if not opts.preview.active:
         deps.ensure_file(events_path)
     events = ensure_message_graph_integrity(read_log(str(events_path)), source=str(events_path))
-    resolved_session_path, _, normalized_transcript, session_newline = _prepare_session_transcript(
-        deps=deps,
-        events=events,
-        stdin_mode=opts.target.stdin_mode,
-        control=opts.target.control,
-        session_path=opts.target.session_path,
-        session_text=opts.target.session_text,
+    resolved_session_path, submitted, normalized_transcript, session_newline = (
+        _prepare_session_transcript(
+            deps=deps,
+            events=events,
+            stdin_mode=opts.target.stdin_mode,
+            control=opts.target.control,
+            session_path=opts.target.session_path,
+            session_text=opts.target.session_text,
+        )
     )
+    if opts.callbacks.on_submitted is not None:
+        opts.callbacks.on_submitted(
+            SavedTranscript(str(resolved_session_path.resolve()), submitted)
+        )
     extracted_count, normalized_transcript = _extract_frontier_step_directive(normalized_transcript)
     effective_max_turns = opts.max_turns if opts.max_turns is not None else (extracted_count or 1)
     if effective_max_turns > 1:

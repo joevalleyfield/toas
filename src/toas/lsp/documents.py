@@ -35,7 +35,9 @@ def _position_to_offset(lines: list[str], total_len: int, pos: dict[str, int]) -
     char_idx = int(pos["character"])
     if line_idx >= len(lines):
         return total_len
-    return sum(len(line) for line in lines[:line_idx]) + min(char_idx, len(lines[line_idx]))
+    line = lines[line_idx]
+    prefix = line.encode("utf-16-le")[: char_idx * 2].decode("utf-16-le", errors="ignore")
+    return sum(len(line) for line in lines[:line_idx]) + len(prefix)
 
 
 def find_run_region(text: str, run_id: str) -> tuple[int, int] | None:
@@ -50,6 +52,18 @@ def find_run_region(text: str, run_id: str) -> tuple[int, int] | None:
         elif stripped == end_marker and start_idx is not None:
             return start_idx, idx
     return None
+
+
+def make_recovery_edit(text: str, transcript: str) -> dict[str, Any]:
+    """Replace an exact submitted document through its real UTF-16 EOF."""
+    last_line = text.split("\n")[-1]
+    return {
+        "range": {
+            "start": {"line": 0, "character": 0},
+            "end": {"line": text.count("\n"), "character": len(last_line.encode("utf-16-le")) // 2},
+        },
+        "newText": transcript,
+    }
 
 
 def make_append_run_edit(

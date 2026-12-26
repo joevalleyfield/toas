@@ -48,6 +48,11 @@ any applicable rollover and staged-view changes.
   Model requests report `syncing...`, `sending to <model>...` and then
   `connected - awaiting first token` when the stream opens. A retry shows
   its attempt number and restarts the first-token timer on connection.
+- **TOAS: Recover completed step** (`toas.recover`) appears when the open
+  text matches a completed run's input. Reopening during a run detaches the
+  old stream. Wait for completion, then use `<space>a` to restore the result
+  in the buffer. If the text differs, inspect `toas recover <run_id>` in the
+  workspace before deciding how to merge.
 - **TOAS: Step here** (`toas.stepHere`) above the tail submits through the
   cursor line and inserts the result above the untouched tail.
 - **TOAS: Cancel run** (`toas.cancel`) appears in a running transcript.
@@ -91,8 +96,9 @@ reasoning. Mixed tool outcomes omit the status badge.
 
 ## Multi-URI Concurrency & Control Plane
 
-- For `workspace/executeCommand`, pass `[uri]` to `toas.step`, `toas.continue`
-  and `toas.cancel`. Pass `[uri, line]` to `toas.stepHere` with a zero-based
+- For `workspace/executeCommand`, pass `[uri]` to `toas.step`, `toas.recover`, `toas.continue`
+  and `toas.cancel`. Sidebar clients use `toas.boardStep` with `[uri]` to check
+  that the latest completed step is present before stepping. Pass `[uri, line]` to `toas.stepHere` with a zero-based
   line. Step and rollover require an open file document. Cancel requires a
   matching active run and accepts `[uri, run_id]` to guard against stale
   selections. A run can still be cancelled explicitly after its buffer closes.

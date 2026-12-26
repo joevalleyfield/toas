@@ -23,6 +23,7 @@ from ..runtime.staged_call_views import (
 from ..transcript import parse_transcript_document
 from .framing import uri_to_path
 from .host_bridge import resolve_workdir_for_session
+from .recovery import recovery_available
 
 
 @dataclass(frozen=True)
@@ -192,6 +193,8 @@ def build_code_actions(
     """Build context-aware LSP CodeActions for `cursor_line_0`."""
     if active_run_id:
         return [_command_action("TOAS: Cancel run", "toas.cancel", [uri, active_run_id])]
+    if recovery_available(uri, text):
+        return [_command_action("TOAS: Recover completed step", "toas.recover", [uri])]
     lines = text.splitlines()
     if not lines:
         return []

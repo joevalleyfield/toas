@@ -17,6 +17,7 @@ from toas.config import OperatorConfig
 from toas.llm import PermanentGenerationError, Settings, TransientGenerationError
 from toas.runtime import async_activity_store_impl as store
 from toas.runtime import async_step_runtime_worker as worker
+from toas.runtime.async_start_adapter import write_run_event
 from toas.runtime.model_invocation_contracts import ModelInvocationPort, ResolvedModelInvocation
 from toas.runtime.step_generation_runtime import GenerationRunner, build_step_cli_deps
 
@@ -241,7 +242,7 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
             prompt_progress_stream_enabled_fn=lambda _wd: False,
             stream_process_output_fn=lambda _run: None,
             wait_for_process_fn=lambda _run: None,
-            write_run_event_fn=lambda *_args: None,
+            write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
         assert request_received.wait(timeout=4.0)
@@ -426,7 +427,7 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
             prompt_progress_stream_enabled_fn=lambda _wd: False,
             stream_process_output_fn=lambda _run: None,
             wait_for_process_fn=lambda _run: None,
-            write_run_event_fn=lambda *_args: None,
+            write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
         assert request_received.wait(timeout=4.0)
@@ -480,7 +481,7 @@ def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_sta
             prompt_progress_stream_enabled_fn=lambda _wd: False,
             stream_process_output_fn=lambda _run: None,
             wait_for_process_fn=lambda _run: None,
-            write_run_event_fn=lambda *_args: None,
+            write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
         run = store._RUNS[run_id]

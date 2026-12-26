@@ -15,10 +15,15 @@ from .board import (
     format_board_snapshots,
     resolve_snapshot_workdirs,
 )
-from .documents import DocumentState, apply_incremental_change, make_append_run_edit
+from .documents import (
+    DocumentState,
+    apply_incremental_change,
+    make_append_run_edit,
+)
 from .framing import read_lsp_message, uri_to_path
 from .host_bridge import HostBridge, SubprocessHostBridge, resolve_workdir_for_session
 from .inspection import PendingDecorations, document_request
+from .recovery import offer_recovery, recover_document
 from .rpc_channel import RpcChannel, parse_continue_payload
 from .stream_runner import (
     ActiveRun as _ActiveRun,
@@ -30,7 +35,15 @@ from .stream_runner import (
     stream_run,
 )
 
-_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel", "toas.continue", "toas.board"]
+_LSP_COMMANDS = [
+    "toas.step",
+    "toas.stepHere",
+    "toas.cancel",
+    "toas.continue",
+    "toas.board",
+    "toas.recover",
+    "toas.boardStep",
+]
 _DOCUMENT_METHODS = {
     "textDocument/documentSymbol",
     "textDocument/codeAction",
@@ -89,6 +102,9 @@ class LspServer:
         self._active_runs: dict[str, _ActiveRun] = {}
         self._starting_uris: set[str] = set()
         self._workspace_folders: list[Path] = []
+        self._stream_context = StreamContext(
+            self._host, self._rpc, self._docs, self._timing, self._clock, self._on_stream_complete
+        )
         self._handlers: dict[str, Callable[[dict[str, Any], Any], Any]] = {
             "initialize": self._on_initialize,
             "textDocument/didOpen": self._on_did_open,
@@ -176,6 +192,8 @@ class LspServer:
         td = params["textDocument"]
         uri = str(td["uri"])
         self._docs[uri] = DocumentState(uri=uri, text=str(td["text"]), version=int(td["version"]))
+        if uri not in self._active_runs:
+            await offer_recovery(self._stream_context, uri)
         warm = getattr(self._host, "warm", None)
         if callable(warm):
             asyncio.create_task(warm(uri_to_path(uri)))
@@ -198,6 +216,8 @@ class LspServer:
     async def _on_did_close(self, params: dict[str, Any], _req_id: Any) -> None:
         uri = str(params["textDocument"]["uri"])
         self._docs.pop(uri, None)
+        if uri in self._active_runs:
+            self._active_runs[uri].detached = True
 
     def _snapshot_workdirs(self, params: Any) -> list[Path]:
         known_fn = getattr(self._host, "known_workdirs", None)
@@ -279,10 +299,14 @@ class LspServer:
         )
         if command == "toas.cancel":
             asyncio.create_task(self.cancel_active(uri))
+        elif command == "toas.recover":
+            asyncio.create_task(recover_document(self._stream_context, self._docs[uri]))
         elif command == "toas.continue":
             asyncio.create_task(self.continue_session(uri))
         else:
-            asyncio.create_task(self.start_step(uri, after_line=after_line))
+            asyncio.create_task(
+                self.start_step(uri, after_line=after_line, board=command == "toas.boardStep")
+            )
 
     async def _on_shutdown(self, _params: dict[str, Any], req_id: Any) -> None:
         await self.close()
@@ -333,12 +357,18 @@ class LspServer:
     async def _on_stream_complete(self, active: _ActiveRun) -> None:
         if self._active_runs.get(active.uri) is active:
             self._active_runs.pop(active.uri, None)
+            if active.detached and active.uri in self._docs:
+                await offer_recovery(self._stream_context, active.uri)
             await self._emit_control_plane_changed(uri=active.uri, reason="completed")
 
-    async def start_step(self, uri: str, *, after_line: int | None = None) -> None:
+    async def start_step(
+        self, uri: str, *, after_line: int | None = None, board: bool = False
+    ) -> None:
         """Start an async TOAS step for `uri` (optionally branching after `after_line`)."""
         doc = self._docs.get(uri)
         if doc is None or uri in self._active_runs or uri in self._starting_uris:
+            return
+        if after_line is None and await offer_recovery(self._stream_context, uri, board=board):
             return
         session_text = doc.text
         if after_line is not None:
@@ -355,22 +385,20 @@ class LspServer:
             active = _ActiveRun(
                 uri=uri, run_id=run_id, pending=PendingDecorations(run_id, session_text, [])
             )
+            active.detached = self._docs.get(uri) is not doc
             self._active_runs[uri] = active
         finally:
             self._starting_uris.discard(uri)
         await self._emit_control_plane_changed(uri=uri, reason="started")
-        ctx = StreamContext(
-            host=self._host,
-            rpc=self._rpc,
-            docs=self._docs,
-            timing=self._timing,
-            clock=self._clock,
-            on_complete=self._on_stream_complete,
-        )
+        ctx = self._stream_context
         await apply_versioned_edit(
             ctx,
             uri,
-            lambda text: make_append_run_edit(text, run_id, after_line=after_line),
+            lambda text: (
+                None
+                if active.detached
+                else make_append_run_edit(text, run_id, after_line=after_line)
+            ),
         )
         active.task = asyncio.create_task(stream_run(active, ctx))
 

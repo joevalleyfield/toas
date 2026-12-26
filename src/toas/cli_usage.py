@@ -273,6 +273,11 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "outline": OUTLINE_USAGE,
     "flip-view": FLIP_VIEW_USAGE,
     "lsp": LSP_USAGE,
+    "recover": (
+        "usage: toas recover [<run_id>] [--session <path>] [--json [--stdin]]\n"
+        "Print the completed transcript for a background run or the latest run on a surface. "
+        "Use --json to compare with a transcript supplied by --session or --stdin."
+    ),
 }
 
 

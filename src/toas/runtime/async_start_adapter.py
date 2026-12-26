@@ -27,10 +27,19 @@ def normalize_workdir(path: str | os.PathLike[str]) -> str:
 
 
 def events_path_for_workdir(workdir: str) -> str:
-    return str(Path(workdir) / ".toas" / "events.jsonl")
+    from .request_ops import resolve_events_path
+
+    return str(resolve_events_path(Path(workdir)))
 
 
-def write_run_event(workdir: str, run_id: str, status: str, detail: str | None = None) -> None:
+def write_run_event(
+    workdir: str,
+    run_id: str,
+    status: str,
+    detail: str | None = None,
+    *,
+    recovery: dict | None = None,
+) -> None:
     try:
         write_run_record(
             events_path_for_workdir(workdir),
@@ -38,6 +47,7 @@ def write_run_event(workdir: str, run_id: str, status: str, detail: str | None =
             status=status,
             workdir=workdir,
             detail=detail,
+            recovery=recovery if status == "succeeded" else None,
         )
     except Exception:
         return

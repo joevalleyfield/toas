@@ -46,6 +46,11 @@
         "category": "TOAS"
       },
       {
+        "command": "toas.editor.recover",
+        "title": "Recover completed step",
+        "category": "TOAS"
+      },
+      {
         "command": "toas.editor.stepHere",
         "title": "Step Here",
         "category": "TOAS"

@@ -10,6 +10,7 @@ import traceback
 import uuid
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -456,13 +457,13 @@ class _RunStdoutProxy:
 def _run_in_process_worker(
     run: AsyncRun,
     *,
-    emit_tool_events_from_line_fn,
+    emit_tool_events_from_line_fn=None,
     write_run_event_fn,
     runtime_step_fn,
     process_state_lock,
 ) -> None:
     original = Path.cwd().resolve()
-    original_env = {"TOAS_RPC_MODE": os.environ.get("TOAS_RPC_MODE")}
+    original_mode = os.environ.get("TOAS_RPC_MODE")
     proxy = _RunStdoutProxy(run)
 
     def _emit_tool_stream(et: str, pl: dict) -> None:
@@ -475,7 +476,7 @@ def _run_in_process_worker(
             os.environ["TOAS_RPC_MODE"] = "off"
             with tool_stream_emitter(_emit_tool_stream), active_shell_run(run):
                 with redirect_stdout(proxy), redirect_stderr(proxy):
-                    runtime_step_fn()
+                    outcome = runtime_step_fn()
         with run.lock:
             run.updated_at = time.time()
             run.returncode = 0
@@ -489,6 +490,8 @@ def _run_in_process_worker(
                     "last": run.meta.get("prompt_progress_last"),
                 }
             )
+            if outcome:
+                write_run_event_fn = partial(write_run_event_fn, recovery=outcome)
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
     except (_RunCancelledBrokenPipe, ShellRunCancelled):
         with run.lock:
@@ -517,11 +520,10 @@ def _run_in_process_worker(
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
     finally:
         with process_state_lock:
-            for key, value in original_env.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
+            if original_mode is None:
+                os.environ.pop("TOAS_RPC_MODE", None)
+            else:
+                os.environ["TOAS_RPC_MODE"] = original_mode
             try:
                 os.chdir(original)
             except Exception:
@@ -533,13 +535,17 @@ def _dispatch_runtime_step(
     run: AsyncRun,
     step_options: StepRunOptions,
 ) -> Any:
+    from .run_recovery import recovery_payload
+
     api = importlib.import_module("toas.operator_api")
     if hasattr(api, "step_bounded"):
-        return api.step_bounded(
+        outcome = api.step_bounded(
             options=replace(step_options, max_turns=options.max_turns),
             is_cancelled=lambda: run.cancel_requested,
         )
-    return api.step_once(options=step_options)
+    else:
+        outcome = api.step_once(options=step_options)
+    return recovery_payload(run, outcome)
 
 
 def _emit_run_stage(run: AsyncRun, event_type: str, payload: dict[str, Any]) -> None:
@@ -660,6 +666,7 @@ class _AsyncRunStreamAdapter:
             self.on_llm_completion,
             self.on_marker_decorations,
             self.on_llm_request_sending,
+            lambda submission: self._run.meta.setdefault("submission", submission),
         )
 
 
@@ -701,14 +708,6 @@ def start_async_step(
     def _run_in_process_cold() -> None:
         kwargs = {
             "run": run,
-            "emit_tool_events_from_line_fn": lambda _run, line: emit_tool_events_from_line(
-                _run,
-                line,
-                prompt_progress_line_re=re.compile(
-                    r"^prompt\s+(\d+)\s*/\s*(\d+)(?:\s*\([^)]+\))?(?:\s*\|\s*cache=(\d+))?(?:\s*\|\s*t=(\d+)ms)?$"
-                ),
-                tool_status_line_re=re.compile(r"^\[(OK|ERROR)\]\s+([a-zA-Z0-9_]+):"),
-            ),
             "write_run_event_fn": write_run_event_fn,
             "runtime_step_fn": lambda: _dispatch_runtime_step(
                 options=options, run=run, step_options=step_options
@@ -719,12 +718,13 @@ def start_async_step(
             asyncio.run(_run_in_process_worker_async(**kwargs))
         else:
             _run_in_process_worker(**kwargs)
+        run.meta.pop("submission", None)
         clear_cancel_closer(run)
 
     worker = threading.Thread(target=_run_in_process_cold, daemon=True)
     run.reader_thread = worker
-    worker.start()
     write_run_event_fn(run.workdir, run.run_id, "started")
+    worker.start()
     return _accepted_start_response(options)
 
 
@@ -824,7 +824,7 @@ def _accepted_start_response(options: AsyncStepStartOptions) -> dict:
 async def _run_in_process_worker_async(
     run: AsyncRun,
     *,
-    emit_tool_events_from_line_fn,
+    emit_tool_events_from_line_fn=None,
     write_run_event_fn,
     runtime_step_fn,
     process_state_lock,

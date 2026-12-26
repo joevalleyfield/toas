@@ -312,6 +312,12 @@ function activate(context) {
         await executeLspCommand("toas.step", [uri]);
       }
     }),
+    vscode.commands.registerCommand("toas.editor.recover", async () => {
+      const uri = activeSessionUri();
+      if (uri) {
+        await executeLspCommand("toas.recover", [uri]);
+      }
+    }),
     vscode.commands.registerCommand("toas.editor.stepHere", async () => {
       const editor = vscode.window.activeTextEditor;
       const uri = activeSessionUri();
@@ -355,7 +361,7 @@ function activate(context) {
     vscode.commands.registerCommand("toas.board.step", async (item) => {
       const target = resolveItemUri(item);
       if (target) {
-        await executeLspCommand("toas.step", [target]);
+        await executeLspCommand("toas.boardStep", [target]);
       }
     }),
     vscode.commands.registerCommand("toas.board.cancel", async (item) => {

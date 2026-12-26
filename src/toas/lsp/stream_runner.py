@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .documents import (
     DocumentState,
@@ -15,9 +15,11 @@ from .documents import (
 )
 from .framing import uri_to_path
 from .host_bridge import HostBridge
-from .inspection import PendingDecorations
 from .progress import ProgressTracker, StreamBuffer, format_final_block
 from .rpc_channel import RpcChannel
+
+if TYPE_CHECKING:
+    from .inspection import PendingDecorations
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class ActiveRun:
     run_id: str
     pending: PendingDecorations
     cancelling: bool = False
+    detached: bool = False
     task: asyncio.Task[None] | None = None
 
 
@@ -126,9 +129,7 @@ async def _open_subscription(
 async def _flush_run_body(ctx: StreamContext, buf: StreamBuffer) -> None:
     if not buf.dirty or buf.damaged_markers:
         return
-    doc = ctx.docs.get(buf.uri)
-    if doc is None:
-        return
+    doc = ctx.docs[buf.uri]
     now = ctx.clock()
     if (now - doc.last_change_ts) < ctx.timing.debounce_s:
         return
@@ -172,7 +173,8 @@ async def _handle_push_event(
                 await send_progress(
                     ctx.rpc, buf.token, kind="report", message=update[0], percentage=update[1]
                 )
-            await _flush_run_body(ctx, buf)
+            if not active.detached:
+                await _flush_run_body(ctx, buf)
         return
     if ev_type == "marker_decorations":
         active.pending.markers.extend(ev_payload.get("markers", []))
@@ -215,7 +217,8 @@ async def _consume_stream(ctx: StreamContext, active: ActiveRun, buf: StreamBuff
         try:
             frame = await asyncio.wait_for(queue.get(), timeout=ctx.timing.poll_interval_s)
         except TimeoutError:
-            await _flush_run_body(ctx, buf)
+            if not active.detached:
+                await _flush_run_body(ctx, buf)
             ttft = progress.tick_ttft(ctx.clock())
             if ttft is not None:
                 await send_progress(
@@ -243,13 +246,19 @@ async def stream_run(active: ActiveRun, ctx: StreamContext) -> None:
     )
     try:
         await _consume_stream(ctx, active, buf)
-        if not buf.damaged_markers:
+        if not active.detached and not buf.damaged_markers:
             final_block = format_final_block(buf)
-            await apply_versioned_edit(
+            status = await apply_versioned_edit(
                 ctx,
                 buf.uri,
-                lambda text: make_finalize_run_edit(text, buf.run_id, final_block),
+                lambda text: (
+                    None
+                    if active.detached
+                    else make_finalize_run_edit(text, buf.run_id, final_block)
+                ),
             )
+            if status != "applied":
+                active.detached = True
     finally:
         await send_progress(ctx.rpc, buf.token, kind="end", message=buf.terminal[0])
         await ctx.on_complete(active)

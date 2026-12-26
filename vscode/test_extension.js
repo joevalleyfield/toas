@@ -211,17 +211,19 @@ async function runTests() {
   await registeredCommands.get("toas.board.step")(children[2]);
   await registeredCommands.get("toas.board.cancel")(children[1]);
   assert.deepStrictEqual(executedLspCommands.slice(0, 2), [
-    { command: "toas.step", arguments: ["file:///ws/repo/.toas/notes.md"] },
+    { command: "toas.boardStep", arguments: ["file:///ws/repo/.toas/notes.md"] },
     { command: "toas.cancel", arguments: ["file:///ws/repo/.toas/billing.md", "r_live"] },
   ]);
 
   // toas.editor.cancel requires an active editor
   activeEditor = { document: { uri: mockVscode.Uri.parse("file:///ws/repo/.toas/billing.md") } };
   await registeredCommands.get("toas.editor.cancel")();
+  await registeredCommands.get("toas.editor.recover")();
   activeEditor = null;
   await registeredCommands.get("toas.editor.cancel")();
   assert.deepStrictEqual(executedLspCommands.slice(2), [
     { command: "toas.cancel", arguments: ["file:///ws/repo/.toas/billing.md"] },
+    { command: "toas.recover", arguments: ["file:///ws/repo/.toas/billing.md"] },
   ]);
   assert.deepStrictEqual(warnings, ["TOAS: No active editor."]);
 

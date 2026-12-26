@@ -578,11 +578,11 @@ block or one with an edited paused transcript requires `--force`.
 Transport/runtime surfaces:
 - daemon-backed async run/watch/cancel
 - Unix socket and Windows transport support
-- [`toas lsp`](helix-lsp.md) serves live Markdown buffers over stdio with concurrent per-URI runs, per-workspace `toas host` isolation, document-targeted `toas.step`, `toas.stepHere`, `toas.cancel` and `toas.continue`, `toas.board` (`workspace/executeCommand`), `toas/controlPlaneSnapshot` + `toas/controlPlaneChanged` for thin editor UIs (including the VS Code / Antigravity **TOAS Control Plane** sidebar TreeView), turn navigation, branching at the cursor and staged view changes. Hints and hover follow the aligned transcript prefix.
+- [`toas lsp`](helix-lsp.md) serves live Markdown buffers over stdio with concurrent per-URI runs, per-workspace `toas host` isolation, document-targeted `toas.step`, `toas.stepHere`, `toas.recover`, `toas.boardStep`, `toas.cancel` and `toas.continue`, `toas.board` (`workspace/executeCommand`), `toas/controlPlaneSnapshot` + `toas/controlPlaneChanged` for thin editor UIs (including the VS Code / Antigravity **TOAS Control Plane** sidebar TreeView), turn navigation, branching at the cursor and staged view changes. Hints and hover follow the aligned transcript prefix.
   With multiple open documents or detached runs, commands require the target URI.
   Editor rollover validates the saved transcript and binds the successor to its
   matching recorded handoff, even after another transcript advances.
-- Vim, gVim, Neovim, and VimR persistent channel editor integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasBoard`, `:ToasChannelFolds`) as transport optimization, supporting concurrent per-buffer runs, disk-first background completion, and a non-disruptive read-only `:ToasBoard` control-plane vsplit. `toas edit` and `toas new --edit` inject the invoking installation’s bundled plugin and command when the selected editor is `vim`, `gvim`, `nvim`, or `vimr` (adding `--nvim` and `--cur-env` for `vimr`). `:ToasRecover [run_id]` repairs missing RUN marker regions and reattaches a paused watcher; ordinary marker damage can be repaired during streaming.
+- Vim, gVim, Neovim, and VimR persistent channel editor integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasBoard`, `:ToasChannelFolds`) as transport optimization, supporting concurrent per-buffer runs, disk-first background completion, and a non-disruptive read-only `:ToasBoard` control-plane vsplit. `toas edit` and `toas new --edit` inject the invoking installation’s bundled plugin and command when the selected editor is `vim`, `gvim`, `nvim`, or `vimr` (adding `--nvim` and `--cur-env` for `vimr`). `:ToasRecover [run_id]` reattaches a paused watcher or restores a completed step in the current buffer.
 - `:ToasOutline [depth]` toggles a read-only, syntax-highlighted vertical sidebar over the current transcript. Use `<CR>` or `o` to jump to the selected source turn, `+`/`-` to change depth (`1`, `2`, `3`, `all`), `t` to switch turn/outline views, `r` to refresh, `gf`/`Ctrl-]` for file navigation, and `q` to close. It refreshes and synchronizes cursor position in normal mode, pausing automatic updates while editing or streaming. No journal write is required.
 - bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`), permission-pause handoff via local decision inbox/waiter, and Layer-3 block-and-resume (`toas offline [run|resume|status]`) with durable block/resolution/notification records, `--notify-cmd` hooks, `--expire-after` expiry, and `--force` override for expired blocks or edited paused transcripts
 - Skill delegation (`delegate_skill`) starts a separate inference conversation using the active model route and curated context. It defaults to read-only tools. Set `write_enabled: true` and list `allowed_tools` explicitly for bounded edits or `exec`, subject to parent workspace grants, shell grants and skill policy. Workers run under independent `max_turns`, `max_tokens` (output-token budget narrowed against skill frontmatter and parent `generation.max_tokens` without escalation), and in-flight `timeout_s` budgets, and propagate parent async-run cancellation to active requests and subprocesses (`completed`, `blocked`, `failed`, `cancelled`, `timed_out`) without silent retries or parent transcript corruption. By default work happens in the current workspace. To isolate edits, provision a separate worktree (for example `jj workspace add <path>`), authorize its directory through the parent workspace policy, and specify `workspace: <path>` in the call. The worker returns the execution workspace, touched file-tool paths, worker-declared outputs (including shell artifact paths), and optional `.toas/delegations/<run_id>.jsonl` trace. Review the handoff in that workspace before integrating. Worker subprocesses retain the parent executable policy and cannot invoke the TOAS CLI through ordinary inherited execution. Initial inference messages omit parent turns; filesystem readable scope is independent.
@@ -640,6 +640,37 @@ shell commands support these normal-mode mappings and commands.
 The commands use the active run when you omit `run_id`. Vim reports the updated
 time remaining, the absence of a time limit, or the run's terminal status. If
 the command already timed out, Vim reports that and preserves its timeout result.
+
+## Background step recovery
+
+A successful background run with a completed transcript records its session
+path, submitted text and rendered outcome in its terminal `run` record. The
+ordinary case stores the input once and the appended result as a suffix.
+A consumed directive can require a separate completed transcript. This
+retains unsaved text and result-only projections at the cost of repeating
+the submitted prefix across runs. Newlines are normalized to LF and secret
+setting lines use the usual redaction. Legacy runs, cancelled or failed runs,
+and runs without a completed transcript have no recovery payload.
+
+- Open a transcript in Vim and use `:ToasRecover [run_id]` or choose
+  **TOAS: Recover completed step** in an LSP client. A matching input or an
+  empty saved RUN region with the correct ID can be replaced in memory.
+  An already present result is left alone. Divergent edits, a partial stream
+  or text below a saved marker require manual review.
+- The editor checks the hot journal for the latest recoverable run on that
+  surface. A reopened transcript can still contain an executable command.
+  Recover first. An ordinary CLI step always takes its input from the
+  submitted transcript and may repeat a command on a stale file.
+- From the workspace root use `toas recover <run_id>` to print the completed
+  transcript, or `toas recover --session .toas/a.md` for the latest available
+  run on that path. These scan logical history, including archived segments.
+  To compare unsaved or divergent text, redirect the export to a new file
+  and review it before merging. Recovery itself writes neither the session
+  nor the journal.
+- `--json` reports `available` without comparison text, `none` for a missing match,
+  or `ready`, `adopted` or `diverged` when comparing a session. Use
+  `--json --stdin --session <path>` to compare live text against the hot
+  journal. The response includes the completed transcript when available.
 
 ## Prompt And Generation Surfaces
 

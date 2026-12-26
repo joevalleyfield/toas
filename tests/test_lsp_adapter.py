@@ -2527,3 +2527,133 @@ def test_single_document_rejects_invalid_arguments_without_falling_back(tmp_path
         await server.close()
 
     asyncio.run(scenario())
+
+
+def test_recover_closed_document_with_version_guard(tmp_path: Path) -> None:
+    from toas.graph import write_run_record
+
+    path = tmp_path / ".toas/a.md"
+    uri = path.as_uri()
+    submitted = "## TOAS:USER\n\nunsaved 💡"
+    suffix = "\n\n## TOAS:ASSISTANT\n\nanswer\n"
+    host = _FakeHost()
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def subscribe(**kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
+        return queue
+
+    host.subscribe = subscribe  # type: ignore[method-assign]
+    frames: list[dict[str, Any]] = []
+    applied = asyncio.Event()
+    reject = False
+    close_on_reject = False
+
+    def reply(data: bytes) -> None:
+        frame = _decode_frames(data)[0]
+        frames.append(frame)
+        if "method" not in frame or "id" not in frame:
+            return
+        if frame["method"] == "workspace/applyEdit":
+            edit = frame["params"]["edit"]["documentChanges"][0]
+            doc = server._docs[uri]
+            assert edit["textDocument"]["version"] == doc.version
+            if not reject:
+                change = edit["edits"][0]
+                doc.text = apply_incremental_change(
+                    doc.text, {"range": change["range"], "text": change["newText"]}
+                )
+                doc.version += 1
+            if close_on_reject:
+                asyncio.create_task(
+                    server.handle_message(
+                        {
+                            "method": "textDocument/didClose",
+                            "params": {"textDocument": {"uri": uri}},
+                        }
+                    )
+                )
+            applied.set()
+        server._rpc.resolve_response({"id": frame["id"], "result": {"applied": not reject}})
+
+    server = LspServer(host=host, write_bytes=reply, timing=LspTimingConfig(max_edit_retries=2))
+
+    async def open_doc(text: str) -> None:
+        await server.handle_message(
+            {
+                "method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri, "version": 1, "text": text}},
+            }
+        )
+
+    async def command(name: str) -> None:
+        await server.handle_message(
+            {
+                "method": "workspace/executeCommand",
+                "id": 1,
+                "params": {"command": name, "arguments": [uri]},
+            }
+        )
+        await asyncio.sleep(0)
+
+    async def scenario() -> None:
+        nonlocal reject, close_on_reject
+        await open_doc(submitted)
+        await command("toas.recover")
+        assert "No completed step" in frames[-1]["params"]["message"]
+        await server.start_step(uri)
+        active = server._active_runs[uri]
+        await server.handle_message(
+            {"method": "textDocument/didClose", "params": {"textDocument": {"uri": uri}}}
+        )
+        await open_doc(submitted)
+        await asyncio.sleep(0)
+        write_run_record(
+            str(path.with_name("events.jsonl")),
+            run_id=active.run_id,
+            status="succeeded",
+            recovery={"session_path": ".toas/a.md", "submitted": submitted, "suffix": suffix},
+        )
+        queue.put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}}
+        )
+        assert active.task
+        await asyncio.wait_for(active.task, 1)
+        assert any("Recover completed step" in str(frame) for frame in frames)
+        assert server._docs[uri].text == submitted
+        await server.handle_message(
+            {"method": "textDocument/codeAction", "id": 2, "params": {"textDocument": {"uri": uri}}}
+        )
+        assert frames[-1]["result"][0]["command"]["command"] == "toas.recover"
+        await command("toas.boardStep")
+        await command("toas.step")
+        assert len(host.step_calls) == 1
+        await open_doc("divergent")
+        await command("toas.recover")
+        await command("toas.boardStep")
+        assert len(host.step_calls) == 1 and server._docs[uri].text == "divergent"
+        await open_doc(submitted)
+        reject = True
+        applied.clear()
+        await command("toas.recover")
+        await asyncio.wait_for(applied.wait(), 1)
+        await asyncio.sleep(0.1)
+        assert "edit declined" in frames[-1]["params"]["message"]
+        close_on_reject = True
+        await command("toas.recover")
+        await asyncio.sleep(0.1)
+        assert "edit declined" in frames[-1]["params"]["message"]
+        assert uri not in server._docs
+        await open_doc(submitted)
+        close_on_reject = False
+        reject = False
+        applied.clear()
+        await command("toas.recover")
+        await asyncio.wait_for(applied.wait(), 1)
+        await command("toas.recover")
+        assert "already present" in frames[-1]["params"]["message"]
+        assert server._docs[uri].text == submitted + suffix
+        await open_doc(submitted + suffix)
+        assert not path.exists()
+        await server.close()
+
+    asyncio.run(scenario())

@@ -62,7 +62,8 @@ set runtimepath^=/path/to/toas/vim
 - `:ToasStep` — streams the next step in place over the local persistent host
   (falls back to sync RPC / CLI if needed).
 - `:ToasCancel` (`<leader>x`) — cancels an active async run. `:ToasRecover`
-  reattaches a watcher after streaming markers are deleted.
+  reattaches a paused watcher or restores a completed background step in
+  the reopened buffer. On `:ToasBoard`, open a ready transcript before stepping.
 - `<leader>t` — doubles the time remaining on the active shell command.
 - `<leader>T` — removes its time limit so the command can finish or be cancelled.
   Vim shows the time remaining, confirms removal, or reports that the run
@@ -82,6 +83,16 @@ follow model and tool progress, and inspect turn provenance. In Helix,
 `<space>a` offers **Step**, **Step here** above the tail, **Cancel run**
 during a step, rollover after a saved handoff, and staged view changes.
 Choose the action in the intended transcript. Use `<space>k` to inspect a turn.
+
+### Reopening a Background Step
+
+If you close a transcript during a step, the result can reach the journal
+while the saved file still contains the command. Reopen it and use
+`:ToasRecover` or **TOAS: Recover completed step** in an LSP editor. Check
+the restored text before saving or stepping. If your buffer differs, inspect
+the exact run with `toas recover <run_id>` from the workspace root. This
+prints the submitted text and result, including unsaved input. See
+[recovery and export](docs/capabilities.md#background-step-recovery).
 
 ### Direct Shell Shorthand vs. Assistant Shell Policy
 

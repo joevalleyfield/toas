@@ -4154,6 +4154,10 @@ endfunction
 
 function! ToasStep(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
+  " A reopened transcript may still contain the command that just ran.
+  if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
+    return
+  endif
   " ensure disk is current
   if &modified
     write
@@ -4228,6 +4232,9 @@ nnoremap <silent> <leader>s :<C-U>call ToasStep(v:count)<CR>
 
 function! ToasStepAsync(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
+  if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
+    return
+  endif
   if &modified
     write
   endif
@@ -5483,6 +5490,7 @@ function! s:toas_register_syntax_autocmds() abort
   augroup toas_transcript_syntax
     autocmd!
     autocmd BufReadPost,Syntax * call <SID>toas_maybe_apply_syntax()
+    autocmd BufReadPost */.toas/*.md call ToasRecoveryState()
   augroup END
 endfunction
 
@@ -5537,14 +5545,62 @@ function! s:toas_detect_run_id_in_buffer(bufnr) abort
   return ''
 endfunction
 
+function! ToasRecoveryState(...) abort
+  let l:session = s:toas_active_buffer_session_path()
+  let l:root = s:toas_workdir()
+  if l:session ==# '' || (!filereadable(l:root . '/.toas/events.jsonl') && !filereadable(l:root . '/events.jsonl'))
+    return {'state': 'none'}
+  endif
+  let b:toas_check_recovery = 1
+  let l:args = ['recover', '--json', '--stdin', '--session', l:session]
+  if a:0 && a:1 !=# ''
+    call add(l:args, a:1)
+  endif
+  let l:reply = s:toas_system_with_input(s:toas_shell_cmd(l:args), join(getline(1, '$'), "\n"))
+  try
+    let l:match = json_decode(l:reply.stdout)
+    if l:reply.exit_code != 0 || !has_key(l:match, 'state')
+      throw 'invalid response'
+    endif
+  catch
+    echomsg 'TOAS: could not check recovery. Inspect with toas history'
+    return {'state': 'error'}
+  endtry
+  let b:toas_check_recovery = l:match.state ==# 'ready' || l:match.state ==# 'none'
+  if l:match.state ==# 'ready'
+    echomsg 'TOAS: completed step ' . l:match.run_id . ' available. Use :ToasRecover'
+  elseif l:match.state ==# 'diverged'
+    echomsg 'TOAS: buffer differs. Inspect with toas recover ' . l:match.run_id
+  endif
+  return l:match
+endfunction
+
 function! ToasRecover(...) abort
   let l:bufnr = bufnr('%')
-  let l:run_id = a:0 >= 1 && a:1 !=# '' ? a:1 : get(g:, 'toas_active_run_id', '')
+  let l:run_id = a:0 ? a:1 : s:toas_detect_run_id_in_buffer(l:bufnr)
   if l:run_id ==# ''
-    let l:run_id = s:toas_detect_run_id_in_buffer(l:bufnr)
+    let l:run_id = s:toas_active_run_for_buf(l:bufnr)
   endif
-  if l:run_id ==# ''
-    echoerr 'ToasRecover: no active or paused run found'
+  let l:match = ToasRecoveryState(l:run_id)
+  if l:match.state ==# 'ready'
+    let l:run_id = l:match.run_id
+    call s:toas_stop_run_watcher(l:run_id)
+    let s:toas_run_finalized[l:run_id] = 1
+    let l:lines = split(substitute(l:match.transcript, "\n$", '', ''), "\n", 1)
+    call s:toas_replace_buffer_region(l:bufnr, 1, line('$'), l:lines)
+    let b:toas_check_recovery = 0
+    echomsg 'TOAS: recovered ' . l:run_id . ' in buffer'
+    return
+  elseif l:match.state ==# 'adopted'
+    let b:toas_check_recovery = 0
+    echomsg 'TOAS: completed step already present'
+    return
+  elseif l:match.state !=# 'none'
+    return
+  endif
+  " Only reattach a live watcher known to belong to this buffer.
+  if l:run_id ==# '' || l:run_id !=# s:toas_active_run_for_buf(l:bufnr)
+    echoerr 'ToasRecover: no matching active or completed run for this buffer'
     return
   endif
   let s:toas_run_buffers[l:run_id] = l:bufnr
@@ -5568,7 +5624,7 @@ function! ToasRecover(...) abort
       let l:end_hit = len(getbufline(l:bufnr, 1, '$'))
       let s:toas_run_region_cache[l:run_id] = {'start': l:start_hit, 'end': l:end_hit}
     else
-      call s:toas_insert_run_region(l:run_id, get(g:, 'toas_last_run_status', 'running'), line('$'))
+      call s:toas_insert_run_region(l:run_id, get(s:toas_run_status, l:run_id, 'running'), line('$'))
       let l:new_region = s:toas_find_run_region(l:bufnr, l:run_id)
       if !empty(l:new_region)
         let s:toas_run_region_cache[l:run_id] = {'start': l:new_region[0], 'end': l:new_region[1]}

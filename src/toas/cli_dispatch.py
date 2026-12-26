@@ -400,9 +400,19 @@ def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
     print(outcome.text)
 
 
-def _run_sub_cli(module: str, attr: str, argv: list[str], *, emit: bool = True) -> None:
+_SUB_COMMANDS = {
+    "outline": (".runtime.intention_outline", "run_outline_cli", True),
+    "flip-view": (".runtime.staged_call_views", "run_flip_view_cli", True),
+    "lsp": (".lsp", "run_lsp_cli", False),
+    "recover": (".cli_recovery", "run_recover_cli", False),
+    "board": (".cli_control_plane", "run_board_cli", True),
+}
+
+
+def _run_sub_cli(argv: list[str]) -> None:
     import importlib
 
+    module, attr, emit = _SUB_COMMANDS[argv[0]]
     fn = getattr(importlib.import_module(module, package=__package__), attr)
     try:
         out = fn(argv[1:])
@@ -410,22 +420,6 @@ def _run_sub_cli(module: str, attr: str, argv: list[str], *, emit: bool = True) 
         raise SystemExit(str(exc)) from None
     if emit:
         print(out)
-
-
-def _handle_outline(argv: list[str], _deps: DispatchDeps) -> None:
-    _run_sub_cli(".runtime.intention_outline", "run_outline_cli", argv)
-
-
-def _handle_flip_view(argv: list[str], _deps: DispatchDeps) -> None:
-    _run_sub_cli(".runtime.staged_call_views", "run_flip_view_cli", argv)
-
-
-def _handle_lsp(argv: list[str], _deps: DispatchDeps) -> None:
-    _run_sub_cli(".lsp", "run_lsp_cli", argv, emit=False)
-
-
-def _handle_board(argv: list[str], _deps: DispatchDeps) -> None:
-    _run_sub_cli(".cli_control_plane", "run_board_cli", argv)
 
 
 _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
@@ -463,10 +457,6 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "stitch": _handle_stitch,
     "scrub": _handle_scrub,
     "reasoning": _handle_reasoning,
-    "outline": _handle_outline,
-    "flip-view": _handle_flip_view,
-    "lsp": _handle_lsp,
-    "board": _handle_board,
 }
 
 
@@ -492,6 +482,8 @@ def dispatch_main(
         if subcommand_help is not None:
             raise SystemExit(subcommand_help)
 
+    if argv[0] in _SUB_COMMANDS:
+        return _run_sub_cli(argv)
     handler = _COMMANDS.get(argv[0])
     if handler is None:
         raise SystemExit(f"unknown command: {argv[0]}")

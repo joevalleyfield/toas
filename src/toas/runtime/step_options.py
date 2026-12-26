@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .model_invocation_contracts import GenerationCompletion
+    from .session_file_edges import SavedTranscript
 
 _FEED_BACK_TOOL_ERRORS: ContextVar[bool] = ContextVar("toas_feed_back_tool_errors", default=False)
 
@@ -69,6 +70,7 @@ class StreamCallbacks:
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None
     on_marker_decorations: Callable[[list[dict]], None] | None = None
     on_llm_request_sending: Callable[[dict[str, Any]], None] | None = None
+    on_submitted: Callable[[SavedTranscript], None] | None = None
 
     def apply_to_runner(self, runner: Any) -> None:
         runner.on_llm_answer_delta = self.on_llm_answer_delta
@@ -170,6 +172,7 @@ _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
     ("preview", None, "preview", "preview", False),
     ("preview_request_pretty", None, "preview", "preview_request_pretty", False),
     ("preview_response", None, "preview", "preview_response", False),
+    ("on_submitted", None, "callbacks", "on_submitted", None),
     ("on_projection_nodes", None, "callbacks", "on_projection_nodes", None),
     ("on_projection_delta", None, "callbacks", "on_projection_delta", None),
     ("on_llm_answer_delta", None, "callbacks", "on_llm_answer_delta", None),

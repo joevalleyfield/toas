@@ -296,10 +296,24 @@ function! toas#board#jump() abort
     return 0
   endif
   let l:run = get(l:row, 'run', v:null)
-  if type(l:run) == type({}) && index(['succeeded', 'failed', 'cancelled'], get(l:run, 'status', '')) >= 0
-    call toas#board#mark_seen(get(l:run, 'run_id', ''))
-  endif
   call s:open_surface_path(l:full_path)
+  if type(l:run) != type({})
+    return 1
+  endif
+  let l:id = get(l:run, 'run_id', '')
+  let l:status = get(l:run, 'status', '')
+  if l:status ==# 'succeeded'
+    let l:match = ToasRecoveryState(l:id)
+    if l:match.state !=# 'adopted'
+      if l:match.state ==# 'none'
+        echomsg 'TOAS: no recovery for ' . l:id . '. Inspect the transcript before stepping'
+      endif
+      return 0
+    endif
+  elseif index(['failed', 'cancelled'], l:status) < 0
+    return 0
+  endif
+  call toas#board#mark_seen(l:id)
   return 1
 endfunction
 

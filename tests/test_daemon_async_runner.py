@@ -1860,7 +1860,7 @@ def test_start_async_step_composes_stream_policy_through_generation_runner(
         prompt_progress_stream_enabled_fn=lambda _wd: prompt_progress_enabled,
         stream_process_output_fn=lambda _run: None,
         wait_for_process_fn=lambda _run: None,
-        write_run_event_fn=lambda *_args: None,
+        write_run_event_fn=lambda *_args, **_kwargs: None,
     )
 
     run = created["run"]
@@ -1928,7 +1928,7 @@ def test_start_async_step_registers_cancel_closer_for_live_stream(monkeypatch, t
         prompt_progress_stream_enabled_fn=lambda _wd: False,
         stream_process_output_fn=lambda _run: None,
         wait_for_process_fn=lambda _run: None,
-        write_run_event_fn=lambda *_args: None,
+        write_run_event_fn=lambda *_args, **_kwargs: None,
     )
 
     assert captured["before_clear"] is captured["registered"]

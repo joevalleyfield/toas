@@ -27,6 +27,7 @@ can verify the transcript and its recorded handoff.
 | Action | Command Palette | macOS | Windows / Linux |
 | --- | --- | --- | --- |
 | Step | `TOAS: Step` | `Cmd+Alt+Enter` | `Ctrl+Alt+Enter` |
+| Recover | `TOAS: Recover completed step` | Command Palette | Command Palette |
 | Step Here (at cursor) | `TOAS: Step Here` | `Cmd+Alt+Shift+Enter` | `Ctrl+Alt+Shift+Enter` |
 | Cancel (two-stage, active buffer) | `TOAS: Cancel Active Run` | `Cmd+Alt+Backspace` | `Ctrl+Alt+Backspace` |
 | Continue / Rollover | `TOAS: Continue / Rollover Session` | Command Palette or `Cmd+.` | Command Palette or `Ctrl+.` |
@@ -36,7 +37,7 @@ Built-in LSP features work automatically on matching files (`**/session*.md` by 
 
 - **TOAS Control Plane Sidebar**: Activity Bar container (**TOAS** -> **TOAS Control Plane**) backed by `toas/controlPlaneSnapshot` and refreshed reactively via `toas/controlPlaneChanged`. Renders the 3-tier rows (`attention`, `active`, `ready`/`idle`) with inline and row actions:
   - **Open** (click row or inline open action): opens the transcript in the editor and marks any terminal `run_id` as locally seen.
-  - **Step**: triggers `toas.step` for that row's URI.
+  - **Step**: triggers `toas.boardStep` for that row's open document. If the latest result is missing, open the transcript and choose **TOAS: Recover completed step**. If edits differ, inspect `toas recover <run_id>` in the workspace terminal.
   - **Cancel**: triggers `toas.cancel` for that row's active URI without interrupting other streaming transcripts.
   - **Dismiss / Mark Seen**: hides the attention badge on terminal runs in client-local memory only (no durable sidecar files).
   - **Refresh**: manually re-queries `toas/controlPlaneSnapshot`.

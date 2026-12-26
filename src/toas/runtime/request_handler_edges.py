@@ -63,9 +63,6 @@ def build_request_handler_parts(  # noqa: PLR0913
             op, payload, cli_module=cli_module, capture_stdout=capture_stdout_fn
         )
 
-    def _write_run_event(workdir: str, run_id: str, status: str, detail: str | None = None) -> None:
-        write_run_event_fn(workdir, run_id, status, detail)
-
     def _emit_tool_events_from_line(run, line: str) -> None:
         emit_tool_events_from_line_fn(
             run,
@@ -78,7 +75,7 @@ def build_request_handler_parts(  # noqa: PLR0913
         stream_process_output_fn(run, emit_tool_events_from_line_fn=_emit_tool_events_from_line)
 
     def _wait_for_process(run) -> None:
-        wait_for_process_fn(run, write_run_event_fn=_write_run_event)
+        wait_for_process_fn(run, write_run_event_fn=write_run_event_fn)
 
     def _start_async_step(payload: dict) -> dict:
         return start_async_step_fn(
@@ -88,7 +85,7 @@ def build_request_handler_parts(  # noqa: PLR0913
             prompt_progress_stream_enabled_fn=prompt_progress_stream_enabled_fn,
             stream_process_output_fn=_stream_process_output,
             wait_for_process_fn=_wait_for_process,
-            write_run_event_fn=_write_run_event,
+            write_run_event_fn=write_run_event_fn,
         )
 
     def _stream_read_async_step(payload: dict) -> dict:

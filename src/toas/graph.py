@@ -133,6 +133,9 @@ from .graph_record_writers import (
     write_anchor_record as _write_anchor_record_core,
 )
 from .graph_record_writers import (
+    write_backend_lifecycle_record as write_backend_lifecycle_record,
+)
+from .graph_record_writers import (
     write_command_context_record as _write_command_context_record_core,
 )
 from .graph_record_writers import (
@@ -143,6 +146,9 @@ from .graph_record_writers import (
 )
 from .graph_record_writers import (
     write_policy_override_record as _write_policy_override_record_core,
+)
+from .graph_record_writers import (
+    write_run_record as write_run_record,
 )
 from .graph_record_writers import (
     write_surface_bind_record as _write_surface_bind_record_core,
@@ -1150,43 +1156,6 @@ def active_compaction_projection(events: list[dict], *, head_id: str | None = No
         if isinstance(projection_message_id, str) and projection_message_id in lineage_ids:
             return event
     return None
-
-
-def write_run_record(
-    path: str,
-    *,
-    run_id: str,
-    status: str,
-    workdir: str | None = None,
-    detail: str | None = None,
-) -> dict:
-    payload: dict = {"run_id": run_id, "status": status}
-    if isinstance(workdir, str) and workdir:
-        payload["workdir"] = workdir
-    if isinstance(detail, str) and detail:
-        payload["detail"] = detail
-    record = {"kind": "run", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def write_backend_lifecycle_record(
-    path: str,
-    *,
-    action: str,
-    status: str,
-    mode: str,
-    pid: int | None = None,
-    detail: str | None = None,
-) -> dict:
-    payload: dict = {"action": action, "status": status, "mode": mode}
-    if isinstance(pid, int) and pid > 0:
-        payload["pid"] = pid
-    if isinstance(detail, str) and detail:
-        payload["detail"] = detail
-    record = {"kind": "backend_lifecycle", "payload": payload}
-    append_nodes(path, [record])
-    return record
 
 
 def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
