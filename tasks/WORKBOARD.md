@@ -5,24 +5,20 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-25
+### Current focus — 2026-12-26
 
-- **Branched transcripts.** [Forward-walk alignment](closed/261225-merkle-forward-walk-lineage-alignment.md)
-  is closed. Ordinary and STATE steps share prefix selection. LSP reuses the
-  index for edits against one hot snapshot and restores hover and hints when
-  text matches again. With 1,500 sibling heads and 180 shared turns, warm
-  hover took 1.5 ms locally, down from about 80 ms.
-- **Editor handoff.** [Alternative frontends](closed/260509-alternative-operator-frontends.md)
-  is closed after live multi-transcript verification across the shipped
-  [Vim board](closed/261225-vim-parallel-surfaces-and-control-plane-board.md)
-  and [LSP sidebar](closed/261225-lsp-multi-uri-runs-and-editor-sidebar.md),
-  fixing concurrent Vim frame-stealing, Vim hidden-buffer undo safety, and
-  Helix `_last_uri` tracking. Remaining protocol gaps are recorded in the
-  [parallelism parent](open/260626-transcript-parallelism-design-pressures.md).
+- **Editor targeting.** [Explicit LSP document targets](closed/261226-lsp-explicit-command-targets.md)
+  closed. Helix actions carry the document URI and cancel also checks the
+  run ID. Ambiguous commands stop before dispatch. After a step in B, rollover
+  on A now binds the successor to A's saved handoff. The [parallelism parent](open/260626-transcript-parallelism-design-pressures.md)
+  retains recovery after buffer closure and provenance after mid-run edits.
+- **Next.** [First-token cancellation](open/261226-first-token-cancel-reports-failure.md)
+  stopped B independently of A in two live Helix trials. B displayed a
+  traceback and the journal recorded failure. Trace how the cancellation
+  reaches generation error handling and the terminal run audit.
 - **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally.
   The tripwire is below threshold. The next cut needs design debt at or
-  below 277.51, down from 286.97 (`step_runtime.py`, `apply_patch_ops.py`,
-  `config_overrides.py`).
+  below 277.51, down from 286.77.
 
 ### Queue reading
 
@@ -135,6 +131,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261226-first-token-cancel-reports-failure]** Preserve cancellation during the first-token wait
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
