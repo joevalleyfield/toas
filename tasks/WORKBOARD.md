@@ -7,18 +7,21 @@
 
 ### Current focus — 2026-12-26
 
-- **Recovery after closure.** [Completed editor runs](closed/261226-recover-closed-editor-runs.md)
-  now retain the submitted text and result by run and surface. Vim and LSP
-  offer recovery before repeating a matching command on reopen. In a two-surface
-  trial, A recovered after B finished and the next step branched from A.
-  For unsaved or divergent text, inspect `toas recover <run_id>` before merging.
-- **Next.** With two closures left before review, target duplicate frontier
-  decisions in `src/toas/runtime/step_runtime.py` (20.27 debt) through a real
-  step and repair workflow. The [parallelism parent](open/260626-transcript-parallelism-design-pressures.md)
-  still tracks missing hover provenance after a mid-run prompt edit.
+- **Step runtime & repair.** [Step runtime decomposition](closed/261226-decompose-step-runtime-frontier.md)
+  consolidated frontier intent evaluation into a single pass, introduced
+  typed `StepRuntimeOptions`, and split `step_runtime.py` into focused
+  `<= 500`-line modules (`branch_declarations`, `transcript_reconciliation`,
+  `step_telemetry`, `frontier_intents`, `frontier_plan_execution`,
+  `frontier_user_execution`, `frontier_consequences`), cutting design-metric
+  debt to `259.76` (`-9.58%` vs `0.0.13.0`).
+- **Next.** One closure remains before the volume tripwire triggers the next
+  release review (`19/20`). Target missing LSP `inlayHint` / `hover` provenance
+  after a mid-run prompt edit tracked under the
+  [parallelism parent](open/260626-transcript-parallelism-design-pressures.md),
+  then cut the next epoch-0 release on a green gate.
 - **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally (`1d` ago,
-  `18/20` closed tasks toward tripwire). The next cut needs design debt at or
-  below 277.51, down from 286.37.
+  `19/20` closed tasks toward tripwire); the `3.4%` design-metric burn-down
+  gate is already green (`259.76 <= 277.51`).
 
 ### Queue reading
 
