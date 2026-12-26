@@ -388,6 +388,7 @@ def test_scaffold_release_review_cut_and_roundtrip_validation(
     assert "Release notes: `docs/releases/0.0.2.0.md`" in text
     assert "Since `0.0.1.0`" in text
     assert "1 commits (1 `feat`/`fix`, 1 closed tasks)" in text
+    assert "cross-platform check gate across Linux, macOS, and Windows" in text
 
     # Refuses to overwrite without --force.
     rc_dup = scaffold_release_review.main(

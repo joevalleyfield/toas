@@ -21,6 +21,8 @@ skipped.
   git tag plus short release record, not packaging/publishing
 - Review task, roadmap, and workboard hygiene for the intended release slice
 - Confirm the required verification run was completed for the candidate state
+  (routine local check set, release debt burn-down gate, and cross-platform
+  check gate across Linux, macOS, and Windows including MSYS Vim smoke)
 - Summarize headline included changes and any intentionally excluded work
 - Decide one outcome: `cut`, `deferred`, or `skipped`
 - If `cut`, record the tag/version and release summary

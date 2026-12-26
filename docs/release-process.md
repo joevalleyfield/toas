@@ -100,6 +100,11 @@ A release should not be cut unless all of the following are true:
   a `3.4%` reduction in normalized excess over ideal (~20-release half-life)
   compared to the previous release tag's `scripts/metrics_baseline.json` (until
   debt reaches zero)
+- the cross-platform check gate passes across Linux, macOS, and Windows
+  (matching `.github/workflows/ci.yml`, including native Windows Vim and the
+  MSYS Vim acceptance smoke), verified via hosted CI or equivalent
+  cross-platform test hosts on the candidate commit before cutting/pushing the
+  tag
 - release notes have been generated and reviewed
 - task, roadmap, and workboard state are not obviously misleading for the
   included release slice

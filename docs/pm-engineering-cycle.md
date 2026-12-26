@@ -30,9 +30,11 @@ bounded decomposition slice on the top debt file(s) reported by the tripwire
 — preferring slices that collapse duplicate logic and thread shared typed
 dataclasses across callers over private single-caller wrappers that leave
 upstream signatures and circular imports intact — and lock in the reduction
-with `scripts/check_metrics.py --update-ratchet` before cutting the tag; once green, run the release gate in
-[release-process.md](release-process.md) and cut the next tag inside the
-current epoch autonomously before picking new feature work. Check `jj` history,
+with `scripts/check_metrics.py --update-ratchet` before cutting the tag; once
+both the burn-down gate and the cross-platform check gate (Linux, macOS, and
+Windows, including MSYS Vim smoke) in [release-process.md](release-process.md)
+are green, cut the next tag inside the current epoch autonomously before
+picking new feature work. Check `jj` history,
 the working copy, and newly landed changes before carrying forward a prior
 priority.
 

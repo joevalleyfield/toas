@@ -54,8 +54,9 @@ packaging, publication, or distribution work.
   records as the preferred shape for repeatable maintenance processes.
 - Existing recurring templates use short sections such as `Purpose`,
   `Trigger`, `Inputs`, `Checklist`, and `Output`.
-- `docs/release-process.md` now records the current release cadence, gate, and
-  versioning policy.
+- `docs/release-process.md` now records the current release cadence, gate
+  (routine checks, design-metric burn-down gate, and cross-platform check gate
+  across Linux, macOS, and Windows), and versioning policy.
 - `docs/releases/README.md` now defines the release-notes home and filename
   convention.
 - `docs/roadmap.md` already tracks recurring maintenance lanes that were

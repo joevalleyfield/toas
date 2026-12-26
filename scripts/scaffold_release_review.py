@@ -43,7 +43,9 @@ def _slice_summary_for_tag(since_tag: str, repo_root: Path) -> dict[str, object]
     rev_range = f"{since_tag}..HEAD"
     total_commits = int(_git("rev-list", "--count", rev_range, repo_root=repo_root))
     subjects = [
-        s for s in _git("log", "--format=%s", rev_range, repo_root=repo_root).splitlines() if s.strip()
+        s
+        for s in _git("log", "--format=%s", rev_range, repo_root=repo_root).splitlines()
+        if s.strip()
     ]
     feat_fix_commits = sum(1 for s in subjects if s.startswith(("feat", "fix")))
     closed_raw = _git(
@@ -72,7 +74,13 @@ def _slice_summary_for_tag(since_tag: str, repo_root: Path) -> dict[str, object]
 
 def run_record_path(review_date: str, repo_root: Path = REPO_ROOT) -> Path:
     """Return the canonical path for a dated release-review run record."""
-    return repo_root / "tasks" / "recurring" / "runs" / f"{review_date}-release-review-weekly-tagged-lane.md"
+    return (
+        repo_root
+        / "tasks"
+        / "recurring"
+        / "runs"
+        / f"{review_date}-release-review-weekly-tagged-lane.md"
+    )
 
 
 def scaffold_release_review(
@@ -86,7 +94,9 @@ def scaffold_release_review(
 ) -> str:
     """Render a recurring release-review run record as Markdown."""
     if outcome not in VALID_OUTCOMES:
-        raise ValueError(f"invalid outcome {outcome!r}; expected one of {', '.join(VALID_OUTCOMES)}")
+        raise ValueError(
+            f"invalid outcome {outcome!r}; expected one of {', '.join(VALID_OUTCOMES)}"
+        )
     if version != "<next-version>" and not is_valid_release_version(version):
         raise ValueError(
             f"invalid release version {version!r}: expected EPOCH.MAJOR.MINOR.PATCH[-rN] with no 'v' prefix"
@@ -116,7 +126,11 @@ def scaffold_release_review(
             ]
         )
     else:
-        reason_text = reason.strip() if reason and reason.strip() else f"<TODO: record why this window was {outcome}>"
+        reason_text = (
+            reason.strip()
+            if reason and reason.strip()
+            else f"<TODO: record why this window was {outcome}>"
+        )
         lines.append(f"Reason: {reason_text}")
 
     lines.extend(["", "## Trigger and Scope", ""])
@@ -168,6 +182,7 @@ def scaffold_release_review(
     lines.extend(
         [
             "- [ ] Confirmed routine local check set (`./scripts/check.sh`) and release debt gate (`scripts/check_metrics.py --release-gate`).",
+            "- [ ] Confirmed cross-platform check gate across Linux, macOS, and Windows (including MSYS Vim smoke) via hosted CI or equivalent hosts.",
             "- [ ] Confirmed no known unresolved regression is being stamped as stable.",
             "",
             "## Verification",
