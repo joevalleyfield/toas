@@ -108,7 +108,7 @@ Primary CLI surfaces include:
   `:ToasContinue [--handoff <message_id>]`. See the
   [continuation guide](compaction-projections.md#continue-from-a-recorded-handoff).
 - session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
-- parallel control plane: `toas board [--json] [--workdir <path>]` renders the host's read-only 3-tier snapshot (`attention`, `active`, `ready`/`idle`) joining live per-surface runs (`1` active run per normalized `session_path`) with explicit `surface_bind` aliases and optional `coordination_state` records over hot `events.jsonl`
+- parallel control plane: `toas board [--json] [--workdir <path>]` shows attention, active, ready and idle surfaces. It joins hot journal `surface_bind` aliases and optional `coordination_state` records with the calling process’s run table. A standalone CLI can show zero while an editor is running a step. For live runs use the starting editor’s board (`:ToasBoard`, Helix `<space>b` or the VS Code sidebar). Each host permits one active run per normalized `session_path`.
 - daemon compatibility transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
 

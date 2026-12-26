@@ -83,6 +83,8 @@ follow model and tool progress, and inspect turn provenance. In Helix,
 `<space>a` offers **Step**, **Step here** above the tail, **Cancel run**
 during a step, rollover after a saved handoff, and staged view changes.
 Choose the action in the intended transcript. Use `<space>k` to inspect a turn.
+Use `<space>b` to see live runs in that editor, or install the
+[VS Code and Antigravity sidebar](vscode/README.md).
 
 ### Reopening a Background Step
 

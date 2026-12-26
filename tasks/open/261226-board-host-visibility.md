@@ -36,6 +36,9 @@ supply rows independently of live runs.
 
 ## Next action
 
+The [capabilities guide](../../docs/capabilities.md#command-and-transcript-surfaces)
+now describes the process boundary and directs operators to the starting editor.
+
 Check whether an existing explicit host attachment can serve a terminal
 observer. If it can, expose the selected host's snapshot and verify active,
 ready and cancelled states against the editor. Otherwise make the limits
