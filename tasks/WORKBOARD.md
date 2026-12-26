@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-26
 
-- **First-token cancel & targeting.** [First-token cancellation](closed/261226-first-token-cancel-reports-failure.md)
-  and [explicit LSP document targets](closed/261226-lsp-explicit-command-targets.md)
-  are closed. A single cancel during pre-headers or the first-token wait now
-  unwinds cleanly as `cancelled` across subscriptions, `watch`, the journal, the
-  board, and LSP editors without leaking a traceback or `failed` run audit, while
-  mid-stream two-stage observation remains intact.
-- **Next.** Retain recovery after buffer closure and provenance after mid-run
-  edits under the [parallelism parent](open/260626-transcript-parallelism-design-pressures.md),
-  or take a bounded design-metric burn-down slice on `src/toas/runtime/step_runtime.py`
-  (top debt file at `20.27`) before the next release review.
+- **Recovery after closure.** [Completed editor runs](closed/261226-recover-closed-editor-runs.md)
+  now retain the submitted text and result by run and surface. Vim and LSP
+  offer recovery before repeating a matching command on reopen. In a two-surface
+  trial, A recovered after B finished and the next step branched from A.
+  For unsaved or divergent text, inspect `toas recover <run_id>` before merging.
+- **Next.** With two closures left before review, target duplicate frontier
+  decisions in `src/toas/runtime/step_runtime.py` (20.27 debt) through a real
+  step and repair workflow. The [parallelism parent](open/260626-transcript-parallelism-design-pressures.md)
+  still tracks missing hover provenance after a mid-run prompt edit.
 - **Release.** [0.0.13.0](../docs/releases/0.0.13.0.md) is tagged locally (`1d` ago,
-  `17/20` closed tasks toward tripwire). The next cut needs design debt at or
-  below 277.51, down from 286.50.
+  `18/20` closed tasks toward tripwire). The next cut needs design debt at or
+  below 277.51, down from 286.37.
 
 ### Queue reading
 
