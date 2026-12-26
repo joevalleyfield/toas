@@ -238,6 +238,14 @@ interactive cohort herding.
 
 Follow-on implementation slices opened from this parent:
 
-1. `261225-control-plane-snapshot-and-per-surface-concurrency` (active, Slice 1 — pure-Python runtime snapshot, per-surface concurrency guard, `toas host` RPC, and thin CLI view)
-2. `261225-vim-parallel-surfaces-and-control-plane-board` (follow-on, Slice 2 — Vim client #1 multi-buffer runs, disk-first background execution, and read-only control-plane vsplit)
-3. `261225-lsp-multi-uri-runs-and-editor-sidebar` (follow-on, Slice 3 — `toas lsp` per-URI runs, per-`workdir` host bridge, and VS Code / Antigravity sidebar + Helix)
+1. `261225-control-plane-snapshot-and-per-surface-concurrency` (closed, Slice 1 — pure-Python runtime snapshot, per-surface concurrency guard, `toas host` RPC, and thin CLI view)
+2. `261225-vim-parallel-surfaces-and-control-plane-board` (closed, Slice 2 — Vim client #1 multi-buffer runs, disk-first background execution, and read-only control-plane vsplit)
+3. `261225-lsp-multi-uri-runs-and-editor-sidebar` (closed, Slice 3 — `toas lsp` per-URI runs, per-`workdir` host bridge, and VS Code / Antigravity sidebar + Helix)
+
+## Live Multi-Transcript Editing/Switching Verification & Remaining Gaps (2026-12-26)
+
+End-to-end verification across concurrent runs in headless Vim and `toas lsp` / VS Code (documented in `closed/260509-alternative-operator-frontends.md`) resolved three bounded client/transport bugs (Vim concurrent watcher rx-buffer frame-stealing, Vim hidden-buffer `&undolevels` / `safe_undojoin`, and LSP `_last_uri` tracking on document requests) and confirmed three remaining architectural/protocol gaps:
+
+1. **Mid-run close/unload leaves `.toas/*.md` behind `events.jsonl`:** `run_step` / `step_async` deliberately persists to `events.jsonl` without rewriting `.toas/*.md` so active unsaved buffers are never clobbered. However, if an operator closes or unloads buffer `A` while `A` is running (`textDocument/didClose` in LSP, which drops `self._docs[uri]` and any unsaved `session_text`; or `:bunload!` / `:bd!` in Vim, which stops the watcher), the run finishes durably in `events.jsonl` (`control_plane_snapshot` reports `ready`) while `.toas/a.md` on disk stays at its pre-run saved content. Reopening `A` from the board shows stale disk text until explicit `toas rebuild` or surface re-hydration.
+2. **Mid-run prompt edits diverge LSP `PrefixIndex` inspection:** Because `toas lsp` keeps `## TOAS:USER` / `## TOAS:ASSISTANT` headings clean by default and identifies turns via `PrefixIndex` (`inlayHint` / `hover`), editing the submitted user turn above `## TOAS:RUN` while a run is active breaks prefix alignment at that turn and leaves the completed `## TOAS:ASSISTANT` turn without `inlayHint` or `hover` provenance (whereas Vim with `compact`/`comment` telemetry embeds stamps directly in the finalized block).
+3. **LSP 3.17 focus-without-inspection gap:** Standard LSP 3.17 has no `textDocument/didFocus` notification. Updating `_last_uri` on `_DOCUMENT_METHODS` fixes Helix buffer switches whenever `inlayHint`, `hover`, `codeAction`, or `documentSymbol` runs on return, but a client with inlay hints disabled that switches tabs without triggering any document request or passing explicit `[uri]` arguments cannot refresh `_last_uri` until an edit or request occurs.

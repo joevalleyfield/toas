@@ -2318,3 +2318,146 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
         await srv.close()
 
     asyncio.run(scenario())
+
+
+def test_helix_buffer_switch_updates_last_uri_on_document_request(tmp_path: Path) -> None:
+    path_a = (tmp_path / ".toas" / "a.md").resolve()
+    path_b = (tmp_path / ".toas" / "b.md").resolve()
+    path_unknown = (tmp_path / ".toas" / "unknown.md").resolve()
+    path_a.parent.mkdir(parents=True)
+    path_a.write_text("## TOAS:USER\n\na\n", encoding="utf-8")
+    path_b.write_text("## TOAS:USER\n\nb\n", encoding="utf-8")
+    uri_a = path_a.as_uri()
+    uri_b = path_b.as_uri()
+    uri_unknown = path_unknown.as_uri()
+
+    class _MultiRunHost(_FakeHost):
+        def __init__(self) -> None:
+            super().__init__()
+            self._runs_by_path = {str(path_a): "run_a", str(path_b): "run_b"}
+            self._queues: dict[str, asyncio.Queue[dict[str, Any]]] = {
+                "run_a": asyncio.Queue(),
+                "run_b": asyncio.Queue(),
+            }
+
+        async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
+            self.step_calls.append({"session_path": session_path, "session_text": session_text})
+            return {"ok": True, "payload": {"run_id": self._runs_by_path[str(session_path)]}}
+
+        async def subscribe(
+            self,
+            *,
+            run_id: str,
+            since_seq: int,
+            timeout_s: float,
+            request_id: str,
+            session_path: Path,
+        ) -> asyncio.Queue[dict[str, Any]]:
+            self.sub_calls.append({"run_id": run_id, "session_path": session_path})
+            return self._queues[run_id]
+
+    async def scenario() -> None:
+        host = _MultiRunHost()
+        out = bytearray()
+        srv = LspServer(
+            host=host,
+            timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, poll_interval_s=0.02),
+            write_bytes=out.extend,
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"rootUri": tmp_path.as_uri()},
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {"uri": uri_a, "version": 1, "text": "## TOAS:USER\n\na\n"}
+                },
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.step"},
+            }
+        )
+        await asyncio.sleep(0.02)
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {"uri": uri_b, "version": 1, "text": "## TOAS:USER\n\nb\n"}
+                },
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didChange",
+                "params": {
+                    "textDocument": {"uri": uri_b, "version": 2},
+                    "contentChanges": [{"text": "## TOAS:USER\n\nb edited\n"}],
+                },
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.step"},
+            }
+        )
+        await asyncio.sleep(0.02)
+        # Switch back to A without editing A (Helix emits inlayHint for the active view)
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "textDocument/inlayHint",
+                "params": {
+                    "textDocument": {"uri": uri_a},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 5, "character": 0},
+                    },
+                },
+            }
+        )
+        # Non-open document request must not hijack _last_uri
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "textDocument/inlayHint",
+                "params": {
+                    "textDocument": {"uri": uri_unknown},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 5, "character": 0},
+                    },
+                },
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.cancel", "arguments": []},
+            }
+        )
+        await asyncio.sleep(0.03)
+        assert host.cancel_calls == [{"run_id": "run_a", "session_path": path_a}]
+        await srv.close()
+
+    asyncio.run(scenario())

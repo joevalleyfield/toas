@@ -100,6 +100,8 @@ class LspServer:
             await handler(params, req_id)
         elif method in _DOCUMENT_METHODS:
             uri = params["textDocument"]["uri"]
+            if uri in self._docs:
+                self._last_uri = uri
             active = self._active_runs.get(uri)
             result = document_request(
                 method, self._docs.get(uri), params, active.pending if active else None

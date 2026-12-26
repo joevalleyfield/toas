@@ -345,6 +345,21 @@ function! s:toas_watch_pump_collect_ingress(run_id, pump) abort
   return len(a:pump.ingress_lines)
 endfunction
 
+function! s:toas_watch_pump_find_owner(resp_id, payload_run_id) abort
+  if a:payload_run_id !=# '' && has_key(s:toas_watch_pump, a:payload_run_id)
+    return a:payload_run_id
+  endif
+  if a:resp_id !=# ''
+    for l:other_id in keys(s:toas_watch_pump)
+      let l:other_pump = s:toas_watch_pump[l:other_id]
+      if type(l:other_pump) == type({}) && get(l:other_pump, 'request_id', '') ==# a:resp_id
+        return l:other_id
+      endif
+    endfor
+  endif
+  return ''
+endfunction
+
 function! s:toas_watch_pump_decode_phase(run_id, pump) abort
   let l:decoded = []
   let l:decoded_seen = 0
@@ -357,6 +372,8 @@ function! s:toas_watch_pump_decode_phase(run_id, pump) abort
     let a:pump.ingress_lines = []
   endif
   let l:remaining = []
+  let l:put_back = []
+  let l:wake_runs = {}
   while !empty(a:pump.ingress_lines)
     if l:decoded_seen >= l:decode_budget || s:toas_ms_since(l:decode_budget_start) >= l:decode_budget_ms
       let l:remaining = copy(a:pump.ingress_lines)
@@ -371,11 +388,6 @@ function! s:toas_watch_pump_decode_phase(run_id, pump) abort
       let l:parsed = json_decode(l:part)
       if type(l:parsed) != type({})
         continue
-      endif
-      let l:decoded_seen += 1
-      let a:pump.frames_decoded = get(a:pump, 'frames_decoded', 0) + 1
-      if l:first_resp_id ==# ''
-        let l:first_resp_id = string(get(l:parsed, 'request_id', ''))
       endif
       let l:resp_id = get(l:parsed, 'request_id', '')
       let l:payload = get(l:parsed, 'payload', {})
@@ -399,11 +411,22 @@ function! s:toas_watch_pump_decode_phase(run_id, pump) abort
       let l:active_request_id = get(a:pump, 'request_id', '')
       let l:matched_id = (l:active_request_id !=# '' && l:resp_id ==# l:active_request_id)
       let l:matched_run = (l:payload_run_id ==# a:run_id)
+      let l:owner_run_id = (!l:matched_id && !l:matched_run) ? s:toas_watch_pump_find_owner(l:resp_id, l:payload_run_id) : ''
       " During subscribe window rotation, host frames may arrive with the prior request_id.
-      " Keep push frames for the active watcher when run_id is omitted instead of dropping.
-      let l:accept_orphan_push = (l:payload_run_id ==# '' && (l:kind ==# 'push_event' || l:kind ==# 'push_complete'))
+      " Keep push frames for the active watcher when run_id is omitted and no other pump owns them.
+      let l:accept_orphan_push = (l:owner_run_id ==# '' && l:payload_run_id ==# '' && (l:kind ==# 'push_event' || l:kind ==# 'push_complete'))
       if !l:matched_id && !l:matched_run && !l:accept_orphan_push
-        if l:kind ==# 'push_event' || l:kind ==# 'push_complete'
+        if l:owner_run_id !=# '' && l:owner_run_id !=# a:run_id
+          let l:owner_pump = s:toas_watch_pump[l:owner_run_id]
+          if !has_key(l:owner_pump, 'ingress_lines') || type(l:owner_pump.ingress_lines) != type([])
+            let l:owner_pump.ingress_lines = []
+          endif
+          call add(l:owner_pump.ingress_lines, l:part)
+          let s:toas_watch_pump[l:owner_run_id] = l:owner_pump
+          let l:wake_runs[l:owner_run_id] = 1
+        elseif l:kind !=# 'push_event' && l:kind !=# 'push_complete'
+          call add(l:put_back, l:part)
+        else
           call s:toas_wire_log(
                 \ 'PUMP_DROP_STALE run_id=' . a:run_id
                 \ . ' expected_request_id=' . string(l:active_request_id)
@@ -413,6 +436,11 @@ function! s:toas_watch_pump_decode_phase(run_id, pump) abort
                 \ )
         endif
         continue
+      endif
+      let l:decoded_seen += 1
+      let a:pump.frames_decoded = get(a:pump, 'frames_decoded', 0) + 1
+      if l:first_resp_id ==# ''
+        let l:first_resp_id = string(l:resp_id)
       endif
       if l:accept_orphan_push && !l:matched_id && !l:matched_run
         call s:toas_wire_log(
@@ -428,6 +456,14 @@ function! s:toas_watch_pump_decode_phase(run_id, pump) abort
     catch
     endtry
   endwhile
+  if !empty(l:put_back)
+    let s:toas_host_rx_buffer = join(l:put_back, "\n") . "\n" . s:toas_host_rx_buffer
+  endif
+  for l:wake_id in keys(l:wake_runs)
+    if get(get(s:toas_watch_pump, l:wake_id, {}), 'phase', '') ==# 'harvest'
+      call s:toas_schedule_data_pump(l:wake_id)
+    endif
+  endfor
   let a:pump.ingress_lines = l:remaining
   if l:decoded_seen > 0
     if l:decoded_before == 0
@@ -1959,7 +1995,7 @@ function! s:toas_safe_undojoin(bufnr) abort
       silent! call win_execute(l:target_win, 'silent! undojoin')
       return
     endif
-    if getbufvar(bufnr('%'), '&bufhidden', '') ==# 'wipe'
+    if mode() !=# 'n' || getcmdwintype() !=# '' || (&modified && !&hidden) || getbufvar(bufnr('%'), '&bufhidden', '') ==# 'wipe'
       return
     endif
     let l:orig = bufnr('%')
@@ -1971,6 +2007,32 @@ function! s:toas_safe_undojoin(bufnr) abort
       catch /^Vim\%((\a\+)\)\=:E790:/
       catch
       endtry
+    finally
+      if bufexists(l:orig)
+        execute 'silent noautocmd keepalt buffer ' . l:orig
+        call winrestview(l:view)
+      endif
+    endtry
+  endif
+endfunction
+
+function! s:toas_break_undo(bufnr) abort
+  if bufnr('%') == a:bufnr
+    let &undolevels = &undolevels
+  elseif bufexists(a:bufnr) && bufloaded(a:bufnr)
+    let l:target_win = bufwinid(a:bufnr)
+    if l:target_win != -1 && exists('*win_execute')
+      silent! call win_execute(l:target_win, 'let &undolevels = &undolevels')
+      return
+    endif
+    if mode() !=# 'n' || getcmdwintype() !=# '' || (&modified && !&hidden) || getbufvar(bufnr('%'), '&bufhidden', '') ==# 'wipe'
+      return
+    endif
+    let l:orig = bufnr('%')
+    let l:view = winsaveview()
+    try
+      execute 'silent noautocmd keepalt buffer ' . a:bufnr
+      let &undolevels = &undolevels
     finally
       if bufexists(l:orig)
         execute 'silent noautocmd keepalt buffer ' . l:orig
@@ -2171,7 +2233,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
   " Phase 2: break undo group and replace with canonical text without undojoin.
   let l:new_end = l:start + len(l:raw_lines) - 1
   let l:canonical_lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:canonical_text))
-  let &undolevels = &undolevels
+  call s:toas_break_undo(l:bufnr)
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
@@ -2300,7 +2362,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
     endif
   elseif a:status ==# 'failed' && get(s:toas_run_replacement_projection, a:run_id, 0)
     let l:projection = get(s:toas_run_projection_text, a:run_id, '')
-    let &undolevels = &undolevels
+    call s:toas_break_undo(get(s:toas_run_buffers, a:run_id, -1))
     call s:toas_replace_run_region(a:run_id, a:status, l:projection, 0, 0)
   else
     let l:render_text = s:toas_run_display_text(a:run_id)
@@ -2308,7 +2370,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
       let l:render_text = s:toas_append_terminal_error_summary(l:render_text, a:status, a:error_summary)
     endif
     if a:status ==# 'failed' || a:status ==# 'cancelled'
-      let &undolevels = &undolevels
+      call s:toas_break_undo(get(s:toas_run_buffers, a:run_id, -1))
       call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1, 0)
     else
       call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
@@ -3929,7 +3991,9 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
     let l:norm = substitute(s:toas_host_rx_buffer, "\%x00", '', 'g')
     let l:parts = split(l:norm, "\n", 1)
     if len(l:parts) > 1
-      let s:toas_host_rx_buffer = l:parts[-1]
+      let l:tail = l:parts[-1]
+      let l:unmatched = []
+      let l:completed = v:false
       for l:i in range(0, len(l:parts) - 2)
         let l:part = l:parts[l:i]
         if l:part ==# ''
@@ -3938,9 +4002,11 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
         try
           let l:parsed = json_decode(l:part)
           if type(l:parsed) != type({})
+            call add(l:unmatched, l:part)
             continue
           endif
           if get(l:parsed, 'request_id', '') !=# l:req.request_id
+            call add(l:unmatched, l:part)
             continue
           endif
           if get(l:parsed, 'ok', v:false) != v:true
@@ -3957,12 +4023,25 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
             endif
           endif
           if l:kind ==# 'push_complete'
-            return l:frames
+            if l:i + 1 <= len(l:parts) - 2
+              call extend(l:unmatched, l:parts[l:i + 1 : len(l:parts) - 2])
+            endif
+            let l:completed = v:true
+            break
           endif
         catch
           " Ignore undecodable or partial frames.
+          call add(l:unmatched, l:part)
         endtry
       endfor
+      if empty(l:unmatched)
+        let s:toas_host_rx_buffer = l:tail
+      else
+        let s:toas_host_rx_buffer = join(l:unmatched, "\n") . "\n" . l:tail
+      endif
+      if l:completed
+        return l:frames
+      endif
     endif
     call toas#transport#wait_ms(10, {-> stridx(s:toas_host_rx_buffer, "\n") >= 0})
   endwhile
