@@ -7,17 +7,19 @@
 
 ### Current focus — 2026-12-26
 
-- **Board host visibility.** [Board host visibility](closed/261226-board-host-visibility.md)
-  wires `toas board` to `toas daemon` RPC when active and surfaces explicit
-  `Scope:` and `observer` metadata across local CLI, daemon RPC, and stdio
-  editor session hosts.
-- **Next.** Burn down design-metric debt (`259.76` toward `<= 250.93` for the
-  3.4% `0.0.15.0` gate; top debt files `apply_patch_ops.py`,
-  `config_overrides.py`, `turn_telemetry.py`) or pick a bounded operator slice
-  from [parallelism pressures](open/260626-transcript-parallelism-design-pressures.md)
-  or [ingress separation](open/260803-tool-intent-ingress-separation.md).
-- **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) covers 21 closures
-  since 0.0.13.0. Design debt is `259.76` (target `<= 250.93` for `0.0.15.0`).
+- **Step targeting.** [Surface targeting](closed/261226-pin-async-surface-target.md)
+  landed in `74f4e93d`. The host rejects a duplicate of a selected transcript
+  even when the second request names its path explicitly. Synchronous RPC
+  honors the requested or host path. Channel writes stay on the stepped
+  transcript. Real daemon and stdio runs produced one shell effect per
+  surface. The full macOS check passed with 100% coverage.
+- **Next.** [Preserve abridged transcripts](open/261226-preserve-abridged-transcripts.md).
+  A sidebar collapse removed the channel opener. Ordinary background
+  recovery returned the unabridged result and flagged the just-written
+  file as divergent. Verify the next step on the rewritten transcript.
+- **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
+  Review is below the tripwire. Design debt is `259.48` toward `<= 250.93`
+  for `0.0.15.0`.
 
 ### Queue reading
 
