@@ -577,13 +577,14 @@ def _build_watch_response(
     mode: str,
     offset: int,
     since_seq: int,
-    out: str,
-    status: str,
-    err: str | None,
-    next_seq: int,
-    seq_events: list[dict],
-    run_mode: str,
+    stream_view: dict,
 ) -> dict:
+    out = stream_view["out"]
+    status = stream_view["status"]
+    err = stream_view["err"]
+    next_seq = stream_view["next_seq"]
+    seq_events = stream_view["events"]
+    run_mode = stream_view["run_mode"]
     # The byte watermark remains only as a nonsemantic follow/wakeup cursor.
     # Event sequence is the sole replay/render cursor.
     _debug_log_safe(
@@ -613,7 +614,7 @@ def _build_watch_response(
             "thinking": run.stream_thinking_enabled,
             "prompt_progress": run.stream_prompt_progress_enabled,
         },
-        "health": build_activity_health(run),
+        "health": stream_view["health"],
     }
     if seq_events:
         response["events"] = [_event_with_lane_phase_defaults(event) for event in seq_events]
@@ -654,24 +655,13 @@ def watch_async_step(payload: dict) -> dict:
         initial_output_len=initial_output_len,
         initial_event_seq=initial_event_seq,
     )
-    out = stream_view["out"]
-    status = stream_view["status"]
-    err = stream_view["err"]
-    next_seq = stream_view["next_seq"]
-    seq_events = stream_view["events"]
-    run_mode = stream_view["run_mode"]
     return _build_watch_response(
         run_id=run_id,
         run=run,
         mode=mode,
         offset=offset,
         since_seq=since_seq,
-        out=out,
-        status=status,
-        err=err,
-        next_seq=next_seq,
-        seq_events=seq_events,
-        run_mode=run_mode,
+        stream_view=stream_view,
     )
 
 
@@ -719,7 +709,7 @@ def stream_read_async_step(
         "next_seq": next_seq,
         "events": seq_events,
         "run_mode": run_mode,
-        "health": build_activity_health(run),
+        "health": build_activity_health(run, timing_profile=run.meta.get("health_timing")),
     }
     _debug_log_safe(
         {

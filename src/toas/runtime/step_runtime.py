@@ -34,6 +34,7 @@ from .frontier_plan_execution import (
 from .model_targets import resolve_branch_native_lane
 from .operator_command_workspace import reduce_workspace_scope
 from .policy import session_shell_grant_edit
+from .step_context_runtime import pin_active_run_health_timing
 from .step_options import StepRuntimeOptions
 from .step_telemetry import decorate_result_telemetry, decorate_user_telemetry
 from .transcript_reconciliation import append_frontier_debug, build_run_step_frontier_context
@@ -274,6 +275,7 @@ def run_step(
         bind_index=opts.session.bind_index,
     )
     state = _resolve_branch_runtime_state(step_mod=step_mod, handoff=handoff, log=log, opts=opts)
+    pin_active_run_health_timing(state.config)
     if not handoff.working_for_frontier and state.config.session.bootstrap_prompt_ref:
         return _bootstrap_seed_consequences(step_mod=step_mod, config=state.config)
 

@@ -3055,6 +3055,7 @@ def test_state_step_infers_turn_referencing_named_handle(tmp_path, monkeypatch):
     from toas import cli_session_commands
     from toas.runtime.state_step import parse_state_turn
 
+    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     session.write_text(
         "## TOAS:STATE [[alpha]]\n\nprotocol: toas.state-step/1\nstate:\n  goal: test named handle\n\n",

@@ -3369,6 +3369,45 @@ def test_run_step_config_save_writes_toml(monkeypatch, tmp_path):
     assert "backends" not in rendered
 
 
+def test_health_timing_inspection_and_saved_config_round_trip(tmp_path, monkeypatch, capsys):
+    from toas.config import config_from_file
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    config = tmp_path / ".toas/config.toml"
+    config.write_text(
+        '[health_timing]\nprofile = "patient"\nidle_warning_ms = 0\ninter_frame_timeout_ms = 7000\n',
+        encoding="utf-8",
+    )
+    session = config.with_name("session.md")
+
+    def step(command):
+        session.write_text(
+            session.read_text(encoding="utf-8") + f"## TOAS:USER\n\n{command}\n\n",
+            encoding="utf-8",
+        )
+        cli.run_step()
+        return capsys.readouterr().out
+
+    shown = step("/config show health_timing --sources")
+    assert f"health_timing.profile = patient    [source={config}]" in shown
+    assert f"health_timing.idle_warning_ms = 0    [source={config}]" in shown
+    step("/config save snapshot.toml")
+    saved = config_from_file(tmp_path / "snapshot.toml").health_timing
+    assert saved.profile == "patient" and saved.idle_warning_ms == 0
+    assert saved.inter_frame_timeout_ms == 7000 and saved.first_frame_timeout_ms is None
+    assert saved.resolve().first_frame_timeout_ms == 90_000
+
+    assert "0 -> 8000" in step("/config set health_timing.idle_warning_ms 8000")
+    assert "health_timing.idle_warning_ms = 8000    [source=session" in step(
+        "/config show health_timing --sources"
+    )
+    config.unlink()
+    step("/config load snapshot.toml")
+    shown = step("/config show health_timing --sources")
+    assert "health_timing.profile = patient    [source=session" in shown
+    assert "health_timing.idle_warning_ms = 0    [source=session" in shown
+
+
 def test_run_step_canonicalizes_assistant_loose_command_without_executing(
     monkeypatch, tmp_path, capsys
 ):

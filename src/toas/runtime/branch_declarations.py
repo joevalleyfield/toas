@@ -139,8 +139,9 @@ def _config_load_update(
     if len(args) not in {2, 3}:
         return None
     provenance = node.get("provenance")
+    original_id = provenance.get("restep_of") if isinstance(provenance, dict) else None
     return adjacent_config_load_resolution(
-        source_message_id=provenance.get("restep_of") if isinstance(provenance, dict) else None,
+        source_message_id=original_id or node.get("id"),
         events=events,
     )
 

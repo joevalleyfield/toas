@@ -35,9 +35,19 @@ from .lineage_alignment import (
 from .lineage_alignment import (
     select_best_prefix_head_id as select_best_prefix_head_id,
 )
+from .shell_time_limit import current_active_run
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 
 logger = logging.getLogger(__name__)
+
+
+def pin_active_run_health_timing(config: OperatorConfig) -> None:
+    """Capture the first aligned step's policy for all subsequent turns of this async run."""
+    run = current_active_run()
+    if run is not None:
+        with run.lock:
+            if "health_timing" not in run.meta:
+                run.meta["health_timing"] = config.health_timing.resolve()
 
 
 def append_frontier_debug(record: dict) -> None:

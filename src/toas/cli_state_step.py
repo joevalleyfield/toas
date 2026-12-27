@@ -15,14 +15,14 @@ from .cli_state_input import (
     close_state_episode_handoff,
     resolve_state_input_turns,
 )
-from .config import apply_overrides, config_from_discovered_paths
-from .graph import active_config_overrides, read_log
+from .graph import read_log
 from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
 from .runtime.delegated_skill_worker import delegation_runtime_context
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.model_targets import resolve_branch_native_lane
+from .runtime.policy_edges import load_operator_config_for_workdir
 from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.presentation_edges import preview_request_display
 from .runtime.state_step import (
@@ -44,7 +44,11 @@ from .runtime.state_step import (
     reconcile_state_lineage,
     write_state_key_designations,
 )
-from .runtime.step_context_runtime import build_runtime_context, resolve_runtime_generation_context
+from .runtime.step_context_runtime import (
+    build_runtime_context,
+    pin_active_run_health_timing,
+    resolve_runtime_generation_context,
+)
 from .runtime.step_options import (
     PreviewOptions,
     StateSessionFiles,
@@ -212,11 +216,8 @@ def _preview_unresolved_intent(
 
     if not cleaned_input_turns:
         return None
-    preview_head_id = part.prefix_turns[-1].get("id") if part.prefix_turns else None
-    preview_config = apply_overrides(
-        config_from_discovered_paths(workdir=Path.cwd()),
-        active_config_overrides(events, head_id=preview_head_id),
-    )
+    head_id = part.prefix_turns[-1].get("id") if part.prefix_turns else None
+    preview_config = load_operator_config_for_workdir(Path.cwd(), events=events, head_id=head_id)
     prefix_messages = [t for t in part.prefix_turns if t.get("role") not in {"state", "state-diff"}]
     if not step_runtime_mod.frontier_has_callable_intent(
         step_mod=step_mod,
@@ -344,12 +345,10 @@ def _build_runtime_env(
         state_lineage[-1].get("id") if state_lineage else None
     )
     state_lineage_ids = {eid for e in state_lineage if isinstance((eid := e.get("id")), str)}
-    operator_config = apply_overrides(
-        config_from_discovered_paths(workdir=Path.cwd()),
-        active_config_overrides(
-            resolved.events, head_id=state_head_id, lineage_ids=state_lineage_ids
-        ),
+    operator_config = load_operator_config_for_workdir(
+        Path.cwd(), events=resolved.events, head_id=state_head_id, lineage_ids=state_lineage_ids
     )
+    pin_active_run_health_timing(operator_config)
     session_context = ExecutionSessionContext(
         path=req.files.session_path.absolute(),
         turns=tuple((t["role"], t["content"]) for t in part.turns),

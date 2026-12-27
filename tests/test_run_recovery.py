@@ -4,8 +4,10 @@ import io
 import json
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +19,7 @@ from toas.graph import (
     write_surface_bind_record,
     write_surface_select_record,
 )
-from toas.runtime.async_activity_store_api import watch_async_step
+from toas.runtime.async_activity_store_api import stream_read_async_step_op, watch_async_step
 from toas.runtime.async_start_adapter import start_async_step
 
 
@@ -28,14 +30,136 @@ def recover(monkeypatch, *args: str) -> None:
 
 def complete(workdir: Path, **payload: object) -> str:
     run_id = start_async_step({"workdir": str(workdir), **payload})["run_id"]
+    wait_for_success(run_id)
+    return run_id
+
+
+def wait_for_success(run_id: str) -> dict:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         run = watch_async_step({"run_id": run_id})
         if run["status"] != "running":
             assert run["status"] == "succeeded", run
-            return run_id
+            return run
         time.sleep(0.01)
     pytest.fail("step did not complete")
+
+
+@pytest.fixture
+def delayed_model(monkeypatch):
+    from toas.runtime import step_generation_runtime
+
+    entered, release = threading.Event(), threading.Event()
+
+    def hold(reply):
+        def generate(messages, **kwargs):
+            entered.set()
+            assert release.wait(10)
+            kwargs["on_delta"](reply)
+            return {"role": "assistant", "content": reply, "response": {"content": reply}}
+
+        monkeypatch.setattr(step_generation_runtime, "generate_assistant_message", generate)
+        return entered, release
+
+    return hold
+
+
+@pytest.mark.parametrize("session_override", [False, True])
+def test_idle_warning_is_pinned_at_async_start_for_both_readers(
+    tmp_path, monkeypatch, capsys, session_override, delayed_model
+):
+    from toas.runtime import activity_health
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    config = tmp_path / ".toas/config.toml"
+    config.parent.mkdir()
+    journal = config.with_name("events.jsonl")
+    entered, release = delayed_model("Done.")
+    patient = 'profile = "patient"'
+    instant = patient + "\nidle_warning_ms = 0"
+    prefix = ""
+    if session_override:
+        config.write_text(f"[health_timing]\n{patient}\n", encoding="utf-8")
+        prefix = "## TOAS:USER\n\n/config set health_timing.idle_warning_ms 0\n\n"
+        (tmp_path / "instant.md").write_text(prefix, encoding="utf-8")
+        cli.run_step(session_path="instant.md")
+        prefix += capsys.readouterr().out
+        assert "/config unset health_timing.idle_warning_ms" in prefix
+        # A newer sibling must not displace the original transcript's override.
+        (tmp_path / "sibling.md").write_text("## TOAS:USER\n\n/config show\n", encoding="utf-8")
+        cli.run_step(session_path="sibling.md")
+        instant = patient
+
+    submitted = {
+        tmp_path / f"{name}.md": f"## TOAS:USER\n\n{name}\n"
+        for name in ("instant", "patient", "default")
+    }
+    submitted[tmp_path / "instant.md"] = prefix + submitted[tmp_path / "instant.md"]
+
+    runs = []
+    try:
+        for path, policy in zip(submitted, (instant, patient, ""), strict=True):
+            path.write_text(submitted[path], encoding="utf-8")
+            config.write_text(f"[health_timing]\n{policy}\n", encoding="utf-8")
+            entered.clear()
+            run = start_async_step({"workdir": str(tmp_path), "session_path": str(path)})
+            runs.append(run["run_id"])
+            assert entered.wait(5)
+            assert watch_async_step(run)["health"]["severity"] == (
+                "warning" if len(runs) == 1 else "info"
+            )
+
+        before = journal.read_bytes()
+        observed = time.time()
+        monkeypatch.setattr(activity_health, "time", SimpleNamespace(time=lambda: observed + 6))
+        for run_id, severity in zip(runs, ("warning", "info", "warning"), strict=True):
+            request = {"run_id": run_id, "mode": "follow", "timeout_s": 0.01}
+            first = watch_async_step(request)
+            cursor = first["next_seq"]
+            request["since_seq"] = cursor
+            for reader in (stream_read_async_step_op, watch_async_step):
+                view = reader(request)
+                assert view["next_seq"] == cursor and not view.get("events")
+                assert view["health"] == first["health"]
+            health = first["health"]
+            assert health["state"] == "idle" and health["severity"] == severity
+            assert health["answer_bytes"] == 0 and health["event_seq"] == cursor
+        assert journal.read_bytes() == before
+    finally:
+        release.set()
+    for run_id in runs:
+        terminal = wait_for_success(run_id)
+        assert terminal["health"]["state"] == "terminal"
+        assert terminal["health"]["severity"] == "info"
+        assert [event["type"] for event in terminal["events"]].count("run_done") == 1
+    assert journal.read_bytes().startswith(before)
+    assert all(path.read_text(encoding="utf-8") == text for path, text in submitted.items())
+
+
+@pytest.mark.parametrize(
+    ("submitted", "reply"),
+    [
+        ("## TOAS:CHANNEL sidebar\nPing\n", "Done."),
+        ("## TOAS:STATE/1\n\nstate: {goal: verify}\n", '{"state_patch":{},"tool_calls":[]}'),
+    ],
+)
+def test_idle_warning_at_channel_and_state_model_waits(
+    tmp_path, monkeypatch, submitted, reply, delayed_model
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "toas.toml").write_text("[health_timing]\nidle_warning_ms = 0\n", encoding="utf-8")
+    entered, release = delayed_model(reply)
+    run = start_async_step({"workdir": str(tmp_path), "session_text": submitted})
+    try:
+        assert entered.wait(5)
+        for read in (watch_async_step, stream_read_async_step_op):
+            health = read(run)["health"]
+            assert health["state"] == "idle" and health["severity"] == "warning"
+            assert health["answer_bytes"] == 0
+    finally:
+        release.set()
+    assert wait_for_success(run["run_id"])["health"]["state"] == "terminal"
 
 
 def test_implicit_recovery_uses_legacy_journal_override_in_requested_workspace(

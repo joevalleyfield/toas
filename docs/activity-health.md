@@ -38,7 +38,7 @@ transport observations.
 Producer state is one of:
 
 - `progressing`: recent meaningful producer activity;
-- `idle`: no meaningful producer progress for the configured warning window;
+- `idle`: no meaningful activity yet, or the warning window has elapsed;
 - `backlogged`: an observer has evidence of queued consumer work;
 - `transport_lost`: an observer has explicit transport-loss evidence;
 - `terminal`: the producer has reached success, failure, or cancellation.
@@ -99,40 +99,38 @@ Host diagnostic events still flow through the stdlib DEBUG logger when file
 capture is disabled. Structured health and terminal/error responses do not
 depend on trace files.
 
-## Provisional policy
+## Producer idle warnings
 
-The producer idle warning default is 5 seconds. Timeout, backlog, and critical
-thresholds remain policy rather than causal conclusions until real stall
-reproductions are available. After evidence arrives, tune thresholds and
-classifications without changing the observer/producer ownership boundary.
+An async worker resolves the timing policy from the first aligned step's
+effective configuration, including the submitted transcript's session overrides.
+Ordinary, channel and state steps each use their own resolved configuration.
+It keeps that policy in memory for the run, including subsequent bounded turns.
+During initial synchronization, before branch resolution, health uses the default.
+Both `watch` and `stream_read` use the same producer snapshot builder.
 
-Timing controls should remain independently configurable. A future profile
-should be a named set of explicit values—not a single multiplier—covering at
-least producer idle warning, first-frame timeout, inter-frame timeout, host
-request deadline, and recovery/resubscribe timeout. The precedence should be:
-
-1. per-run or per-surface override;
-2. selected profile value;
-3. documented default.
-
-This lets a fast interactive profile and a patient batch profile coexist while
-preserving enough field-level control to investigate one suspected seam.
-
-The runtime currently defines `default`, `interactive`, and `patient` presets
-as policy data. Existing Vim and host knobs remain compatible while adoption is
-incremental; selecting a profile does not silently overwrite an explicit
-surface or run-level override.
-
-Configuration uses the same precedence:
+The `default` and `interactive` profiles warn at 5,000 ms. The `patient`
+profile warns at 15,000 ms. An explicit `idle_warning_ms` wins over the profile.
+The clock measures time since the last meaningful activity, or since run start
+while waiting for the first token. At the threshold a running producer reports
+`idle` with `warning` severity. Zero warns immediately. Terminal statuses take
+precedence.
 
 ```toml
 [health_timing]
 profile = "patient"
-inter_frame_timeout_ms = 7000
+idle_warning_ms = 8000
 ```
 
-Here the patient profile supplies the other fields, while the explicit
-inter-frame value wins for that one field.
+Use `/config show health_timing --sources` to inspect authored values and
+their sources. A `None` timing field inherits its preset. `/config save`
+preserves the profile and explicit fields, including zero. `/config load`
+merges those values into the current session.
+
+Only the idle warning window currently follows the selected profile in
+producer health. The other four fields round-trip as policy data. Vim uses
+`g:toas_watch_first_frame_timeout_ms` and `g:toas_watch_inter_frame_timeout_ms`
+for frame timeouts. Host subscriptions use `TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S`
+or the default profile's 750 ms deadline. Recovery uses adapter-specific timing.
 
 ## Verification matrix
 
@@ -141,8 +139,8 @@ The implementation is covered by three complementary test slices:
 | Slice | What it protects | Current evidence |
 | --- | --- | --- |
 | Vim observer payloads | timeout summaries, progress sentinels, transition counters, and compact `:ToasWatchHealth` output | focused Vader observer suites pass |
-| Synthetic timing profiles | independent `default`, `interactive`, and `patient` values plus field-level override precedence | profile and configuration matrix tests pass |
-| Full-suite integration | drift across host, Vim, configuration, protocol, and coverage gates | elevated suite: 2,877 passed, 9 deselected, 100% coverage |
+| Timing profiles | independent presets, field overrides and configuration round trips | `tests/test_config.py` and `tests/test_cli.py` |
+| Async runs | delayed first token, branch isolation, repeated reads and terminal delivery | `tests/test_run_recovery.py` |
 
 These tests establish contract and integration confidence without treating
 synthetic timing as evidence about the eventual cause of a live stall. Real

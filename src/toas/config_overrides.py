@@ -420,10 +420,8 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     runtime = classes["RuntimePolicy"](**merged.get("runtime", {}))
     storage = classes["StoragePolicy"](**merged.get("storage", {}))
 
-    shell_values = merged.get("shell", {})
-    shell_values = dict(shell_values)
+    shell_values = dict(merged.get("shell", {}))
     if isinstance(shell_values.get("allowed_commands"), list):
-        shell_values = dict(shell_values)
         shell_values["allowed_commands"] = normalize_shell_grants(
             tuple(
                 str(item).strip() for item in shell_values["allowed_commands"] if str(item).strip()
@@ -555,6 +553,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         "generation": generation,
         "llm": llm,
         "runtime": runtime,
+        "health_timing": classes["HealthTimingPolicy"](**merged["health_timing"]),
         "storage": storage,
         "shell": shell,
         "capability_advertisement": capability_advertisement,

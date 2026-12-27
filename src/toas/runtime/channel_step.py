@@ -8,6 +8,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from ..config import OperatorConfig
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
     _lineage,
@@ -34,7 +35,11 @@ from ..transcript import (
 from .model_targets import resolve_branch_native_lane
 from .rendering_edges import append_rendered_to_transcript, resolve_step_transcript
 from .shell_runtime import active_shell_runtime
-from .step_context_runtime import resolve_runtime_generation_context, workspace_scope_for_transcript
+from .step_context_runtime import (
+    pin_active_run_health_timing,
+    resolve_runtime_generation_context,
+    workspace_scope_for_transcript,
+)
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 from .step_options import PreviewOptions, StateSessionFiles, StreamCallbacks, StreamOptions
 
@@ -310,17 +315,13 @@ def _channel_frontier_env(
     *,
     projection: ChannelProjection,
     context: _ChannelRunContext,
+    config: OperatorConfig,
     step_mod,
     stream_stdout_enabled: bool,
 ) -> tuple[Any, Any]:
     from .frontier_consequences import resolve_execution_dependencies
     from .frontier_plan_execution import CommandWorkspaceState, FrontierRunEnv
 
-    config, _ = resolve_branch_native_lane(
-        context.generation_runner.operator_config,
-        working=context.main_lineage,
-        events=request.events,
-    )
     head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
     cmd_ctx = active_command_context(request.events, head_id=head_id)
     ws_ctx = workspace_scope_for_transcript(
@@ -365,17 +366,13 @@ def _try_channel_frontier_intents(
     *,
     projection: ChannelProjection,
     context: _ChannelRunContext,
+    config: OperatorConfig,
 ):
     from ..operator_api import StepOutcome
     from .frontier_consequences import route_frontier_consequence_path
     from .frontier_intents import analyze_frontier_intents, has_channel_frontier_candidates
 
     step_mod = importlib.import_module("toas.step")
-    config, _ = resolve_branch_native_lane(
-        context.generation_runner.operator_config,
-        working=context.main_lineage,
-        events=request.events,
-    )
     frontier = dict(projection.authored_turns[-1])
     analysis = analyze_frontier_intents(
         step_mod=step_mod,
@@ -393,6 +390,7 @@ def _try_channel_frontier_intents(
         request,
         projection=projection,
         context=context,
+        config=config,
         step_mod=step_mod,
         stream_stdout_enabled=analysis.intents.stream_stdout_enabled,
     )
@@ -502,6 +500,7 @@ def run_channel_step(
         working=context.main_lineage,
         events=request.events,
     )
+    pin_active_run_health_timing(effective_config)
     projection = build_channel_projection(
         request.document, channel, tool_lane=effective_config.capability_advertisement.lane
     )
@@ -519,6 +518,7 @@ def run_channel_step(
             request,
             projection=projection,
             context=context,
+            config=effective_config,
         )
         if intent_outcome is not None:
             return intent_outcome

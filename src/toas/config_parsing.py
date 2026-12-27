@@ -390,15 +390,15 @@ def config_revert_hint(dotted_key: str, previous: object) -> str:
             )
             revert = shlex.join(["/config", "set", dotted_key, value])
     elif (
-        dotted_key
+        dotted_key.startswith("health_timing.")
+        or dotted_key
         in {
             "capability_advertisement.lane",
             "capability_advertisement.skill_allowlist",
             "capability_advertisement.skill_denylist",
             "capability_advertisement.native_tools",
         }
-        and previous is None
-    ):
+    ) and previous is None:
         revert = f"/config unset {dotted_key}"
     elif isinstance(previous, (list, tuple)) and dotted_key in {
         "capability_advertisement.skill_allowlist",

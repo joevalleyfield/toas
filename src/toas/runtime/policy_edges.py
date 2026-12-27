@@ -33,12 +33,19 @@ _ENV_SOURCE_VARS: dict[str, str] = {
 }
 
 
-def load_operator_config_for_workdir(workdir: str | Path) -> OperatorConfig:
+def load_operator_config_for_workdir(
+    workdir: str | Path,
+    *,
+    events: list[dict] | None = None,
+    head_id: str | None = None,
+    lineage_ids: set[str] | None = None,
+) -> OperatorConfig:
     wd = Path(workdir).resolve()
     file_config = config_from_discovered_paths(workdir=wd)
-    events_path = wd / ".toas" / "events.jsonl"
-    events = read_log(str(events_path)) if events_path.exists() else []
-    session_overrides = active_config_overrides(events)
+    if events is None:
+        events_path = wd / ".toas" / "events.jsonl"
+        events = read_log(str(events_path)) if events_path.exists() else []
+    session_overrides = active_config_overrides(events, head_id=head_id, lineage_ids=lineage_ids)
     return apply_overrides(file_config, session_overrides)
 
 
@@ -158,6 +165,7 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         "generation",
         "llm",
         "runtime",
+        "health_timing",
         "storage",
         "capability_advertisement",
         "backend",
@@ -168,7 +176,10 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         for key, value in values.items():
             if (
                 section == "llm" and key in {"endpoints", "targets", "effort_mappings", "wire"}
-            ) or (section in {"capability_advertisement", "generation"} and value is None):
+            ) or (
+                section in {"capability_advertisement", "generation", "health_timing"}
+                and value is None
+            ):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
         lines.append("")
