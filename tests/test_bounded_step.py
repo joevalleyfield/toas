@@ -211,7 +211,11 @@ def test_bounded_step_durable_parity(monkeypatch, tmp_path):
     events_multi = read_log(str(ws_multi / ".toas" / "events.jsonl"))
     events_single = read_log(str(ws_single / ".toas" / "events.jsonl"))
 
-    kinds_multi = [e.get("kind") or e.get("role") for e in events_multi]
+    run_records_multi = [e["payload"] for e in events_multi if e.get("kind") == "run"]
+    assert [r["status"] for r in run_records_multi] == ["started", "succeeded"]
+    assert [e for e in events_single if e.get("kind") == "run"] == []
+
+    kinds_multi = [e.get("kind") or e.get("role") for e in events_multi if e.get("kind") != "run"]
     kinds_single = [e.get("kind") or e.get("role") for e in events_single]
     assert kinds_multi == kinds_single
 

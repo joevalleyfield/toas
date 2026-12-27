@@ -4,6 +4,7 @@ import os
 import re
 from collections.abc import Callable
 from contextlib import contextmanager, redirect_stdout
+from os import environ as _ENVIRON
 from pathlib import Path
 from typing import Any
 
@@ -169,11 +170,17 @@ def request_workdir(payload: dict, *, process_state_lock: Any):
     if not target.is_dir():
         raise RuntimeError(f"invalid workdir: {workdir}")
     with process_state_lock:
+        previous_rpc_mode = _ENVIRON.get("TOAS_RPC_MODE")
+        _ENVIRON["TOAS_RPC_MODE"] = "off"
         os.chdir(target)
         try:
             yield
         finally:
             os.chdir(original)
+            if previous_rpc_mode is None:
+                _ENVIRON.pop("TOAS_RPC_MODE", None)
+            else:
+                _ENVIRON["TOAS_RPC_MODE"] = previous_rpc_mode
 
 
 def handle_default_op(

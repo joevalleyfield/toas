@@ -39,7 +39,6 @@ from .graph import (
 from .operator_api import bind_surface as operator_bind_surface
 from .operator_api import graph_text as operator_graph_text
 from .operator_api import select_surface as operator_select_surface
-from .operator_api import step_bounded as run_operator_step_bounded
 from .operator_api import step_once as run_operator_step_once
 from .operator_api import surface_lines as operator_surface_lines
 from .prompts import load_prompt_ref
@@ -209,12 +208,7 @@ def _run_step(
         )
     if preview_request:
         resolved = replace(resolved, preview=replace(resolved.preview, preview=True))
-    runner = (
-        run_operator_step_bounded
-        if resolved.max_turns is not None and resolved.max_turns > 1
-        else run_operator_step_once
-    )
-    return runner(options=resolved)
+    return run_operator_step_once(options=resolved)
 
 
 def run_step(

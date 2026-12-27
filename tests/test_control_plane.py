@@ -834,3 +834,282 @@ def test_sync_multiturn_step_writes_run_records_to_journal(
     runs_after = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"]
     assert [r["status"] for r in runs_after[-2:]] == ["started", "failed"]
     assert runs_after[-1]["detail"] == "step crash"
+
+
+def test_journal_record_stop_reason_mapping_and_board_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import time
+
+    from toas import cli, cli_session_commands
+    from toas.graph import read_log
+    from toas.graph_record_writers import RunRecordSpec, write_run_spec
+    from toas.operator_api import StepError, StepOutcome
+    from toas.runtime import control_plane_journal
+    from toas.runtime.step_options import PreviewOptions, StepRunOptions, StepTargetOptions
+
+    workdir = (tmp_path / "repo").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    session = workdir / ".toas" / "session.md"
+    session.write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+
+    outcomes = [
+        StepOutcome(completed=True, quiescent=False, stop_reason="turn_limit", turns_executed=2),
+        StepOutcome(
+            completed=False,
+            quiescent=False,
+            stop_reason="blocked",
+            turns_executed=1,
+            error=StepError("grant denied\nmore", kind="grant_denial"),
+            grant_denial={"argv": ["rm"]},
+        ),
+        StepOutcome(completed=False, quiescent=False, stop_reason="interrupted", turns_executed=1),
+        StepOutcome(completed=False, quiescent=False, stop_reason="cancelled", turns_executed=1),
+        StepOutcome(
+            completed=False,
+            quiescent=False,
+            stop_reason="generation_error",
+            turns_executed=1,
+            error=StepError("endpoint down", kind="generation_error"),
+        ),
+    ]
+    expected_board = [
+        ("turn_limit", "attention", "turn_limit (2 turn(s))"),
+        ("blocked", "attention", "grant denied"),
+        ("interrupted", "attention", "interrupted"),
+        ("cancelled", "attention", "cancelled"),
+        ("failed", "attention", "endpoint down"),
+    ]
+    for outcome, (exp_status, exp_tier, exp_detail) in zip(outcomes, expected_board, strict=True):
+        monkeypatch.setattr("toas.operator_api.step_bounded", lambda _o=outcome, **_kw: _o)
+        cli.run_step(max_turns=2)
+        snap = build_control_plane_snapshot(workdir=workdir, now=time.time() + 1.0)
+        row = {r["session_path"]: r for r in snap["surfaces"]}[".toas/session.md"]
+        assert row["tier"] == exp_tier
+        assert row["run"]["status"] == exp_status
+        assert row["detail"] == exp_detail
+
+    # KeyboardInterrupt and SystemExit lifecycle exceptions
+    def _interrupt():
+        raise KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        control_plane_journal.run_with_journal_record(
+            events_path, session, record=True, run_fn=_interrupt
+        )
+    assert read_log(str(events_path))[-1]["payload"]["status"] == "interrupted"
+
+    def _exit_zero():
+        raise SystemExit(0)
+
+    with pytest.raises(SystemExit):
+        control_plane_journal.run_with_journal_record(
+            events_path, session, record=True, run_fn=_exit_zero
+        )
+    assert read_log(str(events_path))[-1]["payload"]["status"] == "succeeded"
+
+    def _exit_err():
+        raise SystemExit("bad config")
+
+    with pytest.raises(SystemExit):
+        control_plane_journal.run_with_journal_record(
+            events_path, session, record=True, run_fn=_exit_err
+        )
+    last_payload = read_log(str(events_path))[-1]["payload"]
+    assert last_payload["status"] == "failed"
+    assert last_payload["detail"] == "bad config"
+
+    # Direct project_journal_runs normalization for offline_runner statuses
+    write_run_spec(
+        str(events_path),
+        RunRecordSpec(
+            run_id="r-gen-err",
+            status="generation_error",
+            workdir=str(workdir),
+            session_path=".toas/gen.md",
+            detail="offline backend fail",
+            timestamp=time.time(),
+        ),
+    )
+    snap_gen = build_control_plane_snapshot(workdir=workdir, now=time.time() + 1.0)
+    gen_row = {r["session_path"]: r for r in snap_gen["surfaces"]}[".toas/gen.md"]
+    assert gen_row["tier"] == "attention"
+    assert gen_row["run"]["status"] == "failed"
+    assert gen_row["detail"] == "offline backend fail"
+
+    # Preview and single-stepping (including max_turns=1 over /step 3) add no run records
+    count_before = len([r for r in read_log(str(events_path)) if r.get("kind") == "run"])
+    session.write_text("## TOAS:USER\n\n/step 3\n/pwd\n", encoding="utf-8")
+    cli_session_commands.run_step(
+        options=StepRunOptions(
+            target=StepTargetOptions(session_path=str(session)),
+            preview=PreviewOptions(preview=True),
+        )
+    )
+    cli.run_step(max_turns=1)
+    assert len([r for r in read_log(str(events_path)) if r.get("kind") == "run"]) == count_before
+
+
+def test_bounded_cli_step_routes_and_concurrent_board_visibility(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import os
+    import uuid
+
+    from toas import cli, daemon, rpc_client, rpc_transport
+    from toas.graph import read_log
+    from toas.runtime import step_generation_runtime as sgr
+    from toas.runtime.offline_runner import OfflineRunOptions, run_offline
+
+    workdir = (tmp_path / "repo").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    default_session = workdir / ".toas" / "session.md"
+    default_session.write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
+    custom_session = workdir / "chosen.md"
+    custom_session.write_text("## TOAS:USER\n\nchosen\n", encoding="utf-8")
+    surface_session = workdir / ".toas" / "surf.md"
+    surface_session.write_text("## TOAS:USER\n\nsurface\n", encoding="utf-8")
+    write_surface_bind_record(str(events_path), surface_id="s1", transcript_path=".toas/surf.md")
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def _fake_generate(messages, **_kw):
+        last = messages[-1]["content"] if messages else ""
+        if "hello_gate" in last or "RESULT" in last or "[OK]" in last:
+            return {"role": "assistant", "content": "Done."}
+        entered.set()
+        release.wait(timeout=5.0)
+        return {
+            "role": "assistant",
+            "content": "```yaml\n- tool_name: echo\n  args: {text: hello_gate}\n```",
+        }
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", _fake_generate)
+
+    # 1. Live observation during bounded CLI step over real Daemon RPC (TOAS_RPC_MODE=on)
+    endpoint = (
+        rpc_transport.default_endpoint(workdir)
+        if os.name == "nt"
+        else Path(f"/tmp/toas-cp-{uuid.uuid4().hex[:8]}.sock")
+    )
+    server = rpc_transport.make_server(endpoint, daemon.handle_request)
+    monkeypatch.setattr(cli, "default_endpoint", lambda _cwd=None: endpoint)
+    monkeypatch.setattr(cli, "endpoint_exists", lambda _ep: True)
+    monkeypatch.setattr(rpc_client, "default_endpoint", lambda _cwd=None: endpoint)
+    server.start()
+    stop_srv = threading.Event()
+
+    def _serve():
+        while not stop_srv.is_set():
+            try:
+                server.serve_one()
+            except OSError:
+                return
+
+    srv_thread = threading.Thread(target=_serve, daemon=True)
+    srv_thread.start()
+    monkeypatch.setenv("TOAS_RPC_MODE", "on")
+    try:
+        err_box: list[BaseException] = []
+
+        def _run_rpc_step():
+            try:
+                cli.run_step(max_turns=3)
+            except BaseException as exc:  # noqa: BLE001
+                err_box.append(exc)
+
+        t = threading.Thread(target=_run_rpc_step)
+        t.start()
+        assert entered.wait(timeout=5.0)
+        local_snap = build_control_plane_snapshot(workdir=workdir)
+        local_row = {r["session_path"]: r for r in local_snap["surfaces"]}[".toas/session.md"]
+        assert local_row["tier"] == "active"
+        assert local_row["run"]["status"] == "running"
+        assert local_row["run"]["source"] == "journal"
+        release.set()
+        t.join(timeout=5.0)
+        assert not err_box
+    finally:
+        stop_srv.set()
+        server.close()
+        srv_thread.join(timeout=1.0)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+
+    rpc_runs = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"]
+    assert [r["status"] for r in rpc_runs] == ["started", "succeeded"]
+    assert rpc_runs[0]["run_id"] == rpc_runs[1]["run_id"]
+    assert rpc_runs[0]["session_path"] == ".toas/session.md"
+
+    # 2. Explicit --session and --surface routes, plus durable selected surface and /step directive
+    entered.set()
+    release.set()
+    cli.run_step(max_turns=3, session_path=str(custom_session))
+    runs_after_session = [
+        r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"
+    ]
+    assert [r["status"] for r in runs_after_session[-2:]] == ["started", "succeeded"]
+    assert runs_after_session[-1]["session_path"] == "chosen.md"
+
+    cli.run_step(max_turns=3, surface_id="s1")
+    runs_after_surface = [
+        r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"
+    ]
+    assert [r["status"] for r in runs_after_surface[-2:]] == ["started", "succeeded"]
+    assert runs_after_surface[-1]["session_path"] == ".toas/surf.md"
+
+    # Selected surface + /step 2 directive without CLI max_turns
+    write_surface_select_record(str(events_path), surface_id="s1")
+    surface_session.write_text("## TOAS:USER\n\n/step 2\nselected\n", encoding="utf-8")
+    cli.run_step()
+    runs_after_directive = [
+        r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"
+    ]
+    assert [r["status"] for r in runs_after_directive[-2:]] == ["started", "turn_limit"]
+    assert runs_after_directive[-1]["session_path"] == ".toas/surf.md"
+    assert surface_session.read_text(encoding="utf-8") == "## TOAS:USER\n\n/step 2\nselected\n"
+
+    # 3. Offline runner keeps its own offline_* run_id with no nested step_* run records
+    before_offline = len([r for r in read_log(str(events_path)) if r.get("kind") == "run"])
+    off_out = run_offline(
+        session_path=custom_session,
+        events_path=events_path,
+        options=OfflineRunOptions(max_turns=3, emit_stdout=False),
+    )
+    offline_runs = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"][
+        before_offline:
+    ]
+    assert len(offline_runs) == 2
+    assert all(r["run_id"] == off_out.run_id for r in offline_runs)
+    assert [r["status"] for r in offline_runs] == ["started", "succeeded"]
+
+    # 4. Async step keeps its own AsyncRun run_id with no nested step_* run records
+    before_async = len([r for r in read_log(str(events_path)) if r.get("kind") == "run"])
+    runtime = build_request_handler_runtime(cli_module=cli_commands)
+    async_resp = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "async-bounded",
+            "op": "step_async",
+            "payload": {"workdir": str(workdir), "session_path": "chosen.md", "max_turns": 3},
+        }
+    )
+    assert async_resp["ok"] is True
+    async_run_id = async_resp["payload"]["run_id"]
+    with store._RUNS_LOCK:
+        thread = store._RUNS[async_run_id].reader_thread
+    assert thread is not None
+    thread.join(timeout=5.0)
+    async_runs = [r["payload"] for r in read_log(str(events_path)) if r.get("kind") == "run"][
+        before_async:
+    ]
+    assert all(r["run_id"] == async_run_id for r in async_runs)
+    assert [r["status"] for r in async_runs] == ["started", "succeeded"]

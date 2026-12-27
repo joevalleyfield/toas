@@ -1819,23 +1819,31 @@ def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path, offline):
         else:
             cli.run_step()
 
-    assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {
-            "kind": "llm_call",
-            "payload": {
-                **_DEFAULT_TOOL_EVIDENCE,
-                "requested_model": "local-model",
-                "trace_mode": "minimal",
-                "input_count": 1,
-                "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)",
-                "error_class": "transient",
-                "attempt": 1,
-                "max_attempts": 1,
-                "endpoint_base_url": "http://localhost:8080/v1",
-                "api_protocol": "openai",
-            },
-        }
-    ]
+    events = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    expected_llm_call = {
+        "kind": "llm_call",
+        "payload": {
+            **_DEFAULT_TOOL_EVIDENCE,
+            "requested_model": "local-model",
+            "trace_mode": "minimal",
+            "input_count": 1,
+            "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)",
+            "error_class": "transient",
+            "attempt": 1,
+            "max_attempts": 1,
+            "endpoint_base_url": "http://localhost:8080/v1",
+            "api_protocol": "openai",
+        },
+    }
+    if offline:
+        assert len(events) == 3
+        assert events[0]["kind"] == "run" and events[0]["payload"]["status"] == "started"
+        assert events[1] == expected_llm_call
+        assert events[2]["kind"] == "run" and events[2]["payload"]["status"] == "failed"
+        assert events[0]["payload"]["run_id"] == events[2]["payload"]["run_id"]
+        assert "backend unavailable" in events[2]["payload"]["detail"]
+    else:
+        assert events == [expected_llm_call]
 
 
 @pytest.mark.parametrize(
@@ -5478,7 +5486,7 @@ def test_run_step_rpc_prints(monkeypatch):
 
 def test_run_step_with_max_turns_calls_bounded(monkeypatch):
     calls = []
-    monkeypatch.setattr(cli, "run_operator_step_bounded", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(cli, "run_operator_step_once", lambda **kwargs: calls.append(kwargs))
     cli._run_step(max_turns=3)
     assert calls[0]["options"].max_turns == 3
 
@@ -5486,11 +5494,11 @@ def test_run_step_with_max_turns_calls_bounded(monkeypatch):
 def test_offline_step_dispatches_to_local_bounded_runner(monkeypatch):
     calls = []
 
-    def run_bounded(**kwargs):
+    def run_step(**kwargs):
         calls.append(kwargs)
         return StepOutcome()
 
-    monkeypatch.setattr(cli, "run_operator_step_bounded", run_bounded)
+    monkeypatch.setattr(cli, "run_operator_step_once", run_step)
     monkeypatch.setattr(sys, "argv", ["toas", "step", "3", "--offline"])
     cli.main()
     assert calls[0]["options"].max_turns == 3

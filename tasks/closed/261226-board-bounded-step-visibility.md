@@ -43,11 +43,13 @@ the journal contains started and succeeded for one run.
   and single stepping add no lifecycle. Async and offline owners retain
   their own run identities without nested records.
 
-## Next action
+## Delivered
 
-Dispatch is waiting on authorization for the shared plaintext journal.
-At 819229db, route the explicit CLI budget through the same lifecycle as
-the directive. `cli._run_step` currently calls `step_bounded` directly,
-which reduces each inner call to one turn before `run_step` can record it.
-Check the daemon route before changing ownership. Map the actual stop
-reason to the board so a turn limit or block cannot look like success.
+- **`src/toas/cli.py`:** Unified `cli._run_step` through `run_operator_step_once` (`cli_session_commands.run_step`) so explicit `toas step N` budgets and `/step N` directives share the same bounded-step lifecycle without bypassing journal run recording, and without adding nested records for `step --async` or `toas offline run`.
+- **`src/toas/cli_session_commands.py`:** Cleared materialized `stdin_mode`, `control`, and `on_submitted` before delegating outer bounded runs into `step_bounded` so multi-turn bounded steps do not re-read stdin or re-inject control turns on turn 0.
+- **`src/toas/runtime/control_plane_journal.py` & `src/toas/runtime/control_plane.py`:** Mapped `StepOutcome.stop_reason` (`turn_limit`, `blocked`, `interrupted`, `cancelled`, `error`, `generation_error`, `quiescent`) and lifecycle exceptions (`KeyboardInterrupt`, `SystemExit`, `Exception`) accurately to journal run statuses, and normalized `interrupted`, `error`, and `generation_error` in `project_journal_runs` and `build_control_plane_snapshot` under `attention`.
+- **`src/toas/daemon/__init__.py` & `src/toas/runtime/request_ops.py`:** Disabled re-entrant RPC (`TOAS_RPC_MODE=off`) inside `daemon.serve_forever` and `request_workdir` under `process_state_lock` so `toas step N` routed through daemon RPC executes locally on the daemon without recursive RPC deadlock.
+
+## Release Note
+
+Bounded CLI steps (`toas step N`, `--offline`, `--session`, `--surface`, selected surfaces, and daemon RPC) now share the same journal run lifecycle as `/step N` directives and map `turn_limit`, `blocked`, `interrupted`, `failed`, and `succeeded` outcomes accurately onto `toas board`.

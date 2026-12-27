@@ -184,11 +184,19 @@ def test_run_op_capture_stdout_other_supported_ops(op, payload, expected):
     assert calls == [expected]
 
 
-def test_request_workdir_switches_and_restores(tmp_path):
+def test_request_workdir_switches_and_restores(tmp_path, monkeypatch):
     original = Path.cwd().resolve()
+    monkeypatch.delenv("TOAS_RPC_MODE", raising=False)
     with request_workdir({"workdir": str(tmp_path)}, process_state_lock=threading.Lock()):
         assert Path.cwd().resolve() == tmp_path.resolve()
+        assert os.environ.get("TOAS_RPC_MODE") == "off"
     assert Path.cwd().resolve() == original
+    assert "TOAS_RPC_MODE" not in os.environ
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "on")
+    with request_workdir({"workdir": str(tmp_path)}, process_state_lock=threading.Lock()):
+        assert os.environ.get("TOAS_RPC_MODE") == "off"
+    assert os.environ.get("TOAS_RPC_MODE") == "on"
 
 
 def test_request_workdir_invalid_path_raises():

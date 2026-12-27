@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import runpy
 from pathlib import Path
 
@@ -346,7 +347,12 @@ def test_daemon_top_level_wrappers_delegate(monkeypatch):
     monkeypatch.setattr(daemon, "status_impl", _capture("status", {"running": False}))
     monkeypatch.setattr(daemon, "main_impl", _capture("main", "mained"))
 
+    monkeypatch.delenv("TOAS_RPC_MODE", raising=False)
     assert daemon.serve_forever() == "served"
+    assert "TOAS_RPC_MODE" not in os.environ
+    monkeypatch.setenv("TOAS_RPC_MODE", "auto")
+    assert daemon.serve_forever() == "served"
+    assert os.environ.get("TOAS_RPC_MODE") == "auto"
     assert daemon.start() == {"running": True}
     assert daemon.stop() == {"running": False}
     assert daemon.status() == {"running": False}

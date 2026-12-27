@@ -16,7 +16,14 @@ from .control_plane_journal import project_journal_runs
 from .request_ops import resolve_events_path
 
 _ACTIVE_RUN_STATUSES = {"running", "cancelling"}
-_ATTENTION_RUN_STATUSES = {"failed", "cancelled", "orphaned", "blocked", "turn_limit"}
+_ATTENTION_RUN_STATUSES = {
+    "failed",
+    "cancelled",
+    "orphaned",
+    "blocked",
+    "turn_limit",
+    "interrupted",
+}
 _ATTENTION_COORD_STATUSES = {"blocked", "off_track", "reached_barrier"}
 _TIER_RANK = {"attention": 0, "active": 1, "ready": 2, "idle": 3}
 _TIER_GLYPH = {"attention": "!", "active": "▸", "ready": " ", "idle": " "}
@@ -257,7 +264,7 @@ def _row_detail(run: dict[str, Any] | None, coord: dict[str, Any] | None, *, now
         return _coord_attention_detail(coord)
     if run is not None:
         status = run["status"]
-        if status in _ACTIVE_RUN_STATUSES or status in {"blocked", "turn_limit"}:
+        if status in _ACTIVE_RUN_STATUSES or status in {"blocked", "turn_limit", "interrupted"}:
             return str(run.get("phase") or status)
         if status == "cancelled":
             return "cancelled"

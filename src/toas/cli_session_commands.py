@@ -445,10 +445,13 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
                     command_error_feedback=None,
                     target=replace(
                         opts.target,
+                        stdin_mode=False,
+                        control=None,
                         session_path=str(resolved_session_path),
                         session_text=normalized_transcript,
                         persist_session_update=_should_persist_session_update(opts),
                     ),
+                    callbacks=replace(opts.callbacks, on_submitted=None),
                 ),
                 run_step_fn=run_step,
             ),

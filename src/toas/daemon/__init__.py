@@ -144,17 +144,25 @@ def serve_forever():
     from ..runtime.logging_bootstrap import configure_logging
 
     configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
-    return serve_forever_impl(
-        handle_request=handle_request,
-        pid_path_fn=_pid_path,
-        vim_port_path_fn=_vim_port_path,
-        default_endpoint_fn=default_endpoint,
-        make_server_fn=make_server,
-        os_name=os.name,
-        os_getpid=os.getpid,
-        tcp_server_cls=TcpRpcServer,
-        time_sleep_fn=time.sleep,
-    )
+    previous_rpc_mode = os.environ.get("TOAS_RPC_MODE")
+    os.environ["TOAS_RPC_MODE"] = "off"
+    try:
+        return serve_forever_impl(
+            handle_request=handle_request,
+            pid_path_fn=_pid_path,
+            vim_port_path_fn=_vim_port_path,
+            default_endpoint_fn=default_endpoint,
+            make_server_fn=make_server,
+            os_name=os.name,
+            os_getpid=os.getpid,
+            tcp_server_cls=TcpRpcServer,
+            time_sleep_fn=time.sleep,
+        )
+    finally:
+        if previous_rpc_mode is None:
+            os.environ.pop("TOAS_RPC_MODE", None)
+        else:
+            os.environ["TOAS_RPC_MODE"] = previous_rpc_mode
 
 
 def _stale_socket_cleanup():

@@ -13,7 +13,19 @@ from .async_start_adapter import normalize_workdir
 from .process_liveness import is_pid_running
 
 _JOURNAL_ACTIVE_STATUSES = {"started", "running", "cancelling"}
-_JOURNAL_TERMINAL_STATUSES = {"succeeded", "failed", "cancelled", "blocked", "turn_limit"}
+_JOURNAL_FAILED_STATUSES = {"failed", "error", "generation_error"}
+_JOURNAL_PHASE_STATUSES = {"blocked", "turn_limit", "interrupted"}
+_JOURNAL_TERMINAL_STATUSES = {
+    "succeeded",
+    "cancelled",
+    *_JOURNAL_FAILED_STATUSES,
+    *_JOURNAL_PHASE_STATUSES,
+}
+_STATUS_FROM_STOP_REASON = {
+    "turn_limit": "turn_limit",
+    "interrupted": "interrupted",
+    "cancelled": "cancelled",
+}
 
 
 def _record_session_path(
@@ -111,9 +123,9 @@ def _project_entry(entry: dict[str, Any], *, now: float) -> dict[str, Any] | Non
                 f"orphaned (pid={pid} exited)" if pid is not None else "orphaned (process exited)"
             )
     elif status in _JOURNAL_TERMINAL_STATUSES:
-        board_status = status
-        phase = entry["detail"] if status in {"blocked", "turn_limit"} else ""
-        error = entry["detail"] if status == "failed" else None
+        board_status = "failed" if status in _JOURNAL_FAILED_STATUSES else status
+        phase = entry["detail"] if status in _JOURNAL_PHASE_STATUSES else ""
+        error = (entry["detail"] or status) if status in _JOURNAL_FAILED_STATUSES else None
     else:
         return None
     return {
@@ -162,6 +174,37 @@ def write_surface_run_record(
     )
 
 
+def _first_line(value: Any, fallback: str) -> str:
+    text = str(value).strip() if value is not None else ""
+    return text.splitlines()[0] if text else fallback
+
+
+def _terminal_record_from_outcome(outcome: Any) -> tuple[str, str | None]:
+    stop_reason = getattr(outcome, "stop_reason", None)
+    err = getattr(outcome, "error", None)
+    if stop_reason == "blocked" or getattr(outcome, "grant_denial", None) is not None:
+        return "blocked", _first_line(err, "blocked")
+    if stop_reason in _STATUS_FROM_STOP_REASON:
+        status = _STATUS_FROM_STOP_REASON[stop_reason]
+        if status == "turn_limit":
+            turns = getattr(outcome, "turns_executed", None)
+            detail = (
+                f"turn_limit ({turns} turn(s))" if isinstance(turns, int) and turns > 0 else status
+            )
+            return status, detail
+        return status, (
+            _first_line(err, status) if status == "interrupted" else (_first_line(err, "") or None)
+        )
+    if (
+        err is not None
+        or stop_reason in {"error", "generation_error"}
+        or getattr(outcome, "completed", True) is False
+    ):
+        detail = str(err) if err is not None else (str(stop_reason) if stop_reason else "failed")
+        return "failed", detail
+    return "succeeded", None
+
+
 def run_with_journal_record(
     events_path: str | Path,
     session_path: str | Path,
@@ -180,18 +223,27 @@ def run_with_journal_record(
     )
     try:
         outcome = run_fn()
-    except Exception as exc:
+    except KeyboardInterrupt:
         write_surface_run_record(
-            events_path, run_id=run_id, status="failed", session_path=session_path, detail=str(exc)
+            events_path,
+            run_id=run_id,
+            status="interrupted",
+            session_path=session_path,
+            detail="interrupted",
         )
         raise
-    err = getattr(outcome, "error", None)
+    except BaseException as exc:
+        if isinstance(exc, SystemExit) and exc.code in (None, 0):
+            status, detail = "succeeded", None
+        else:
+            status, detail = "failed", str(exc) or type(exc).__name__
+        write_surface_run_record(
+            events_path, run_id=run_id, status=status, session_path=session_path, detail=detail
+        )
+        raise
+    status, detail = _terminal_record_from_outcome(outcome)
     write_surface_run_record(
-        events_path,
-        run_id=run_id,
-        status="failed" if err is not None else "succeeded",
-        session_path=session_path,
-        detail=str(err) if err is not None else None,
+        events_path, run_id=run_id, status=status, session_path=session_path, detail=detail
     )
     return outcome
 
