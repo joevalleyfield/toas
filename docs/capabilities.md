@@ -257,10 +257,19 @@ native tool results directly from the working transcript's `### RESULT` (or
 `## RESULT`) turns using the provider protocol (`role: tool` on OpenAI Chat
 Completions, `function_call`/`function_call_output` on OpenAI Responses, and
 `functionCall`/`functionResponse` retaining provider correlation fields on
-Gemini REST). Edited or hand-authored results, repeated identical attempts,
-and mid-batch grant/retry sequences (matching `.oN` tags with last-result-wins
-or positional order across intervening `/shell`/`/run` turns) all stay on the
-native result lane. When a multi-call native batch stops early and the operator
+Gemini REST). Within an attempt, explicit `.oN` tags take precedence over
+position and the last result for a slot wins. Operators can edit result
+bodies, supply results by hand or repeat attempts. TOAS resolves `/run`
+against the adopted assistant plans, including grants and operation ranges.
+For example, three calls in one JSON fence use `p1.o2` for the second call.
+Three separate mixed-view fences use `p2` for that call. A matching generated
+retry and its promoted remainder retain the original call IDs.
+
+Independent USER commands and their results stay in ordinary text, including
+selector errors. Editing retry arguments, changing the staged remainder or
+adding instructions to the retry can require text projection of the whole
+batch to preserve the actions and results together. When a multi-call native
+batch stops early and the operator
 moves on without running the tail, TOAS synthesizes `"Not executed (stopped at
 earlier failure)."` for unrun trailing `call_id`s at projection time (visible in
 `toas llm-input --envelope`) while keeping trailing non-result user prose as a
@@ -782,8 +791,11 @@ LLM-input projection guardrails:
   - `TOAS:CONTROL` is dropped
   - assistant `<think>...</think>` content is stripped
   - adjacent user turns are coalesced
-- `toas llm-input --envelope` mirrors live generation's packet/system shaping,
-  `session.model_turn_ids`, and `llm.reasoning_roundtrip`.
+- `toas llm-input --envelope` reads the selected journal lineage and mirrors
+  live generation's packet/system shaping, `session.model_turn_ids`, and
+  `llm.reasoning_roundtrip`. To inspect a newly printed result, adopt it in
+  `session.md` and step again. Select the corresponding head to inspect an
+  earlier request.
   On `openai` Chat Completions `chat_messages` transport, `same_route` carries
   structured `reasoning_content` from a single completed ordinary answer call
   matching the resolved endpoint URL, protocol, and requested model.

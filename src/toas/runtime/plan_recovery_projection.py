@@ -407,16 +407,16 @@ def render_recovery(
 
 def _with_following_candidates(body: str, suffix: str) -> str:
     """Keep later authored candidates behind all outstanding operations in this plan."""
-    from .frontier_resolution import extract_staged_plan, render_promoted_staged_plan
+    from . import frontier_resolution
 
     if not suffix:
         return body
     if deferred := pending_retry(body):
         prefix = body[: body.index(_PENDING_RETRY)]
         return prefix + stage_pending_retry(_with_following_candidates(deferred, suffix))
-    if staged := extract_staged_plan(body):
-        prefix = body[: body.index("Remaining forward plan (staged; not yet executable):")]
-        promoted = render_promoted_staged_plan(body, staged)
+    if staged := frontier_resolution.extract_staged_plan(body):
+        prefix = body[: body.index(frontier_resolution.STAGED_HEADING)]
+        promoted = frontier_resolution.render_promoted_staged_plan(body, staged)
         return prefix + stage_pending_retry(f"{promoted}\n\n{suffix}")
     return f"{body}\n\n{suffix}"
 

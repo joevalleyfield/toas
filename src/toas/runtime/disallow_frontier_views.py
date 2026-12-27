@@ -7,7 +7,7 @@ import shlex
 from dataclasses import dataclass
 from typing import Any
 
-from .frontier_resolution import render_plan_recovery
+from .frontier_resolution import RETRY_HEADING, render_plan_recovery
 from .plan_recovery_projection import RemainderSegment, resolve_remainder_source
 from .source_reference_operations import (
     SourceSelection,
@@ -29,7 +29,6 @@ _RUNTIME_DISALLOW_RE = re.compile(
 )
 _RESULT_PLAN_RE = re.compile(r"^### RESULT \[[^\]\s]+\.p(\d+)\.o(\d+)\b", re.MULTILINE)
 _EDIT_PREFIX = "Editing "
-_LEGACY_PREFIX = "Retry failed operation (edit directly, then step):"
 
 
 @dataclass(frozen=True)
@@ -232,7 +231,7 @@ def resolve_disallow_context(
     default = _default_selector(found[2], candidates)
     content = str(turns[turn_idx].get("content", "")).strip()
     view, parsed = _turn_selection(content)
-    if content.startswith(_LEGACY_PREFIX):
+    if content.startswith(RETRY_HEADING):
         selector, bounded = _legacy_selector(content, assistant_content, candidates), False
     else:
         selector, bounded = parsed or (default, False)
@@ -246,7 +245,7 @@ def resolve_disallow_context(
     )
     if (
         view == "edit"
-        and not content.startswith(_LEGACY_PREFIX)
+        and not content.startswith(RETRY_HEADING)
         and content != _render_candidate_edit(context)
         and not _matches_auto_staged_disallow(content, candidates)
     ):

@@ -26,6 +26,8 @@ from .xml_tool_call_lanes import (
 )
 from .yaml_healing import extract_yaml_candidate_block
 
+RETRY_HEADING = "Retry failed operation (edit directly, then step):"
+STAGED_HEADING = "Remaining forward plan (staged; not yet executable):"
 _YAML_PLAN_RE = re.compile(r"```yaml(?: staged)?\s*\n(.*?)\n```", re.DOTALL)
 
 
@@ -168,30 +170,19 @@ def render_plan_recovery(
     if retry_content is not None:
         rendered_retry = retry_content.rstrip("\r\n")
     else:
-        retry_yaml = (
-            retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)
-        ).strip()
-        rendered_retry = f"```yaml\n{retry_yaml}\n```"
+        rendered_retry = _render_plan_yaml([retry], retry_source)
     sections = [rendered_retry]
     if remainder_reference is not None:
         sections.append(remainder_reference)
     elif remainder:
-        remainder_yaml = (
-            remainder_source
-            if remainder_source is not None
-            else yaml.safe_dump(remainder, sort_keys=False)
-        ).strip()
-        staged_block = (
-            remainder_yaml
-            if remainder_yaml.startswith("```")
-            else f"```yaml staged\n{remainder_yaml}\n```"
+        sections.extend(
+            [STAGED_HEADING, _render_plan_yaml(remainder, remainder_source, staged=True)]
         )
-        sections.extend(["Remaining forward plan (staged; not yet executable):", staged_block])
     rendered = "\n\n".join(sections)
     if retry_note is not None:
         preview_fence = "`" * (max(map(len, re.findall(r"`+", rendered))) + 1)
         return f"{retry_note}\n\n{preview_fence}text toas-output potency=inert\n{rendered}\n{preview_fence}"
-    return f"Retry failed operation (edit directly, then step):\n\n{rendered}"
+    return f"{RETRY_HEADING}\n\n{rendered}"
 
 
 def render_promoted_staged_plan(frontier_content: str, staged_remainder: list[dict]) -> str:
@@ -228,9 +219,12 @@ def extract_staged_plan(content: str) -> list[dict]:
     return plan if error is None and plan is not None else []
 
 
-def _render_plan_yaml(plan: list[dict]) -> str:
-    dumped = yaml.safe_dump(plan, sort_keys=False).strip()
-    return f"```yaml\n{dumped}\n```"
+def _render_plan_yaml(plan: list[dict], source: str | None = None, *, staged: bool = False) -> str:
+    body = (source if source is not None else yaml.safe_dump(plan, sort_keys=False)).strip()
+    if staged and body.startswith("```"):
+        return body
+    header = "yaml staged" if staged else "yaml"
+    return f"```{header}\n{body}\n```"
 
 
 def _compact_shell_projection(call: dict) -> str | None:

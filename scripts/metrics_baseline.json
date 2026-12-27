@@ -198,7 +198,7 @@
     "src/toas/runtime/executable_fence_lanes.py:parse_fence_header_tokens:R0914": 18,
     "src/toas/runtime/fence_activation.py:<module>:C0302": 577,
     "src/toas/runtime/fence_activation.py:FenceActivation:R0902": 14,
-    "src/toas/runtime/frontier_resolution.py:<module>:C0302": 519,
+    "src/toas/runtime/frontier_resolution.py:<module>:C0302": 513,
     "src/toas/runtime/frontier_resolution.py:_compact_shell_projection:R0911": 8,
     "src/toas/runtime/frontier_resolution.py:extract_plan_source:R1260": 13,
     "src/toas/runtime/frontier_resolution.py:render_plan_recovery:R0913": 7,

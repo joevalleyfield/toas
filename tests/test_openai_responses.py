@@ -1601,6 +1601,32 @@ def test_responses_native_repeated_attempts_correlate_adopted_or_stay_textual(
         assert req2_input[3]["call_id"] == "call_rep_1"
         assert "older sample" in req2_input[3]["output"]
         if ambiguous:
+            # Keep a failed result and an independent read on their own lanes.
+            session.write_text(
+                adopted_plan
+                + "\n## TOAS:USER\n\n### RESULT\n\n[ERROR] read_file: missing\n"
+                + "\n## TOAS:USER\n\n```yaml\noperation: read_file\nargs: {path: sample.txt}\n```\n",
+                encoding="utf-8",
+            )
+            separate = run_cli("step")
+            assert "older sample" in separate
+            session.write_text(
+                session.read_text(encoding="utf-8")
+                + "\n"
+                + separate
+                + "\n## TOAS:USER\n\nCheck.\n",
+                encoding="utf-8",
+            )
+            assert "Ack turn 3." in run_cli("step")
+            items = captured_requests[2]["input"]
+            assert items[1:3] == req2_input[1:3]
+            assert items[3] == {
+                "type": "function_call_output",
+                "call_id": "call_rep_1",
+                "output": "[ERROR] read_file: missing",
+            }
+            assert "operation: read_file" in items[4]["content"]
+            assert "older sample" in items[4]["content"]
             return
         assert "newer sample" not in req2_input[3]["output"]
 

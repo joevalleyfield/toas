@@ -380,6 +380,7 @@ def test_gemini_native_advertisement_on_step_wire(
         "lane_switch",
         "edited_result",
         "openai_switch",
+        "independent_after_error",
         "repeated_older",
         "repeated_newer",
         "repeated_ambiguous",
@@ -464,6 +465,14 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
         ) in second_result
         if scenario == "repeated_newer":
             result = second_result
+    if scenario == "independent_after_error":
+        result = (
+            result.rsplit("### RESULT", 1)[0]
+            + "### RESULT\n\n[ERROR] read_file: failed\n\n## TOAS:USER\n\n$ echo independent\n"
+        )
+        session.write_text(initial + "\n" + staged + "\n" + result, encoding="utf-8")
+        cli.run_step()
+        result += "\n" + capsys.readouterr().out
     if scenario == "edited_result":
         result = result.replace("first-token", "edited-token")
     if scenario == "lane_switch":
@@ -516,6 +525,7 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
     followup = gemini_requests[-1]
     if scenario in {
         "multi_call",
+        "independent_after_error",
         "edited_result",
         "repeated_older",
         "repeated_newer",
@@ -554,8 +564,16 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
         }
         assert user_parts[1]["functionResponse"]["id"] == "call_g2"
         assert user_parts[1]["functionResponse"]["name"] == "read_file"
-        assert expected_read_text in user_parts[1]["functionResponse"]["response"]["output"]
-        assert user_parts[2] == {"text": "Summarize."}
+        if scenario == "independent_after_error":
+            assert (
+                user_parts[1]["functionResponse"]["response"]["output"]
+                == "[ERROR] read_file: failed"
+            )
+            assert "$ echo independent" in user_parts[2]["text"]
+            assert "### RESULT" in user_parts[2]["text"]
+        else:
+            assert expected_read_text in user_parts[1]["functionResponse"]["response"]["output"]
+            assert user_parts[2] == {"text": "Summarize."}
         audit = [
             row["payload"]
             for row in read_log(str(state / "events.jsonl"))
@@ -620,6 +638,37 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
     }
 
 
+# Adopt the generated recovery unless a replacement action is specified.
+# Each row gives the command and the expected evidence for the read and suffix.
+_NATIVE_RECOVERY = {
+    "independent": ("$ echo INDEPENDENT", "error", "unrun"),
+    "separate_read": (
+        "```yaml\noperation: read_file\nargs: {path: sample.txt}\n```",
+        "error",
+        "unrun",
+    ),
+    "invalid_selector": ("/run p2 --bounded", "error", "unrun"),
+    "invalid_op": ("/run p1.o9", "error", "unrun"),
+    "mixed_selector": ("/run p2 --bounded", "restored", "unrun"),
+    "tagged_selector": ("/run p2 --bounded", "restored", "unrun"),
+    "selected_tail": ("/run o2.. --bounded", "restored", "suffix"),
+    "grant": ("/shell add uname\n/run p1.o2.. --bounded", "restored", "suffix"),
+    "separate_grant": ("/shell add uname", "restored", "suffix"),
+    "skipped_retry": ("/run p1.o3 --bounded", "error", "suffix"),
+    "selected_retry": ("/run p1.o2.. --bounded", "error", "unrun"),
+    "repeat_run": ("/run p-1..", "restored", "suffix"),
+    "bare_run": ("/run", "restored", "suffix"),
+    "unchanged_retry": ("", "restored", "suffix"),
+    "python_retry": ("", "restored", "suffix"),
+    "tagged_retry": ("", "restored", "suffix"),
+    "edited_retry": ("", "sample result", "suffix"),
+    "edited_remainder": ("", "restored", "changed"),
+    "prose_retry": ("", "restored", "suffix"),
+    "fenced_prose_retry": ("", "restored", "suffix"),
+    "changed_selection": ("/run p1.o2.. --bounded", "restored", "native result"),
+}
+
+
 @pytest.mark.parametrize(
     "mode",
     [
@@ -639,6 +688,7 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
         "repeated_ambiguous",
         "duplicate_ids",
         "partial",
+        *_NATIVE_RECOVERY,
         "lane_switch",
         "not_advertised",
         "legacy",
@@ -668,12 +718,21 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     (tmp_path / "sample.txt").write_text("sample result", encoding="utf-8")
     stream = mode in {"sse", "repeated_sse"}
     config = state / "config.toml"
+    recovery = _NATIVE_RECOVERY.get(mode)
+    extra = ""
+    if mode in {"mixed_selector", "tagged_selector"}:
+        extra += '[extraction]\nnative_call_view = "mixed"\n'
+    if mode == "python_retry":
+        extra += '[extraction]\nnative_call_view = "python"\n'
+    if mode in {"tagged_retry", "tagged_selector", "grant"}:
+        extra += '[session]\ntelemetry_decorations = "compact"\n'
     if stream:
         monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     config.write_text(
         f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
         '[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo", "read_file"]\n'
-        + ('[extraction]\nmodel_tool_acceptance = "text"\n' if mode == "matching_text" else ""),
+        + ('[extraction]\nmodel_tool_acceptance = "text"\n' if mode == "matching_text" else "")
+        + extra,
         encoding="utf-8",
     )
     user_turn = "## TOAS:USER\n\nUse the native tools.\n\n"
@@ -699,7 +758,10 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             "function": {
                 "name": "read_file",
                 "arguments": json.dumps(
-                    {"path": "missing.txt" if mode == "partial" else "sample.txt", "start_line": 1}
+                    {
+                        "path": "missing.txt" if mode == "partial" or recovery else "sample.txt",
+                        "start_line": 1,
+                    }
                 ),
             },
         },
@@ -708,8 +770,14 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         calls[1]["id"] = "first"
     if mode == "identical_calls":
         calls[1]["function"] = calls[0]["function"]
-    if mode == "partial":
-        calls.append({"id": "third", **{key: calls[0][key] for key in ("type", "function")}})
+    if mode == "partial" or recovery:
+        calls.append(
+            {
+                "id": "third",
+                "type": "function",
+                "function": {"name": "echo", "arguments": '{"text":"suffix"}'},
+            }
+        )
     if mode == "malformed":
         calls[1]["function"]["arguments"] = "{malformed}"
     if mode == "invalid_result_marker":
@@ -861,6 +929,36 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         events.write_text("".join(json.dumps(event) + "\n" for event in records), encoding="utf-8")
     if mode == "edited_result":
         output = output.replace("native result", "authored result")
+    if recovery:
+        assert "[ERROR] read_file:" in output
+        if mode not in {"selected_retry", "changed_selection"}:
+            (tmp_path / "missing.txt").write_text("restored", encoding="utf-8")
+        command, _, _ = recovery
+        if command:
+            output = output.split("Retry failed operation")[0] + command + "\n"
+        elif mode == "prose_retry":
+            output += "\nPlease keep the follow-up short.\n"
+        elif mode == "fenced_prose_retry":
+            output += "\n```text\nSave this detail.\n```\n"
+        elif mode == "edited_remainder":
+            output = output.replace("text: suffix", "text: changed")
+        elif mode == "edited_retry":
+            before, heading, retry = output.partition("Retry failed operation")
+            output = before + heading + retry.replace("missing.txt", "sample.txt")
+        session.write_text(user_turn + staged + output, encoding="utf-8")
+        cli.run_step()
+        result = capsys.readouterr().out
+        if mode == "changed_selection":
+            result = result.replace("/run p1.o3..", "/run p1.o1")
+            (tmp_path / "missing.txt").write_text("restored", encoding="utf-8")
+        if mode == "separate_grant":
+            result += "\n## TOAS:USER\n\n/run p1.o2.. --bounded\n"
+        output += "\n" + result
+        if not command or mode in {"changed_selection", "separate_grant"}:
+            session.write_text(user_turn + staged + output, encoding="utf-8")
+            cli.run_step()
+            output += "\n" + capsys.readouterr().out
+        assert len(requests) == 1
     if mode in {"short_result", "reordered_results", "partial"}:
         blocks = parse_transcript(output)
         selected = (
@@ -888,6 +986,26 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     messages = requests[-1]["messages"]
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
+    if mode in {
+        "edited_retry",
+        "prose_retry",
+        "edited_remainder",
+        "fenced_prose_retry",
+        "changed_selection",
+    }:
+        assert [message["role"] for message in messages] == ["user", "assistant", "user"]
+        assert recovery is not None
+        _, read, tail = recovery
+        edited = {
+            "edited_retry": "sample.txt",
+            "prose_retry": "Please keep the follow-up short.",
+            "edited_remainder": "text: changed",
+            "fenced_prose_retry": "Save this detail.",
+            "changed_selection": "/run p1.o1",
+        }
+        for evidence in ("[ERROR] read_file:", edited[mode], read, f"[OK] echo: {tail}"):
+            assert evidence in messages[-1]["content"]
+        return
     if mode not in {
         "omitted",
         "edited_plan",
@@ -910,7 +1028,22 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         assert [m["tool_call_id"] for m in messages[2 : 2 + len(calls)]] == [
             call["id"] for call in calls
         ]
-        if mode == "edited_result":
+        if recovery:
+            assert messages[2]["content"] == "[OK] echo: native result"
+            command, read, tail = recovery
+            assert ("[ERROR] read_file:" if read == "error" else read) in messages[3]["content"]
+            assert messages[4]["content"] == (
+                UNRUN_NATIVE_TOOL_RESULT if tail == "unrun" else "[OK] echo: suffix"
+            )
+            if mode in {"independent", "separate_read", "invalid_selector", "invalid_op"}:
+                assert command in messages[-1]["content"]
+                assert {
+                    "independent": "INDEPENDENT",
+                    "separate_read": "sample result",
+                    "invalid_selector": "plan index out of range",
+                    "invalid_op": "operation index out of range",
+                }[mode] in messages[-1]["content"]
+        elif mode == "edited_result":
             assert messages[2]["content"] == "[OK] echo: authored result"
         elif mode == "reordered_results":
             assert "sample result" in messages[2]["content"]
@@ -1438,6 +1571,7 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
 
 
 def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes():
+    from toas.runtime.native_tool_ingress import normalize_native_tool_calls, render_json_calls
     from toas.runtime.native_tool_results import (
         UNRUN_NATIVE_TOOL_RESULT,
         project_native_tool_results,
@@ -1462,7 +1596,7 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
         {
             "id": "m2",
             "role": "assistant",
-            "content": "staged",
+            "content": render_json_calls(normalize_native_tool_calls(calls)),
             "metadata": {"native_tool_round_trip": True},
         },
     ]
@@ -1523,14 +1657,17 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
         {"role": "user", "content": "### RESULT\n\nunrelated.txt"},
     ]
 
-    # 3. Tagged .oN results (last result wins), bare /run reset, direct retry after [ERROR], and out-of-range .o99.
+    # 3. Tagged .oN results (last result wins), bare /run reset and out-of-range .o99.
     tagged = project_native_tool_results(
         [
-            *base_working,
+            base_working[0],
+            {
+                **base_working[1],
+                "content": render_json_calls(normalize_native_tool_calls(two_calls)),
+            },
             {"role": "control", "content": "/run"},
             {"role": "user", "content": "### RESULT [m2.p1.o1 ERROR echo]\n\n[ERROR] first fail"},
-            {"role": "user", "content": "$ echo retried"},
-            {"role": "user", "content": "### RESULT\n\n[OK] first retried"},
+            {"role": "user", "content": "### RESULT [m2.p1.o1 OK echo]\n\n[OK] first retried"},
             {"role": "user", "content": "### RESULT [m2.p1.o2 OK echo]\n\n[OK] second"},
             {"role": "user", "content": "### RESULT [m2.p1.o99 OK echo]\n\n[OK] out-of-range"},
         ],
@@ -1541,6 +1678,25 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
     assert [m["role"] for m in tagged] == ["user", "assistant", "tool", "tool", "user"]
     assert [m["content"] for m in tagged[2:4]] == ["[OK] first retried", "[OK] second"]
     assert "out-of-range" in tagged[4]["content"]
+
+    # A source reference to changed arguments cannot use the original envelope.
+    changed = project_native_tool_results(
+        [
+            base_working[0],
+            {
+                **base_working[1],
+                "content": render_json_calls(normalize_native_tool_calls(two_calls)).replace(
+                    "t1", "changed"
+                ),
+            },
+            {"role": "user", "content": "/run"},
+            {"role": "user", "content": "### RESULT\n\n[OK] echo: changed"},
+        ],
+        events=two_events,
+        advertised_names={"echo"},
+        project_text=project_text,
+    )
+    assert [m["role"] for m in changed] == ["user", "assistant", "user", "user"]
 
     # 4. Non-user turn right after native assistant turn falls back to text.
     non_user = project_native_tool_results(

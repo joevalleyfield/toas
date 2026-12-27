@@ -58,9 +58,12 @@ harness for recognition, authority, scheduling or retry policy.
   project native tool results directly from the working transcript's `### RESULT`
   turns across `openai`, `openai-responses`, and `gemini-rest` without requiring
   `events.jsonl` execution-digest matching. Edited or hand-authored results,
-  identical repeated attempts, mid-batch grant/retry recovery (`.oN` last-wins
-  plus positional fallback across `/shell`/`/run` scaffolding), and projection-time
-  `"Not executed"` stubs for unrun trailing calls all stay on the native lane.
+  identical repeated attempts and genuinely unrun tails retain native results.
+  [Native result attribution](../closed/261227-native-result-attribution.md)
+  resolves `/run` against the adopted plan, maps matching retries and their
+  promoted suffixes to original IDs, and preserves independent actions and
+  diagnostics as text. Changed retries and added instructions can require
+  text for the whole batch.
   Omitted batches, mutated assistant plans, unadvertised tools, and non-native
   lanes stay textual. [Retries](../closed/261128-native-verbatim-retry.md) carry
   their own source. Gemini requires the retained thought signature.
@@ -86,7 +89,9 @@ SSE follow-ups. Other providers need their own evidence.
    Fresh CLI steps with a loopback Chat Completions endpoint verified the
    ordinary stopped sequence across native JSON, mixed and Python views.
    For echo, missing read, echo, correcting the path ran only the read
-   and then the suffix. The next request carried the partial batch as text.
+   and then the suffix. The next request carried the changed plan and both
+   completed results as text. Restoring the missing file and adopting the
+   unchanged retry retained native IDs for all three results.
    Native schemas expose tool arguments and spill controls. The plan-level
    `continue_on_error` flag has no native argument equivalent.
    [Blocked-channel and authority conformance](../closed/261225-ingress-blocked-channel-and-authority-conformance.md)

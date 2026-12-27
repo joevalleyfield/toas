@@ -1,26 +1,33 @@
 """Project native tool results from the working transcript at the model boundary."""
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from ..transcript import parse_transcript
+from .frontier_resolution import (
+    RETRY_HEADING,
+    STAGED_HEADING,
+    extract_operator_commands,
+    extract_staged_plan,
+    render_promoted_staged_plan,
+)
+from .markdown_fence import scan_markdown_fences
 from .native_tool_ingress import normalize_native_tool_calls
+from .operator_command_parse import split_operator_command
 from .rendering_edges import render_transcript_blocks
+from .source_reference_operations import (
+    assistant_candidates,
+    select_source_operations,
+    split_run_flags,
+)
 
 UNRUN_NATIVE_TOOL_RESULT = "Not executed (stopped at earlier failure)."
 
 _RESULT_HEADING_RE = re.compile(r"^#{2,3} RESULT(?:\s+(.*))?$")
 _RESULT_OP_RE = re.compile(r"\.o(\d+)\b")
-_RUN_LINE_RE = re.compile(r"^(?:Editing\s+)?/run(?:\s+(.*))?$", re.MULTILINE)
-_SCAFFOLDING_PREFIXES = (
-    "/run",
-    "/shell",
-    "/stage",
-    "Shell policy: ",
-    "Editing /run",
-    "Retry failed operation",
-)
 
 
 def _block_digest(content: str) -> str:
@@ -92,19 +99,21 @@ def _render_correlated_batch(
     ]
 
 
-def _validated_call_ids(*, calls: list[dict], advertised_names: set[str]) -> list[str] | None:
+def _validated_batch(
+    *, calls: list[dict], advertised_names: set[str]
+) -> tuple[list[str], list[dict]] | None:
     ids = [call.get("id") for call in calls]
     if any(not isinstance(call_id, str) or not call_id.strip() for call_id in ids) or len(
         set(ids)
     ) != len(ids):
         return None
     try:
-        normalize_native_tool_calls(calls)
+        plan = normalize_native_tool_calls(calls)
     except (KeyError, TypeError, ValueError):
         return None
     if not all(call["function"]["name"] in advertised_names for call in calls):
         return None
-    return [str(call_id) for call_id in ids]
+    return [str(call_id) for call_id in ids], plan
 
 
 def _parse_result_turn(content: str) -> tuple[int | None, str] | None:
@@ -120,70 +129,152 @@ def _parse_result_turn(content: str) -> tuple[int | None, str] | None:
     return op_index, (after_blank if has_blank else rest)
 
 
-def _scaffolding_next_slot(
-    *,
-    role: str,
-    content: str,
-    next_slot: int,
-    last_failed: bool,
-    call_count: int,
-) -> int | None:
-    stripped = content.lstrip()
-    is_direct_retry = last_failed and stripped.startswith(("$ ", "```"))
-    if role != "control" and not stripped.startswith(_SCAFFOLDING_PREFIXES) and not is_direct_retry:
+def _same_plan(left: list[dict], right: list[dict]) -> bool:
+    # JSON values distinguish booleans from numbers, unlike Python equality.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def _run_slots(source: str, plan: list[dict], args: list[str]) -> range:
+    candidates = assistant_candidates(source)
+    if not _same_plan([call for candidate in candidates for call in candidate["value"]], plan):
+        raise ValueError("assistant plan differs from the native batch")
+    selector, _ = split_run_flags(args, command="run")
+    selections = select_source_operations(source, candidates, selector)
+    first = selections[0]
+    start = sum(len(c["value"]) for c in candidates[: first.source_plan_start - 1])
+    start += first.source_operation_start - 1
+    return range(start, start + sum(len(selection.plan) for selection in selections))
+
+
+def _retry_plan(content: str, remaining: list[dict]) -> str | None:
+    # Consuming a recovery turn removes it from text projection. Keep any
+    # extra authored prose, commands or unrelated fences on the text path.
+    prose = content
+    for fence in reversed(scan_markdown_fences(content)):
+        if not any(
+            token in {"exec", "staged", "write", "replace"} or token.startswith("block_id=")
+            for token in fence.info_tokens
+        ):
+            raise ValueError("extra retry content")
+        prose = prose[: fence.opening_offset] + prose[fence.closing_line_end :]
+    lines = [line for line in prose.splitlines() if line.strip()]
+    if any(
+        line
+        not in {
+            RETRY_HEADING,
+            STAGED_HEADING,
+            "Remaining referenced assistant source (bounded):",
+            "Remaining referenced assistant source (user shell authority):",
+        }
+        and not line.startswith("/run ")
+        for line in lines
+    ):
+        raise ValueError("extra retry content")
+    candidates = assistant_candidates(content)
+    if len(candidates) != 1 or not _same_plan(candidates[0]["value"], remaining[:1]):
+        raise ValueError("edited retry")
+    staged = extract_staged_plan(content)
+    if not staged:
         return None
-    run_match = _RUN_LINE_RE.search(stripped)
-    if run_match is not None:
-        op_match = _RESULT_OP_RE.search(run_match.group(1) or "")
-        if op_match is not None:
-            op_index = int(op_match.group(1)) - 1
-            if 0 <= op_index < call_count:
-                return op_index
-        return 0
-    if last_failed and next_slot > 0:
-        return next_slot - 1
-    return next_slot
+    if not _same_plan(staged, remaining[1:]):
+        raise ValueError("edited remainder")
+    return render_promoted_staged_plan(content, staged).strip()
+
+
+@dataclass
+class _Batch:
+    """Track the current transcript attempt in original provider-call coordinates."""
+
+    source: str
+    plan: list[dict]
+    active: range
+    outputs: dict[int, str] = field(default_factory=dict)
+    next_slot: int = 0
+    promotion: str | None = None
+    grant: bool = False
+    tag_offset: int | None = None
+
+    def record(self, result: tuple[int | None, str]) -> bool:
+        op_index, body = result
+        # A retry or /run has its own step-local operation numbers. Its first
+        # tag can follow a grant acknowledgement in the same frontier.
+        if self.tag_offset is None:
+            self.tag_offset = self.next_slot - (op_index or 0)
+        slot = self.next_slot if op_index is None else op_index + self.tag_offset
+        if slot not in self.active or body.startswith("[ERROR] /"):
+            return False
+        self.outputs[slot] = body
+        self.next_slot = slot + 1
+        return True
+
+    def select(self, active: range) -> None:
+        self.active = active
+        self.next_slot = active.start
+        self.tag_offset = None
+        self.promotion = None
+
+    def retry(self, content: str) -> None:
+        start = self.next_slot - 1
+        promotion = _retry_plan(content, self.plan[start : self.active.stop])
+        commands = extract_operator_commands(content)
+        if commands:
+            selected = [
+                slot for _, args in commands for slot in _run_slots(self.source, self.plan, args)
+            ]
+            if selected != list(range(start + 1, self.active.stop)):
+                raise ValueError("changed retry selection")
+        self.select(range(start, self.active.stop if commands else start + 1))
+        self.promotion = promotion
+
+    def follow(self, content: str) -> bool:
+        if self.grant and content.startswith("Shell policy: "):
+            self.grant = False
+            return True
+        if self.promotion and content == self.promotion:
+            self.select(range(self.next_slot, len(self.plan)))
+            return True
+        if content.startswith(RETRY_HEADING) and self.next_slot > self.active.start:
+            self.retry(content)
+            return True
+        return self.reference(content)
+
+    def reference(self, content: str) -> bool:
+        lines = [line for line in content.splitlines() if line.strip()]
+        if lines and lines[0].startswith("/shell add "):
+            self.grant = True
+            lines = lines[1:]
+            if not lines:
+                return True
+        if len(lines) != 1 or lines[0].split()[:1] != ["/run"]:
+            return False
+        try:
+            args = split_operator_command(lines[0][1:])[1:]
+            self.select(_run_slots(self.source, self.plan, args))
+        except ValueError:
+            return False
+        return True
 
 
 def _collect_batch_outputs(
-    working: list[dict],
-    *,
-    start_idx: int,
-    call_count: int,
+    working: list[dict], *, start_idx: int, plan: list[dict]
 ) -> tuple[list[str], int] | None:
-    slots: dict[int, str] = {}
-    next_slot = 0
+    batch = _Batch(working[start_idx - 1]["content"], plan, range(len(plan)), tag_offset=0)
     consumed_end = start_idx
-    idx = start_idx
-    while idx < len(working):
-        role = str(working[idx].get("role") or "")
-        content = str(working[idx].get("content") or "")
+    for idx in range(start_idx, len(working)):
+        role = working[idx]["role"]
+        content = working[idx]["content"].strip()
         parsed = _parse_result_turn(content) if role == "user" else None
         if parsed is not None:
-            op_index, body = parsed
-            slot = next_slot if op_index is None else op_index
-            if not (0 <= slot < call_count):
+            if not batch.record(parsed):
                 break
-            slots[slot] = body
-            next_slot = slot + 1
             consumed_end = idx + 1
-            idx += 1
-            continue
-        last_failed = next_slot > 0 and slots.get(next_slot - 1, "").lstrip().startswith("[ERROR]")
-        updated = _scaffolding_next_slot(
-            role=role,
-            content=content,
-            next_slot=next_slot,
-            last_failed=last_failed,
-            call_count=call_count,
-        )
-        if updated is None:
+        elif role not in {"user", "control"} or not batch.follow(content):
             break
-        next_slot = updated
-        idx += 1
-    if not slots:
+    if not batch.outputs:
         return None
-    return [slots.get(pos, UNRUN_NATIVE_TOOL_RESULT) for pos in range(call_count)], consumed_end
+    return [
+        batch.outputs.get(pos, UNRUN_NATIVE_TOOL_RESULT) for pos in range(len(plan))
+    ], consumed_end
 
 
 def _project_batch(
@@ -195,10 +286,14 @@ def _project_batch(
     provider: str,
 ) -> tuple[list[dict], int] | None:
     calls = response["tool_calls"]
-    ids = _validated_call_ids(calls=calls, advertised_names=advertised_names)
-    if ids is None:
+    validated = _validated_batch(calls=calls, advertised_names=advertised_names)
+    if validated is None:
         return None
-    collected = _collect_batch_outputs(working, start_idx=index + 1, call_count=len(ids))
+    ids, plan = validated
+    try:
+        collected = _collect_batch_outputs(working, start_idx=index + 1, plan=plan)
+    except ValueError:
+        return None
     if collected is None:
         return None
     outputs, end = collected

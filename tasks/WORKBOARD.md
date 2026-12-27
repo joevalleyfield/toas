@@ -101,7 +101,6 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
-  - 261227-native-result-attribution Attribute native results to the adopted operations
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -131,7 +130,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261227-native-result-attribution]** Attribute native results to the adopted operations
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -195,11 +193,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261227-native-result-attribution]** Attribute native results to the adopted operations
 - **[T261227-honor-run-idle-warning]** Honor each run's idle warning threshold
 - **[T261227-decompose-turn-telemetry]** Decompose turn_telemetry.py and simplify token/stamp handling
 - **[T261227-async-turn-limit-board]** Show an exhausted async budget on the board
 - **[T261226-windows-ci-0-0-14-0-test-deadlines]** Unblock Windows CI test deadlines for 0.0.14.0
-- **[T261226-recover-closed-editor-runs]** Recover completed steps after editor closure
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
