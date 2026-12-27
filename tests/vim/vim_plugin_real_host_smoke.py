@@ -69,7 +69,10 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
     root = Path(__file__).resolve().parents[2]
     server, thread, llm_base_url = _start_fake_llm_server()
     try:
-        with tempfile.TemporaryDirectory(prefix="toas-vim-real-host-") as td:
+        with tempfile.TemporaryDirectory(
+            prefix="toas-vim-real-host-",
+            ignore_cleanup_errors=True,
+        ) as td:
             tdp = Path(td)
             session_path = tdp / "session.md"
             session_path.write_text("## TOAS:USER\n\nsay hello\n", encoding="utf-8")
