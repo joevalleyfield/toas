@@ -1,0 +1,109 @@
+Before:
+  set nocompatible
+  set hidden
+  set noswapfile
+  let &rtp = getcwd() . '/vim,' . &rtp
+  source vim/plugin/toas.vim
+  let g:toas_transport_mode = 'local_host'
+  let g:toas_step_nonblocking = 1
+  let g:toas_notice_enabled = 0
+  let g:toas_watch_max_frames_per_tick = 1
+  let g:toas_watch_render_interval_ms = 300
+  let g:toas_watch_apply_bytes_per_tick = 128
+  let g:delivery_dir = tempname()
+  call mkdir(g:delivery_dir . '/.toas', 'p')
+  let g:toas_workdir = g:delivery_dir
+  execute 'edit ' . fnameescape(g:delivery_dir . '/.toas/session.md')
+  call setline(1, ['## TOAS:USER', '', 'hello'])
+  let g:delivery_frames = []
+  let g:delivery_subscriptions = 0
+  function! g:DeliveryRequest(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      return {'ok': v:true, 'payload': {'run_id': fnamemodify(g:delivery_dir, ':t'), 'status': 'running'}}
+    endif
+    return {'ok': v:true, 'payload': {'status': 'running', 'events': []}}
+  endfunction
+  function! g:DeliverySubscribe(run_id, timeout_s) abort
+    let g:delivery_subscriptions += 1
+    let l:frames = g:delivery_frames
+    let g:delivery_frames = []
+    return map(l:frames, {_, payload -> {'ok': v:true, 'payload': payload}})
+  endfunction
+  let g:ToasTestLocalHostRequestFn = function('g:DeliveryRequest')
+  let g:ToasTestLocalHostSubscribeFn = function('g:DeliverySubscribe')
+
+After:
+  unlet! g:ToasTestLocalHostRequestFn g:ToasTestLocalHostSubscribeFn
+  unlet! g:toas_watch_max_frames_per_tick g:toas_watch_render_interval_ms g:toas_watch_apply_bytes_per_tick
+  unlet! g:toas_workdir g:toas_transport_mode
+
+Execute (terminal event and host completion straddle the frame budget):
+  let g:delivery_frames = [
+        \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'first '}}},
+        \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': repeat('x', 512)}}},
+        \ {'kind': 'push_event', 'event': {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 3, 'payload': {'status': 'succeeded'}}},
+        \ {'kind': 'push_complete', 'complete': v:true, 'status': 'succeeded',
+        \   'observer': {'kind': 'host', 'transport': 'open', 'complete_reason': 'terminal_event', 'last_seq': 3},
+        \   'health': {'schema': 'activity_health.v0', 'state': 'terminal', 'severity': 'info', 'phase': 'run', 'reason': 'terminal_success', 'idle_ms': 0, 'event_seq': 3, 'events_seen': 3, 'output_bytes': 518, 'answer_bytes': 518}},
+        \ ]
+  " A duplicate subscription can already have delivered replayed frames.
+  call extend(g:delivery_frames, deepcopy(g:delivery_frames[1:]))
+  ToasStep
+  for _ in range(40)
+    if execute('ToasWatchHealth') =~# 'terminal=1'
+      break
+    endif
+    sleep 10m
+  endfor
+  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  Assert g:delivery_health =~# 'pending=0 pending_bytes=0 render_pending=0', g:delivery_health
+  Assert g:delivery_health =~# 'terminal=1', g:delivery_health
+  Assert g:delivery_health =~# 'producer=terminal(info)', g:delivery_health
+  let g:delivery_debug = eval(trim(execute('ToasWatchDebug')))
+  AssertEqual 3, g:delivery_debug.host_observer.last_seq
+  AssertEqual 3, g:delivery_debug.last.next_seq
+  Assert join(getline(1, '$'), "\n") =~# 'first ' . repeat('x', 512)
+  AssertEqual 512, count(join(getline(1, '$'), "\n"), 'x')
+
+Execute (lost host window stays lost during silence until a successful acknowledgement):
+  let g:delivery_frames = [
+        \ {'kind': 'push_complete', 'complete': v:false,
+        \   'observer': {'kind': 'host', 'transport': 'lost', 'complete_reason': 'upstream_error'}},
+        \ ]
+  ToasStep
+  sleep 100m
+  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  Assert g:delivery_health =~# 'transport=lost', g:delivery_health
+  Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=0 terminal=0', g:delivery_health
+  Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
+  let g:delivery_frames = [{'kind': 'push_ack'}, {'kind': 'push_complete', 'complete': v:false, 'observer': {'kind': 'host', 'transport': 'open', 'complete_reason': 'request_deadline'}}]
+  ToasRecover
+  sleep 100m
+  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  Assert g:delivery_health =~# 'transport=open', g:delivery_health
+  Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=1 terminal=0', g:delivery_health
+  Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
+
+Execute (delivery timeout keeps one outstanding subscription and coalesced text drains during silence):
+  let g:toas_watch_inter_frame_timeout_ms = 1000
+  let g:delivery_frames = [
+        \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'first '}}},
+        \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': repeat('x', 512)}}},
+        \ ]
+  ToasStep
+  let g:delivery_seen = ''
+  for _ in range(30)
+    let g:delivery_seen .= trim(execute('ToasWatchHealth')) . "\n"
+    if g:delivery_seen =~# 'pending_bytes=[1-9]' && g:delivery_seen =~# 'render_pending=1'
+      break
+    endif
+    sleep 5m
+  endfor
+  Assert g:delivery_seen =~# 'pending_bytes=[1-9]'
+  Assert g:delivery_seen =~# 'render_pending=1 backlogged=1'
+  sleep 1100m
+  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  Assert g:delivery_health =~# 'transport=open pending=0 pending_bytes=0 render_pending=0 backlogged=0 timeout=1:subscribe_timeout', g:delivery_health
+  AssertEqual 1, g:delivery_subscriptions
+  Assert join(getline(1, '$'), "\n") =~# 'first ' . repeat('x', 512)
+  unlet! g:toas_watch_inter_frame_timeout_ms

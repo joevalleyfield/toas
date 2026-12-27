@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,3 +26,73 @@ def test_real_host_plugin_surface_smoke():
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
     assert "hello from fake llm" in result["text"]
+
+
+def test_host_exit_during_silence_keeps_run_and_marks_last_producer_stale(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    (tmp_path / "session.md").write_text("## TOAS:USER\n\nhello\n")
+    (tmp_path / "host.py").write_text(
+        """import json, sys
+def reply(request, payload):
+    print(json.dumps({"request_id": request["request_id"], "ok": True, "payload": payload}), flush=True)
+
+request = json.loads(sys.stdin.readline())
+reply(request, {"run_id": "lost", "status": "running"})
+request = json.loads(sys.stdin.readline())
+reply(request, {"kind": "push_ack", "run_id": "lost"})
+reply(request, {"kind": "push_event", "run_id": "lost", "event": {
+    "type": "llm_delta", "lane": "llm_answer", "phase": "delta", "seq": 1, "payload": {"text": "begin "}}})
+reply(request, {"kind": "push_complete", "run_id": "lost", "complete": False,
+    "observer": {"kind": "host", "transport": "open", "complete_reason": "request_deadline"},
+    "health": {"schema": "activity_health.v0", "state": "progressing", "severity": "info",
+        "phase": "llm_answer", "reason": "recent_activity", "idle_ms": 10, "event_seq": 1,
+        "events_seen": 1, "output_bytes": 6, "answer_bytes": 6}})
+sys.stdin.readline()
+""",
+    )
+    (tmp_path / "trial.vim").write_text(
+        """set nocompatible hidden noswapfile
+let &rtp = $TOAS_TEST_REPO . '/vim,' . &rtp
+runtime plugin/toas.vim
+let g:toas_workdir = getcwd()
+let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, 'host.py']
+let g:toas_transport_mode = 'local_host'
+let g:toas_step_nonblocking = 1
+let g:toas_notice_enabled = 0
+edit session.md
+ToasStep
+let g:deadline = reltime()
+while reltimefloat(reltime(g:deadline)) < 5.0
+  sleep 20m
+  if execute('ToasWatchHealth') =~# 'transport=lost'
+    break
+  endif
+endwhile
+call writefile([trim(execute('ToasWatchHealth'))] + getline(1, '$'), 'out')
+qa!
+""",
+    )
+    result = subprocess.run(
+        ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "trial.vim"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "TOAS_TEST_REPO": root.as_posix(),
+            "TOAS_TEST_PYTHON": sys.executable,
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    health, *transcript = (tmp_path / "out").read_text().splitlines()
+    assert "transport=lost" in health
+    assert "transport_loss=1 transport_recovery=0 terminal=0" in health
+    assert "producer=progressing(info)" in health
+    assert "producer_stale=1" in health
+    assert "toas board --local" in health
+    assert "## TOAS:RUN lost" in transcript
+    assert "hello" in transcript
+    assert "begin " in transcript

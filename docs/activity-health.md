@@ -16,26 +16,19 @@ For a Vim run:
 `ToasWatchHealth` is the compact operator view. When `run_id` is omitted, it
 resolves the current transcript buffer's active or most recent run (or the row
 under the cursor in `:ToasBoard`) before falling back to `g:toas_active_run_id`.
-It reports `run`, transport state, pending events, timeout status,
-decode/apply/render timing, `delivery_idle_ms`, progress and idle timings,
-resubscription and recovery counts, transport transitions, terminal transitions,
-the latest transition, and a separate `producer=` summary from the latest
-producer `health` snapshot (`producer=<state>(<severity>) phase=<phase>
-reason=<reason> idle_ms=<ms> answer_bytes=<n>`, or `producer=unknown` before one
-arrives). `ToasWatchDebug` retains the structured `observer`, `health`, and a
-bounded recent history for deeper inspection.
+The compact line shows the latest delivery observation and the last producer
+snapshot for that run. The debug view keeps `observer` (Vim), `host_observer`
+(the last completed subscribe window), `health` (producer), and the last
+20 Vim samples. The host validates the producer and transition payloads
+before forwarding them. A missing snapshot appears as `producer=unknown`.
 
-Host stream clients receive the host `observer` on `push_complete` alongside
-the latest validated producer `health` snapshot when provided by the upstream
-stream read. Both `observer` and `health` include bounded pacing/activity
-counters; Vim's `first_frame_timeout_ms` and `inter_frame_timeout_ms` windows
-track real event delivery (`last_progress_ms`) independently of host subscribe
-`window_complete` rotations (`request_deadline`).
-
-The observer contract is validated at the Vim/host boundary. Vim uses `-1`
-for an absent progress timestamp in its compact status line; host payloads use
-`null`. Invalid health enums, counters, transition kinds, and transition
-reasons are rejected rather than exposed as malformed summaries.
+`producer_age_ms` measures time since Vim accepted the snapshot. The
+producer's `idle_ms` is its value at sampling time. A nonterminal snapshot
+is marked `producer_stale=1` when delivery is lost or stopped, Vim has
+applied a newer sequence, or the snapshot is older than the applicable
+frame timeout. A terminal snapshot remains the final producer observation.
+`last_host_transport` and `host_reason` describe the last window, so the host
+can have reported open before Vim observed a channel close.
 
 Runtime clients receive the producer-owned `health` object on `watch` and
 `stream_read` responses, as well as on live `control_plane_snapshot` runs
@@ -49,21 +42,18 @@ queue, and transport observations.
 
 ## Vocabulary
 
-Producer state is one of:
-
-- `progressing`: recent meaningful producer activity;
-- `idle`: no meaningful activity yet, or the warning window has elapsed;
-- `backlogged`: an observer has evidence of queued consumer work;
-- `transport_lost`: an observer has explicit transport-loss evidence;
-- `terminal`: the producer has reached success, failure, or cancellation.
+The producer emits `progressing` for recent activity, `idle` for a wait
+before meaningful activity or after the warning window elapses, and
+`terminal` for success, failure or cancellation. The v0 validator still
+accepts `backlogged` and `transport_lost` for compatibility. Vim reports
+those observations through its delivery fields.
 
 Severity is `info`, `warning`, or `critical`. A quiet run is not automatically
 transport loss, and a timeout does not identify the model, host, or editor as
 the cause. Unknown causes remain `unknown` rather than being guessed.
 
-Common producer reasons are `recent_activity`, `no_progress`,
-`consumer_backlog`, `subscribe_timeout`, `host_unavailable`,
-`terminal_success`, `terminal_failure`, and `cancelled`.
+Producer reasons include `recent_activity`, `no_progress`, `terminal_success`,
+`terminal_failure` and `cancelled`.
 
 Adapter transition summaries aggregate `resubscribe`, recovery, transport
 loss/recovery, and terminal transitions. They expose counters plus the latest
@@ -77,21 +67,36 @@ it without inventing a progress timestamp. Both values reset for each run.
 
 ## Reading a silent stall
 
-When no event arrives, the timeout reporter is the evidence. A Vim health line
-with `timeout=1:subscribe_timeout` means the subscribe window crossed its
-configured first-frame or inter-frame timeout. It also reports pending queue
-depth and retry/recovery counters. The report is throttled to one update per
-silent timeout phase and resets when a subscribe acknowledgement arrives.
+| Vim evidence | Operator action |
+| --- | --- |
+| `transport=open`, `backlogged=1` | Check the queue and redraw fields again to see whether Vim is catching up. |
+| `transport=open`, `backlogged=0`, `producer=idle(warning)` | The latest producer sample shows an idle wait. Check `phase` and `answer_bytes` for the last activity. |
+| `timeout=1:subscribe_timeout` | The first-frame or inter-frame window elapsed without delivery. Check transport and producer freshness. |
+| `transport=lost`, `terminal=0` | Inspect `toas board --local` in the workspace. The marker and partial text remain available. Use `:ToasRecover` for a matching completed transcript or to check whether a live watcher can reattach. |
+| `terminal=1` | Inspect the rendered result or error and the latest producer snapshot. |
 
-Interpretation:
+`pending` counts queued frames and ingress lines for this pump. `pending_bytes`
+counts text waiting for application. `render_pending=1` means a buffer redraw
+is due, including during render coalescing. Any of these sets `backlogged=1`.
+Vim drains the apply queue and renders dirty text during silence. At terminal
+cutover it processes the completion and queued replay frames through the
+sequence filter before finalizing. A terminal event can carry an outcome
+even if the final host snapshot never arrives.
 
-- timeout with `transport=open`, no pending events, and no recovery: the
-  observer knows only that delivery made no progress;
-- timeout followed by a resubscription and recovery: the stream window was
-  renewed, but the cause remains unknown;
-- explicit `transport=lost`: the adapter observed host/channel failure;
-- terminal failure: use the terminal error and producer health as authoritative
-  failure evidence, not the adapter timeout alone.
+An open channel may be quiet. A timeout reports silence once per phase until
+another acknowledgement or event. Only event delivery resets the progress
+clock. The host's `push_complete` rotates the subscribe window. This prevents
+a timeout from starting a second subscription while one is outstanding.
+`recovery` counts acknowledged resubscriptions. A host observer reporting
+loss or a closed channel records `transport_loss` once per transition.
+Renewed delivery for that run records `transport_recovery`. A new host
+rejecting the run leaves delivery lost. The watcher pauses on channel loss
+and retains the last known producer sample.
+
+Health stays live in the editor and host. After host exit a fresh local board
+can identify an orphaned run from the journal. The journal already supplies
+the evidence needed for recovery, and the editor's queue and channel data
+describe only that editor session.
 
 ## Wire tracing
 
@@ -142,17 +147,17 @@ merges those values into the current session.
 
 Only the idle warning window currently follows the selected profile in
 producer health. The other four fields round-trip as policy data. Vim uses
-`g:toas_watch_first_frame_timeout_ms` and `g:toas_watch_inter_frame_timeout_ms`
-for frame timeouts. Host subscriptions use `TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S`
+`g:toas_watch_first_frame_timeout_ms` (45,000 ms) and
+`g:toas_watch_inter_frame_timeout_ms` (15,000 ms) for frame timeouts. Host subscriptions use `TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S`
 or the default profile's 750 ms deadline. Recovery uses adapter-specific timing.
 
 ## Verification matrix
 
-The implementation is covered by three complementary test slices:
+The implementation is covered by these test slices:
 
 | Slice | What it protects | Current evidence |
 | --- | --- | --- |
-| Vim observer payloads | timeout summaries, progress sentinels, transition counters, buffer-local resolution, and compact `:ToasWatchHealth` output | `streaming_local_host_timeout_report.vader`, `streaming_dual_consumer_race.vader`, `streaming_watch_health_two_transcripts.vader` |
+| Vim observer payloads | timeout summaries, progress sentinels, transition counters, buffer-local resolution, and compact `:ToasWatchHealth` output | `streaming_watch_delivery_health.vader`, `tests/test_vim_plugin_real_host_smoke.py`, `streaming_local_host_timeout_report.vader`, `streaming_dual_consumer_race.vader`, `streaming_watch_health_two_transcripts.vader` |
 | Control-plane board | live `run.health` projection, delayed-first-token vs stalled-stream distinction | `tests/test_control_plane.py`, `tests/vim/test_control_plane_board.py` |
 | Timing profiles | independent presets, field overrides and configuration round trips | `tests/test_config.py` and `tests/test_cli.py` |
 | Async runs | delayed first token, branch isolation, repeated reads and terminal delivery | `tests/test_run_recovery.py`, `tests/test_runtime_session_host_stream_bridge.py` |

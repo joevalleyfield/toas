@@ -46,6 +46,7 @@ Execute (local_host ToasCancel should surface cancelling and immediate forced te
   call ToasCancel('rescalate123')
 
 Then:
+  Assert trim(execute('ToasWatchHealth')) =~# 'terminal=1 last=terminal:cancelled'
   Assert get(g:, '_toas_cancel_escalation_calls', 0) == 2
   Assert get(g:, 'toas_last_run_status', '') ==# 'cancelled'
   Assert search('^status: cancelled\>', 'nw') > 0
