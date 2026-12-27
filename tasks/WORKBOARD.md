@@ -7,18 +7,19 @@
 
 ### Current focus — 2026-12-27
 
-- **Activity health closed.** [Vim delivery health](closed/260811-activity-health-telemetry.md)
-  landed in `dba31fb9`. `:ToasWatchHealth` separates queued work and deferred redraws
-  from producer silence. After a host exit, inspect `toas board --local` for
-  orphaned runs. The board already has durable run evidence, so delivery
-  observations stay local to the editor.
-- **Next.** Check how `turn_telemetry.py` carries turn stamps and token totals
-  through transcript edits, history and LSP inspection. Look for shared
-  parsing or counting logic that can be simplified while preserving existing
-  transcripts. This is a candidate for the remaining release debt reduction.
+- **Turn telemetry decomposed.** [Turn telemetry decomposition](closed/261227-decompose-turn-telemetry.md)
+  landed in `a1d5a6e1`. Extracted `token_estimation.py` (224 lines), simplified
+  `turn_telemetry.py` (491 lines) and `step_telemetry.py` (278 lines), and
+  unified `telemetry_comment` turn-ID lineage resolution in `graph.py` alongside
+  inline markers.
+- **Next.** Reconcile remaining gaps under
+  [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md)
+  or [architecture follow-through](open/260614-architecture-follow-through-coordination.md),
+  or continue burning down top design-metric debt (`apply_patch_ops.py` 14.64,
+  `config_overrides.py` 13.30) ahead of the next release window.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `8` closures). Design debt is
-  `257.48` toward `<= 250.93` for `0.0.15.0`.
+  Review is below the tripwire (`1d`, `9` closures). Design debt is `243.26`
+  (`6.35%` reduction), clearing the `<= 250.93` burn-down gate for `0.0.15.0`.
 
 ### Queue reading
 
