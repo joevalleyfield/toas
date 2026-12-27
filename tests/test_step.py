@@ -3160,6 +3160,56 @@ abcdef
     assert out2 == [_slash_result("abridge: no RESULT blocks above threshold=5")]
 
 
+def test_operator_abridge_preserves_channels_fences_thinking_and_boundaries():
+    transcript = (
+        "## TOAS:USER\n\n$ echo hello\n\n"
+        "### RESULT\n\n"
+        "```text\n## TOAS:USER\n\n## TOAS:CHANNEL fake\n```\n\n"
+        "## TOAS:THINKING\n### RESULT\n\nignored thinking result\n## /TOAS:THINKING\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "```inline``` note\n\n"
+        "```markdown\n### RESULT\n\nignored fenced example\n```\n\n"
+        "### RESULT\n\nshort\n\n"
+        "## TOAS:CHANNEL sidebar\n\n"
+        "### TOAS:USER\n\nkeep me\n\n"
+        "### RESULT\n\nsidebar output\n\n"
+        "## /TOAS:CHANNEL\n\n"
+        "## TOAS:USER\n\n/abridge --threshold 5\n"
+    )
+
+    _, dry_out = step(
+        transcript.replace("/abridge --threshold 5", "/abridge --dry-run --threshold 5"), []
+    )
+    assert dry_out == [
+        _slash_result(
+            "abridge dry-run: 2 RESULT block(s) above threshold=5\n1. 46 chars\n3. 14 chars"
+        )
+    ]
+
+    _, out = step(transcript, [])
+    updated = out[0]["session_update"]["transcript"]
+    assert "## TOAS:CHANNEL sidebar" in updated
+    assert "## /TOAS:CHANNEL" in updated
+    assert "### TOAS:USER\n\nkeep me" in updated
+    assert "## TOAS:THINKING\n### RESULT\n\nignored thinking result\n## /TOAS:THINKING" in updated
+    assert "```markdown\n### RESULT\n\nignored fenced example\n```" in updated
+    assert "### RESULT\n\nshort\n" in updated
+    assert "### RESULT\n\n[RESULT: 46 chars, collapsed]\n" in updated
+    assert "### RESULT\n\n[RESULT: 14 chars, collapsed]\n## /TOAS:CHANNEL" in updated
+    assert "## TOAS:CHANNEL fake" not in updated
+
+    _, out2 = step(updated, [])
+    assert out2 == [_slash_result("abridge: no RESULT blocks above threshold=5")]
+
+    # Exercise EOF without trailing newline and CRLF line endings.
+    from toas.runtime.operator_command_transcript import compact_result_blocks
+
+    eof_no_nl = "### RESULT\r\n\r\nabcdef"
+    compacted_crlf, crlf_edits = compact_result_blocks(eof_no_nl, threshold=3)
+    assert crlf_edits == [{"index": 1, "chars": 6}]
+    assert compacted_crlf == "### RESULT\r\n\r\n[RESULT: 6 chars, collapsed]"
+
+
 def _valid_compaction_handoff() -> str:
     return """# Handoff Summary
 

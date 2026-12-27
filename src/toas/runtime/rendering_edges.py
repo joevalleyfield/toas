@@ -121,3 +121,48 @@ def format_content_preview(content: str, *, full: bool, width: int = 80) -> str:
     lines = content.splitlines()
     first = lines[0].strip() if lines else ""
     return first[:width] + "..." if len(first) > width else first
+
+
+def extract_rewritten_transcript(nodes: list[dict]) -> str | None:
+    """Return the latest session_update transcript rewrite from result nodes, if any."""
+    rewritten: str | None = None
+    for node in nodes:
+        session_update = node.get("session_update")
+        if isinstance(session_update, dict):
+            transcript_update = session_update.get("transcript")
+            if isinstance(transcript_update, str):
+                rewritten = transcript_update
+    return rewritten
+
+
+def append_rendered_to_transcript(transcript: str, rendered: str) -> str:
+    """Append rendered projection output to a transcript with blank-line separation."""
+    prefix = ""
+    if transcript and not transcript.endswith(("\n", "\r")):
+        prefix += "\n"
+    if transcript and not (transcript + prefix).endswith("\n\n"):
+        prefix += "\n"
+    return transcript + prefix + rendered
+
+
+def resolve_step_transcript(base: str, nodes: list[dict], rendered: str) -> str:
+    """Return full transcript using any rewritten session_update as base before appending output."""
+    rewritten = extract_rewritten_transcript(nodes)
+    return append_rendered_to_transcript(base if rewritten is None else rewritten, rendered)
+
+
+def build_projection_delta_payload(
+    text: str, *, replaces_answer: bool = False, session_rewritten: bool = False
+) -> dict[str, object]:
+    """Build a projection_delta payload carrying optional answer/session-rewrite flags."""
+    projection: dict[str, object] = {
+        "target": "transcript",
+        "source": "runtime_step",
+        "format": "rendered_transcript",
+        "mode": "append",
+    }
+    if replaces_answer:
+        projection["replaces_answer"] = True
+    if session_rewritten:
+        projection["session_rewritten"] = True
+    return {"text": text, "projection": projection}

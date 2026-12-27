@@ -39,8 +39,13 @@ def recovery_payload(run: AsyncRun, outcome: StepOutcome | None) -> dict | None:
     if transcript.startswith(submitted):
         payload["suffix"] = transcript[len(submitted) :]
     else:
-        # A consumed /step directive can change the submitted prefix.
+        # A consumed /step directive or rewrite (e.g. /abridge) changes the submitted prefix.
         payload["transcript"] = transcript
+    rewritten_raw = run.meta.get("rewritten_transcript")
+    if isinstance(rewritten_raw, str):
+        rewritten = redact_secret_lines(apply_newline_style(rewritten_raw, "\n"))
+        if rewritten not in {submitted, transcript}:
+            payload["rewritten"] = rewritten
     markers = [
         item["marker"]
         for event in run.events
@@ -59,9 +64,10 @@ class RunRecovery:
     submitted: str
     transcript: str
     markers: tuple[str, ...]
+    rewritten: str | None = None
 
     def state(self, text: str) -> str:
-        """Only replace an unchanged input or an otherwise empty saved RUN region."""
+        """Only replace an unchanged input, exact saved rewrite, or empty saved RUN region."""
         current = apply_newline_style(text, "\n").rstrip("\n")
         # Vim stamps the submitted USER header while LSP leaves it unchanged.
         for marker in self.markers:
@@ -69,7 +75,10 @@ class RunRecovery:
         completed = self.transcript.rstrip("\n")
         if current == completed or current.startswith(completed + "\n"):
             return "adopted"
-        if current == self.submitted.rstrip("\n"):
+        candidates = {self.submitted.rstrip("\n")}
+        if self.rewritten is not None:
+            candidates.add(self.rewritten.rstrip("\n"))
+        if current in candidates:
             return "ready"
         marker = re.escape(self.run_id)
         saved = re.fullmatch(
@@ -80,7 +89,7 @@ class RunRecovery:
             current,
             re.DOTALL,
         )
-        if saved and saved[1] == self.submitted.rstrip("\n"):
+        if saved and saved[1] in candidates:
             return "ready"
         return "diverged"
 
@@ -179,5 +188,6 @@ def find_recovery(
             submitted,
             transcript,
             tuple(recovery.get("markers", ())),
+            recovery.get("rewritten"),
         )
     return None

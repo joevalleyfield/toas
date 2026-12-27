@@ -16,6 +16,7 @@ from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
 from .runtime.control_plane_journal import run_with_journal_record
 from .runtime.executable_grants import executable_grant_pause
 from .runtime.presentation_edges import preview_request_display
+from .runtime.rendering_edges import resolve_step_transcript
 from .runtime.session_file_edges import SavedTranscript
 from .runtime.session_file_edges import (
     write_text_with_newline_style as _write_text_with_newline_style,
@@ -202,11 +203,6 @@ def _build_ordinary_step_outcome(
     ):
         step_error = None
 
-    prefix = ""
-    if transcripts[0] and not transcripts[0].endswith(("\n", "\r")):
-        prefix += "\n"
-    if transcripts[0] and not (transcripts[0] + prefix).endswith("\n\n"):
-        prefix += "\n"
     return StepOutcome(
         completed=step_error is None,
         quiescent=quiescent,
@@ -217,7 +213,7 @@ def _build_ordinary_step_outcome(
         turns_executed=1,
         error=step_error,
         rendered_text=transcripts[1],
-        transcript=transcripts[0] + prefix + transcripts[1],
+        transcript=resolve_step_transcript(transcripts[0], results[0], transcripts[1]),
         grant_denial=grant_denial,
         command_decision_id=command_decision_id,
     )
@@ -400,6 +396,12 @@ def _run_main_transcript_step(
     )
 
 
+def _should_persist_session_update(opts: StepRunOptions) -> bool:
+    if opts.target.persist_session_update is not None:
+        return opts.target.persist_session_update
+    return opts.target.session_text is None
+
+
 def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
     """Run one CLI session step from grouped options or flat keyword arguments."""
     opts = StepRunOptions.from_kwargs(
@@ -445,6 +447,7 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
                         opts.target,
                         session_path=str(resolved_session_path),
                         session_text=normalized_transcript,
+                        persist_session_update=_should_persist_session_update(opts),
                     ),
                 ),
                 run_step_fn=run_step,
@@ -452,7 +455,11 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
         )
 
     files = StateSessionFiles(
-        events_path, resolved_session_path, normalized_transcript, session_newline
+        events_path,
+        resolved_session_path,
+        normalized_transcript,
+        session_newline,
+        allow_session_write=_should_persist_session_update(opts),
     )
     document = parse_transcript_document(normalized_transcript)
     if document.active_channel is not None:

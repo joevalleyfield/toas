@@ -127,6 +127,7 @@ class StateSessionFiles:
     session_path: Path
     normalized_transcript: str
     session_newline: str
+    allow_session_write: bool = True
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ class StepTargetOptions:
     session_path: str | None = None
     session_text: str | None = None
     infer_from: str | None = None
+    persist_session_update: bool | None = None
 
 
 _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
@@ -169,6 +171,7 @@ _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
     ("session_path", None, "target", "session_path", None),
     ("session_text", None, "target", "session_text", None),
     ("infer_from", None, "target", "infer_from", None),
+    ("persist_session_update", None, "target", "persist_session_update", None),
     ("preview", None, "preview", "preview", False),
     ("preview_request_pretty", None, "preview", "preview_request_pretty", False),
     ("preview_response", None, "preview", "preview_response", False),

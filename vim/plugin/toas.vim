@@ -33,6 +33,7 @@ let s:toas_run_pre_projection_raw_text = {}
 let s:toas_run_projection_text = {}
 let s:toas_run_answer_projected = {}
 let s:toas_run_replacement_projection = {}
+let s:toas_run_session_rewritten = {}
 let s:toas_run_tool_text = {}
 let s:toas_run_tool_stderr_text = {}
 let s:toas_run_progress = {}
@@ -1307,6 +1308,10 @@ function! s:toas_apply_watch_events(run_id, events) abort
         let l:event_lane = get(l:event, 'lane', '')
         if l:event_lane ==# 'projection'
           let l:projection_chunk .= l:event_text
+          let l:projection_meta = get(get(l:event, 'payload', {}), 'projection', {})
+          if get(l:projection_meta, 'session_rewritten', v:false)
+            let s:toas_run_session_rewritten[a:run_id] = 1
+          endif
           let l:replaces_answer = s:toas_projection_replaces_answer(l:event)
           if l:replaces_answer
             let s:toas_run_replacement_projection[a:run_id] = 1
@@ -2334,6 +2339,41 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
   endif
   let s:toas_run_progress[a:run_id] = ''
   if a:status ==# 'succeeded'
+    if get(s:toas_run_session_rewritten, a:run_id, 0)
+      let l:rw_bufnr = get(s:toas_run_buffers, a:run_id, -1)
+      if l:rw_bufnr != -1 && bufexists(l:rw_bufnr) && bufloaded(l:rw_bufnr)
+        let l:rw_lines = getbufline(l:rw_bufnr, 1, '$')
+        let l:rw_region = s:toas_find_run_region(l:rw_bufnr, a:run_id)
+        let l:rw_check = copy(l:rw_lines)
+        if !empty(l:rw_region)
+          call remove(l:rw_check, l:rw_region[0] - 1, l:rw_region[1] - 1)
+        endif
+        let l:rw_match = ToasRecoveryState(a:run_id, join(l:rw_check, "\n"), l:rw_bufnr)
+        if l:rw_match.state ==# 'ready'
+          let l:rw_final = split(substitute(l:rw_match.transcript, "\n$", '', ''), "\n", 1)
+          call s:toas_replace_buffer_region(l:rw_bufnr, 1, len(l:rw_lines), l:rw_final, 0)
+          call setbufvar(l:rw_bufnr, 'toas_check_recovery', 0)
+          let s:toas_run_finalized[a:run_id] = 1
+          call s:toas_stop_run_watcher(a:run_id)
+          if !s:toas_buffer_has_active_watcher(l:rw_bufnr)
+            call s:toas_restore_transcript_syntax(l:rw_bufnr)
+          endif
+          call s:toas_outline_schedule_refresh(l:rw_bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
+          call s:toas_board_notify('schedule_refresh')
+          return 1
+        elseif l:rw_match.state ==# 'diverged'
+          if !empty(l:rw_region)
+            call deletebufline(l:rw_bufnr, l:rw_region[0], l:rw_region[1])
+          endif
+          let s:toas_run_finalized[a:run_id] = 1
+          call s:toas_stop_run_watcher(a:run_id)
+          if !s:toas_buffer_has_active_watcher(l:rw_bufnr)
+            call s:toas_restore_transcript_syntax(l:rw_bufnr)
+          endif
+          return 1
+        endif
+      endif
+    endif
     if l:force_success_backfill && !l:backfill_succeeded && l:leave_watcher_on_incomplete_success
       let l:render_text = s:toas_run_display_text(a:run_id)
       call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
@@ -2523,6 +2563,9 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_replacement_projection, a:run_id)
     call remove(s:toas_run_replacement_projection, a:run_id)
+  endif
+  if has_key(s:toas_run_session_rewritten, a:run_id)
+    call remove(s:toas_run_session_rewritten, a:run_id)
   endif
   if has_key(s:toas_run_tool_text, a:run_id)
     call remove(s:toas_run_tool_text, a:run_id)
@@ -3690,14 +3733,22 @@ function! s:toas_transport_mode() abort
   return 'local_host'
 endfunction
 
-function! s:toas_active_buffer_session_path() abort
-  let l:buf_path = expand('%:p')
+function! s:toas_buffer_session_path(bufnr) abort
+  let l:raw_name = bufname(a:bufnr)
+  if type(l:raw_name) != type('') || l:raw_name ==# ''
+    return ''
+  endif
+  let l:buf_path = fnamemodify(l:raw_name, ':p')
   if type(l:buf_path) != type('') || l:buf_path ==# ''
     return ''
   endif
   let l:buf_path = substitute(l:buf_path, '^[/\\]\([a-zA-Z]\)[/\\]', '\1:\/', '')
   " Step intent is transcript intent: active buffer path string is authoritative target.
   return l:buf_path
+endfunction
+
+function! s:toas_active_buffer_session_path() abort
+  return s:toas_buffer_session_path(bufnr('%'))
 endfunction
 
 function! s:toas_request_payload(op, payload) abort
@@ -4175,6 +4226,8 @@ function! ToasStep(...) abort
   let l:pending_id = 'pending-' . s:toas_request_id()
   let s:toas_run_started_reltime[l:pending_id] = reltime()
   let s:toas_run_last_elapsed_label[l:pending_id] = '0:00'
+  let l:session_file = s:toas_active_buffer_session_path()
+  let l:pre_disk_lines = l:session_file !=# '' && filereadable(l:session_file) ? readfile(l:session_file) : []
   call s:toas_seed_tool_meta_from_frontier(l:pending_id)
   call s:toas_insert_run_region(l:pending_id, 'starting', line('$'))
   redraw
@@ -4196,6 +4249,20 @@ function! ToasStep(...) abort
         return
       endif
       let l:out = get(l:result, 'out', '')
+      let l:post_disk_lines = l:session_file !=# '' && filereadable(l:session_file) ? readfile(l:session_file) : []
+      if !empty(l:post_disk_lines) && l:post_disk_lines !=# l:pre_disk_lines
+        call s:toas_remove_run_region(l:pending_id)
+        let l:combined_lines = copy(l:post_disk_lines)
+        if l:out !=# ''
+          if !empty(l:combined_lines) && l:combined_lines[-1] !=# ''
+            call add(l:combined_lines, '')
+          endif
+          call extend(l:combined_lines, s:toas_normalize_final_body_lines(split(substitute(l:out, '\r', '', 'g'), "\n", 1)))
+        endif
+        call s:toas_replace_buffer_region(bufnr('%'), 1, line('$'), l:combined_lines, 0)
+        normal! G
+        return
+      endif
       if l:out !=# ''
         call append(line('$'), s:toas_normalize_final_body_lines(split(substitute(l:out, '\r', '', 'g'), "\n", 1)))
         normal! G
@@ -4910,6 +4977,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_projection_text = {}
   let s:toas_run_answer_projected = {}
   let s:toas_run_replacement_projection = {}
+  let s:toas_run_session_rewritten = {}
   let s:toas_run_tool_text = {}
   let s:toas_run_tool_stderr_text = {}
   let s:toas_run_progress = {}
@@ -5546,17 +5614,19 @@ function! s:toas_detect_run_id_in_buffer(bufnr) abort
 endfunction
 
 function! ToasRecoveryState(...) abort
-  let l:session = s:toas_active_buffer_session_path()
+  let l:bufnr = a:0 >= 3 && a:3 != -1 ? a:3 : bufnr('%')
+  let l:session = s:toas_buffer_session_path(l:bufnr)
   let l:root = s:toas_workdir()
   if l:session ==# '' || (!filereadable(l:root . '/.toas/events.jsonl') && !filereadable(l:root . '/events.jsonl'))
     return {'state': 'none'}
   endif
-  let b:toas_check_recovery = 1
+  call setbufvar(l:bufnr, 'toas_check_recovery', 1)
   let l:args = ['recover', '--json', '--stdin', '--session', l:session]
   if a:0 && a:1 !=# ''
     call add(l:args, a:1)
   endif
-  let l:reply = s:toas_system_with_input(s:toas_shell_cmd(l:args), join(getline(1, '$'), "\n"))
+  let l:input_text = a:0 >= 2 ? a:2 : join(getbufline(l:bufnr, 1, '$'), "\n")
+  let l:reply = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:input_text)
   try
     let l:match = json_decode(l:reply.stdout)
     if l:reply.exit_code != 0 || !has_key(l:match, 'state')
@@ -5566,7 +5636,7 @@ function! ToasRecoveryState(...) abort
     echomsg 'TOAS: could not check recovery. Inspect with toas history'
     return {'state': 'error'}
   endtry
-  let b:toas_check_recovery = l:match.state ==# 'ready' || l:match.state ==# 'none'
+  call setbufvar(l:bufnr, 'toas_check_recovery', l:match.state ==# 'ready' || l:match.state ==# 'none')
   if l:match.state ==# 'ready'
     echomsg 'TOAS: completed step ' . l:match.run_id . ' available. Use :ToasRecover'
   elseif l:match.state ==# 'diverged'

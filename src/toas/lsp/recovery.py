@@ -1,15 +1,40 @@
 """Versioned editor adoption of an exact completed background step."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
 from ..runtime.run_recovery import RunRecovery, find_recovery
-from .documents import DocumentState, make_recovery_edit
+from .documents import DocumentState, find_run_region, make_recovery_edit
 from .framing import uri_to_path
 from .host_bridge import resolve_workdir_for_session
-from .stream_runner import StreamContext, apply_versioned_edit
+
+if TYPE_CHECKING:
+    from .stream_runner import StreamContext
 
 
 def recovery_for_uri(uri: str) -> RunRecovery | None:
     path = uri_to_path(uri)
     return find_recovery(resolve_workdir_for_session(path), path)
+
+
+def make_active_rewritten_edit(
+    uri: str, run_id: str, text: str
+) -> tuple[bool, dict[str, Any] | None]:
+    """Build a full-buffer replacement for an active session-rewriting run if undiverged."""
+    match = recovery_for_uri(uri)
+    if match is None or match.run_id != run_id:
+        return False, None
+    region = find_run_region(text, run_id)
+    if region is None:
+        return True, None
+    lines = text.splitlines()
+    if lines[region[1] + 1 :]:
+        return True, None
+    prefix = "\n".join(lines[: region[0]])
+    if match.state(prefix) != "ready":
+        return True, None
+    return True, make_recovery_edit(text, match.transcript)
 
 
 def recovery_available(uri: str, text: str) -> bool:
@@ -38,6 +63,8 @@ async def offer_recovery(ctx: StreamContext, uri: str, *, board: bool = False) -
 
 
 async def recover_document(ctx: StreamContext, doc: DocumentState) -> None:
+    from .stream_runner import apply_versioned_edit
+
     uri = doc.uri
     match = recovery_for_uri(uri)
     if match is None:

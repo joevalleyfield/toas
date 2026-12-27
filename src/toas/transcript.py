@@ -23,8 +23,52 @@ _THINKING_START_MARKER = "## TOAS:THINKING"
 _THINKING_END_MARKER = "## /TOAS:THINKING"
 _CODE_FENCE_OPEN_RE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _CODE_FENCE_CLOSE_RE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})[ \t]*$")
+_RESULT_HEADER_RE = re.compile(r"^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$")
+_RUN_MARKER_RE = re.compile(r"^## /?TOAS:RUN(?:[ \t]+.*)?$")
 _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
 STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
+
+
+def match_code_fence_open(line: str) -> tuple[str, str] | None:
+    """Return `(indent, fence)` when `line` opens a fenced code block."""
+    match = _CODE_FENCE_OPEN_RE.fullmatch(line)
+    if not match:
+        return None
+    fence_str = match.group("fence")
+    if fence_str[0] == "`" and "`" in match.group("info"):
+        return None
+    return match.group("indent"), fence_str
+
+
+def is_code_fence_close(line: str, active_fence: tuple[str, str]) -> bool:
+    """Return True when `line` closes `active_fence`."""
+    match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
+    if not match:
+        return False
+    fence_str = match.group("fence")
+    return (
+        match.group("indent") == active_fence[0]
+        and fence_str[0] == active_fence[1][0]
+        and len(fence_str) >= len(active_fence[1])
+    )
+
+
+def is_result_header(line: str) -> bool:
+    """Return True when `line` is a `## RESULT` or `### RESULT` header."""
+    return bool(_RESULT_HEADER_RE.fullmatch(line))
+
+
+def is_transcript_boundary(line: str) -> bool:
+    """Return True when `line` starts or closes a transcript turn, channel, or result block."""
+    return bool(
+        _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
+        or _CHANNEL_START_RE.fullmatch(line)
+        or _CHANNEL_END_RE.fullmatch(line)
+        or _INNER_ROLE_MARKER_RE.fullmatch(line)
+        or _RESULT_HEADER_RE.fullmatch(line)
+        or _RUN_MARKER_RE.fullmatch(line)
+        or line in {_THINKING_START_MARKER, _THINKING_END_MARKER}
+    )
 
 
 def transcript_directive_matches(
@@ -277,15 +321,8 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
     for line_number, line in enumerate(text.splitlines(), start=1):
         current = inner if channel is not None else main
         if active_fence is not None:
-            close_match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if close_match:
-                fence_str = close_match.group("fence")
-                if (
-                    close_match.group("indent") == active_fence[0]
-                    and fence_str[0] == active_fence[1][0]
-                    and len(fence_str) >= len(active_fence[1])
-                ):
-                    active_fence = None
+            if is_code_fence_close(line, active_fence):
+                active_fence = None
             if channel is None:
                 frontier_source_lines.append(line_number - 1)
             if current.role is not None or channel is not None:
@@ -351,12 +388,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             error = TranscriptChannelError if channel is not None else ValueError
             raise error(f"invalid transcript marker at line {line_number}: {line!r}")
 
-        fence_match = _CODE_FENCE_OPEN_RE.fullmatch(line)
-        if fence_match:
-            fence_str = fence_match.group("fence")
-            info = fence_match.group("info")
-            if fence_str[0] != "`" or "`" not in info:
-                active_fence = (fence_match.group("indent"), fence_str)
+        active_fence = match_code_fence_open(line)
 
         if channel is None:
             frontier_source_lines.append(line_number - 1)

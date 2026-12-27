@@ -489,7 +489,67 @@ def test_open_channel_abridge_writes_only_explicit_transcript(tmp_path, monkeypa
     else:
         assert cli_session_commands.run_step(session_path=".toas/b.md").completed
     assert selected.read_bytes() == original
-    assert "collapsed]" in other.read_text(encoding="utf-8")
+    rewritten = other.read_text(encoding="utf-8")
+    assert "### RESULT\n\n[RESULT: 6 chars, collapsed]\n## TOAS:CHANNEL sidebar" in rewritten
+    assert "### TOAS:USER\n\n/abridge --threshold 0" in rewritten
+
+    # Continuing inside the sidebar channel after adopting the acknowledgement works on the intended frontier.
+    other.write_text(
+        rewritten
+        + "\n### TOAS:USER\n\n### RESULT\n\nabridge: collapsed 1 RESULT block(s) above threshold=0\n\n"
+        "### TOAS:USER\n\n$ echo sidebar-next\n",
+        encoding="utf-8",
+    )
+    follow_up = cli_session_commands.run_step(session_path=".toas/b.md")
+    assert follow_up.completed
+    assert "sidebar-next" in (follow_up.rendered_text or "")
+
+
+def test_bounded_step_carries_abridged_transcript_in_ordinary_and_channel_lanes(
+    tmp_path, monkeypatch
+):
+    from toas.operator_api import step_bounded
+    from toas.runtime import step_generation_runtime as generation
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    ordinary = _write_session(
+        tmp_path,
+        "## TOAS:USER\n\n$ echo hi\n\n### RESULT\n\n0123456789\n\n"
+        "## TOAS:USER\n\n/abridge --threshold 0\n",
+    )
+    prompts_seen: list[list[dict]] = []
+
+    def _fake_generate(messages, **kwargs):
+        prompts_seen.append(messages)
+        return {
+            "role": "assistant",
+            "content": "after abridge",
+            "response": {"content": "after abridge"},
+        }
+
+    monkeypatch.setattr(generation, "generate_assistant_message", _fake_generate)
+    ordinary_outcome = step_bounded(session_path=str(ordinary), max_turns=2)
+    assert ordinary_outcome.completed
+    assert "0123456789" not in (ordinary_outcome.transcript or "")
+    assert "[RESULT: 10 chars, collapsed]" in (ordinary_outcome.transcript or "")
+    assert "abridge: collapsed 1 RESULT block(s) above threshold=0" in (
+        ordinary_outcome.transcript or ""
+    )
+    assert "after abridge" in (ordinary_outcome.transcript or "")
+    assert all("0123456789" not in msg["content"] for msg in prompts_seen[-1])
+
+    sidebar = ordinary.with_name("sidebar.md")
+    sidebar.write_text(
+        "## TOAS:USER\n\n$ echo hi\n\n### RESULT\n\n0123456789\n\n"
+        "## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\n/abridge --threshold 0\n",
+        encoding="utf-8",
+    )
+    channel_outcome = step_bounded(session_path=str(sidebar), max_turns=2)
+    assert channel_outcome.completed
+    assert "## TOAS:CHANNEL sidebar" in (channel_outcome.transcript or "")
+    assert "[RESULT: 10 chars, collapsed]" in (channel_outcome.transcript or "")
+    assert "### TOAS:ASSISTANT\n\nafter abridge" in (channel_outcome.transcript or "")
 
 
 def test_step_async_open_channel_reasoning_fallback_suppresses_duplicate_projection(

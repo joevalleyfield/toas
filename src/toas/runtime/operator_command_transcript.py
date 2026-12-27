@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..operator_api import graph_text as operator_graph_text
+from ..transcript import (
+    _THINKING_END_MARKER,
+    _THINKING_START_MARKER,
+    is_code_fence_close,
+    is_result_header,
+    is_transcript_boundary,
+    match_code_fence_open,
+)
 from .operator_command_registry import (
     OperatorCommandDescriptor,
     build_command_result_node,
@@ -16,6 +25,7 @@ if TYPE_CHECKING:
 
 _COMPACTION_PROMPT_REF = "compaction/handoff_v2"
 _CONCEPT_GRAPH_PROMPT_REF = "concept-graph/projection_v1"
+_COLLAPSED_RESULT_RE = re.compile(r"^\[RESULT: \d+ chars, collapsed\]$")
 
 
 def handle_graph_command(
@@ -80,14 +90,89 @@ def _parse_abridge_args(args: list[str]) -> tuple[bool, int]:
 _parse_compact_args = _parse_abridge_args
 
 
+def _scan_result_block_end(lines: list[str], start_idx: int) -> int:
+    active_fence: tuple[str, str] | None = None
+    for j in range(start_idx + 1, len(lines)):
+        line = lines[j].rstrip("\r\n")
+        if active_fence is not None:
+            if is_code_fence_close(line, active_fence):
+                active_fence = None
+            continue
+        if is_transcript_boundary(line):
+            return j
+        active_fence = match_code_fence_open(line)
+    return len(lines)
+
+
+def _collapse_result_block(
+    lines: list[str], start_idx: int, end_idx: int, *, block_index: int, threshold: int
+) -> tuple[list[str], dict | None]:
+    body_start = (
+        start_idx + 2
+        if (start_idx + 1 < end_idx and not lines[start_idx + 1].strip())
+        else start_idx + 1
+    )
+    stripped = "".join(lines[body_start:end_idx]).strip()
+    size = len(stripped)
+    if size <= threshold or _COLLAPSED_RESULT_RE.fullmatch(stripped):
+        return lines[start_idx:end_idx], None
+    raw = lines[start_idx]
+    eol = raw[len(raw.rstrip("\r\n")) :] or "\n"
+    trailing = eol if (end_idx < len(lines) or lines[end_idx - 1].endswith(("\n", "\r"))) else ""
+    return [f"### RESULT{eol}{eol}[RESULT: {size} chars, collapsed]{trailing}"], {
+        "index": block_index,
+        "chars": size,
+    }
+
+
+def compact_result_blocks(transcript: str, *, threshold: int) -> tuple[str, list[dict]]:
+    """Collapse bulky RESULT blocks while respecting transcript, channel, and fence boundaries."""
+    lines = transcript.splitlines(keepends=True)
+    out: list[str] = []
+    edits: list[dict] = []
+    idx = 0
+    block_index = 0
+    active_fence: tuple[str, str] | None = None
+    in_thinking = False
+    while idx < len(lines):
+        raw = lines[idx]
+        line = raw.rstrip("\r\n")
+        if active_fence is not None or in_thinking or line == _THINKING_START_MARKER:
+            if active_fence is not None and is_code_fence_close(line, active_fence):
+                active_fence = None
+            elif line == _THINKING_START_MARKER and active_fence is None:
+                in_thinking = True
+            elif line == _THINKING_END_MARKER:
+                in_thinking = False
+            out.append(raw)
+            idx += 1
+            continue
+        if not is_result_header(line):
+            active_fence = match_code_fence_open(line)
+            out.append(raw)
+            idx += 1
+            continue
+        end_idx = _scan_result_block_end(lines, idx)
+        block_index += 1
+        chunk, edit = _collapse_result_block(
+            lines, idx, end_idx, block_index=block_index, threshold=threshold
+        )
+        out.extend(chunk)
+        if edit is not None:
+            edits.append(edit)
+        idx = end_idx
+    return "".join(out), edits
+
+
 def handle_abridge_command(
     args: list[str],
     context: OperatorCommandContext,
     step_mod: Any,
 ) -> Any:
     """Execute /abridge operator command."""
+    del step_mod
     dry_run, threshold = _parse_abridge_args(args)
-    compacted, edits = step_mod._compact_result_blocks(context.transcript, threshold=threshold)
+    compacted, edits = compact_result_blocks(context.transcript, threshold=threshold)
     prefix = "abridge dry-run" if dry_run else "abridge"
     if not edits:
         return f"{prefix}: no RESULT blocks above threshold={threshold}"

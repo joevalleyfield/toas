@@ -367,7 +367,7 @@ def apply_result_side_effects(
     events_path: Path,
     result_nodes: list[dict],
     operator_config: OperatorConfig,
-    session_path: Path,
+    session_path: Path | None,
     session_newline: str,
     runtime_secrets: dict[str, str],
     source_message_id: str | None = None,
@@ -778,21 +778,19 @@ def _apply_config_saves(
 def _apply_session_updates(
     *,
     result_nodes: list[dict],
-    session_path: Path,
+    session_path: Path | None,
     session_newline: str,
     write_text_with_newline_style,
     apply_newline_style,
 ) -> None:
-    for node in result_nodes:
+    for node in result_nodes if session_path is not None else ():
         session_update = node.get("session_update")
-        if not isinstance(session_update, dict):
-            continue
-        transcript_update = session_update.get("transcript")
-        if not isinstance(transcript_update, str):
-            continue
-        write_text_with_newline_style(
-            path=session_path,
-            text=transcript_update,
-            newline=session_newline,
-            apply_newline_style_fn=apply_newline_style,
-        )
+        if isinstance(session_update, dict) and isinstance(
+            transcript_update := session_update.get("transcript"), str
+        ):
+            write_text_with_newline_style(
+                path=session_path,
+                text=transcript_update,
+                newline=session_newline,
+                apply_newline_style_fn=apply_newline_style,
+            )

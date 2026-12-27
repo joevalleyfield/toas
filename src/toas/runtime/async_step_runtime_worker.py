@@ -26,6 +26,7 @@ from .async_activity_store_api import (
 )
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
+from .rendering_edges import build_projection_delta_payload, extract_rewritten_transcript
 from .request_ops import step_request_kwargs
 from .shell_time_limit import ShellRunCancelled, active_shell_run
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
@@ -394,7 +395,7 @@ def _reconcile_typed_projection_nodes(run: AsyncRun, nodes: list[dict]) -> None:
 
 
 def _emit_projection_delta_event(
-    run: AsyncRun, text: str, *, replaces_answer: bool = False
+    run: AsyncRun, text: str, *, replaces_answer: bool = False, session_rewritten: bool = False
 ) -> dict | None:
     if not isinstance(text, str) or not text:
         return None
@@ -402,21 +403,11 @@ def _emit_projection_delta_event(
         if run.terminal_event_emitted:
             return None
         run.updated_at = time.time()
+        payload = build_projection_delta_payload(
+            text, replaces_answer=replaces_answer, session_rewritten=session_rewritten
+        )
         event = emit_stream_event(
-            run,
-            "projection_delta",
-            {
-                "text": text,
-                "projection": {
-                    "target": "transcript",
-                    "source": "runtime_step",
-                    "format": "rendered_transcript",
-                    "mode": "append",
-                    **({"replaces_answer": True} if replaces_answer else {}),
-                },
-            },
-            lane="projection",
-            phase="delta",
+            run, "projection_delta", payload, lane="projection", phase="delta"
         )
         run.output += text
         return event
@@ -609,9 +600,13 @@ class _AsyncRunStreamAdapter:
     def on_projection_nodes(self, nodes: list[dict]) -> None:
         _raise_if_cancel_requested(self._run)
         _reconcile_typed_projection_nodes(self._run, nodes)
-        if any(node.get("projection_replaces_answer") for node in nodes):
-            with self._run.lock:
+        rewritten = extract_rewritten_transcript(nodes)
+        with self._run.lock:
+            if any(node.get("projection_replaces_answer") for node in nodes):
                 self._run.meta["projection_replaces_answer"] = True
+            if rewritten is not None:
+                self._run.meta["rewritten_transcript"] = rewritten
+                self._run.meta["projection_session_rewritten"] = True
 
     def on_marker_decorations(self, markers: list[dict]) -> None:
         _raise_if_cancel_requested(self._run)
@@ -633,6 +628,7 @@ class _AsyncRunStreamAdapter:
             )
             completion_note = self._run.meta.pop("pending_completion_note", None)
             replaces_answer = bool(self._run.meta.pop("projection_replaces_answer", False))
+            session_rewritten = bool(self._run.meta.pop("projection_session_rewritten", False))
         if suppress:
             if isinstance(completion_note, str) and completion_note:
                 _emit_projection_delta_event(self._run, completion_note)
@@ -640,7 +636,9 @@ class _AsyncRunStreamAdapter:
         if isinstance(completion_note, str) and completion_note:
             text += completion_note
         _raise_if_cancel_requested(self._run)
-        _emit_projection_delta_event(self._run, text, replaces_answer=replaces_answer)
+        _emit_projection_delta_event(
+            self._run, text, replaces_answer=replaces_answer, session_rewritten=session_rewritten
+        )
 
     def on_llm_stream_open(self, closer) -> None:
         _raise_if_cancel_requested(self._run)

@@ -2086,8 +2086,7 @@ def test_prompt_workspace_workspace_modes_and_abridge(monkeypatch, tmp_path):
         step_mod, "_render_workspace_commands", lambda mode, roots: f"{mode}:{len(roots)}"
     )
     monkeypatch.setattr(
-        step_mod,
-        "_compact_result_blocks",
+        "toas.runtime.operator_command_transcript.compact_result_blocks",
         lambda transcript, threshold: ("x", [{"index": 1, "chars": 900}]),
     )
     cwd = tmp_path
@@ -2118,7 +2117,8 @@ def test_prompt_workspace_abridge_noop_and_apply_branches(monkeypatch):
     import toas.step as step_mod
 
     monkeypatch.setattr(
-        step_mod, "_compact_result_blocks", lambda transcript, threshold: (transcript, [])
+        "toas.runtime.operator_command_transcript.compact_result_blocks",
+        lambda transcript, threshold: (transcript, []),
     )
     out = handle_prompt_workspace_commands(
         "abridge", ["--dry-run"], step_mod=step_mod, context=_ctx(transcript="t")

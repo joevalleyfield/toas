@@ -2686,3 +2686,193 @@ def test_recover_closed_document_with_version_guard(tmp_path: Path) -> None:
         await server.close()
 
     asyncio.run(scenario())
+
+
+def test_lsp_abridge_rewritten_projection_adopts_unsaved_and_refuses_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from toas.graph import write_run_record
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    path = tmp_path / ".toas/unsaved.md"
+    uri = path.as_uri()
+    submitted = (
+        "## TOAS:USER\n\n$ echo hi\n\n### RESULT\n\nverbose output\n\n"
+        "## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\n/abridge --threshold 0\n"
+    )
+    rewritten = (
+        "## TOAS:USER\n\n$ echo hi\n\n### RESULT\n\n[RESULT: 14 chars, collapsed]\n"
+        "## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\n/abridge --threshold 0\n"
+    )
+    ack = "\n### TOAS:USER\n\n### RESULT\n\nabridge: collapsed 1 RESULT block(s) above threshold=0\n\n"
+    full_transcript = rewritten + ack
+
+    host = _FakeHost()
+    queues: list[asyncio.Queue[dict[str, Any]]] = []
+
+    async def subscribe(**kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        queues.append(q)
+        return q
+
+    host.subscribe = subscribe  # type: ignore[method-assign]
+    frames: list[dict[str, Any]] = []
+    detach_on_apply: list[Any] = []
+
+    def reply(data: bytes) -> None:
+        frame = _decode_frames(data)[0]
+        frames.append(frame)
+        if frame.get("method") == "workspace/applyEdit":
+            if detach_on_apply:
+                detach_on_apply.pop().detached = True
+                server._rpc.resolve_response({"id": frame["id"], "result": {"applied": False}})
+                return
+            edit = frame["params"]["edit"]["documentChanges"][0]
+            doc = server._docs[uri]
+            change = edit["edits"][0]
+            doc.text = apply_incremental_change(
+                doc.text, {"range": change["range"], "text": change["newText"]}
+            )
+            doc.version += 1
+            server._rpc.resolve_response({"id": frame["id"], "result": {"applied": True}})
+        elif "method" in frame and "id" in frame:
+            server._rpc.resolve_response({"id": frame["id"], "result": {}})
+
+    server = LspServer(host=host, write_bytes=reply)
+
+    async def open_doc(text: str) -> None:
+        await server.handle_message(
+            {
+                "method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri, "version": 1, "text": text}},
+            }
+        )
+
+    async def run_stream_abridge(
+        *,
+        record_recovery: bool,
+        edit_after_start: str | None = None,
+        detach_mid_apply: bool = False,
+    ) -> None:
+        await server.start_step(uri)
+        await asyncio.sleep(0)
+        active = server._active_runs[uri]
+        if detach_mid_apply:
+            detach_on_apply.append(active)
+        q = queues[-1]
+        if edit_after_start is not None:
+            server._docs[uri].text = edit_after_start.replace("__RUN_ID__", active.run_id)
+        if record_recovery:
+            write_run_record(
+                str(path.with_name("events.jsonl")),
+                run_id=active.run_id,
+                status="succeeded",
+                recovery={
+                    "session_path": f".toas/{path.name}",
+                    "submitted": submitted,
+                    "rewritten": rewritten,
+                    "transcript": full_transcript,
+                },
+            )
+        q.put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "type": "projection_delta",
+                        "lane": "projection",
+                        "phase": "delta",
+                        "seq": 1,
+                        "payload": {
+                            "text": ack.lstrip("\n"),
+                            "projection": {
+                                "target": "transcript",
+                                "source": "runtime_step",
+                                "format": "rendered_transcript",
+                                "mode": "append",
+                                "session_rewritten": True,
+                            },
+                        },
+                    },
+                }
+            }
+        )
+        q.put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}}
+        )
+        assert active.task
+        await asyncio.wait_for(active.task, 1)
+
+    async def scenario() -> None:
+        async def open_fresh(name: str, text: str) -> str:
+            nonlocal path, uri
+            path = tmp_path / ".toas" / name
+            uri = path.as_uri()
+            await open_doc(text)
+            return uri
+
+        # 1. Undiverged unsaved buffer adopts full abridged projection + acknowledgement.
+        await open_fresh("u1.md", submitted)
+        await run_stream_abridge(record_recovery=True)
+        assert server._docs[uri].text == full_transcript
+        assert not path.exists()
+
+        # 2. Mid-run edit refuses automatic replacement and warns about divergence.
+        await open_fresh("u2.md", submitted)
+        frames.clear()
+        await run_stream_abridge(
+            record_recovery=True,
+            edit_after_start=submitted.replace("verbose output", "operator edited")
+            + "\n## TOAS:RUN __RUN_ID__\n## /TOAS:RUN __RUN_ID__\n",
+        )
+        assert "operator edited" in server._docs[uri].text
+        assert any("Buffer differs" in str(frame) for frame in frames)
+
+        # 3. Tail after RUN or missing RUN markers also refuses replacement.
+        await open_fresh("u3.md", submitted)
+        await run_stream_abridge(
+            record_recovery=True,
+            edit_after_start=submitted
+            + "\n## TOAS:RUN __RUN_ID__\n## /TOAS:RUN __RUN_ID__\n\ntail\n",
+        )
+        assert "tail" in server._docs[uri].text
+
+        await open_fresh("u4.md", submitted)
+        await run_stream_abridge(record_recovery=True, edit_after_start=submitted)
+        assert server._docs[uri].text == submitted
+
+        # 4. When no matching journal recovery exists, falls back cleanly to RUN finalization.
+        await open_fresh("u5.md", submitted)
+        await run_stream_abridge(record_recovery=False)
+        assert "abridge: collapsed 1 RESULT block(s)" in server._docs[uri].text
+
+        await open_fresh("u5b.md", submitted)
+        await run_stream_abridge(record_recovery=False, detach_mid_apply=True)
+        assert server._docs[uri].text.startswith(submitted)
+
+        # 5. Recovery of an exact saved rewrite adopts full_transcript via toas.recover.
+        u6_path = tmp_path / ".toas" / "u6.md"
+        write_run_record(
+            str(u6_path.with_name("events.jsonl")),
+            run_id="run_u6",
+            status="succeeded",
+            recovery={
+                "session_path": ".toas/u6.md",
+                "submitted": submitted,
+                "rewritten": rewritten,
+                "transcript": full_transcript,
+            },
+        )
+        await open_fresh("u6.md", rewritten)
+        await server.handle_message(
+            {
+                "method": "workspace/executeCommand",
+                "id": 99,
+                "params": {"command": "toas.recover", "arguments": [uri]},
+            }
+        )
+        await asyncio.sleep(0.05)
+        assert server._docs[uri].text == full_transcript
+        await server.close()
+
+    asyncio.run(scenario())

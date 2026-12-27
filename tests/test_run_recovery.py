@@ -296,3 +296,116 @@ def test_lsp_inspection_after_prompt_edit(tmp_path, monkeypatch):
     assert hints == [] and "Ambiguous" in ambiguous and answer["id"] not in ambiguous
     assert "Reasoning" not in ambiguous and f"toas recover {run}" in ambiguous
     assert f"toas recover {repeat}" in ambiguous
+
+
+def test_async_abridge_recovery_preserves_submission_rewrite_channels_and_divergence(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    journal = tmp_path / ".toas/events.jsonl"
+    journal.parent.mkdir()
+    ordinary = tmp_path / ".toas/ordinary.md"
+    sidebar = tmp_path / ".toas/sidebar.md"
+    seed = "## TOAS:USER\n\n$ echo hello\n\n## TOAS:USER\n\n### RESULT\n\nverbose output\n\n"
+    ordinary_submitted = seed + "## TOAS:USER\n\n/abridge --threshold 0\n"
+    sidebar_submitted = (
+        seed + "## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\n/abridge --threshold 0\n"
+    )
+    ordinary.write_text(ordinary_submitted, encoding="utf-8")
+    sidebar.write_text(sidebar_submitted, encoding="utf-8")
+
+    # 1. Ordinary async /abridge rewrites disk file and records both submitted and rewritten.
+    run_ord = complete(tmp_path, session_path=str(ordinary))
+    journal_after_ord = journal.read_bytes()
+    ord_rewritten = ordinary.read_text(encoding="utf-8")
+    assert "[RESULT: 14 chars, collapsed]" in ord_rewritten
+    assert "verbose output" not in ord_rewritten
+    assert "abridge: collapsed" not in ord_rewritten
+    ord_record = read_log(str(journal))[-1]["payload"]["recovery"]
+    assert ord_record["submitted"] == ordinary_submitted
+    assert ord_record["rewritten"] == ord_rewritten
+    assert "[RESULT: 14 chars, collapsed]" in ord_record["transcript"]
+    assert "abridge: collapsed 1 RESULT block(s) above threshold=0" in ord_record["transcript"]
+
+    # Both the exact saved rewrite on disk and unchanged submitted stdin are ready.
+    recover(monkeypatch, "--session", str(ordinary), "--json")
+    ord_disk_json = json.loads(capsys.readouterr().out)
+    assert ord_disk_json["state"] == "ready"
+    assert ord_disk_json["submitted"] == ordinary_submitted
+    assert ord_disk_json["transcript"] == ord_record["transcript"]
+
+    for candidate in (
+        ordinary_submitted,
+        ordinary_submitted
+        + f"\n## TOAS:RUN {run_ord}\nstatus: running 0:00\n\n## /TOAS:RUN {run_ord}\n",
+        ord_rewritten
+        + f"\n## TOAS:RUN {run_ord}\nstatus: running 0:00\n\n## /TOAS:RUN {run_ord}\n",
+    ):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(candidate))
+        recover(monkeypatch, "--session", str(ordinary), "--json", "--stdin")
+        assert json.loads(capsys.readouterr().out)["state"] == "ready"
+
+    # Operator edits since submission/rewrite are refused as diverged.
+    monkeypatch.setattr(sys, "stdin", io.StringIO(ord_rewritten + "\n# manual edit\n"))
+    recover(monkeypatch, "--session", str(ordinary), "--json", "--stdin")
+    assert json.loads(capsys.readouterr().out)["state"] == "diverged"
+
+    # Adopt the recovered transcript, check state=adopted, then step next ordinary turn.
+    ordinary.write_text(ord_record["transcript"], encoding="utf-8")
+    recover(monkeypatch, "--session", str(ordinary), "--json")
+    assert json.loads(capsys.readouterr().out)["state"] == "adopted"
+    assert journal.read_bytes() == journal_after_ord
+
+    ordinary.write_text(
+        ord_record["transcript"] + "## TOAS:USER\n\n$ echo ord-next\n", encoding="utf-8"
+    )
+    complete(tmp_path, session_path=str(ordinary))
+    assert journal.read_bytes().startswith(journal_after_ord)
+    events = read_log(str(journal))
+    ord_next = next(e for e in events if e.get("content") == "$ echo ord-next")
+    ord_next_result = next(
+        e
+        for e in events
+        if e.get("kind") == "tool_result" and e.get("related_to") == ord_next["id"]
+    )
+    assert ord_next_result["payload"]["stdout"] == "ord-next"
+
+    # 2. Sidebar channel async /abridge preserves ## TOAS:CHANNEL sidebar and continues in-channel.
+    run_side = complete(tmp_path, session_path=str(sidebar))
+    side_rewritten = sidebar.read_text(encoding="utf-8")
+    assert "## TOAS:CHANNEL sidebar" in side_rewritten
+    assert "[RESULT: 14 chars, collapsed]" in side_rewritten
+    recover(monkeypatch, "--session", str(sidebar), "--json")
+    side_json = json.loads(capsys.readouterr().out)
+    assert side_json["run_id"] == run_side and side_json["state"] == "ready"
+    assert "## TOAS:CHANNEL sidebar" in side_json["transcript"]
+    assert "abridge: collapsed 1 RESULT block(s) above threshold=0" in side_json["transcript"]
+
+    sidebar.write_text(
+        side_json["transcript"] + "\n### TOAS:USER\n\n$ echo side-next\n", encoding="utf-8"
+    )
+    complete(tmp_path, session_path=str(sidebar))
+    events_after_side = read_log(str(journal))
+    side_next = next(e for e in events_after_side if e.get("content") == "$ echo side-next")
+    assert side_next["metadata"]["channel_kind"] == "sidebar"
+    side_next_result = next(
+        e
+        for e in events_after_side
+        if e.get("kind") == "tool_result" and e.get("related_to") == side_next["id"]
+    )
+    assert side_next_result["payload"]["stdout"] == "side-next"
+
+    # 3. Unsaved buffer submission does not overwrite a distinct saved disk file on /abridge.
+    saved = tmp_path / ".toas/unsaved_target.md"
+    saved.write_text("saved disk draft\n", encoding="utf-8")
+    unsaved_text = seed + "## TOAS:USER\n\n/abridge --threshold 0\n"
+    run_unsaved = complete(tmp_path, session_path=str(saved), session_text=unsaved_text)
+    assert saved.read_text(encoding="utf-8") == "saved disk draft\n"
+    recover(monkeypatch, "--session", str(saved), "--json")
+    assert json.loads(capsys.readouterr().out)["state"] == "diverged"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(unsaved_text))
+    recover(monkeypatch, "--session", str(saved), "--json", "--stdin")
+    unsaved_json = json.loads(capsys.readouterr().out)
+    assert unsaved_json["run_id"] == run_unsaved and unsaved_json["state"] == "ready"
+    assert "[RESULT: 14 chars, collapsed]" in unsaved_json["transcript"]

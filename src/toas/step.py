@@ -357,12 +357,6 @@ def render_help_topic(query: str) -> str | None:
     return _render_plain_help_asset(query)
 
 
-_RESULT_BLOCK_RE = re.compile(
-    r"(?ms)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?\n\n(.*?)(?=\n#{2,3} (?:TOAS:(?:SYSTEM|USER|ASSISTANT)|RESULT)(?:[ \t]+[^\r\n]*)?\n|\Z)"
-)
-_COLLAPSED_RESULT_RE = re.compile(r"^\[RESULT: \d+ chars, collapsed\]$")
-
-
 def _first_non_empty_line(content: str) -> str:
     for line in content.splitlines():
         stripped = line.strip()
@@ -416,31 +410,6 @@ def _render_outline(working: list[dict]) -> str:
         annotation_suffix = f" [{' '.join(annotations)}]" if annotations else ""
         lines.append(f"{i}. {role}: {summary}{annotation_suffix}")
     return "\n".join(lines)
-
-
-def _compact_result_blocks(transcript: str, *, threshold: int) -> tuple[str, list[dict]]:
-    edits: list[dict] = []
-    out: list[str] = []
-    cursor = 0
-    block_index = 0
-
-    for match in _RESULT_BLOCK_RE.finditer(transcript):
-        block_index += 1
-        out.append(transcript[cursor : match.start()])
-        original = match.group(1)
-        stripped = original.strip()
-        size = len(stripped)
-        should_collapse = size > threshold and not _COLLAPSED_RESULT_RE.fullmatch(stripped)
-        if should_collapse:
-            collapsed = f"[RESULT: {size} chars, collapsed]"
-            out.append("### RESULT\n\n" + collapsed)
-            edits.append({"index": block_index, "chars": size})
-        else:
-            out.append(match.group(0))
-        cursor = match.end()
-
-    out.append(transcript[cursor:])
-    return "".join(out), edits
 
 
 def _render_prompt_browse_commands(prefix: str | None = None) -> str:

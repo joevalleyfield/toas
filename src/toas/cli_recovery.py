@@ -28,6 +28,7 @@ def run_recover_cli(argv: list[str]) -> None:
                 "session_path": match.session_path,
                 "run_id": match.run_id,
                 "state": match.state(text) if text is not None else "available",
+                "submitted": match.submitted,
                 "transcript": match.transcript,
             }
         print(json.dumps(result))

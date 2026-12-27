@@ -118,7 +118,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
     *,
     deps: StepCliDeps,
     events_path: Path,
-    session_path: Path,
+    session_path: Path | None,
     session_newline: str,
     normalized_transcript: str,
     materialized_head_id,
@@ -149,7 +149,9 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             normalized_transcript if writeback_transcript is None else writeback_transcript
         )
         redacted_transcript = deps.redact_secret_lines(writeback_source)
-        if (injected_control_command is not None) or (redacted_transcript != writeback_source):
+        if session_path is not None and (
+            (injected_control_command is not None) or (redacted_transcript != writeback_source)
+        ):
             from .session_file_edges import write_text_with_newline_style
 
             session_path.parent.mkdir(parents=True, exist_ok=True)
@@ -303,7 +305,7 @@ def persist_step_outputs(req: StepPersistRequest) -> str:
     persistence = persist_step_outputs_runtime(
         events_path=req.files.events_path,
         deps=req.deps,
-        session_path=req.files.session_path,
+        session_path=req.files.session_path if req.files.allow_session_write else None,
         session_newline=req.files.session_newline,
         normalized_transcript=req.files.normalized_transcript,
         materialized_head_id=req.materialized_head_id,

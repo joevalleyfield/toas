@@ -32,6 +32,7 @@ from ..transcript import (
     render_transcript,
 )
 from .model_targets import resolve_branch_native_lane
+from .rendering_edges import append_rendered_to_transcript, resolve_step_transcript
 from .shell_runtime import active_shell_runtime
 from .step_context_runtime import resolve_runtime_generation_context, workspace_scope_for_transcript
 from .step_generation_runtime import GenerationRunner, StepCliDeps
@@ -240,15 +241,6 @@ def _emit_channel_nodes(
     return rendered
 
 
-def _append_rendered_to_transcript(normalized_transcript: str, rendered: str) -> str:
-    prefix = ""
-    if normalized_transcript and not normalized_transcript.endswith(("\n", "\r")):
-        prefix += "\n"
-    if normalized_transcript and not (normalized_transcript + prefix).endswith("\n\n"):
-        prefix += "\n"
-    return normalized_transcript + prefix + rendered
-
-
 def _normalize_inner_node(node: dict[str, Any]) -> dict[str, Any]:
     marker = str(node.get("marker") or "")
     if marker.startswith("## TOAS:"):
@@ -307,8 +299,8 @@ def _persist_channel_frontier_consequences(
         events_path=request.files.events_path,
         result_nodes=result_nodes,
         operator_config=operator_config,
-        session_path=request.files.session_path,
-        session_newline="\n",
+        session_path=request.files.session_path if request.files.allow_session_write else None,
+        session_newline=request.files.session_newline,
         source_message_id=tip_id,
     )
 
@@ -434,7 +426,9 @@ def _try_channel_frontier_intents(
         quiescent=False,
         turns_executed=1,
         rendered_text=rendered,
-        transcript=_append_rendered_to_transcript(request.files.normalized_transcript, rendered),
+        transcript=resolve_step_transcript(
+            request.files.normalized_transcript, consequences, rendered
+        ),
     )
 
 
@@ -542,9 +536,7 @@ def run_channel_step(
             quiescent=True,
             turns_executed=0,
             rendered_text=rendered,
-            transcript=_append_rendered_to_transcript(
-                request.files.normalized_transcript, rendered
-            ),
+            transcript=append_rendered_to_transcript(request.files.normalized_transcript, rendered),
         )
     packet: dict[str, Any] = {
         "request_messages": projected_messages,
@@ -583,7 +575,7 @@ def run_channel_step(
         quiescent=True,
         turns_executed=1,
         rendered_text=rendered,
-        transcript=_append_rendered_to_transcript(request.files.normalized_transcript, rendered),
+        transcript=append_rendered_to_transcript(request.files.normalized_transcript, rendered),
     )
 
 

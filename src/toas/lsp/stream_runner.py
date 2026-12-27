@@ -16,6 +16,7 @@ from .documents import (
 from .framing import uri_to_path
 from .host_bridge import HostBridge
 from .progress import ProgressTracker, StreamBuffer, format_final_block
+from .recovery import make_active_rewritten_edit
 from .rpc_channel import RpcChannel
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ class ActiveRun:
     pending: PendingDecorations
     cancelling: bool = False
     detached: bool = False
+    session_rewritten: bool = False
     task: asyncio.Task[None] | None = None
 
 
@@ -183,6 +185,8 @@ async def _handle_push_event(
         chunk = ev_payload.get("text")
         if isinstance(chunk, str) and chunk:
             buf.projected += chunk
+        if (ev_payload.get("projection") or {}).get("session_rewritten") is True:
+            active.session_rewritten = True
         return
     update = progress.on_event(event, answer_chars=len(buf.answer), now=ctx.clock())
     if update is not None:
@@ -248,15 +252,17 @@ async def stream_run(active: ActiveRun, ctx: StreamContext) -> None:
         await _consume_stream(ctx, active, buf)
         if not active.detached and not buf.damaged_markers:
             final_block = format_final_block(buf)
-            status = await apply_versioned_edit(
-                ctx,
-                buf.uri,
-                lambda text: (
-                    None
-                    if active.detached
-                    else make_finalize_run_edit(text, buf.run_id, final_block)
-                ),
-            )
+
+            def _build_final_edit(text: str) -> dict[str, Any] | None:
+                if active.detached:
+                    return None
+                if active.session_rewritten and buf.terminal[0] == "succeeded":
+                    handled, rewritten_edit = make_active_rewritten_edit(buf.uri, buf.run_id, text)
+                    if handled:
+                        return rewritten_edit
+                return make_finalize_run_edit(text, buf.run_id, final_block)
+
+            status = await apply_versioned_edit(ctx, buf.uri, _build_final_edit)
             if status != "applied":
                 active.detached = True
     finally:
