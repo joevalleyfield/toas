@@ -47,6 +47,7 @@ let s:toas_run_tool_meta = {}
 let s:toas_run_error_summary = {}
 let s:toas_run_stream_policy = {}
 let s:toas_run_buffers = {}
+let s:toas_buf_last_run = {}
 let s:toas_run_timers = {}
 let s:toas_run_data_pumps = {}
 let s:toas_run_metrics = {}
@@ -223,6 +224,9 @@ function! s:toas_watch_pump_ensure_state(run_id) abort
           \ 'last_recovery_ms': 0,
           \ 'transport_state': 'unknown',
           \ 'timeout_report_phase': '',
+          \ 'last_timeout_phase': '',
+          \ 'timeout_window_started_ms': 0,
+          \ 'timed_out_since_progress': 0,
           \ 'transition_summary': {
           \   'resubscribe_attempts': 0,
           \   'recovery_count': 0,
@@ -265,6 +269,10 @@ function! s:toas_watch_pump_record_progress(pump, now_ms) abort
   let a:pump.longest_idle_ms = max([get(a:pump, 'longest_idle_ms', 0), max([0, a:now_ms - l:previous])])
   let a:pump.last_progress_ms = a:now_ms
   let a:pump.last_activity_ms = a:now_ms
+  let a:pump.timeout_window_started_ms = a:now_ms
+  let a:pump.timed_out_since_progress = 0
+  let a:pump.timeout_report_phase = ''
+  let a:pump.last_timeout_phase = ''
 endfunction
 
 function! s:toas_watch_pump_update_longest_idle(pump, now_ms) abort
@@ -494,7 +502,7 @@ function! s:toas_watch_pump_adapt_phase(run_id, pump, now_ms) abort
       break
     endif
     let l:item = remove(a:pump.pending, 0)
-    if type(l:item) == type({})
+    if type(l:item) == type({}) && has_key(l:item, 'parsed')
       let l:parsed = get(l:item, 'parsed', {})
       let l:frame_key = get(l:item, 'frame_key', '')
     else
@@ -2481,6 +2489,7 @@ function! s:toas_insert_run_region(run_id, status, insert_after) abort
   endif
   call winrestview(l:view)
   let s:toas_run_buffers[a:run_id] = l:bufnr
+  let s:toas_buf_last_run[l:bufnr] = a:run_id
   let s:toas_run_region_cache[a:run_id] = {'start': a:insert_after + 1, 'end': a:insert_after + len(l:lines)}
   let s:toas_run_status[a:run_id] = a:status
   let s:toas_run_progress[a:run_id] = ''
@@ -2741,7 +2750,10 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
       call extend(l:pump.pending, l:test_frames)
       let l:pump.phase = 'harvest'
       let l:pump.request_id = 'test-subscribe-' . a:run_id
-      let l:pump.last_activity_ms = l:now_ms
+      if get(l:pump, 'timeout_window_started_ms', 0) <= 0
+        let l:pump.timeout_window_started_ms = l:now_ms
+        let l:pump.last_activity_ms = l:now_ms
+      endif
       let l:pump.subscribe_started_ms = l:now_ms
       let l:pump.ticks_since_subscribe = 0
       let s:toas_watch_pump[a:run_id] = l:pump
@@ -2770,7 +2782,10 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
     call toas#transport#channel_send(s:toas_host_channel, json_encode(l:req) . "\n")
     let l:pump.phase = 'harvest'
     let l:pump.request_id = l:req.request_id
-    let l:pump.last_activity_ms = l:now_ms
+    if get(l:pump, 'timeout_window_started_ms', 0) <= 0
+      let l:pump.timeout_window_started_ms = l:now_ms
+      let l:pump.last_activity_ms = l:now_ms
+    endif
     let l:pump.subscribe_started_ms = l:now_ms
     let l:pump.ticks_since_subscribe = 0
     let s:toas_watch_pump[a:run_id] = l:pump
@@ -2780,7 +2795,7 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
   " harvest phase: strictly nonblocking drain of pushed frames
   let l:pump.pump_tick = get(l:pump, 'pump_tick', 0) + 1
   let l:pump.ticks_since_subscribe = get(l:pump, 'ticks_since_subscribe', 0) + 1
-  if !toas#transport#channel_open(s:toas_host_channel)
+  if !exists('g:ToasTestLocalHostSubscribeFn') && !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
   " Keep newline as the only frame boundary; NULs are transport noise on some Vim builds.
@@ -2824,15 +2839,20 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
   endif
   let l:first_frame_timeout_ms = max([1000, get(g:, 'toas_watch_first_frame_timeout_ms', 45000)])
   let l:inter_frame_timeout_ms = max([1000, get(g:, 'toas_watch_inter_frame_timeout_ms', 15000)])
-  let l:last_activity_ms = get(l:pump, 'last_activity_ms', l:now_ms)
-  let l:subscribe_started_ms = get(l:pump, 'subscribe_started_ms', l:last_activity_ms)
-  let l:received_any_frames = get(l:pump, 'frame_ordinal', 0) > 0
-  let l:idle_ms = l:now_ms - l:last_activity_ms
-  let l:since_subscribe_ms = l:now_ms - l:subscribe_started_ms
-  let l:timed_out = l:received_any_frames ? (l:idle_ms > l:inter_frame_timeout_ms) : (l:since_subscribe_ms > l:first_frame_timeout_ms)
+  let l:received_any_frames = get(l:pump, 'last_progress_ms', -1) >= 0
+  let l:idle_basis_ms = l:received_any_frames ? get(l:pump, 'last_progress_ms', l:now_ms) : get(l:pump, 'started_ms', l:now_ms)
+  let l:window_basis_ms = get(l:pump, 'timeout_window_started_ms', 0)
+  if l:window_basis_ms <= 0
+    let l:window_basis_ms = get(l:pump, 'subscribe_started_ms', l:idle_basis_ms)
+  endif
+  let l:idle_ms = max([0, l:now_ms - l:idle_basis_ms])
+  let l:since_window_ms = max([0, l:now_ms - l:window_basis_ms])
+  let l:timed_out = l:received_any_frames ? (l:since_window_ms > l:inter_frame_timeout_ms) : (l:since_window_ms > l:first_frame_timeout_ms)
   if l:timed_out
     call s:toas_wire_log('HARVEST_TIMEOUT run_id=' . a:run_id . ' pending=' . (has_key(l:pump, 'pending') ? len(l:pump.pending) : 0))
     let l:timeout_reason = l:received_any_frames ? 'inter_frame_timeout' : 'first_frame_timeout'
+    let l:pump.timed_out_since_progress = 1
+    let l:pump.last_timeout_phase = l:timeout_reason
     call s:toas_watch_pump_update_longest_idle(l:pump, l:now_ms)
     call s:toas_watch_timeout_report(a:run_id, l:pump, l:now_ms, l:idle_ms, l:timeout_reason)
     " While the run is still live, timeout means this subscribe window went quiet.
@@ -2845,7 +2865,7 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
       let l:pump.phase = 'subscribe_send'
       let l:pump.request_id = ''
       let l:pump.subscribe_started_ms = l:now_ms
-      let l:pump.last_activity_ms = l:now_ms
+      let l:pump.timeout_window_started_ms = l:now_ms
       call s:toas_watch_pump_record_resubscribe(l:pump, l:received_any_frames ? 'inter_frame_timeout' : 'first_frame_timeout', l:now_ms)
       let s:toas_watch_pump[a:run_id] = l:pump
       call s:toas_wire_log('HARVEST_TIMEOUT_RECOVER run_id=' . a:run_id . ' action=resubscribe')
@@ -2898,6 +2918,7 @@ function! s:toas_merge_watch_like_frames(run_id, frames) abort
   endif
   let l:status = 'running'
   let l:events = []
+  let l:health = {}
   for l:frame in a:frames
     if type(l:frame) != type({})
       continue
@@ -2905,6 +2926,10 @@ function! s:toas_merge_watch_like_frames(run_id, frames) abort
     let l:payload = get(l:frame, 'payload', {})
     if type(l:payload) != type({})
       continue
+    endif
+    let l:frame_health = get(l:payload, 'health', {})
+    if type(l:frame_health) == type({}) && !empty(l:frame_health)
+      let l:health = l:frame_health
     endif
     let l:s = s:toas_normalize_run_status(get(l:payload, 'status', 'running'))
     if s:toas_is_terminal_status(l:s)
@@ -2920,16 +2945,20 @@ function! s:toas_merge_watch_like_frames(run_id, frames) abort
       endif
     endif
   endfor
+  let l:merged_payload = {
+        \ 'run_id': a:run_id,
+        \ 'status': l:status,
+        \ 'chunk': '',
+        \ 'events': l:events,
+        \ }
+  if !empty(l:health)
+    let l:merged_payload.health = l:health
+  endif
   return {
         \ 'protocol_version': 1,
         \ 'request_id': '',
         \ 'ok': v:true,
-        \ 'payload': {
-        \   'run_id': a:run_id,
-        \   'status': l:status,
-        \   'chunk': '',
-        \   'events': l:events,
-        \ },
+        \ 'payload': l:merged_payload,
         \ }
 endfunction
 
@@ -2969,22 +2998,27 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
       let a:pump.request_id = ''
       call s:toas_watch_pump_record_resubscribe(a:pump, 'window_complete', a:now_ms)
     endif
-    let a:pump.last_activity_ms = a:now_ms
+    call s:toas_watch_pump_update_longest_idle(a:pump, a:now_ms)
     let s:toas_watch_pump[a:run_id] = a:pump
     let l:merged_events = []
     let l:merged_next_offset = get(s:toas_watch_offset, a:run_id, 0)
     let l:merged_next_seq = get(s:toas_watch_seq, a:run_id, 0)
+    let l:resp_payload = {
+          \ 'run_id': a:run_id,
+          \ 'status': l:status,
+          \ 'events': l:merged_events,
+          \ 'next_offset': l:merged_next_offset,
+          \ 'next_seq': l:merged_next_seq,
+          \ }
+    let l:health = get(l:payload, 'health', {})
+    if type(l:health) == type({}) && !empty(l:health)
+      let l:resp_payload.health = l:health
+    endif
     return {
           \ 'protocol_version': 1,
           \ 'request_id': get(a:parsed, 'request_id', ''),
           \ 'ok': v:true,
-          \ 'payload': {
-          \   'run_id': a:run_id,
-          \   'status': l:status,
-          \   'events': l:merged_events,
-          \   'next_offset': l:merged_next_offset,
-          \   'next_seq': l:merged_next_seq,
-          \ },
+          \ 'payload': l:resp_payload,
           \ }
   endif
   if l:kind ==# 'push_event'
@@ -3034,7 +3068,6 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
     let s:toas_watch_pump[a:run_id] = a:pump
     return {'protocol_version': 1, 'request_id': get(a:parsed, 'request_id', ''), 'ok': v:true, 'payload': {'run_id': a:run_id, 'status': l:status, 'events': l:events}}
   endif
-  let a:pump.last_activity_ms = a:now_ms
   let s:toas_watch_pump[a:run_id] = a:pump
   return {}
 endfunction
@@ -3042,6 +3075,7 @@ endfunction
 function! s:toas_watch_debug_update(run_id, status, chunk_len, next_offset, next_seq, redraw, ...) abort
   let l:event_bytes_seen = (a:0 >= 1 && type(a:1) == type(0) && a:1 > 0) ? a:1 : 0
   let l:observer = (a:0 >= 2 && type(a:2) == type({})) ? copy(a:2) : {}
+  let l:health = (a:0 >= 3 && type(a:3) == type({})) ? copy(a:3) : {}
   let l:pump = get(s:toas_watch_pump, a:run_id, {})
   let l:transport = get(l:observer, 'transport', 'unknown')
   let l:previous_transport = get(l:pump, 'transport_state', 'unknown')
@@ -3063,12 +3097,16 @@ function! s:toas_watch_debug_update(run_id, status, chunk_len, next_offset, next
           \ 'history': [],
           \ 'last': {},
           \ 'observer': {},
+          \ 'health': {},
           \ }
   endif
   let s:toas_watch_debug[a:run_id].ticks += 1
   let s:toas_watch_debug[a:run_id].bytes_seen += a:chunk_len
   let s:toas_watch_debug[a:run_id].event_bytes_seen += l:event_bytes_seen
   let s:toas_watch_debug[a:run_id].observer = l:observer
+  if !empty(l:health)
+    let s:toas_watch_debug[a:run_id].health = l:health
+  endif
   if a:chunk_len > get(s:toas_watch_debug[a:run_id], 'max_chunk_len', 0)
     let s:toas_watch_debug[a:run_id].max_chunk_len = a:chunk_len
   endif
@@ -3431,6 +3469,35 @@ function! s:toas_watch_tick(run_id, timer_id) abort
     if l:debug_chunk_len == 0 && l:event_bytes_appended > 0
       let l:debug_chunk_len = l:event_bytes_appended
     endif
+    let l:obs_pump = get(s:toas_watch_pump, a:run_id, {})
+    let l:now_obs_ms = float2nr(reltimefloat(reltime()) * 1000.0)
+    if !empty(l:obs_pump)
+      call s:toas_watch_pump_update_longest_idle(l:obs_pump, l:now_obs_ms)
+      let s:toas_watch_pump[a:run_id] = l:obs_pump
+    endif
+    let l:obs_has_progress = get(l:obs_pump, 'last_progress_ms', -1) >= 0
+    let l:obs_idle_basis = l:obs_has_progress ? get(l:obs_pump, 'last_progress_ms', l:now_obs_ms) : get(l:obs_pump, 'started_ms', l:now_obs_ms)
+    let l:obs_delivery_idle_ms = empty(l:obs_pump) ? 0 : max([0, l:now_obs_ms - l:obs_idle_basis])
+    let l:obs_timed_out = get(l:obs_pump, 'timed_out_since_progress', 0) ? v:true : v:false
+    let l:obs_data = {
+          \ 'kind': 'vim',
+          \ 'transport': (exists('g:ToasTestLocalHostSubscribeFn') || toas#transport#channel_open(s:toas_host_channel)) ? 'open' : 'lost',
+          \ 'delivery_idle_ms': l:obs_delivery_idle_ms,
+          \ 'pending_events': len(get(l:obs_pump, 'pending', [])) + len(get(l:obs_pump, 'ingress_lines', [])),
+          \ 'decode_ms': l:t_decode_ms,
+          \ 'apply_ms': l:t_apply_ms,
+          \ 'render_ms': l:t_render_ms,
+          \ 'timeout': l:obs_timed_out,
+          \ 'timeout_reason': l:obs_timed_out ? 'subscribe_timeout' : '',
+          \ 'timeout_phase': l:obs_timed_out ? get(l:obs_pump, 'last_timeout_phase', '') : '',
+          \ 'last_progress_at_ms': l:obs_has_progress ? get(l:obs_pump, 'last_progress_ms', -1) - get(l:obs_pump, 'started_ms', l:now_obs_ms) : -1,
+          \ 'longest_idle_ms': get(l:obs_pump, 'longest_idle_ms', 0),
+          \ 'resubscribe_count': get(l:obs_pump, 'resubscribe_count', 0),
+          \ 'resubscribe_reasons': get(l:obs_pump, 'resubscribe_reasons', {}),
+          \ 'last_resubscribe_reason': get(l:obs_pump, 'last_resubscribe_reason', ''),
+          \ 'recovery_count': get(l:obs_pump, 'recovery_count', 0),
+          \ 'last_recovery_reason': get(l:obs_pump, 'last_recovery_reason', ''),
+          \ }
     call s:toas_watch_debug_update(
           \ a:run_id,
           \ l:status,
@@ -3439,22 +3506,8 @@ function! s:toas_watch_tick(run_id, timer_id) abort
           \ get(l:data, 'next_seq', -1),
           \ l:redraw,
           \ l:event_bytes_appended,
-          \ {
-          \   'kind': 'vim',
-          \   'transport': toas#transport#channel_open(s:toas_host_channel) ? 'open' : 'lost',
-          \   'delivery_idle_ms': max([0, float2nr(reltimefloat(reltime()) * 1000.0) - get(get(s:toas_watch_pump, a:run_id, {}), 'last_activity_ms', float2nr(reltimefloat(reltime()) * 1000.0))]),
-          \   'pending_events': len(get(get(s:toas_watch_pump, a:run_id, {}), 'pending', [])) + len(get(get(s:toas_watch_pump, a:run_id, {}), 'ingress_lines', [])),
-          \   'decode_ms': l:t_decode_ms,
-          \   'apply_ms': l:t_apply_ms,
-          \   'render_ms': l:t_render_ms,
-          \   'last_progress_at_ms': get(get(s:toas_watch_pump, a:run_id, {}), 'last_progress_ms', -1) >= 0 ? get(get(s:toas_watch_pump, a:run_id, {}), 'last_progress_ms', -1) - get(get(s:toas_watch_pump, a:run_id, {}), 'started_ms', float2nr(reltimefloat(reltime()) * 1000.0)) : -1,
-          \   'longest_idle_ms': get(get(s:toas_watch_pump, a:run_id, {}), 'longest_idle_ms', 0),
-          \   'resubscribe_count': get(get(s:toas_watch_pump, a:run_id, {}), 'resubscribe_count', 0),
-          \   'resubscribe_reasons': get(get(s:toas_watch_pump, a:run_id, {}), 'resubscribe_reasons', {}),
-          \   'last_resubscribe_reason': get(get(s:toas_watch_pump, a:run_id, {}), 'last_resubscribe_reason', ''),
-          \   'recovery_count': get(get(s:toas_watch_pump, a:run_id, {}), 'recovery_count', 0),
-          \   'last_recovery_reason': get(get(s:toas_watch_pump, a:run_id, {}), 'last_recovery_reason', ''),
-          \ },
+          \ l:obs_data,
+          \ get(l:data, 'health', {}),
           \ )
     if l:status ==# 'succeeded' || l:status ==# 'failed' || l:status ==# 'cancelled'
       " A terminal status can be observed in the same response as provisional
@@ -3662,6 +3715,7 @@ function! s:toas_start_nonblocking_step(insert_after, op_name, lane_name, ...) a
   endif
   if has_key(s:toas_run_buffers, l:pending_id)
     let s:toas_run_buffers[l:run_id] = s:toas_run_buffers[l:pending_id]
+    let s:toas_buf_last_run[s:toas_run_buffers[l:run_id]] = l:run_id
     call remove(s:toas_run_buffers, l:pending_id)
   endif
   if has_key(s:toas_run_status, l:pending_id)
@@ -3812,7 +3866,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
   if !s:toas_host_ensure_started()
     throw 'local_host unavailable: host process not running'
   endif
-  if !toas#transport#channel_open(s:toas_host_channel)
+  if !exists('g:ToasTestLocalHostSubscribeFn') && !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
 
@@ -4024,7 +4078,7 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
   if !s:toas_host_ensure_started()
     throw 'local_host unavailable: host process not running'
   endif
-  if !toas#transport#channel_open(s:toas_host_channel)
+  if !exists('g:ToasTestLocalHostSubscribeFn') && !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
 
@@ -4338,6 +4392,7 @@ function! ToasStepAsync(...) abort
     let g:toas_last_run_status = l:status
     let g:toas_last_run_kind = 'run'
     let s:toas_run_buffers[l:run_id] = bufnr('%')
+    let s:toas_buf_last_run[bufnr('%')] = l:run_id
     let s:toas_run_status[l:run_id] = l:status
     call s:toas_board_notify('schedule_refresh')
     let s:toas_watch_offset[l:run_id] = 0
@@ -5001,6 +5056,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_stream_policy = {}
   let s:toas_run_reasoning_open = {}
   let s:toas_run_buffers = {}
+let s:toas_buf_last_run = {}
   for l:run_id in keys(s:toas_run_timers)
     try
       call timer_stop(s:toas_run_timers[l:run_id])
@@ -5013,6 +5069,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_watch_ticks = {}
   let s:toas_run_watch_interval = {}
   let s:toas_watch_debug = {}
+  let s:toas_buf_last_run = {}
   let s:toas_lane_health = {}
   let s:toas_step_counter = 0
   let s:toas_run_started_reltime = {}
@@ -5324,11 +5381,31 @@ function! s:toas_reload_finish(ctx) abort
   endif
 endfunction
 
-function! ToasWatchDebug(...) abort
-  let l:run_id = get(g:, 'toas_active_run_id', '')
-  if a:0 >= 1 && a:1 !=# ''
-    let l:run_id = a:1
+function! s:toas_resolve_watch_debug_run_id(args) abort
+  if len(a:args) >= 1 && a:args[0] !=# ''
+    return a:args[0]
   endif
+  let l:bufnr = bufnr('%')
+  let l:buf_run = s:toas_active_run_for_buf(l:bufnr)
+  if l:buf_run !=# ''
+    return l:buf_run
+  endif
+  let l:last_run = get(s:toas_buf_last_run, l:bufnr, '')
+  if l:last_run !=# '' && has_key(s:toas_watch_debug, l:last_run)
+    return l:last_run
+  endif
+  if &filetype ==# 'toas_board'
+    let l:row = get(getbufvar(l:bufnr, 'toas_board_row_map', {}), line('.'), {})
+    let l:row_run = get(l:row, 'run', v:null)
+    if type(l:row_run) == type({}) && get(l:row_run, 'run_id', '') !=# ''
+      return l:row_run.run_id
+    endif
+  endif
+  return get(g:, 'toas_active_run_id', '')
+endfunction
+
+function! ToasWatchDebug(...) abort
+  let l:run_id = s:toas_resolve_watch_debug_run_id(a:000)
   if l:run_id ==# '' || !has_key(s:toas_watch_debug, l:run_id)
     echo '{}'
     return
@@ -5337,18 +5414,29 @@ function! ToasWatchDebug(...) abort
 endfunction
 
 function! ToasWatchHealth(...) abort
-  let l:run_id = get(g:, 'toas_active_run_id', '')
-  if a:0 >= 1 && a:1 !=# ''
-    let l:run_id = a:1
-  endif
+  let l:run_id = s:toas_resolve_watch_debug_run_id(a:000)
   if l:run_id ==# '' || !has_key(s:toas_watch_debug, l:run_id)
     echo '{}'
     return
   endif
-  let l:observer = get(s:toas_watch_debug[l:run_id], 'observer', {})
+  let l:entry = s:toas_watch_debug[l:run_id]
+  let l:observer = get(l:entry, 'observer', {})
   let l:summary = get(l:observer, 'transition_summary', {})
-  echo printf(
-        \ 'transport=%s pending=%d timeout=%d:%s decode_ms=%d apply_ms=%d render_ms=%d last_progress_ms=%d longest_idle_ms=%d resubscribe=%d recovery=%d transport_loss=%d transport_recovery=%d terminal=%d last=%s:%s',
+  let l:health = get(l:entry, 'health', {})
+  let l:producer_text = 'producer=unknown'
+  if type(l:health) == type({}) && !empty(l:health)
+    let l:producer_text = printf(
+          \ 'producer=%s(%s) phase=%s reason=%s idle_ms=%d answer_bytes=%d',
+          \ get(l:health, 'state', 'unknown'),
+          \ get(l:health, 'severity', 'info'),
+          \ get(l:health, 'phase', 'unknown'),
+          \ get(l:health, 'reason', 'unknown'),
+          \ get(l:health, 'idle_ms', 0),
+          \ get(l:health, 'answer_bytes', 0))
+  endif
+  let l:observer_text = printf(
+        \ 'run=%s transport=%s pending=%d timeout=%d:%s decode_ms=%d apply_ms=%d render_ms=%d delivery_idle_ms=%d last_progress_ms=%d longest_idle_ms=%d',
+        \ l:run_id,
         \ get(l:observer, 'transport', 'unknown'),
         \ get(l:observer, 'pending_events', 0),
         \ get(l:observer, 'timeout', v:false) ? 1 : 0,
@@ -5356,8 +5444,11 @@ function! ToasWatchHealth(...) abort
         \ get(l:observer, 'decode_ms', 0),
         \ get(l:observer, 'apply_ms', 0),
         \ get(l:observer, 'render_ms', 0),
+        \ get(l:observer, 'delivery_idle_ms', 0),
         \ get(l:observer, 'last_progress_at_ms', -1),
-        \ get(l:observer, 'longest_idle_ms', 0),
+        \ get(l:observer, 'longest_idle_ms', 0))
+  let l:transition_text = printf(
+        \ 'resubscribe=%d recovery=%d transport_loss=%d transport_recovery=%d terminal=%d last=%s:%s',
         \ get(l:summary, 'resubscribe_attempts', get(l:observer, 'resubscribe_count', 0)),
         \ get(l:summary, 'recovery_count', get(l:observer, 'recovery_count', 0)),
         \ get(l:summary, 'transport_loss_count', 0),
@@ -5365,6 +5456,7 @@ function! ToasWatchHealth(...) abort
         \ get(l:summary, 'terminal_count', 0),
         \ get(l:summary, 'last_kind', ''),
         \ get(l:summary, 'last_reason', ''))
+  echo l:observer_text . ' ' . l:transition_text . ' ' . l:producer_text
 endfunction
 
 let s:toas_plugin_path = expand('<sfile>:p')
@@ -5684,6 +5776,7 @@ function! ToasRecover(...) abort
     return
   endif
   let s:toas_run_buffers[l:run_id] = l:bufnr
+  let s:toas_buf_last_run[l:bufnr] = l:run_id
   let g:toas_active_run_id = l:run_id
   let l:region = s:toas_find_run_region(l:bufnr, l:run_id)
   if empty(l:region)

@@ -11,6 +11,7 @@ from typing import Any
 from ..config import config_from_discovered_paths
 from ..graph import latest_coordination_states, read_log, surface_bindings
 from . import async_activity_store_impl as _store
+from .activity_health import build_activity_health
 from .async_start_adapter import normalize_workdir
 from .control_plane_journal import project_journal_runs, turn_limit_detail
 from .request_ops import resolve_events_path
@@ -127,7 +128,7 @@ def create_and_register_surface_run(options: Any, *, create_run_fn: Any) -> _sto
     return run
 
 
-def snapshot_runs(*, workdir: str | None = None) -> list[dict[str, Any]]:
+def snapshot_runs(*, workdir: str | None = None, now: float | None = None) -> list[dict[str, Any]]:
     """Return a point-in-time snapshot of live runs in the activity store."""
     with _store._RUNS_LOCK:
         runs = list(_store._RUNS.values())
@@ -146,6 +147,9 @@ def snapshot_runs(*, workdir: str | None = None) -> list[dict[str, Any]]:
                     "started_at": run.started_at,
                     "updated_at": run.updated_at,
                     "phase": str(run.meta.get("phase") or ""),
+                    "health": build_activity_health(
+                        run, now=now, timing_profile=run.meta.get("health_timing")
+                    ),
                     "error": run.error,
                     "cancel_requested": run.cancel_requested,
                 }
@@ -212,7 +216,7 @@ def _runs_by_surface(
     fallback_path: str | None = None
     live_ids: set[str] = set()
     self_pid = os.getpid()
-    for run in snapshot_runs(workdir=workdir):
+    for run in snapshot_runs(workdir=workdir, now=now):
         run["source"] = "live"
         run["host_pid"] = self_pid
         live_ids.add(run["run_id"])
@@ -257,25 +261,45 @@ def _coord_attention_detail(coord: dict[str, Any]) -> str:
     return str(coord["summary"])
 
 
+def _active_run_detail(run: dict[str, Any]) -> str:
+    health = run.get("health")
+    stage = str(run.get("phase") or run["status"])
+    if not isinstance(health, dict):
+        return stage
+    health_phase = str(health.get("phase") or "unknown")
+    base_phase = health_phase if health_phase != "unknown" else stage
+    state = health.get("state")
+    if state == "progressing":
+        return f"{base_phase} (progressing)"
+    if state == "idle" and health.get("severity") == "warning":
+        idle_s = max(0.0, float(health.get("idle_ms", 0)) / 1000.0)
+        return f"{base_phase} (idle {_format_duration(idle_s)})"
+    return base_phase
+
+
 def _row_detail(run: dict[str, Any] | None, coord: dict[str, Any] | None, *, now: float) -> str:
     if run is not None and run["status"] in {"failed", "orphaned"}:
         error_text = str(run.get("error") or "").strip()
         return error_text.splitlines()[0] if error_text else str(run["status"])
     if coord is not None and coord["status"] in _ATTENTION_COORD_STATUSES:
         return _coord_attention_detail(coord)
-    if run is not None:
-        status = run["status"]
-        if status in _ACTIVE_RUN_STATUSES or status in {"blocked", "turn_limit", "interrupted"}:
-            return str(run.get("phase") or status)
-        if status == "cancelled":
-            return "cancelled"
-        return f"updated {_format_duration(now - float(run['updated_at']))} ago"
-    return str(coord["summary"]) if coord is not None else ""
+    if run is None:
+        return str(coord["summary"]) if coord is not None else ""
+    status = run["status"]
+    if status in _ACTIVE_RUN_STATUSES:
+        return _active_run_detail(run)
+    if status in {"blocked", "turn_limit", "interrupted"}:
+        return str(run.get("phase") or status)
+    return (
+        "cancelled"
+        if status == "cancelled"
+        else f"updated {_format_duration(now - float(run['updated_at']))} ago"
+    )
 
 
 def _build_run_view(run: dict[str, Any], *, now: float) -> dict[str, Any]:
     elapsed_ref = now if run["status"] in _ACTIVE_RUN_STATUSES else float(run["updated_at"])
-    return {
+    view = {
         "run_id": run["run_id"],
         "status": run["status"],
         "started_at": run["started_at"],
@@ -286,6 +310,9 @@ def _build_run_view(run: dict[str, Any], *, now: float) -> dict[str, Any]:
         "source": run.get("source", "live"),
         "host_pid": run.get("host_pid"),
     }
+    if isinstance(run.get("health"), dict):
+        view["health"] = run["health"]
+    return view
 
 
 def _build_surface_row(

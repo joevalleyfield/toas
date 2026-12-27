@@ -275,7 +275,7 @@ def test_control_plane_snapshot_joins_runs_bindings_and_coordination_tiers(tmp_p
     assert by_path[".toas/qa.md"]["detail"] == "ready for signoff"
     assert by_path[".toas/billing.md"]["tier"] == "active"
     assert by_path[".toas/billing.md"]["run"]["run_id"] == "r-run"
-    assert by_path[".toas/billing.md"]["detail"] == "syncing"
+    assert by_path[".toas/billing.md"]["detail"] == "syncing (idle 50m)"
     assert by_path[".toas/auth-ready.md"]["tier"] == "ready"
     assert by_path[".toas/auth-ready.md"]["detail"] == "updated 1h ago"
     assert by_path[".toas/session.md"]["tier"] == "ready"
@@ -769,7 +769,7 @@ def test_journal_runs_projection_liveness_orphans_and_superseding(
     assert by_path[".toas/f.md"]["detail"] == "boom"
 
     assert by_path[".toas/g.md"]["run"]["source"] == "live"
-    assert by_path[".toas/g.md"]["detail"] == "streaming"
+    assert by_path[".toas/g.md"]["detail"] == "streaming (idle 15s)"
 
     assert by_path[".toas/h.md"]["tier"] == "ready"
     assert ".toas/other.md" not in by_path
@@ -1113,3 +1113,73 @@ def test_bounded_cli_step_routes_and_concurrent_board_visibility(
     ]
     assert all(r["run_id"] == async_run_id for r in async_runs)
     assert [r["status"] for r in async_runs] == ["started", "succeeded"]
+
+
+def test_control_plane_snapshot_projects_active_health_for_delayed_token_and_stalled_stream(
+    tmp_path: Path,
+):
+    from toas.runtime.async_activity_store_impl import emit_stream_event
+
+    workdir = tmp_path / "repo"
+    toas_dir = workdir / ".toas"
+    toas_dir.mkdir(parents=True)
+    events_path = toas_dir / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    write_surface_bind_record(str(events_path), surface_id="alpha", transcript_path=".toas/a.md")
+    write_surface_bind_record(str(events_path), surface_id="beta", transcript_path=".toas/b.md")
+    w = str(workdir.resolve())
+
+    # Run A: waiting for first token (no meaningful stream activity yet).
+    run_a = store.AsyncRun(
+        run_id="run-wait",
+        workdir=w,
+        process=None,
+        status="running",
+        started_at=1000.0,
+        updated_at=1000.0,
+        meta={"session_path": ".toas/a.md", "phase": "llm_request_sending"},
+    )
+    emit_stream_event(run_a, "llm_start", {}, lane="llm_answer", phase="start")
+    run_a.events[-1]["ts"] = 1000.2
+
+    # Run B: delivered one token at t=1000.5s.
+    run_b = store.AsyncRun(
+        run_id="run-tok",
+        workdir=w,
+        process=None,
+        status="running",
+        started_at=1000.0,
+        updated_at=1000.0,
+        meta={"session_path": ".toas/b.md", "phase": "llm_request_sending"},
+    )
+    ev_b = emit_stream_event(
+        run_b, "llm_delta", {"text": "hello"}, lane="llm_answer", phase="delta"
+    )
+    ev_b["ts"] = 1000.5
+
+    store.register_run(run_a)
+    store.register_run(run_b)
+
+    # At t=1002s (under 5s warning threshold): A is waiting before first activity, B is progressing.
+    snap_early = build_control_plane_snapshot(workdir=workdir, now=1002.0)
+    early_rows = {row["session_path"]: row for row in snap_early["surfaces"]}
+    assert early_rows[".toas/a.md"]["detail"] == "llm_request_sending"
+    assert early_rows[".toas/a.md"]["run"]["health"]["state"] == "idle"
+    assert early_rows[".toas/a.md"]["run"]["health"]["severity"] == "info"
+    assert early_rows[".toas/a.md"]["run"]["health"]["last_activity_at"] is None
+    assert early_rows[".toas/b.md"]["detail"] == "llm_answer (progressing)"
+    assert early_rows[".toas/b.md"]["run"]["health"]["state"] == "progressing"
+    assert early_rows[".toas/b.md"]["run"]["health"]["answer_bytes"] == 5
+
+    # At t=1006.5s (past 5s warning threshold): A warns on initial wait, B warns in llm_answer.
+    snap_late = build_control_plane_snapshot(workdir=workdir, now=1006.5)
+    late_rows = {row["session_path"]: row for row in snap_late["surfaces"]}
+    assert late_rows[".toas/a.md"]["detail"] == "llm_request_sending (idle 6s)"
+    assert late_rows[".toas/a.md"]["run"]["health"]["severity"] == "warning"
+    assert late_rows[".toas/b.md"]["detail"] == "llm_answer (idle 6s)"
+    assert late_rows[".toas/b.md"]["run"]["health"]["severity"] == "warning"
+    assert late_rows[".toas/b.md"]["run"]["health"]["phase"] == "llm_answer"
+
+    rendered = render_control_plane_snapshot(snap_late)
+    assert "llm_request_sending (idle 6s)" in rendered
+    assert "llm_answer (idle 6s)" in rendered

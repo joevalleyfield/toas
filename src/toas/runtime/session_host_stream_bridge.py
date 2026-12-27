@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from .activity_health import validate_transition_summary
+from .activity_health import validate_health_snapshot, validate_transition_summary
 from .stream_pacing_summary import StreamPacingAccumulator
 from .stream_subscribe_runtime import SubscribeReadState, consume_subscribe_read_payload
 
@@ -57,6 +57,7 @@ def bridge_stream_subscribe_request(  # noqa: PLR0913
     state = _build_bridge_state(
         request, deadline_cap_s_fn=deadline_cap_s_fn, debug_log_fn=debug_log_fn
     )
+    last_health: dict[str, Any] | None = None
     while True:
         remaining_idle, remaining_request = _remaining_deadlines(state)
         if remaining_idle <= 0.0:
@@ -93,18 +94,21 @@ def bridge_stream_subscribe_request(  # noqa: PLR0913
                 run_id=state.run_id,
             )
             break
-        if _consume_successful_read(
+        done, read_health = _consume_successful_read(
             state,
             resp,
             prev_offset=prev_offset,
             prev_seq=prev_seq,
             emit_frame=emit_frame,
             debug_log_fn=debug_log_fn,
-        ):
+        )
+        if read_health is not None:
+            last_health = read_health
+        if done:
             break
         if _timed_out_after_read(state, debug_log_fn=debug_log_fn):
             break
-    _finish_bridge(state, emit_frame=emit_frame, debug_log_fn=debug_log_fn)
+    _finish_bridge(state, emit_frame=emit_frame, debug_log_fn=debug_log_fn, last_health=last_health)
 
 
 def _build_bridge_state(
@@ -142,6 +146,19 @@ def _remaining_deadlines(state: _BridgeState) -> tuple[float, float]:
     return max(0.0, state.idle_deadline - now), max(0.0, state.deadline - now)
 
 
+def _fail_upstream(
+    state: _BridgeState, reason: str, log_event: str, debug_log_fn, **fields: Any
+) -> tuple[None, int, int]:
+    state.complete_reason = reason
+    _record_transition(state, "transport_lost", "host_unavailable")
+    debug_log_fn(log_event, request_id=state.request_id, run_id=state.run_id, **fields)
+    return (
+        None,
+        int(state.payload.get("offset", 0) or 0),
+        int(state.payload.get("since_seq", 0) or 0),
+    )
+
+
 def _read_upstream_with_fuse(
     state: _BridgeState,
     handle_runtime_request,
@@ -152,8 +169,7 @@ def _read_upstream_with_fuse(
     state.upstream_reads += 1
     prev_offset = int(state.payload.get("offset", 0) or 0)
     prev_seq = int(state.payload.get("since_seq", 0) or 0)
-    read_payload = dict(state.payload)
-    read_payload["timeout_s"] = read_timeout_s
+    read_payload = {**state.payload, "timeout_s": read_timeout_s}
     read_req = {
         "request_id": state.request_id,
         "op": "stream_subscribe",
@@ -162,36 +178,30 @@ def _read_upstream_with_fuse(
     }
     resp, exc, alive = _call_upstream_in_thread(read_req, handle_runtime_request, read_timeout_s)
     if alive:
-        state.complete_reason = "upstream_read_timeout"
-        _record_transition(state, "transport_lost", "host_unavailable")
-        debug_log_fn(
+        return _fail_upstream(
+            state,
+            "upstream_read_timeout",
             "stream_subscribe_upstream_read_timeout",
-            request_id=state.request_id,
-            run_id=state.run_id,
+            debug_log_fn,
             read_timeout_s=read_timeout_s,
             seen_seq=state.seen_seq,
         )
-        return None, prev_offset, prev_seq
     if exc is not None:
-        state.complete_reason = "upstream_exception"
-        _record_transition(state, "transport_lost", "host_unavailable")
-        debug_log_fn(
+        return _fail_upstream(
+            state,
+            "upstream_exception",
             "stream_subscribe_upstream_exception",
-            request_id=state.request_id,
-            run_id=state.run_id,
+            debug_log_fn,
             error=repr(exc),
         )
-        return None, prev_offset, prev_seq
     if not isinstance(resp, dict):
-        state.complete_reason = "upstream_invalid_response"
-        _record_transition(state, "transport_lost", "host_unavailable")
-        debug_log_fn(
+        return _fail_upstream(
+            state,
+            "upstream_invalid_response",
             "stream_subscribe_upstream_invalid_response",
-            request_id=state.request_id,
-            run_id=state.run_id,
+            debug_log_fn,
             response_type=type(resp).__name__,
         )
-        return None, prev_offset, prev_seq
     return resp, prev_offset, prev_seq
 
 
@@ -221,9 +231,9 @@ def _consume_successful_read(
     prev_seq: int,
     emit_frame,
     debug_log_fn,
-) -> bool:
+) -> tuple[bool, dict[str, Any] | None]:
     if not state.ack_sent:
-        _emit_ack(state, emit_frame)
+        _emit_push_frame(state, {"kind": "push_ack", "run_id": state.run_id}, emit_frame)
         state.ack_sent = True
         debug_log_fn("stream_subscribe_ack_sent", request_id=state.request_id, run_id=state.run_id)
     rsp_payload = resp.get("payload", {})
@@ -252,7 +262,9 @@ def _consume_successful_read(
         state.pacing.record_emit(now=progress_at, event_count=len(read_result.new_events))
         _record_progress(state, progress_at)
     for event in read_result.new_events:
-        _emit_event(state, event, emit_frame)
+        _emit_push_frame(
+            state, {"kind": "push_event", "run_id": state.run_id, "event": event}, emit_frame
+        )
     state.events_emitted += len(read_result.new_events)
     _log_read_events(state, read_result, run_status=run_status, debug_log_fn=debug_log_fn)
     if read_result.new_events:
@@ -278,6 +290,8 @@ def _consume_successful_read(
     state.seen_seq = max(state.seen_seq, read_result.max_event_seq)
     state.payload["offset"] = read_result.next_offset
     state.payload["since_seq"] = read_result.next_since_seq
+    raw_health = rsp_payload.get("health")
+    health = validate_health_snapshot(raw_health) if raw_health is not None else None
     if state.done:
         debug_log_fn(
             "stream_subscribe_terminal_event_seen",
@@ -285,7 +299,7 @@ def _consume_successful_read(
             run_id=state.run_id,
             seen_seq=state.seen_seq,
         )
-    return state.done
+    return state.done, health
 
 
 def _timed_out_after_read(state: _BridgeState, *, debug_log_fn) -> bool:
@@ -313,11 +327,17 @@ def _timed_out_after_read(state: _BridgeState, *, debug_log_fn) -> bool:
     return False
 
 
-def _finish_bridge(state: _BridgeState, *, emit_frame, debug_log_fn) -> None:
+def _finish_bridge(
+    state: _BridgeState,
+    *,
+    emit_frame,
+    debug_log_fn,
+    last_health: dict[str, Any] | None = None,
+) -> None:
     if state.ack_sent and not state.done:
         _log_terminal_missing(state, debug_log_fn=debug_log_fn)
     completed_at = time.time()
-    _emit_complete(state, emit_frame, completed_at=completed_at)
+    _emit_complete(state, emit_frame, completed_at=completed_at, last_health=last_health)
     debug_log_fn(
         "stream_subscribe_timing",
         request_id=state.request_id,
@@ -338,33 +358,19 @@ def _finish_bridge(state: _BridgeState, *, emit_frame, debug_log_fn) -> None:
     )
 
 
-def _emit_ack(state: _BridgeState, emit_frame) -> None:
+def _emit_push_frame(state: _BridgeState, payload: dict[str, Any], emit_frame) -> None:
     emit_frame(
-        {
-            "protocol_version": 1,
-            "request_id": state.request_id,
-            "ok": True,
-            "payload": {"kind": "push_ack", "run_id": state.run_id},
-        }
+        {"protocol_version": 1, "request_id": state.request_id, "ok": True, "payload": payload}
     )
 
 
-def _emit_event(state: _BridgeState, event: dict[str, Any], emit_frame) -> None:
-    emit_frame(
-        {
-            "protocol_version": 1,
-            "request_id": state.request_id,
-            "ok": True,
-            "payload": {
-                "kind": "push_event",
-                "run_id": state.run_id,
-                "event": event,
-            },
-        }
-    )
-
-
-def _emit_complete(state: _BridgeState, emit_frame, *, completed_at: float | None = None) -> None:
+def _emit_complete(
+    state: _BridgeState,
+    emit_frame,
+    *,
+    completed_at: float | None = None,
+    last_health: dict[str, Any] | None = None,
+) -> None:
     if completed_at is None:
         completed_at = time.time()
     payload = {
@@ -374,18 +380,13 @@ def _emit_complete(state: _BridgeState, emit_frame, *, completed_at: float | Non
         "reason": state.complete_reason,
         "observer": _observer_snapshot(state, completed_at=completed_at),
     }
+    if last_health is not None:
+        payload["health"] = last_health
     if state.terminal_status:
         payload["status"] = state.terminal_status
     if state.terminal_error:
         payload["error"] = state.terminal_error
-    emit_frame(
-        {
-            "protocol_version": 1,
-            "request_id": state.request_id,
-            "ok": True,
-            "payload": payload,
-        }
-    )
+    _emit_push_frame(state, payload, emit_frame)
 
 
 def _observer_snapshot(state: _BridgeState, *, completed_at: float) -> dict[str, Any]:
@@ -421,8 +422,7 @@ def _observer_snapshot(state: _BridgeState, *, completed_at: float) -> dict[str,
 
 
 def _record_progress(state: _BridgeState, now: float) -> None:
-    previous = state.last_progress_at if state.last_progress_at is not None else state.started_at
-    state.longest_idle_ms = max(state.longest_idle_ms, max(0, int((now - previous) * 1000)))
+    _update_longest_idle(state, now)
     state.last_progress_at = now
 
 

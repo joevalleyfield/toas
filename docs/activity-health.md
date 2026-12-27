@@ -13,15 +13,24 @@ For a Vim run:
 :ToasWatchDebug [run_id]
 ```
 
-`ToasWatchHealth` is the compact operator view. It reports transport state,
-pending events, timeout status, decode/apply/render timing, resubscription and
-recovery counts, transport transitions, terminal transitions, and the latest
-transition. `ToasWatchDebug` retains the structured observer object and a
+`ToasWatchHealth` is the compact operator view. When `run_id` is omitted, it
+resolves the current transcript buffer's active or most recent run (or the row
+under the cursor in `:ToasBoard`) before falling back to `g:toas_active_run_id`.
+It reports `run`, transport state, pending events, timeout status,
+decode/apply/render timing, `delivery_idle_ms`, progress and idle timings,
+resubscription and recovery counts, transport transitions, terminal transitions,
+the latest transition, and a separate `producer=` summary from the latest
+producer `health` snapshot (`producer=<state>(<severity>) phase=<phase>
+reason=<reason> idle_ms=<ms> answer_bytes=<n>`, or `producer=unknown` before one
+arrives). `ToasWatchDebug` retains the structured `observer`, `health`, and a
 bounded recent history for deeper inspection.
 
-Host stream clients receive the host observer on `push_complete`. It includes
-bounded pacing counters, progress timing, and a `transition_summary` for
-timeout, upstream transport loss, and terminal outcomes.
+Host stream clients receive the host `observer` on `push_complete` alongside
+the latest validated producer `health` snapshot when provided by the upstream
+stream read. Both `observer` and `health` include bounded pacing/activity
+counters; Vim's `first_frame_timeout_ms` and `inter_frame_timeout_ms` windows
+track real event delivery (`last_progress_ms`) independently of host subscribe
+`window_complete` rotations (`request_deadline`).
 
 The observer contract is validated at the Vim/host boundary. Vim uses `-1`
 for an absent progress timestamp in its compact status line; host payloads use
@@ -29,9 +38,14 @@ for an absent progress timestamp in its compact status line; host payloads use
 reasons are rejected rather than exposed as malformed summaries.
 
 Runtime clients receive the producer-owned `health` object on `watch` and
-`stream_read` responses. Producer health and adapter observations are separate:
-the producer owns activity state and phase; Vim/host own delivery, queue, and
-transport observations.
+`stream_read` responses, as well as on live `control_plane_snapshot` runs
+(`toas board`, `toas board --json`, `:ToasBoard`). On the board, active live
+runs project producer `health` into `run.health` and surface active progress vs
+idle waits in the row detail (for example `llm_request_sending (idle 6s)` before
+first stream activity vs `llm_answer (progressing)` or `llm_answer (idle 6s)`
+after answer delivery). Producer health and adapter observations remain
+separate: the producer owns activity state and phase; Vim/host own delivery,
+queue, and transport observations.
 
 ## Vocabulary
 
@@ -138,9 +152,10 @@ The implementation is covered by three complementary test slices:
 
 | Slice | What it protects | Current evidence |
 | --- | --- | --- |
-| Vim observer payloads | timeout summaries, progress sentinels, transition counters, and compact `:ToasWatchHealth` output | focused Vader observer suites pass |
+| Vim observer payloads | timeout summaries, progress sentinels, transition counters, buffer-local resolution, and compact `:ToasWatchHealth` output | `streaming_local_host_timeout_report.vader`, `streaming_dual_consumer_race.vader`, `streaming_watch_health_two_transcripts.vader` |
+| Control-plane board | live `run.health` projection, delayed-first-token vs stalled-stream distinction | `tests/test_control_plane.py`, `tests/vim/test_control_plane_board.py` |
 | Timing profiles | independent presets, field overrides and configuration round trips | `tests/test_config.py` and `tests/test_cli.py` |
-| Async runs | delayed first token, branch isolation, repeated reads and terminal delivery | `tests/test_run_recovery.py` |
+| Async runs | delayed first token, branch isolation, repeated reads and terminal delivery | `tests/test_run_recovery.py`, `tests/test_runtime_session_host_stream_bridge.py` |
 
 These tests establish contract and integration confidence without treating
 synthetic timing as evidence about the eventual cause of a live stall. Real

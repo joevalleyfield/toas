@@ -398,3 +398,47 @@ def test_terminal_error_text_skips_non_error_events():
         bridge._terminal_error_text({}, [{"type": "llm_delta", "payload": {"message": "ignore"}}])
         == ""
     )
+
+
+def test_stream_bridge_forwards_validated_health_and_rejects_malformed_health():
+    health = {
+        "schema": "activity_health.v0",
+        "state": "idle",
+        "severity": "warning",
+        "phase": "unknown",
+        "reason": "no_progress",
+        "observed_at": "2026-12-27T00:00:06Z",
+        "last_activity_at": None,
+        "idle_ms": 6000,
+        "event_seq": 2,
+        "events_seen": 2,
+        "output_bytes": 0,
+        "answer_bytes": 0,
+    }
+    frames, _debug = _run_bridge(
+        _request(),
+        lambda _req: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {"events": [], "status": "succeeded", "next_seq": 2, "health": health},
+        },
+    )
+    assert frames[-1]["payload"]["health"] == health
+
+    bad_health = {**health, "severity": "fatal"}
+    with pytest.raises(ValueError, match="severity"):
+        _run_bridge(
+            _request(),
+            lambda _req: {
+                "protocol_version": 1,
+                "request_id": "req-bridge",
+                "ok": True,
+                "payload": {
+                    "events": [],
+                    "status": "succeeded",
+                    "next_seq": 2,
+                    "health": bad_health,
+                },
+            },
+        )

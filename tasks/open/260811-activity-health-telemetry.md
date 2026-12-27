@@ -32,11 +32,25 @@ V0 health infrastructure is implemented and documented in
   wire/diagnostic tracing is opt-in (`TOAS_HOST_STDIO_WIRE_LOG_ENABLED=1`,
   `TOAS_HOST_STDIO_DIAG_LOG_ENABLED=1`, `g:toas_local_host_wire_log=1`).
 
-What remains unverified on current operator surfaces is the multi-run /
-delayed-first-token workflow: across `toas board` / `:ToasBoard` and Vim
-`:ToasWatchHealth` with two running transcripts (one waiting on a delayed first
-token, one stalled or delivering normally), can the operator tell which run is
-waiting for a model and which has stopped delivering updates?
+What has been verified and fixed on current operator surfaces (within V0):
+
+- **Control-plane board (`toas board` / `toas board --json` / `:ToasBoard`):**
+  `snapshot_runs()` and `_build_run_view()` now attach `build_activity_health`
+  as `run.health` on live runs, and `_active_run_detail()` distinguishes
+  pre-first-token waits (`llm_request_sending` / `llm_request_sending (idle Xs)`)
+  from active streaming (`llm_answer (progressing)`) and post-activity stalls
+  (`llm_answer (idle Xs)`).
+- **Host subscribe & Vim `:ToasWatchHealth` / `:ToasWatchDebug`:**
+  `session_host_stream_bridge` validates and forwards producer `health` on
+  `push_complete` (separate from `observer`); `:ToasWatchHealth` and
+  `:ToasWatchDebug` without arguments resolve the current buffer's active or
+  latest run (or `:ToasBoard` cursor row) instead of leaking
+  `g:toas_active_run_id`, and display `run=`, `delivery_idle_ms=`, and a
+  separate `producer=...` summary.
+- **Adapter timing independence:** Vim's `first_frame_timeout_ms` and
+  `inter_frame_timeout_ms` windows now track real event delivery
+  (`last_progress_ms` / `timeout_window_started_ms`) instead of resetting on
+  `push_ack` or host 750 ms `window_complete` rotations.
 
 ## Contract & Decisions
 
@@ -51,11 +65,6 @@ waiting for a model and which has stopped delivering updates?
 
 ## Open Fronts
 
-- **Multi-transcript & delayed-first-token visibility:** Exercise `toas board`,
-  `:ToasBoard`, and `:ToasWatchHealth` with a delayed first token and two
-  concurrent running transcripts to identify concrete gaps in distinguishing
-  "waiting for model" from "stopped delivering updates" before adding new
-  telemetry.
 - **Cutover & adapter evidence:** Distinguish transport/render cutover lag from
   execution stalls, and validate `backlogged` / `transport_lost` and threshold
   defaults against real stall reproductions.
@@ -64,8 +73,6 @@ waiting for a model and which has stopped delivering updates?
 
 ## Next Action
 
-Run a bounded investigation (and fix if the seam is clear within V0 boundaries)
-exercising two concurrent running transcripts and a delayed first token against
-the current board and Vim health surfaces (`src/toas/runtime/control_plane.py`,
-`src/toas/runtime/activity_health.py`, `vim/plugin/toas.vim`,
-`vim/autoload/toas/board.vim`).
+Exercise `backlogged` / `transport_lost` / cutover lag against real stall
+reproductions and decide whether any stall/failure summary needs a durable
+record.

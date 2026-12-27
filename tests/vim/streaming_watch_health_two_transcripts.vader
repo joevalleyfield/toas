@@ -1,0 +1,163 @@
+Before:
+  set nocompatible
+  set hidden
+  set noswapfile
+  let &rtp = getcwd() . '/vim,' . &rtp
+  source vim/plugin/toas.vim
+  let g:toas_transport_mode = 'local_host'
+  let g:toas_step_nonblocking = 1
+  let g:toas_notice_enabled = 0
+  let g:toas_watch_first_frame_timeout_ms = 1000
+  let g:toas_watch_inter_frame_timeout_ms = 1000
+  let g:toas_board_debounce_ms = 0
+  let g:toas_two_sid = ''
+  for g:two_script_line in split(execute('scriptnames'), "\n")
+    if g:two_script_line =~# 'vim/plugin/toas\.vim$'
+      let g:toas_two_sid = '<SNR>' . matchstr(g:two_script_line, '^\s*\zs\d\+\ze:') . '_'
+    endif
+  endfor
+
+After:
+  unlet! g:ToasTestLocalHostRequestFn
+  unlet! g:ToasTestLocalHostSubscribeFn
+  unlet! g:ToasBoardFetchFn
+  unlet! g:toas_two_sid
+  unlet! g:two_script_line
+  unlet! g:toas_transport_mode
+
+Execute (two buffers resolve their own watch health and timeouts survive window_complete):
+  let g:two_dir = tempname()
+  call mkdir(g:two_dir . '/.toas', 'p')
+  let g:two_a = g:two_dir . '/.toas/a.md'
+  let g:two_b = g:two_dir . '/.toas/b.md'
+  call writefile(['## TOAS:USER', '', 'prompt a'], g:two_a)
+  call writefile(['## TOAS:USER', '', 'prompt b'], g:two_b)
+  let g:toas_workdir = g:two_dir
+  let g:two_sub_calls = {'run_a': 0, 'run_b': 0}
+  let g:two_step_calls = 0
+  let g:two_hold_empty = 0
+
+  function! g:TwoReq(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      let g:two_step_calls += 1
+      let l:rid = g:two_step_calls == 1 ? 'run_a' : 'run_b'
+      return {'ok': v:true, 'payload': {'run_id': l:rid, 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      return {'ok': v:true, 'payload': {'status': 'running', 'chunk': '', 'next_offset': 0, 'next_seq': 0, 'events': []}}
+    endif
+    throw 'unexpected op: ' . a:op
+  endfunction
+
+  function! g:TwoSub(run_id, timeout_s) abort
+    let g:two_sub_calls[a:run_id] += 1
+    if a:run_id ==# 'run_a'
+      if g:two_hold_empty
+        return []
+      endif
+      " Delayed first token: never emits events, only ack + window_complete with idle health.
+      return [
+            \ {'ok': v:true, 'request_id': 'test-subscribe-run_a', 'payload': {'kind': 'push_ack', 'run_id': 'run_a'}},
+            \ {'ok': v:true, 'request_id': 'test-subscribe-run_a', 'payload': {
+            \   'kind': 'push_complete',
+            \   'run_id': 'run_a',
+            \   'complete': v:false,
+            \   'reason': 'request_deadline',
+            \   'health': {'schema': 'activity_health.v0', 'state': 'idle', 'severity': 'warning', 'phase': 'unknown', 'reason': 'no_progress', 'idle_ms': 6000, 'event_seq': 0, 'events_seen': 0, 'output_bytes': 0, 'answer_bytes': 0},
+            \ }},
+            \ ]
+    endif
+    if g:two_sub_calls[a:run_id] == 1
+      return [
+            \ {'ok': v:true, 'request_id': 'test-subscribe-run_b', 'payload': {'kind': 'push_ack', 'run_id': 'run_b'}},
+            \ {'ok': v:true, 'request_id': 'test-subscribe-run_b', 'payload': {'kind': 'push_event', 'run_id': 'run_b', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'beta'}}}},
+            \ {'ok': v:true, 'request_id': 'test-subscribe-run_b', 'payload': {
+            \   'kind': 'push_complete',
+            \   'run_id': 'run_b',
+            \   'complete': v:false,
+            \   'reason': 'request_deadline',
+            \   'health': {'schema': 'activity_health.v0', 'state': 'progressing', 'severity': 'info', 'phase': 'llm_answer', 'reason': 'recent_activity', 'idle_ms': 50, 'event_seq': 1, 'events_seen': 1, 'output_bytes': 0, 'answer_bytes': 4},
+            \ }},
+            \ ]
+    endif
+    return [
+          \ {'ok': v:true, 'request_id': 'test-subscribe-run_b', 'payload': {'kind': 'push_ack', 'run_id': 'run_b'}},
+          \ {'ok': v:true, 'request_id': 'test-subscribe-run_b', 'payload': {
+          \   'kind': 'push_complete',
+          \   'run_id': 'run_b',
+          \   'complete': v:true,
+          \   'reason': 'terminal_status',
+          \   'status': 'succeeded',
+          \   'health': {'schema': 'activity_health.v0', 'state': 'terminal', 'severity': 'info', 'phase': 'llm_answer', 'reason': 'terminal_success', 'idle_ms': 10, 'event_seq': 2, 'events_seen': 2, 'output_bytes': 4, 'answer_bytes': 4},
+          \ }},
+          \ ]
+  endfunction
+
+  let g:ToasTestLocalHostRequestFn = function('g:TwoReq')
+  let g:ToasTestLocalHostSubscribeFn = function('g:TwoSub')
+
+  execute 'edit ' . fnameescape(g:two_a)
+  let g:buf_a = bufnr('%')
+  call ToasStep()
+  AssertEqual '', get(g:, 'toas_last_error', '')
+  AssertEqual 'run_a', get(g:, 'toas_active_run_id', '')
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_a', -1])
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_a', -1])
+
+  execute 'edit ' . fnameescape(g:two_b)
+  let g:buf_b = bufnr('%')
+  call ToasStep()
+  AssertEqual '', get(g:, 'toas_last_error', '')
+  AssertEqual 'run_b', get(g:, 'toas_active_run_id', '')
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_b', -1])
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_b', -1])
+
+  " Global g:toas_active_run_id now points to run_b, but buffer A without args resolves run_a!
+  execute 'buffer ' . g:buf_a
+  let g:health_a = trim(execute('ToasWatchHealth'))
+  AssertEqual '', get(g:, 'toas_last_error', '')
+  AssertEqual 'run_a', call(g:toas_two_sid . 'toas_resolve_watch_debug_run_id', [[]])
+  AssertEqual 'run=run_a', matchstr(g:health_a, '^run=\S\+')
+  Assert g:health_a =~# 'producer=idle(warning) phase=unknown reason=no_progress idle_ms=6000 answer_bytes=0', g:health_a
+  Assert g:health_a =~# 'last_progress_ms=-1', g:health_a
+
+  " Backdate timeout_window_started_ms and started_ms across window_complete to prove first_frame_timeout fires!
+  let g:two_hold_empty = 1
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_a', -1])
+  let g:pump_a = call(g:toas_two_sid . 'toas_watch_pump_ensure_state', ['run_a'])
+  let g:pump_a.timeout_window_started_ms -= 1500
+  let g:pump_a.started_ms -= 1500
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_a', -1])
+  let g:health_a_to = trim(execute('ToasWatchHealth'))
+  Assert g:health_a_to =~# 'timeout=1:subscribe_timeout', g:health_a_to
+  Assert g:health_a_to =~# 'last_progress_ms=-1', g:health_a_to
+  Assert g:health_a_to =~# 'longest_idle_ms=1[0-9]\{3,\}', g:health_a_to
+
+  " Complete run_b, then switch back to buffer B without args (terminal run still resolves run_b!).
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_b', -1])
+  call call(g:toas_two_sid . 'toas_watch_tick', ['run_b', -1])
+  execute 'buffer ' . g:buf_b
+  let g:health_b = trim(execute('ToasWatchHealth'))
+  Assert g:health_b =~# '^run=run_b '
+  Assert g:health_b =~# 'producer=terminal(info) phase=llm_answer reason=terminal_success idle_ms=10 answer_bytes=4'
+
+  " In :ToasBoard, ToasWatchHealth without args resolves the row under the cursor.
+  function! g:TwoBoard(workdir) abort
+    return {
+          \ 'workdir': a:workdir,
+          \ 'counts': {'active': 1, 'attention': 0, 'ready': 1, 'idle': 0},
+          \ 'surfaces': [
+          \   {'session_path': '.toas/a.md', 'surface_id': 'alpha', 'tier': 'active', 'run': {'run_id': 'run_a', 'status': 'running', 'elapsed_s': 6.0}, 'coordination': v:null, 'detail': 'llm_request_sending (idle 6s)'},
+          \   {'session_path': '.toas/b.md', 'surface_id': 'beta', 'tier': 'ready', 'run': {'run_id': 'run_b', 'status': 'succeeded', 'elapsed_s': 2.0}, 'coordination': v:null, 'detail': 'updated 1s ago'},
+          \ ],
+          \ }
+  endfunction
+  let g:ToasBoardFetchFn = function('g:TwoBoard')
+  ToasBoard
+  call cursor(3, 1)
+  Assert trim(execute('ToasWatchHealth')) =~# '^run=run_a '
+  call cursor(4, 1)
+  Assert trim(execute('ToasWatchHealth')) =~# '^run=run_b '
+  call toas#board#close()
+  call call(g:toas_two_sid . 'toas_stop_run_watcher', ['run_a'])
+  call call(g:toas_two_sid . 'toas_stop_run_watcher', ['run_b'])
