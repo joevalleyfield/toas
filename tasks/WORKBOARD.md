@@ -7,18 +7,18 @@
 
 ### Current focus — 2026-12-26
 
-- **Step targeting.** [Surface targeting](closed/261226-pin-async-surface-target.md)
-  landed in `74f4e93d`. The host rejects a duplicate of a selected transcript
-  even when the second request names its path explicitly. Synchronous RPC
-  honors the requested or host path. Channel writes stay on the stepped
-  transcript. Real daemon and stdio runs produced one shell effect per
-  surface. The full macOS check passed with 100% coverage.
-- **Next.** [Preserve abridged transcripts](open/261226-preserve-abridged-transcripts.md).
-  A sidebar collapse removed the channel opener. Ordinary background
-  recovery returned the unabridged result and flagged the just-written
-  file as divergent. Verify the next step on the rewritten transcript.
+- **Abridge & recovery.** [Preserve abridged transcripts](closed/261226-preserve-abridged-transcripts.md)
+  landed in `1975245f`. `/abridge` preserves `## TOAS:CHANNEL` openers, code
+  fences, and subsequent authored turns. Bounded steps, `toas recover`, LSP,
+  and Vim retain `submitted` and safely adopt rewritten projections while
+  refusing diverged edits.
+- **Next.** Remaining open items are design/coordination homes and parked
+  probes (`260626-transcript-parallelism-design-pressures`,
+  `260803-tool-intent-ingress-separation`), alongside design-debt burn-down
+  (`src/toas/tools_cluster/apply_patch_ops.py`, `src/toas/config_overrides.py`,
+  `src/toas/runtime/turn_telemetry.py`).
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire. Design debt is `259.48` toward `<= 250.93`
+  Review is below the tripwire. Design debt is `258.47` toward `<= 250.93`
   for `0.0.15.0`.
 
 ### Queue reading
