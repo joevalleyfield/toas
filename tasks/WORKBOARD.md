@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-27
 
-- **Background steps.** [Async budget visibility](closed/261227-async-turn-limit-board.md)
-  landed in `16369b94`. The board shows the turn count under attention
-  when a multi-turn background step exhausts its budget. Vim now matches
-  the journal's separator before the first result, so an unchanged buffer
-  can continue from the board. Stale and edited buffers require review.
-- **Next.** Recheck [activity health](open/260811-activity-health-telemetry.md)
-  with a delayed first token and two running transcripts. Can the operator
-  tell which run is waiting for a model and which has stopped delivering
-  updates? Use the current board and Vim health output to identify a concrete
-  gap before extending telemetry.
+- **Idle warnings.** [Per-run timing](closed/261227-honor-run-idle-warning.md)
+  landed in `3066d020`. The first aligned step pins the warning window for
+  both producer reads. In concurrent runs, zero warned immediately, patient
+  stayed informational after five seconds and default warned. Session
+  overrides followed the submitted branch through recovery and continuation.
+- **Next.** Reconcile the separate board and Vim trial under
+  [activity health](open/260811-activity-health-telemetry.md). Check whether
+  the operator can distinguish a model wait from interrupted delivery and
+  identify the correct transcript. Verify adapter timing independently.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire with six closures. Design debt is
-  `258.45` toward `<= 250.93` for `0.0.15.0`.
+  Review is below the tripwire with seven closures. Design debt is
+  `257.48` toward `<= 250.93` for `0.0.15.0`.
 
 ### Queue reading
 
