@@ -7,16 +7,19 @@
 
 ### Current focus — 2026-12-26
 
-- **Board visibility.** [Bounded CLI steps](open/261226-board-bounded-step-visibility.md)
-  bypass journal recording when the budget comes from `toas step 2`.
-  A second terminal sees zero runs during execution and after completion.
-  The transcript directive `/step 2` shows running then ready.
-- **Next.** Unify lifecycle ownership across both budget sources and check
-  daemon, offline and editor paths. Engineering dispatch awaits authorization
-  for the plaintext correspondence journal.
+- **Board visibility.** [Bounded CLI steps](closed/261226-board-bounded-step-visibility.md)
+  landed in `a9a72c3e`. Explicit `toas step N` budgets, `/step N` directives,
+  and daemon-routed bounded steps now share one journal run lifecycle and map
+  `turn_limit`, `blocked`, `interrupted`, `failed`, and `succeeded` outcomes
+  onto `toas board` without nesting async or offline run IDs.
+- **Next.** Remaining open items are design/coordination homes and parked
+  probes (`260626-transcript-parallelism-design-pressures`,
+  `260803-tool-intent-ingress-separation`), alongside design-debt burn-down
+  (`src/toas/tools_cluster/apply_patch_ops.py`, `src/toas/config_overrides.py`,
+  `src/toas/runtime/turn_telemetry.py`).
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire. Design debt is `258.47` toward `<= 250.93`
-  for `0.0.15.0`.
+  Review is below the tripwire (`5` closed tasks since tag). Design debt is
+  `258.45` toward `<= 250.93` for `0.0.15.0`.
 
 ### Queue reading
 
