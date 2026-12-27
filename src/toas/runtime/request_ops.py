@@ -62,7 +62,7 @@ def step_request_kwargs(
     session_path = requested.strip() if isinstance(requested, str) else ""
     if not session_path and workdir is not None:
         events = read_log(str(resolve_events_path(workdir)))
-        session_path = str(resolve_session_path(events, workdir=workdir))
+        session_path = resolve_session_path(events, workdir=workdir).as_posix()
     kwargs: dict[str, Any] = {}
     if session_path:
         kwargs["session_path"] = normalize_path(session_path)

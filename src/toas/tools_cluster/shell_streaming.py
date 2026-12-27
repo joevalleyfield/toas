@@ -150,10 +150,10 @@ def _reader_event_loop_windows(
     last_emit = time.monotonic()
     try:
         while True:
-            # Windows pipe reads can block until a large requested size or EOF.
-            # Read incrementally so tool output can advance and the worker can
-            # converge promptly when the child exits.
-            data = stream.read(1)
+            # With bufsize=0 (FileIO), read(4096) maps to a single ReadFile on
+            # the pipe and returns as soon as any bytes arrive, avoiding 1-byte
+            # syscall overhead on large outputs while streaming incrementally.
+            data = stream.read(4096)
             if not data:
                 break
             pending.extend(data)

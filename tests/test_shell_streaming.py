@@ -363,8 +363,8 @@ def test_windows_two_pipe_reader_path_preserves_distinct_streams(
     assert completed.returncode == 0
     assert completed.stdout == "ab"
     assert completed.stderr == "xy"
-    assert out_stream.read_sizes == [1, 1, 1]
-    assert err_stream.read_sizes == [1, 1, 1]
+    assert out_stream.read_sizes == [4096, 4096, 4096]
+    assert err_stream.read_sizes == [4096, 4096, 4096]
     assert out_stream.closed is True
     assert err_stream.closed is True
 

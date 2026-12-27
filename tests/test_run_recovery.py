@@ -277,12 +277,16 @@ def test_async_budget_on_live_and_journal_boards(tmp_path, monkeypatch, budget, 
             assert row["tier"] == "ready"
 
     if expected == "turn_limit":
-        restored = subprocess.check_output([sys.executable, "-m", "toas", "recover", run_id])
-        assert restored.decode().startswith(submitted)
-        assert restored.decode().strip().endswith(reply)
-        assert restored.count(b"### RESULT") == 1
+        restored = subprocess.check_output(
+            [sys.executable, "-m", "toas", "recover", run_id],
+            text=True,
+            encoding="utf-8",
+        )
+        assert restored.startswith(submitted)
+        assert restored.strip().endswith(reply)
+        assert restored.count("### RESULT") == 1
         prefix = journal.read_bytes()
-        session.write_bytes(restored)
+        session.write_text(restored, encoding="utf-8")
         assert b"pending" in subprocess.check_output([sys.executable, "-m", "toas", "step"])
         assert journal.read_bytes().startswith(prefix)
         results = [
