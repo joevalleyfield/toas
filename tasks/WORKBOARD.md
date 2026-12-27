@@ -7,20 +7,17 @@
 
 ### Current focus — 2026-12-27
 
-- **Activity health.** Board and Vim multi-transcript health landed in `322df723`
-  under [activity health](open/260811-activity-health-telemetry.md): `toas board` /
-  `:ToasBoard` project producer `health` (distinguishing pre-first-token waits
-  from active or stalled `llm_answer` runs), `:ToasWatchHealth` / `:ToasWatchDebug`
-  resolve the current buffer's run and show separate `observer` and `producer`
-  lines, and Vim frame timeouts track real progress independently of host
-  `window_complete` rotations.
-- **Next.** Exercise `backlogged` / `transport_lost` / cutover lag against real
-  stall reproductions and decide the durability question under
-  [activity health](open/260811-activity-health-telemetry.md), or take a bounded
-  decomposition slice on `apply_patch_ops.py` / `config_overrides.py` /
-  `turn_telemetry.py` to shed the remaining `6.55` design debt for `0.0.15.0`.
+- **Activity health closed.** [Vim delivery health](closed/260811-activity-health-telemetry.md)
+  landed in `dba31fb9`. `:ToasWatchHealth` separates queued work and deferred redraws
+  from producer silence. After a host exit, inspect `toas board --local` for
+  orphaned runs. The board already has durable run evidence, so delivery
+  observations stay local to the editor.
+- **Next.** Check how `turn_telemetry.py` carries turn stamps and token totals
+  through transcript edits, history and LSP inspection. Look for shared
+  parsing or counting logic that can be simplified while preserving existing
+  transcripts. This is a candidate for the remaining release debt reduction.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `7` closures). Design debt is
+  Review is below the tripwire (`1d`, `8` closures). Design debt is
   `257.48` toward `<= 250.93` for `0.0.15.0`.
 
 ### Queue reading
