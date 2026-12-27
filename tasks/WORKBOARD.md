@@ -7,17 +7,20 @@
 
 ### Current focus — 2026-12-27
 
-- **Idle warnings.** [Per-run timing](closed/261227-honor-run-idle-warning.md)
-  landed in `3066d020`. The first aligned step pins the warning window for
-  both producer reads. In concurrent runs, zero warned immediately, patient
-  stayed informational after five seconds and default warned. Session
-  overrides followed the submitted branch through recovery and continuation.
-- **Next.** Reconcile the separate board and Vim trial under
-  [activity health](open/260811-activity-health-telemetry.md). Check whether
-  the operator can distinguish a model wait from interrupted delivery and
-  identify the correct transcript. Verify adapter timing independently.
+- **Activity health.** Board and Vim multi-transcript health landed in `322df723`
+  under [activity health](open/260811-activity-health-telemetry.md): `toas board` /
+  `:ToasBoard` project producer `health` (distinguishing pre-first-token waits
+  from active or stalled `llm_answer` runs), `:ToasWatchHealth` / `:ToasWatchDebug`
+  resolve the current buffer's run and show separate `observer` and `producer`
+  lines, and Vim frame timeouts track real progress independently of host
+  `window_complete` rotations.
+- **Next.** Exercise `backlogged` / `transport_lost` / cutover lag against real
+  stall reproductions and decide the durability question under
+  [activity health](open/260811-activity-health-telemetry.md), or take a bounded
+  decomposition slice on `apply_patch_ops.py` / `config_overrides.py` /
+  `turn_telemetry.py` to shed the remaining `6.55` design debt for `0.0.15.0`.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire with seven closures. Design debt is
+  Review is below the tripwire (`1d`, `7` closures). Design debt is
   `257.48` toward `<= 250.93` for `0.0.15.0`.
 
 ### Queue reading
