@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-27
 
-- **Turn telemetry decomposed.** [Turn telemetry decomposition](closed/261227-decompose-turn-telemetry.md)
-  landed in `a1d5a6e1`. Extracted `token_estimation.py` (224 lines), simplified
-  `turn_telemetry.py` (491 lines) and `step_telemetry.py` (278 lines), and
-  unified `telemetry_comment` turn-ID lineage resolution in `graph.py` alongside
-  inline markers.
-- **Next.** Reconcile remaining gaps under
-  [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md)
-  or [architecture follow-through](open/260614-architecture-follow-through-coordination.md),
-  or continue burning down top design-metric debt (`apply_patch_ops.py` 14.64,
-  `config_overrides.py` 13.30) ahead of the next release window.
+- **Native result attribution.** [Recovery projection](closed/261227-native-result-attribution.md)
+  landed in `cc8ab321`. An independent command keeps its own result. A matching
+  retry and its completed suffix keep their original call IDs. Changed calls
+  and added instructions remain visible as text. Closed the
+  [ingress parent](closed/260803-tool-intent-ingress-separation.md) after
+  checking shared execution, provider schemas and blocked-channel behavior.
+- **Next.** Reconcile [architecture follow-through](open/260614-architecture-follow-through-coordination.md)
+  against current operator paths. Check whether a consumer still relies on
+  legacy stream fields when terminal events and rendered results differ.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `9` closures). Design debt is `243.26`
-  (`6.35%` reduction), clearing the `<= 250.93` burn-down gate for `0.0.15.0`.
+  Review is below the tripwire (`1d`, `11` closures). Debt is `243.25`
+  against the `<= 250.93` gate for `0.0.15.0`.
 
 ### Queue reading
 
@@ -48,7 +47,7 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    correlation (preserving `part.thoughtSignature`, provider `functionCall.id`,
    and `modelVersion`) are verified in JSON and SSE under
    [Gemini REST native result correlation](closed/261216-gemini-rest-native-result-correlation.md)
-   and the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02).
+   and the [ingress parent](closed/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02).
 2. **Workspace policy authority for state and source references (closed).**
    The [policy session follow-on](closed/261208-policy-hook-launch-and-session-context.md)
    and [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
@@ -90,7 +89,6 @@ Neither dated vote is a literal current queue.
 *Open coordination/requirements homes; inclusion is not execution priority.*
 
 <!-- WORKBOARD:RELATIONSHIP_ROOTS:START -->
-- `260803-tool-intent-ingress-separation`
 - `260614-architecture-follow-through-coordination`
 - `260627-release-process-and-weekly-release-lane`
 <!-- WORKBOARD:RELATIONSHIP_ROOTS:END -->
@@ -100,7 +98,6 @@ Neither dated vote is a literal current queue.
 *Generated first-mention relationship tree; repeated tasks use `@task-id`.*
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
-- 260803-tool-intent-ingress-separation Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -125,7 +122,6 @@ Neither dated vote is a literal current queue.
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260803-tool-intent-ingress-separation]** Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs...
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale

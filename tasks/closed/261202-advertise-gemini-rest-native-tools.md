@@ -16,7 +16,7 @@ Send selected visible function declarations on explicit native Gemini REST JSON 
 ## Context & Motivation
 
 An operator who explicitly selects native tools for a Gemini REST session
-previously got a preflight refusal. The [baseline replay](../open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
+previously got a preflight refusal. The [baseline replay](260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
 already established that inbound calls can stage for explicit execution.
 
 ## In Scope

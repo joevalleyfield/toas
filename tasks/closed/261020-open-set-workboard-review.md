@@ -69,7 +69,7 @@ explain the inventory and does not impose a universal execution order.
 ### Execution ingress and source fidelity (6)
 
 - [260803-language-exec-fenced-block-lane](../open/260803-language-exec-fenced-block-lane.md)
-- [260803-tool-intent-ingress-separation](../open/260803-tool-intent-ingress-separation.md)
+- [260803-tool-intent-ingress-separation](260803-tool-intent-ingress-separation.md)
 - [260831-language-write-materialization-fences](../open/260831-language-write-materialization-fences.md)
 - [260831-transcript-source-reference-operations](260831-transcript-source-reference-operations.md)
 - [260901-retry-materialization-adapters](../open/260901-retry-materialization-adapters.md)

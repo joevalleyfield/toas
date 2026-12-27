@@ -76,7 +76,7 @@ Verified with fresh CLI processes and captured requests, stdout and journal,
 including SSE with explicit live stdout, Gemini NONE, mixed and plain replies,
 target overrides, prompt and previews. A native HTTP 400 produced one request.
 Changing the configuration to text-callable/text and rerunning issued one
-schema-free request. The [parent](../open/260803-tool-intent-ingress-separation.md)
+schema-free request. The [parent](260803-tool-intent-ingress-separation.md)
 retains the unsolicited live stdout case for explicit streaming under the
 unadvertised default. Leave `TOAS_STREAM_STDOUT` unset for captured adoption.
 

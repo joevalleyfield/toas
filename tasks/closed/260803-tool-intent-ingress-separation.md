@@ -3,7 +3,7 @@ FKA:
 AKA: native tool calling; alternate callable lanes; tool ingress adapters; harness separation
 Legacy index:
 
-keywords: runtime, decomp, inception, contract, tooling, native, ingress, harness
+keywords: runtime, implementation, historical, contract, tooling, native, ingress, harness
 
 Related: `260803-language-exec-fenced-block-lane`; `260412-json-callable-lane-parser-and-policy`; `260803-seed-prompt-composition-study`; `260803-first-failure-plan-recovery`; `260628-gemini-endpoint-discovery`; `171`; `174`
 
@@ -76,7 +76,7 @@ declarations and AUTO on compatible chat requests. Without schemas the
 wire sends NONE. A live Gemini 4 Hydrogen run verified correlated JSON and
 SSE follow-ups. Other providers need their own evidence.
 
-## Remaining obligations
+## Closure
 
 1. **Shared conformance.** Compare equivalent native, YAML, JSON, toolset,
    XML, executable fence and direct user tasks through production seams.
@@ -104,11 +104,25 @@ SSE follow-ups. Other providers need their own evidence.
    `command_result` durability and `toas flip-view` parity for auto-staged and
    `.toas/policy.py` disallow frontiers. Harness-level multi-lane parity
    certification remains conditional on a concrete gap or consumer.
-2. **Adapter boundary.** Keep transport schema input provider-neutral where
-   practical and prove the same post-recognition contract across each lane.
-   Retain raw and normalized evidence without merging provider metadata into
-   request arguments. State packets and inline channels have separate contracts.
+2. **Adapter boundary.** The registry supplies one argument schema per tool.
+   `native_tool_advertisement.py` adapts it to each provider. The original
+   response and provider IDs remain in `llm_call`, while normalized calls
+   enter the same plan execution and result recording path as authored tools.
+   The harness observes provider behavior. Runtime recognition, authority,
+   scheduling and retry decisions use production adapters.
 
-Open bounded children from an observable gap with one owner and a test
-through ordinary steps. Keep the stable stance usable when all tool guidance
-is omitted and preserve text alternatives for blocked channels.
+Verified on `cc8ab321` with fresh CLI steps and a loopback Chat Completions
+endpoint. A failed read retained its error after an independent shell write.
+The write occurred once and its result stayed with the command. An invalid
+JSON `p2` preserved the selector error. Mixed-view `p2` updated only the
+second call. Matching retries returned the completed suffix under its own ID.
+Changed reads and added instructions remained visible in text. Public tests
+also cover Responses and Gemini REST. The existing conformance cases satisfy
+this contract. Future provider or harness work needs a specific failing
+workflow or consumer. State packets and inline channels have separate contracts.
+
+## Release Note
+
+Native and text tool calls share execution and recovery. Operators can
+configure which calls to offer and accept independently, and inspect how
+the adopted transcript maps results to provider call IDs.

@@ -3,7 +3,7 @@ FKA:
 AKA: native retry correlation; tool result projection
 Legacy index:
 
-keywords: runtime, native, projection, recovery, tooling
+keywords: runtime, implementation, historical, correctness, native, projection, recovery, tooling
 
 Parent: `260803-tool-intent-ingress-separation`
 
@@ -59,6 +59,12 @@ its marker once. The post-adoption preview included the previously printed
 diagnostic or suffix. The changed read and its completed suffix appeared as
 text. An unchanged retry returned the successful read under c1 and the
 completed suffix under c2.
+
+PM verified the committed change in 13 fresh CLI cases plus an explicit
+shell grant and an instruction appended to a retry. The unmodified retry
+kept all three native IDs. The independent shell wrote once and its result
+stayed with the command. The README now explains when an adopted result
+becomes visible in the journal projection.
 
 The eight-worker `./scripts/check.sh` sweep covered unit and acceptance
 tests, 100% statement coverage, timing, Ruff, mypy, workboard invariants

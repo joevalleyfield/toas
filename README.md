@@ -125,11 +125,15 @@ attribute multi-command output. See the
 ```bash
 toas heads                      # branch tips in durable history
 toas history 20                 # bounded root-to-head lineage
-toas llm-input                  # exact projected messages the model will see
+toas llm-input                  # model-visible conversation on the selected journal lineage
 toas reasoning                  # retained reasoning from latest (or named) call
 toas spill telemetry            # aggregate spill and reread statistics
 toas transcript <head_id> > .toas/session.md   # explicit lineage switch
 ```
+
+For ordinary chat, a result printed by `step` enters this view after you adopt
+it in the transcript and step again. Use `--envelope` to inspect native call
+IDs and the associated results.
 
 To send eligible retained reasoning back to the same model route, set
 `llm.reasoning_roundtrip = "same_route"` and inspect the projected messages with
