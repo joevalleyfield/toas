@@ -12,7 +12,7 @@ from ..config import config_from_discovered_paths
 from ..graph import latest_coordination_states, read_log, surface_bindings
 from . import async_activity_store_impl as _store
 from .async_start_adapter import normalize_workdir
-from .control_plane_journal import project_journal_runs
+from .control_plane_journal import project_journal_runs, turn_limit_detail
 from .request_ops import resolve_events_path
 
 _ACTIVE_RUN_STATUSES = {"running", "cancelling"}
@@ -142,6 +142,7 @@ def snapshot_runs(*, workdir: str | None = None) -> list[dict[str, Any]]:
                     "workdir": run.workdir,
                     "session_path": run.meta.get("session_path"),
                     "status": run.status,
+                    "turn_limit": run.meta.get("turn_limit"),
                     "started_at": run.started_at,
                     "updated_at": run.updated_at,
                     "phase": str(run.meta.get("phase") or ""),
@@ -295,6 +296,10 @@ def _build_surface_row(
     coord: dict[str, Any] | None,
     now: float,
 ) -> dict[str, Any]:
+    # The worker delivered the transcript successfully, but the operator must
+    # decide whether to continue. Apply this to both live and journal rows.
+    if run is not None and run["status"] == "succeeded" and run.get("turn_limit"):
+        run = {**run, "status": "turn_limit", "phase": turn_limit_detail(run["turn_limit"])}
     return {
         "session_path": session_path,
         "surface_id": surface_id,

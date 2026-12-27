@@ -55,7 +55,7 @@ call assert_true(s:offset > 0, 'Streamed tail should occupy more than one screen
 let s:finish = 1
 call s:wait_for_line('canonical 12')
 redraw!
-call assert_equal(s:authored + s:canonical + [''], getline(1, '$'))
+call assert_equal(s:authored + [''] + s:canonical + [''], getline(1, '$'))
 call assert_equal(s:authored, readfile('session.md'))
 call assert_equal(line('$'), line('.'))
 call assert_equal('', getline('.'))

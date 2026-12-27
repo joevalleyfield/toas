@@ -63,7 +63,8 @@ set runtimepath^=/path/to/toas/vim
   (falls back to sync RPC / CLI if needed).
 - `:ToasCancel` (`<leader>x`) — cancels an active async run. `:ToasRecover`
   reattaches a paused watcher or restores a completed background step in
-  the reopened buffer. On `:ToasBoard`, open a ready transcript before stepping.
+  the reopened buffer. On `:ToasBoard`, inspect `turn_limit` rows for pending
+  work after a counted step. Adopt the completed transcript before stepping.
 - `<leader>t` — doubles the time remaining on the active shell command.
 - `<leader>T` — removes its time limit so the command can finish or be cancelled.
   Vim shows the time remaining, confirms removal, or reports that the run

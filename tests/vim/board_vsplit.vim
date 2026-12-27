@@ -91,16 +91,20 @@ call s:assert(fnamemodify(expand('%:p'), ':t') ==# 'auth.md', 'expected active b
 let s:board_lines_after_jump = getbufline(s:board_buf, 1, '$')
 call s:assert(s:board_lines_after_jump[2] =~# '(seen)', 'expected jumped terminal row marked seen: ' . s:board_lines_after_jump[2])
 
-" 4. A successful run with a stale disk transcript requires explicit adoption.
+" 4. A successful run at its budget with a stale disk transcript requires explicit adoption.
 let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas']
 let s:source = "## TOAS:USER\n\n$ echo stale\n"
 let s:result = "\n## TOAS:USER\n\n### RESULT\n\nexample output\n"
 let s:record = {'kind': 'run', 'payload': {'run_id': 'run-ok', 'status': 'succeeded',
+      \ 'turn_limit': 2, 'session_path': '.toas/done.md',
       \ 'recovery': {'session_path': '.toas/done.md', 'submitted': s:source, 'suffix': s:result}}}
 call writefile([json_encode(s:record)], '.toas/events.jsonl')
 call writefile(split(s:source, "\n"), '.toas/done.md')
 call win_gotoid(bufwinid(s:board_buf))
-call cursor(5, 1)
+unlet g:ToasBoardFetchFn
+call toas#board#refresh(s:board_buf)
+call cursor(3, 1)
+call s:assert(getline(3) =~# 'turn_limit (2 turn(s))', 'missing exhausted budget')
 call toas#board#step_current()
 call s:assert(expand('%:t') ==# 'done.md' && !&modified, 'board step touched stale transcript')
 ToasStep
@@ -110,6 +114,9 @@ call s:assert(&modified && getline('$') ==# 'example output', 'result missing')
 ToasRecover
 call s:assert(count(getline(1, '$'), 'example output') == 1, 'duplicated recovery')
 call s:assert(readfile('.toas/done.md') ==# split(s:source, "\n"), 'recovery wrote the file')
+call win_gotoid(bufwinid(s:board_buf))
+call cursor(3, 1)
+call s:assert(toas#board#jump() == 1, 'adopted transcript blocked')
 call setline(3, 'divergent')
 ToasRecover
 call s:assert(getline(3) ==# 'divergent', 'changed prompt overwritten')

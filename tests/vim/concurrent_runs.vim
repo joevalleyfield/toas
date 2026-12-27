@@ -23,6 +23,7 @@ call writefile(['## TOAS:USER', '', 'PROMPT_A initial'], s:a_path)
 call writefile(['## TOAS:USER', '', 'PROMPT_B initial'], s:b_path)
 
 let g:toas_workdir = s:workdir_posix
+let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas']
 let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', s:a_path, '--stdio-json']
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
@@ -84,6 +85,9 @@ if s:a_row > 0
   call toas#board#jump()
 endif
 call s:assert(fnamemodify(expand('%:p'), ':t') ==# 'a.md', 'expected jump to return to a.md')
+call s:assert(ToasRecoveryState().state ==# 'adopted', 'unchanged buffer A differs from recovery')
+execute 'buffer ' . s:buf_b
+call s:assert(ToasRecoveryState().state ==# 'diverged', 'mid-run edit in B accepted as recovery')
 
 call writefile(s:errors, s:workdir_posix . '/concurrent-errors.txt')
 if empty(s:errors)

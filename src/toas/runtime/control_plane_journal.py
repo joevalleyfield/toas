@@ -48,6 +48,7 @@ def _update_folded_entry(
     order: int,
 ) -> None:
     entry["status"] = payload["status"]
+    entry["turn_limit"] = payload.get("turn_limit")
     entry["order"] = order
     if session_path is not None:
         entry["session_path"] = session_path
@@ -132,6 +133,7 @@ def _project_entry(entry: dict[str, Any], *, now: float) -> dict[str, Any] | Non
         "run_id": entry["run_id"],
         "session_path": entry["session_path"],
         "status": board_status,
+        "turn_limit": entry["turn_limit"],
         "started_at": started_at,
         "updated_at": updated_at,
         "phase": phase,
@@ -179,6 +181,10 @@ def _first_line(value: Any, fallback: str) -> str:
     return text.splitlines()[0] if text else fallback
 
 
+def turn_limit_detail(turns: Any) -> str:
+    return f"turn_limit ({turns} turn(s))" if isinstance(turns, int) and turns > 0 else "turn_limit"
+
+
 def _terminal_record_from_outcome(outcome: Any) -> tuple[str, str | None]:
     stop_reason = getattr(outcome, "stop_reason", None)
     err = getattr(outcome, "error", None)
@@ -187,11 +193,7 @@ def _terminal_record_from_outcome(outcome: Any) -> tuple[str, str | None]:
     if stop_reason in _STATUS_FROM_STOP_REASON:
         status = _STATUS_FROM_STOP_REASON[stop_reason]
         if status == "turn_limit":
-            turns = getattr(outcome, "turns_executed", None)
-            detail = (
-                f"turn_limit ({turns} turn(s))" if isinstance(turns, int) and turns > 0 else status
-            )
-            return status, detail
+            return status, turn_limit_detail(getattr(outcome, "turns_executed", None))
         return status, (
             _first_line(err, status) if status == "interrupted" else (_first_line(err, "") or None)
         )

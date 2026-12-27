@@ -522,21 +522,18 @@ def _run_in_process_worker(
                 pass
 
 
-def _dispatch_runtime_step(
-    options: AsyncStepStartOptions,
-    run: AsyncRun,
-    step_options: StepRunOptions,
-) -> Any:
+def _dispatch_runtime_step(run: AsyncRun, options: StepRunOptions) -> dict | None:
     from .run_recovery import recovery_payload
 
     api = importlib.import_module("toas.operator_api")
     if hasattr(api, "step_bounded"):
-        outcome = api.step_bounded(
-            options=replace(step_options, max_turns=options.max_turns),
-            is_cancelled=lambda: run.cancel_requested,
-        )
+        outcome = api.step_bounded(options=options, is_cancelled=lambda: run.cancel_requested)
+        # A single cancellable step also uses step_bounded internally.
+        if options.max_turns and options.max_turns > 1 and outcome.stop_reason == "turn_limit":
+            with run.lock:
+                run.meta["turn_limit"] = outcome.turns_executed
     else:
-        outcome = api.step_once(options=step_options)
+        outcome = api.step_once(options=replace(options, max_turns=None))
     return recovery_payload(run, outcome)
 
 
@@ -690,6 +687,7 @@ def start_async_step(
     )
     run = create_and_register_surface_run(options, create_run_fn=create_and_register_run)
     step_options = StepRunOptions(
+        max_turns=options.max_turns,
         target=StepTargetOptions(
             session_path=options.session_path, session_text=options.session_text
         ),
@@ -708,9 +706,7 @@ def start_async_step(
         kwargs = {
             "run": run,
             "write_run_event_fn": write_run_event_fn,
-            "runtime_step_fn": lambda: _dispatch_runtime_step(
-                options=options, run=run, step_options=step_options
-            ),
+            "runtime_step_fn": lambda: _dispatch_runtime_step(run, step_options),
             "process_state_lock": threading.Lock(),
         }
         if options.run_mode == "cold_asyncio":

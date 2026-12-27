@@ -195,6 +195,18 @@ async function runTests() {
   assert.strictEqual(items[2].contextValue, "toasSurface:ready:terminal");
   assert.ok(items[2].description.includes("ready 4s"));
 
+  const limited = provider.getTreeItem({
+    ...children[2],
+    row: {
+      ...children[2].row,
+      tier: "attention",
+      run: { run_id: "r_limit", status: "turn_limit", elapsed_s: 2 },
+      detail: "turn_limit (2 turn(s))",
+    },
+  });
+  assert.strictEqual(limited.contextValue, "toasSurface:attention:terminal");
+  assert.ok(limited.description.includes("turn_limit (2 turn(s))"));
+
   // Open auto-marks terminal run as locally seen without touching disk
   await registeredCommands.get("toas.board.open")(children[0]);
   assert.strictEqual(openedDocs.length, 1);

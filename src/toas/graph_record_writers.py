@@ -168,6 +168,7 @@ class RunRecordSpec:
     session_path: str | None = None
     host_pid: int | None = None
     timestamp: float | None = None
+    turn_limit: int | None = None
 
 
 def write_run_spec(path: str, spec: RunRecordSpec) -> dict:
@@ -176,6 +177,7 @@ def write_run_spec(path: str, spec: RunRecordSpec) -> dict:
     payload: dict[str, Any] = {"run_id": spec.run_id, "status": spec.status}
     for key, val in (
         ("recovery", spec.recovery),
+        ("turn_limit", spec.turn_limit),
         ("workdir", spec.workdir if isinstance(spec.workdir, str) and spec.workdir else None),
         ("detail", spec.detail if isinstance(spec.detail, str) and spec.detail else None),
         (

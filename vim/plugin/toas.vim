@@ -1839,6 +1839,16 @@ function! s:toas_normalize_final_body_lines(lines) abort
   return l:out
 endfunction
 
+function! s:toas_final_run_lines(bufnr, start, text) abort
+  let l:lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:text))
+  " Match append_rendered_to_transcript at the RUN boundary, including when
+  " the submitted text already ends in a blank line.
+  if a:start > 1 && getbufline(a:bufnr, a:start - 1)[0] !=# '' && l:lines[0] !=# ''
+    call insert(l:lines, '')
+  endif
+  return l:lines
+endfunction
+
 function! s:toas_extract_final_projection(text) abort
   let l:text = substitute(a:text, '\r', '', 'g')
   let l:lines = split(l:text, "\n", 1)
@@ -2196,7 +2206,7 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   if a:keep_markers
     let l:new_lines = s:toas_render_run_lines(a:run_id, a:status, a:text, get(s:toas_run_progress, a:run_id, ''))
   else
-    let l:new_lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:text))
+    let l:new_lines = s:toas_final_run_lines(l:bufnr, l:start, a:text)
   endif
   let l:existing_lines = getbufline(l:bufnr, l:start, l:end)
   if l:existing_lines ==# l:new_lines
@@ -2237,7 +2247,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
 
   " Phase 2: break undo group and replace with canonical text without undojoin.
   let l:new_end = l:start + len(l:raw_lines) - 1
-  let l:canonical_lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:canonical_text))
+  let l:canonical_lines = s:toas_final_run_lines(l:bufnr, l:start, a:canonical_text)
   call s:toas_break_undo(l:bufnr)
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 

@@ -178,6 +178,15 @@ Selecting another surface affects later starts. Unsaved editor text supplies the
 content for the chosen path. A channel command that writes to the transcript,
 such as `/abridge`, writes to the transcript being stepped.
 
+With `toas step --async N` or Vim `:ToasStep N` for N greater than one,
+exhausting the budget with work pending puts the surface under attention
+as `turn_limit (N turn(s))`. The successful run record carries the executed
+turn count in `turn_limit` alongside the recovery data. A single step or a
+run that reaches quiescence shows ready after successful delivery.
+Inspect `toas recover <run_id>` and adopt the transcript before stepping
+again. Vim checks adoption on board jumps and steps. Use `:ToasRecover`
+on a stale buffer.
+
 Transcript lane semantics:
 - `TOAS:USER` and `TOAS:ASSISTANT` are message lanes.
 - `TOAS:CONTROL` is an operator-command lane for slash-command/frontier control work (for example `/help`, `/config`, `/prompt`) and is durable in history.

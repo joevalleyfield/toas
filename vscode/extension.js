@@ -11,7 +11,7 @@ let outputChannel = null;
 let treeProvider = null;
 let treeView = null;
 
-const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "turn_limit"]);
 
 function resolveCommand(configured) {
   const cmd = (configured || "toas").trim();

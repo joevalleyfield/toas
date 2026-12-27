@@ -302,7 +302,7 @@ function! toas#board#jump() abort
   endif
   let l:id = get(l:run, 'run_id', '')
   let l:status = get(l:run, 'status', '')
-  if l:status ==# 'succeeded'
+  if l:status ==# 'succeeded' || l:status ==# 'turn_limit'
     let l:match = ToasRecoveryState(l:id)
     if l:match.state !=# 'adopted'
       if l:match.state ==# 'none'

@@ -181,7 +181,7 @@
     "src/toas/runtime/async_activity_store_impl.py:_build_watch_response:R0913": 11,
     "src/toas/runtime/async_activity_store_impl.py:cancel_async_step:R1260": 13,
     "src/toas/runtime/async_activity_store_impl.py:watch_async_step:R0914": 16,
-    "src/toas/runtime/async_step_runtime_worker.py:<module>:C0302": 830,
+    "src/toas/runtime/async_step_runtime_worker.py:<module>:C0302": 826,
     "src/toas/runtime/async_step_runtime_worker.py:AsyncStepStartOptions:R0902": 13,
     "src/toas/runtime/async_step_runtime_worker.py:emit_tool_events_from_line:R0914": 19,
     "src/toas/runtime/async_step_runtime_worker.py:emit_tool_events_from_line:R1260": 13,

@@ -62,6 +62,7 @@ def write_run_event(
                 workdir=workdir,
                 detail=detail,
                 recovery=recovery if status == "succeeded" else None,
+                turn_limit=run.meta.get("turn_limit") if run and status == "succeeded" else None,
                 session_path=session_path,
                 host_pid=os.getpid(),
                 timestamp=time.time(),

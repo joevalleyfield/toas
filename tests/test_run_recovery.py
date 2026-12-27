@@ -95,6 +95,78 @@ def test_bounded_unsaved_step_keeps_admitted_surface_after_selection_change(tmp_
     assert "### RESULT" in record["suffix"] and "second-turn" in record["suffix"]
 
 
+@pytest.mark.parametrize(
+    ("budget", "reply", "expected"),
+    [
+        (2, "```bash exec\necho pending\n```", "turn_limit"),
+        (2, "Done.", "succeeded"),
+        (1, "Done.", "succeeded"),
+        (None, "Done.", "succeeded"),
+    ],
+)
+def test_async_budget_on_live_and_journal_boards(tmp_path, monkeypatch, budget, reply, expected):
+    from toas.runtime import step_generation_runtime as generation
+    from toas.runtime.control_plane import build_control_plane_snapshot
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas/session.md"
+    session.parent.mkdir()
+    submitted = "## TOAS:USER\n\n$ echo tested\n"
+    session.write_text(submitted, encoding="utf-8")
+    journal = session.with_name("events.jsonl")
+    write_run_record(str(journal), run_id="old", status="succeeded")
+    prefix = journal.read_bytes()
+
+    def generate(messages, **kwargs):
+        kwargs["on_delta"](reply)
+        return {"role": "assistant", "content": reply, "response": {"content": reply}}
+
+    monkeypatch.setattr(generation, "generate_assistant_message", generate)
+    run_id = complete(tmp_path, max_turns=budget)
+    assert session.read_text(encoding="utf-8") == submitted
+    assert journal.read_bytes().startswith(prefix)
+    events = read_log(str(journal))
+    runs = [event["payload"] for event in events if event.get("kind") == "run"][1:]
+    assert [(r["run_id"], r["status"]) for r in runs] == [
+        (run_id, "started"),
+        (run_id, "succeeded"),
+    ]
+    terminal = [
+        event
+        for event in watch_async_step({"run_id": run_id})["events"]
+        if event["type"] == "run_done"
+    ]
+    assert [event["payload"]["status"] for event in terminal] == ["succeeded"]
+
+    live = build_control_plane_snapshot(workdir=tmp_path)
+    local = json.loads(
+        subprocess.check_output([sys.executable, "-m", "toas", "board", "--local", "--json"])
+    )
+    for board, source in [(live, "live"), (local, "journal")]:
+        (row,) = board["surfaces"]
+        assert row["run"]["source"] == source and row["run"]["run_id"] == run_id
+        assert row["run"]["status"] == expected
+        if expected == "turn_limit":
+            assert row["tier"] == "attention" and row["detail"] == "turn_limit (2 turn(s))"
+        else:
+            assert row["tier"] == "ready"
+
+    if expected == "turn_limit":
+        restored = subprocess.check_output([sys.executable, "-m", "toas", "recover", run_id])
+        assert restored.decode().startswith(submitted)
+        assert restored.decode().strip().endswith(reply)
+        assert restored.count(b"### RESULT") == 1
+        prefix = journal.read_bytes()
+        session.write_bytes(restored)
+        assert b"pending" in subprocess.check_output([sys.executable, "-m", "toas", "step"])
+        assert journal.read_bytes().startswith(prefix)
+        results = [
+            r["payload"]["stdout"] for r in read_log(str(journal)) if r.get("kind") == "tool_result"
+        ]
+        assert results == ["tested", "pending"]
+
+
 def test_recover_shell_after_other_surface_and_continue(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
