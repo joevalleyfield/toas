@@ -7,7 +7,6 @@ import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 from ..backend_policy import BackendGenerationPolicy
@@ -371,84 +370,18 @@ class GenerationRunner:
     def build_artifacts(
         self, plan, result, *, telemetry_scope: tuple[list[dict], str | None] | None = None
     ) -> dict:
+        from .step_telemetry import decorate_assistant_telemetry
+
         outcome = self.build_outcome(plan, result)
         node = dict(outcome.node)
         node["_llm_call"] = outcome.model_call
-        telemetry_style = getattr(
-            getattr(self.operator_config, "session", None),
-            "telemetry_decorations",
-            "off",
+        return decorate_assistant_telemetry(
+            node,
+            plan_history=getattr(plan, "history", None),
+            telemetry_scope=telemetry_scope,
+            model_call=outcome.model_call if isinstance(outcome.model_call, dict) else {},
+            config=self.operator_config,
         )
-        if telemetry_style in {"compact", "inline", "comment"}:
-            from .turn_telemetry import (
-                allocate_turn_handle,
-                compute_cumulative_tokens,
-                count_actual_turns,
-                format_turn_telemetry,
-            )
-
-            history_items = list(
-                telemetry_scope[0]
-                if telemetry_scope is not None
-                else (getattr(plan, "history", None) or [])
-            )
-            session_policy = getattr(self.operator_config, "session", None)
-            mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
-            turn_idx = count_actual_turns(
-                history_items,
-                role="assistant" if mode in {"role_partitioned", "role"} else None,
-                mode=mode,
-            )
-            turn_id = node.get("turn_id") or allocate_turn_handle(
-                turn_idx,
-                namespace=getattr(session_policy, "turn_assistant_namespace", "nato"),
-                role="assistant",
-            )
-            model_call: dict = outcome.model_call if isinstance(outcome.model_call, dict) else {}
-            tokens_count = compute_cumulative_tokens(
-                history_items,
-                node,
-                heuristic=getattr(session_policy, "telemetry_token_estimator", "adaptive"),
-                current_usage=model_call.get("usage"),
-            )
-            from ..graph import format_short_message_id, message_id_for
-
-            known_ids = [
-                eid
-                for item in (*(getattr(plan, "history", None) or ()), *history_items)
-                if isinstance((eid := item.get("id")), str)
-            ]
-            parent_id = next(
-                (
-                    item["id"]
-                    for item in reversed(history_items)
-                    if "role" in item and "content" in item and isinstance(item.get("id"), str)
-                ),
-                None,
-            )
-            predicted_id = message_id_for(
-                parent=parent_id,
-                role=str(node.get("role", "assistant")),
-                content=str(node.get("content", "")),
-                channel=telemetry_scope[1] if telemetry_scope is not None else None,
-            )
-            telemetry = format_turn_telemetry(
-                turn_id=turn_id,
-                target=model_call.get("response_model") or model_call.get("requested_model"),
-                duration_ms=model_call.get("duration_ms"),
-                timestamp=datetime.now(timezone.utc),
-                tokens=tokens_count,
-                node_hint=format_short_message_id(predicted_id, [*known_ids, predicted_id]),
-                style=telemetry_style,
-            )
-            if telemetry:
-                node["turn_id"] = turn_id
-                node["tokens"] = tokens_count
-                if telemetry_style in {"compact", "inline"}:
-                    node["marker"] = f"## TOAS:ASSISTANT {telemetry}"
-                elif telemetry_style == "comment":
-                    node["telemetry_comment"] = telemetry
-        return node
 
     def build_outcome(self, plan, result) -> GenerationOutcome:
         node = result.node

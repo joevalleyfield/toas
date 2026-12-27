@@ -1181,28 +1181,20 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
             if len(matches) == 1:
                 head = event_map[matches[0]]
         if head is None:
-            for _eid, ev in event_map.items():
-                if _message_channel(ev) is not None:
-                    continue
-                meta = ev.get("metadata")
-                if isinstance(meta, dict):
-                    if meta.get("turn_id") == head_id or meta.get("handle") == head_id:
+            from .runtime import turn_telemetry as tt
+
+            for ev in event_map.values():
+                if _message_channel(ev) is None and isinstance((meta := ev.get("metadata")), dict):
+                    stamp = tt.extract_turn_id(meta.get("marker"), meta.get("telemetry_comment"))
+                    if head_id in {meta.get("turn_id"), meta.get("handle"), stamp}:
                         head = ev
                         break
-                    if "marker" in meta:
-                        from .runtime.turn_telemetry import parse_turn_stamp
-
-                        if parse_turn_stamp(meta["marker"]).get("id") == head_id:
-                            head = ev
-                            break
             if head is None:
-                from .runtime.turn_telemetry import allocate_turn_handle, is_actual_turn
-
                 actual_idx = 0
                 for ev in _message_events_core(events):
-                    if _message_channel(ev) is not None or not is_actual_turn(ev):
+                    if _message_channel(ev) is not None or not tt.is_actual_turn(ev):
                         continue
-                    if allocate_turn_handle(actual_idx) == head_id:
+                    if tt.allocate_turn_handle(actual_idx) == head_id:
                         head = ev
                         break
                     actual_idx += 1

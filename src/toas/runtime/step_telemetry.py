@@ -1,19 +1,23 @@
-"""Step-level user and result turn telemetry decoration helpers."""
+"""Step-level user, assistant, and result turn telemetry decoration helpers."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from ..config import OperatorConfig
 from ..graph import format_short_message_id, message_id_for
+from .token_estimation import compute_cumulative_tokens
 from .turn_telemetry import (
     allocate_turn_handle,
-    compute_cumulative_tokens,
+    apply_turn_stamp,
     compute_human_dwell_ms,
     count_actual_turns,
     decorate_result_node,
     decorate_user_turn_node,
     format_result_hierarchical_id,
+    format_turn_telemetry,
     is_human_user_turn,
     resolve_node_handle,
 )
@@ -81,7 +85,9 @@ def _latest_parent_id(prior_events: list[dict]) -> str | None:
     )
 
 
-def _predict_node_id(node: dict, current_parent_id: str | None) -> str:
+def _predict_node_id(
+    node: dict, current_parent_id: str | None, *, channel: str | None = None
+) -> str:
     return (
         node["id"]
         if isinstance(node.get("id"), str)
@@ -89,8 +95,17 @@ def _predict_node_id(node: dict, current_parent_id: str | None) -> str:
             parent=current_parent_id,
             role=str(node.get("role", "user")),
             content=str(node.get("content", "")),
+            channel=channel,
         )
     )
+
+
+def _known_message_ids(items: Iterable[dict]) -> list[str]:
+    seen: list[str] = []
+    for item in items:
+        if isinstance(item, dict) and isinstance((eid := item.get("id")), str) and eid not in seen:
+            seen.append(eid)
+    return seen
 
 
 def _decorate_user_turn_sequence(
@@ -106,11 +121,7 @@ def _decorate_user_turn_sequence(
         mode=ctx.mode,
     )
     dwell_ms = compute_human_dwell_ms(ctx.prior_events)
-    known_ids = [
-        eid
-        for item in events
-        if isinstance(item, dict) and isinstance((eid := item.get("id")), str)
-    ]
+    known_ids = _known_message_ids(events)
     current_parent_id = _latest_parent_id(ctx.prior_events)
     human_turn_count = 0
     for node in new_from_transcript:
@@ -153,6 +164,72 @@ def decorate_user_telemetry(
     )
     _decorate_user_turn_sequence(new_from_transcript, ctx=ctx, events=events)
     return new_from_transcript
+
+
+def _assistant_turn_id(node: dict, history_items: list[dict], session_policy: object) -> str:
+    mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
+    turn_idx = count_actual_turns(
+        history_items,
+        role="assistant" if mode in {"role_partitioned", "role"} else None,
+        mode=mode,
+    )
+    return str(
+        node.get("turn_id")
+        or allocate_turn_handle(
+            turn_idx,
+            namespace=getattr(session_policy, "turn_assistant_namespace", "nato"),
+            role="assistant",
+        )
+    )
+
+
+def decorate_assistant_telemetry(
+    node: dict,
+    *,
+    plan_history: list[dict] | None = None,
+    telemetry_scope: tuple[list[dict], str | None] | None = None,
+    model_call: dict | None = None,
+    config: OperatorConfig,
+) -> dict:
+    """Attach compact/inline/comment turn telemetry to a generated assistant node."""
+    session_policy = getattr(config, "session", None)
+    style = getattr(session_policy, "telemetry_decorations", "off")
+    if style not in _ACTIVE_TELEMETRY_STYLES:
+        return node
+
+    history_items = list(
+        telemetry_scope[0] if telemetry_scope is not None else (plan_history or [])
+    )
+    turn_id = _assistant_turn_id(node, history_items, session_policy)
+    call = model_call if isinstance(model_call, dict) else {}
+    tokens_count = compute_cumulative_tokens(
+        history_items,
+        node,
+        heuristic=getattr(session_policy, "telemetry_token_estimator", "adaptive"),
+        current_usage=call.get("usage"),
+    )
+    known_ids = _known_message_ids([*(plan_history or ()), *history_items])
+    predicted_id = _predict_node_id(
+        node,
+        _latest_parent_id(history_items),
+        channel=telemetry_scope[1] if telemetry_scope is not None else None,
+    )
+    if predicted_id not in known_ids:
+        known_ids.append(predicted_id)
+    telemetry = format_turn_telemetry(
+        turn_id=turn_id,
+        target=call.get("response_model") or call.get("requested_model"),
+        duration_ms=call.get("duration_ms"),
+        timestamp=datetime.now(timezone.utc),
+        tokens=tokens_count,
+        node_hint=format_short_message_id(predicted_id, known_ids),
+        style=style,
+    )
+    if telemetry:
+        node["turn_id"] = turn_id
+        node["tokens"] = tokens_count
+        apply_turn_stamp(node, style, telemetry, marker_prefix="## TOAS:ASSISTANT")
+    return node
 
 
 def _resolve_frontier_handle(frontier: dict | None, working: list[dict], mode: str) -> str:

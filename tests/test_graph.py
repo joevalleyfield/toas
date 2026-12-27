@@ -2523,6 +2523,28 @@ def test_write_message_events_preserves_marker_telemetry_and_turn_id(tmp_path):
     assert "## TOAS:USER [alpha 12:00:00]" in proj
     assert "<!-- toas: id=alpha -->" in proj
 
+    # Comment-only turn handle resolves via lineage even without marker or numeric fallback
+    comment_only_path = tmp_path / "comment_only.jsonl"
+    write_message_events(
+        str(comment_only_path),
+        [
+            {
+                "role": "user",
+                "content": "first",
+                "telemetry_comment": "<!-- toas: id=custom-one -->",
+            },
+            {
+                "role": "assistant",
+                "content": "reply",
+                "telemetry_comment": "<!-- toas: id=custom-two -->",
+            },
+        ],
+    )
+    comment_events = read_log(str(comment_only_path))
+    comment_proj = project_transcript(comment_events, head_id="custom-one")
+    assert "first" in comment_proj
+    assert "reply" not in comment_proj
+
 
 def test_write_llm_call_record_includes_message_id_when_provided(tmp_path):
     path = tmp_path / "events.jsonl"

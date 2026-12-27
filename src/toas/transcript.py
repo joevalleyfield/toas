@@ -270,14 +270,10 @@ class _TurnBuffer:
         if telemetry_comment:
             msg["telemetry_comment"] = telemetry_comment
         if self.stamp or telemetry_comment:
-            from .runtime.turn_telemetry import parse_turn_stamp
+            from .runtime.turn_telemetry import extract_turn_id
 
-            for stamp in (self.stamp, telemetry_comment):
-                if stamp:
-                    parsed = parse_turn_stamp(stamp)
-                    if "id" in parsed:
-                        msg["turn_id"] = parsed["id"]
-                        break
+            if turn_id := extract_turn_id(self.stamp, telemetry_comment):
+                msg["turn_id"] = turn_id
         turns.append(msg)
 
 
