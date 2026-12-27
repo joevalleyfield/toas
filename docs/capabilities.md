@@ -257,23 +257,18 @@ native tool results directly from the working transcript's `### RESULT` (or
 `## RESULT`) turns using the provider protocol (`role: tool` on OpenAI Chat
 Completions, `function_call`/`function_call_output` on OpenAI Responses, and
 `functionCall`/`functionResponse` retaining provider correlation fields on
-Gemini REST). Within an attempt, explicit `.oN` tags take precedence over
-position and the last result for a slot wins. Operators can edit result
-bodies, supply results by hand or repeat attempts. TOAS resolves `/run`
-against the adopted assistant plans, including grants and operation ranges.
+Gemini REST). Within the original attempt, explicit `.oN` tags take precedence
+over position. Operators can edit result bodies or supply results by hand.
+TOAS resolves an initial `/run` against the adopted assistant plans.
 For example, three calls in one JSON fence use `p1.o2` for the second call.
-Three separate mixed-view fences use `p2` for that call. A matching generated
-retry and its promoted remainder retain the original call IDs.
+Three separate mixed-view fences use `p2` for that call.
 
-Independent USER commands and their results stay in ordinary text, including
-selector errors. Editing retry arguments, changing the staged remainder or
-adding instructions to the retry can require text projection of the whole
-batch to preserve the actions and results together. When a multi-call native
-batch stops early and the operator
-moves on without running the tail, TOAS synthesizes `"Not executed (stopped at
-earlier failure)."` for unrun trailing `call_id`s at projection time (visible in
-`toas llm-input --envelope`) while keeping trailing non-result user prose as a
-normal user message. Batches with no `### RESULT` turns, mutated assistant
+The original call and its outcome stay together. If the batch stops, TOAS
+supplies `"Not executed (stopped at earlier failure)."` for the missing slots
+in that attempt. A later retry, grant, `/run` or independent USER command
+and its results appear afterward in ordinary text. This includes a successful
+retry with identical arguments and any promoted remainder. Inspect both
+with `toas llm-input --envelope` after adoption. Batches with no `### RESULT` turns, mutated assistant
 plans, unadvertised tools, or non-native lanes stay in ordinary text projection.
 Full model-call trace shows the actual request messages. With text actions enabled, literal XML in response text has its own
 harvester. Malformed `<tool_call><function=<lang> exec ...>` misfires

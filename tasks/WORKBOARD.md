@@ -7,17 +7,15 @@
 
 ### Current focus — 2026-12-27
 
-- **Native result attribution.** [Recovery projection](closed/261227-native-result-attribution.md)
-  landed in `cc8ab321`. An independent command keeps its own result. A matching
-  retry and its completed suffix keep their original call IDs. Changed calls
-  and added instructions remain visible as text. Closed the
-  [ingress parent](closed/260803-tool-intent-ingress-separation.md) after
-  checking shared execution, provider schemas and blocked-channel behavior.
+- **Native recovery.** [Preserve the original failure](closed/261227-preserve-native-failure-on-retry.md)
+  when the model's call stays visible. The retry and its results follow in
+  transcript order. This supersedes the retry rule in
+  [native attribution](closed/261227-native-result-attribution.md).
 - **Next.** Reconcile [architecture follow-through](open/260614-architecture-follow-through-coordination.md)
   against current operator paths. Check whether a consumer still relies on
   legacy stream fields when terminal events and rendered results differ.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `11` closures). Debt is `243.25`
+  Review is below the tripwire (`1d`, `12` closures). Debt is `243.25`
   against the `<= 250.93` gate for `0.0.15.0`.
 
 ### Queue reading
@@ -126,7 +124,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261227-preserve-native-failure-on-retry]** Preserve the original failure when the model call stays visible
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -190,11 +187,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261227-preserve-native-failure-on-retry]** Preserve the original failure when the model call stays visible
 - **[T261227-native-result-attribution]** Attribute native results to the adopted operations
 - **[T261227-honor-run-idle-warning]** Honor each run's idle warning threshold
 - **[T261227-decompose-turn-telemetry]** Decompose turn_telemetry.py and simplify token/stamp handling
 - **[T261227-async-turn-limit-board]** Show an exhausted async budget on the board
-- **[T261226-windows-ci-0-0-14-0-test-deadlines]** Unblock Windows CI test deadlines for 0.0.14.0
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

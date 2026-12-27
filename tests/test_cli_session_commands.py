@@ -986,26 +986,6 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     messages = requests[-1]["messages"]
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
-    if mode in {
-        "edited_retry",
-        "prose_retry",
-        "edited_remainder",
-        "fenced_prose_retry",
-        "changed_selection",
-    }:
-        assert [message["role"] for message in messages] == ["user", "assistant", "user"]
-        assert recovery is not None
-        _, read, tail = recovery
-        edited = {
-            "edited_retry": "sample.txt",
-            "prose_retry": "Please keep the follow-up short.",
-            "edited_remainder": "text: changed",
-            "fenced_prose_retry": "Save this detail.",
-            "changed_selection": "/run p1.o1",
-        }
-        for evidence in ("[ERROR] read_file:", edited[mode], read, f"[OK] echo: {tail}"):
-            assert evidence in messages[-1]["content"]
-        return
     if mode not in {
         "omitted",
         "edited_plan",
@@ -1031,10 +1011,23 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         if recovery:
             assert messages[2]["content"] == "[OK] echo: native result"
             command, read, tail = recovery
-            assert ("[ERROR] read_file:" if read == "error" else read) in messages[3]["content"]
-            assert messages[4]["content"] == (
-                UNRUN_NATIVE_TOOL_RESULT if tail == "unrun" else "[OK] echo: suffix"
-            )
+            assert "[ERROR] read_file:" in messages[3]["content"]
+            assert messages[4]["content"] == UNRUN_NATIVE_TOOL_RESULT
+            correction = messages[-1]["content"]
+            assert (command or "Retry failed operation") in correction
+            if read != "error":
+                assert read in correction
+            if tail != "unrun":
+                assert f"[OK] echo: {tail}" in correction
+            edited = {
+                "edited_retry": "sample.txt",
+                "prose_retry": "Please keep the follow-up short.",
+                "edited_remainder": "text: changed",
+                "fenced_prose_retry": "Save this detail.",
+                "changed_selection": "/run p1.o1",
+            }
+            if mode in edited:
+                assert edited[mode] in correction
             if mode in {"independent", "separate_read", "invalid_selector", "invalid_op"}:
                 assert command in messages[-1]["content"]
                 assert {
@@ -1619,16 +1612,22 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
         advertised_names={"echo"},
         project_text=project_text,
     )
-    assert [m["role"] for m in mid_batch] == ["user", "assistant", *(["tool"] * 6), "user"]
+    assert [m["role"] for m in mid_batch] == ["user", "assistant", *(["tool"] * 6), *(["user"] * 6)]
     assert [m["content"] for m in mid_batch[2:8]] == [
         "[OK] echo: t1",
-        "[OK] echo: t2-granted",
-        "[OK] echo: t3",
-        "[ERROR] read_file: missing",
+        "[ERROR] shell_script: disallows foo",
+        UNRUN_NATIVE_TOOL_RESULT,
+        UNRUN_NATIVE_TOOL_RESULT,
         UNRUN_NATIVE_TOOL_RESULT,
         UNRUN_NATIVE_TOOL_RESULT,
     ]
-    assert mid_batch[-1] == {"role": "user", "content": "What happened?"}
+    assert mid_batch[8]["content"] == "/shell add foo\n/run p1.o2.."
+    assert [m["content"] for m in mid_batch[10:]] == [
+        "### RESULT\n\n[OK] echo: t2-granted",
+        "### RESULT\n\n[OK] echo: t3",
+        "### RESULT\n\n[ERROR] read_file: missing",
+        "What happened?",
+    ]
 
     # 2. Hand-authored / faked results (including single-newline and ## RESULT) + independent user $ ls afterwards.
     two_calls = calls[:2]
@@ -1657,7 +1656,7 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
         {"role": "user", "content": "### RESULT\n\nunrelated.txt"},
     ]
 
-    # 3. Tagged .oN results (last result wins), bare /run reset and out-of-range .o99.
+    # 3. A second result for the same call begins a separate attempt.
     tagged = project_native_tool_results(
         [
             base_working[0],
@@ -1665,6 +1664,8 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
                 **base_working[1],
                 "content": render_json_calls(normalize_native_tool_calls(two_calls)),
             },
+            {"role": "user", "content": "/shell add foo"},
+            {"role": "user", "content": "Shell policy: add foo"},
             {"role": "control", "content": "/run"},
             {"role": "user", "content": "### RESULT [m2.p1.o1 ERROR echo]\n\n[ERROR] first fail"},
             {"role": "user", "content": "### RESULT [m2.p1.o1 OK echo]\n\n[OK] first retried"},
@@ -1675,9 +1676,19 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
         advertised_names={"echo"},
         project_text=project_text,
     )
-    assert [m["role"] for m in tagged] == ["user", "assistant", "tool", "tool", "user"]
-    assert [m["content"] for m in tagged[2:4]] == ["[OK] first retried", "[OK] second"]
-    assert "out-of-range" in tagged[4]["content"]
+    assert [m["role"] for m in tagged] == [
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "user",
+        "user",
+        "user",
+    ]
+    assert [m["content"] for m in tagged[2:4]] == ["[ERROR] first fail", UNRUN_NATIVE_TOOL_RESULT]
+    assert "first retried" in tagged[4]["content"]
+    assert "second" in tagged[5]["content"]
+    assert "out-of-range" in tagged[6]["content"]
 
     # A source reference to changed arguments cannot use the original envelope.
     changed = project_native_tool_results(

@@ -3,7 +3,7 @@ FKA:
 AKA: native continuation; last result wins; correction visibility
 Legacy index:
 
-keywords: projection, implementation, active, correctness, native, recovery, transcript
+keywords: projection, implementation, historical, correctness, native, recovery, transcript
 
 Related: `261227-native-result-attribution`; `261225-transcript-authoritative-native-tool-result-projection`
 
@@ -29,3 +29,22 @@ from later work, and the correction and successful outcome visible after the
 failure. Exercise an explicit `/run`, a grant, an edited result body and an
 independent user command. Preserve the operator's ability to edit the
 submitted transcript. Inspect the next request and append-only journal.
+
+## Closure
+
+The native envelope retains the original model call. Its results now end
+at the next action or a repeated slot. Subsequent attempts remain in order
+as ordinary transcript text. An initial source reference still resolves
+against the adopted plan. Edited result bodies remain authoritative.
+
+Fresh loopback requests with session affinity preserved the missing-file
+failure, then showed the successful retry and promoted suffix. Changing the
+path to fixed.txt showed the original missing.txt failure and the correction
+separately. A denied shell command retained its denial before the grant and
+bounded rerun. Editing the original result bodies sent the edits verbatim.
+The submitted bytes and journal prefixes matched at every step.
+
+## Release Note
+
+Native tool calls retain their original failures when the operator retries
+or corrects them. The model sees the later action and outcome in order.
