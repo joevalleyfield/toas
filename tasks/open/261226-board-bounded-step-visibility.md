@@ -42,3 +42,12 @@ the journal contains started and succeeded for one run.
   authored text, append-only history and the next step's alignment. Preview
   and single stepping add no lifecycle. Async and offline owners retain
   their own run identities without nested records.
+
+## Next action
+
+Dispatch is waiting on authorization for the shared plaintext journal.
+At 819229db, route the explicit CLI budget through the same lifecycle as
+the directive. `cli._run_step` currently calls `step_bounded` directly,
+which reduces each inner call to one turn before `run_step` can record it.
+Check the daemon route before changing ownership. Map the actual stop
+reason to the board so a turn limit or block cannot look like success.
