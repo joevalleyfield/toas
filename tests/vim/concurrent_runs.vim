@@ -29,6 +29,7 @@ let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'
 let g:toas_board_debounce_ms = 0
+let g:toas_watch_poll_sleep_ms = 5
 
 execute 'edit ' . fnameescape(s:a_path)
 let s:buf_a = bufnr('%')
@@ -45,7 +46,7 @@ call setline(3, 'PROMPT_B edited_mid_run')
 call writefile(['go'], s:workdir_posix . '/release_a')
 let s:t0 = reltime()
 while reltimefloat(reltime(s:t0)) < 10.0
-  sleep 15m
+  sleep 5m
   let s:a_text = join(getbufline(s:buf_a, 1, '$'), "\n")
   if s:a_text =~# 'Reply A done' && s:a_text !~# 'TOAS:RUN'
     break
@@ -58,7 +59,7 @@ call s:assert(s:a_text =~# 'Reply A done' && s:a_text !~# 'TOAS:RUN', 'hidden bu
 call writefile(['go'], s:workdir_posix . '/release_b')
 let s:t1 = reltime()
 while reltimefloat(reltime(s:t1)) < 10.0
-  sleep 15m
+  sleep 5m
   let s:b_text = join(getbufline(s:buf_b, 1, '$'), "\n")
   if s:b_text =~# 'Reply B done' && s:b_text !~# 'TOAS:RUN'
     break

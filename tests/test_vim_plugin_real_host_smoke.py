@@ -34,7 +34,7 @@ def _manual_follow_results(tmp_path_factory: pytest.TempPathFactory) -> dict[boo
     runner = Path(sys.executable).as_posix()
     cmd_line = (
         f'## TOAS:USER\n\n$ "{runner}" -c "import time; print(\'first\',flush=True); '
-        "time.sleep(0.08); print('second')\"\n"
+        "time.sleep(0.03); print('second')\"\n"
     )
     direct_session = base / "direct.md"
     fallback_session = base / "fallback.md"
@@ -50,6 +50,7 @@ let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'ser
 let g:toas_transport_mode = 'local_host'
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
+let g:toas_watch_poll_sleep_ms = 5
 
 " Kick off both shell runs concurrently on the shared local host.
 edit direct.md
@@ -165,11 +166,12 @@ let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, 'host.py']
 let g:toas_transport_mode = 'local_host'
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
+let g:toas_watch_poll_sleep_ms = 5
 edit session.md
 ToasStep
 let g:deadline = reltime()
 while reltimefloat(reltime(g:deadline)) < 5.0
-  sleep 20m
+  sleep 5m
   if execute('ToasWatchHealth') =~# 'transport=lost'
     break
   endif

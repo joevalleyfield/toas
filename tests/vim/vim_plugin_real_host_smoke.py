@@ -28,7 +28,7 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        self.send_header("Connection", "close")
         self.end_headers()
         payload = {
             "id": "chatcmpl-fake",
@@ -66,7 +66,13 @@ def _vim_quote(path: Path, *, msys: bool = False) -> str:
     return _vim_path(path, msys=msys).replace("'", "''")
 
 
-def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict[str, object]:
+def run(
+    vim_bin: str,
+    timeout_s: float,
+    *,
+    msys_bash: str | None = None,
+    capture_lifecycle: bool = False,
+) -> dict[str, object]:
     root = Path(__file__).resolve().parents[2]
     server, thread, llm_base_url = _start_fake_llm_server()
     try:
@@ -100,6 +106,7 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
                         "let g:toas_step_nonblocking = 1",
                         "let g:toas_notice_enabled = 0",
                         "let g:toas_transport_mode = 'local_host'",
+                        "let g:toas_watch_poll_sleep_ms = 5",
                         f"execute 'edit ' . fnameescape('{session_quoted}')",
                         "write",
                         "call ToasStepAsync()",
@@ -114,6 +121,21 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
                         "      \\ 'transport': get(g:, 'toas_last_step_transport', ''),",
                         "      \\ 'text': join(getline(1, '$'), \"\\n\"),",
                         "      \\ }",
+                        *(
+                            [
+                                "let g:lifecycle = {",
+                                "      \\ 'is_nvim': toas#transport#is_nvim(),",
+                                "      \\ 'pid_started': str2nr(trim(execute('ToasHostPid'))),",
+                                "      \\ 'dbg_started': trim(execute('ToasHostDebug')),",
+                                "      \\ }",
+                                "ToasResetState",
+                                "let g:lifecycle.pid_reset = str2nr(trim(execute('ToasHostPid')))",
+                                "let g:lifecycle.dbg_reset = trim(execute('ToasHostDebug'))",
+                                "let g:result.lifecycle = g:lifecycle",
+                            ]
+                            if capture_lifecycle
+                            else []
+                        ),
                         f"call writefile([json_encode(g:result)], '{out_path}')",
                         "qa!",
                     ]
@@ -123,6 +145,9 @@ def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict
             )
 
             env = dict(os.environ)
+            env["HOME"] = str(tdp)
+            env["USERPROFILE"] = str(tdp)
+            env["XDG_CONFIG_HOME"] = str(tdp / ".config")
             env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
             env["PYTHONPATH"] = os.pathsep.join([str(root / "src"), env.get("PYTHONPATH", "")])
             env["TOAS_RPC_MODE"] = "off"

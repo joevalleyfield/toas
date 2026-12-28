@@ -9,21 +9,6 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 _VADER_SPECS = sorted((_ROOT / "tests" / "vim").glob("*.vader"))
-_HEAVY_SPECS = frozenset({"streaming_watch_delivery_health.vader", "transcript_syntax_probe.vader"})
-
-
-def _partition_vader_specs(specs: list[Path]) -> list[tuple[str, list[Path]]]:
-    heavy = [p for p in specs if p.name in _HEAVY_SPECS]
-    fast = [p for p in specs if p.name not in _HEAVY_SPECS]
-    chunks: list[tuple[str, list[Path]]] = []
-    if heavy:
-        chunks.append(("heavy", heavy))
-    if fast:
-        chunks.append(("unit", fast))
-    return chunks
-
-
-_VADER_CHUNKS = _partition_vader_specs(_VADER_SPECS)
 
 
 def _load_run_vader_specs():
@@ -48,13 +33,7 @@ def _vader_dir(root: Path) -> Path:
 
 
 @pytest.mark.timeout(45)
-@pytest.mark.parametrize(
-    ("chunk_id", "specs"),
-    _VADER_CHUNKS,
-    ids=[chunk_id for chunk_id, _ in _VADER_CHUNKS],
-)
-def test_vim_vader_unit_spec(chunk_id: str, specs: list[Path]) -> None:
-    del chunk_id
+def test_vim_vader_unit_spec() -> None:
     vader_dir = _vader_dir(_ROOT)
     if not (vader_dir / "plugin" / "vader.vim").is_file():
         pytest.skip(
@@ -63,11 +42,11 @@ def test_vim_vader_unit_spec(chunk_id: str, specs: list[Path]) -> None:
 
     run_vader_specs = _load_run_vader_specs()
     res = run_vader_specs(
-        specs,
+        _VADER_SPECS,
         root=_ROOT,
         vader_dir=vader_dir,
         vim_bin=os.environ.get("TOAS_TEST_VIM_BIN", "vim"),
-        timeout_s=max(15.0, 2.0 * len(specs)),
+        timeout_s=max(15.0, 2.0 * len(_VADER_SPECS)),
     )
     assert res.status == "PASS", (
         f"{res.status} ({res.elapsed_s:.2f}s, rc={res.returncode}):\n{res.output}"

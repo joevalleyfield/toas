@@ -67,7 +67,7 @@ call feedkeys('xxxx', 'tx')
 call s:check(getline(s:end_lnum) !=# '## /TOAS:RUN run_guard_1', 'expected marker damaged by xxxx')
 let s:started = reltime()
 while getline(s:end_lnum) !=# '## /TOAS:RUN run_guard_1' && reltimefloat(reltime(s:started)) < 2
-  sleep 10m
+  sleep 5m
 endwhile
 call s:check(getline(s:end_lnum) ==# '## /TOAS:RUN run_guard_1', 'expected marker auto-repaired by watcher tick, got: ' . getline(s:end_lnum))
 
@@ -75,19 +75,19 @@ call s:check(getline(s:end_lnum) ==# '## /TOAS:RUN run_guard_1', 'expected marke
 call cursor(s:end_lnum, 1)
 normal! dd
 call s:check(getline('$') !=# '## /TOAS:RUN run_guard_1', 'expected closing marker deleted')
-sleep 40m
+sleep 10m
 ToasRecover
 call s:check(getline('$') ==# '## /TOAS:RUN run_guard_1', 'expected :ToasRecover to re-insert closing marker, got: ' . getline('$'))
 
 " 7. Deleting the entire RUN block + :ToasRecover re-inserts it AND finishes the run!
 execute '4,$delete _'
 call s:check(line('$') == 3, 'expected RUN block deleted, got line count ' . line('$'))
-sleep 40m
+sleep 10m
 let s:finish = 1
 ToasRecover
 let s:started = reltime()
 while index(getline(1, '$'), 'Recovered answer.') < 0 && reltimefloat(reltime(s:started)) < 2
-  sleep 20m
+  sleep 5m
 endwhile
 call s:check(index(getline(1, '$'), 'Recovered answer.') >= 0, 'expected recovered run to finalize answer, got: ' . string(getline(1, '$')))
 

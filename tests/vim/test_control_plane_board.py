@@ -63,7 +63,7 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             self.end_headers()
             for ch in (f"Reply {key} ", "done\n"):
                 p = {
@@ -105,6 +105,7 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
                         **os.environ,
                         "HOME": str(tmp_path),
                         "USERPROFILE": str(tmp_path),
+                        "XDG_CONFIG_HOME": str(tmp_path / ".config"),
                         "PYTHONPATH": os.pathsep.join(
                             [str(repo / "src"), os.environ.get("PYTHONPATH", "")]
                         ),

@@ -100,5 +100,11 @@ def spawn(command, args, *, encoding="utf-8", timeout=None, cwd=None, env=None):
     if command == "vim":
         command = os.environ.get("TOAS_TEST_VIM_BIN", command)
     if os.name != "nt":
-        return pexpect.spawn(command, args, encoding=encoding, timeout=timeout, cwd=cwd, env=env)
+        child = pexpect.spawn(command, args, encoding=encoding, timeout=timeout, cwd=cwd, env=env)
+        child.delayafterclose = 0.01
+        child.delayafterterminate = 0.01
+        if hasattr(child, "ptyproc"):
+            child.ptyproc.delayafterclose = 0.01
+            child.ptyproc.delayafterterminate = 0.01
+        return child
     return WindowsTerminal(command, args, cwd=cwd, env=dict(env or os.environ), timeout=timeout)

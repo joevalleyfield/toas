@@ -78,7 +78,7 @@ let s:outline_win = win_getid()
 function! s:wait_until(pred, timeout_s) abort
   let l:started = reltime()
   while !a:pred() && reltimefloat(reltime(l:started)) < a:timeout_s
-    sleep 10m
+    sleep 5m
   endwhile
 endfunction
 
@@ -116,7 +116,7 @@ doautocmd InsertLeave
 let s:outline_buf = winbufnr(s:outline_win)
 let s:started = reltime()
 while len(getbufline(s:outline_buf, 1, '$')) < 4 && reltimefloat(reltime(s:started)) < 2
-  sleep 10m
+  sleep 5m
 endwhile
 let s:outline_lines = getbufline(s:outline_buf, 1, '$')
 call s:check(len(s:outline_lines) == 4, 'expected 4 outline lines after live refresh, got ' . len(s:outline_lines))
@@ -136,7 +136,7 @@ call append(line('$'), [
 doautocmd InsertLeave
 let s:started = reltime()
 while len(getbufline(s:outline_buf, 1, '$')) < 5 && reltimefloat(reltime(s:started)) < 2
-  sleep 10m
+  sleep 5m
 endwhile
 call win_gotoid(s:outline_win)
 call cursor(5, match(getline(5), 'demo_target') + 1)

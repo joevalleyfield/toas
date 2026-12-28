@@ -29,9 +29,16 @@ def _require_nvim() -> str:
     return nvim
 
 
-def test_neovim_real_host_plugin_surface_smoke() -> None:
+@pytest.fixture(scope="module")
+def _neovim_real_host_payload() -> dict[str, object]:
     nvim = _require_nvim()
-    payload = _smoke_driver.run(nvim, 20.0)
+    return _smoke_driver.run(nvim, 20.0, capture_lifecycle=True)
+
+
+def test_neovim_real_host_plugin_surface_smoke(
+    _neovim_real_host_payload: dict[str, object],
+) -> None:
+    payload = _neovim_real_host_payload
     assert payload["ok"] is True, payload
     result = payload["result"]
     assert isinstance(result, dict)
@@ -176,53 +183,13 @@ def test_neovim_reload_and_syntax(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
 
 
-def test_neovim_host_lifecycle_pid_and_reset(tmp_path: Path) -> None:
-    nvim = _require_nvim()
-    session = tmp_path / "session.md"
-    session.write_text("## TOAS:USER\n\nhi\n", encoding="utf-8")
-    out_file = tmp_path / "lifecycle.json"
-    plugin = (_ROOT / "vim" / "plugin" / "toas.vim").as_posix().replace("'", "''")
-    py_exe = Path(sys.executable).as_posix().replace("'", "''")
-    workdir = tmp_path.as_posix().replace("'", "''")
-    sess_q = session.as_posix().replace("'", "''")
-    out_q = out_file.as_posix().replace("'", "''")
-
-    script = tmp_path / "lifecycle.vim"
-    script.write_text(
-        "\n".join(
-            [
-                f"execute 'source ' . fnameescape('{plugin}')",
-                f"let g:toas_workdir = '{workdir}'",
-                f"let g:ToasTestLocalHostStartCmd = ['{py_exe}', '-m', 'toas', 'host', 'serve', '--session', '{sess_q}', '--stdio-json']",
-                "let g:toas_transport_mode = 'local_host'",
-                "call ToasHostStart()",
-                "let g:pid_started = str2nr(trim(execute('ToasHostPid')))",
-                "let g:dbg_started = trim(execute('ToasHostDebug'))",
-                "ToasResetState",
-                "let g:pid_reset = str2nr(trim(execute('ToasHostPid')))",
-                "let g:dbg_reset = trim(execute('ToasHostDebug'))",
-                f"call writefile([json_encode({{'is_nvim': toas#transport#is_nvim(), 'pid_started': g:pid_started, 'dbg_started': g:dbg_started, 'pid_reset': g:pid_reset, 'dbg_reset': g:dbg_reset}})], '{out_q}')",
-                "qa!",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    proc = subprocess.run(
-        [nvim, "--headless", "-u", "NONE", "-i", "NONE", "-n", "-S", script.as_posix()],
-        cwd=str(tmp_path),
-        env={
-            **os.environ,
-            "PYTHONPATH": os.pathsep.join([str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=20,
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    data = json.loads(out_file.read_text(encoding="utf-8").strip())
+def test_neovim_host_lifecycle_pid_and_reset(
+    _neovim_real_host_payload: dict[str, object],
+) -> None:
+    result = _neovim_real_host_payload["result"]
+    assert isinstance(result, dict)
+    data = result["lifecycle"]
+    assert isinstance(data, dict)
     assert data["is_nvim"] == 1
     assert data["pid_started"] > 0
     assert "'host_job_status': 'run'" in data["dbg_started"]

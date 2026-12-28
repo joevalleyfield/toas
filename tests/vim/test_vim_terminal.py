@@ -30,7 +30,7 @@ def test_real_terminal_preserves_arguments_environment_and_exit(tmp_path):
 
 
 def test_terminal_deadline_stops_a_silent_child():
-    child = spawn(sys.executable, ["-c", "import time; time.sleep(60)"], timeout=0.2)
+    child = spawn(sys.executable, ["-c", "import time; time.sleep(60)"], timeout=0.1)
     try:
         with pytest.raises((TimeoutError, pexpect.TIMEOUT)):
             child.expect(EOF)

@@ -26,7 +26,7 @@ class _FakePromptProgressHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        self.send_header("Connection", "close")
         self.end_headers()
         progress_payload = {
             "id": "chatcmpl-progress",
@@ -96,6 +96,7 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
                         "let g:toas_step_nonblocking = 1",
                         "let g:toas_notice_enabled = 0",
                         "let g:toas_transport_mode = 'local_host'",
+                        "let g:toas_watch_poll_sleep_ms = 5",
                         f"execute 'edit ' . fnameescape('{session_quoted}')",
                         "write",
                         "call ToasStepAsync()",
@@ -120,6 +121,9 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             )
 
             env = dict(os.environ)
+            env["HOME"] = str(tdp)
+            env["USERPROFILE"] = str(tdp)
+            env["XDG_CONFIG_HOME"] = str(tdp / ".config")
             env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
             env["PYTHONPATH"] = os.pathsep.join([str(root / "src"), env.get("PYTHONPATH", "")])
             env["TOAS_RPC_MODE"] = "off"

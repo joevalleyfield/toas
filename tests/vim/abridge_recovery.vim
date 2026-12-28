@@ -109,7 +109,7 @@ let b:toas_check_recovery = 0
 call ToasStep()
 let s:started = reltime()
 while index(getline(1, '$'), 'abridge: collapsed 1 RESULT block(s) above threshold=0') < 0 && reltimefloat(reltime(s:started)) < 2
-  sleep 20m
+  sleep 5m
 endwhile
 call s:check(index(getline(1, '$'), '[RESULT: 14 chars, collapsed]') >= 0, 'expected live :ToasStep to adopt collapsed text')
 call s:check(index(getline(1, '$'), 'verbose output') < 0, 'expected live :ToasStep to remove verbose text')
@@ -123,7 +123,7 @@ let b:toas_check_recovery = 0
 call ToasStep()
 let s:started = reltime()
 while match(getline(1, '$'), '^## /TOAS:RUN') >= 0 && reltimefloat(reltime(s:started)) < 2
-  sleep 20m
+  sleep 5m
 endwhile
 call s:check(index(getline(1, '$'), 'operator edited mid-run') >= 0, 'expected mid-run edit preserved')
 call s:check(match(getline(1, '$'), '^## TOAS:RUN') < 0, 'expected TOAS:RUN marker cleaned on diverged refusal')

@@ -148,6 +148,7 @@ def run_vader_batch(
             "  enew!",
             "  silent! syntax off",
             "  set nocompatible hidden noswapfile shortmess+=I",
+            "  let g:toas_watch_poll_sleep_ms = 1",
             "endfunction",
             "",
             f"let s:manifest_path = {_vim_single_quote(manifest_path.as_posix())}",

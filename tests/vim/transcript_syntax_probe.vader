@@ -1,10 +1,24 @@
 Before:
   set nocompatible
   set hidden
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  set noswapfile
+  if !exists('g:toas_syntax_probe_buf') || !bufexists(g:toas_syntax_probe_buf)
+    enew!
+    let g:toas_syntax_probe_buf = bufnr('%')
+    set syntax=markdown
+    syntax on
+    unlet! b:toas_transcript_syntax_loaded
+    execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  else
+    execute 'buffer! ' . g:toas_syntax_probe_buf
+    silent! %delete _
+    if get(b:, 'current_syntax', '') !=# 'toas_transcript'
+      set syntax=markdown
+      syntax on
+      unlet! b:toas_transcript_syntax_loaded
+      execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+    endif
+  endif
 
 Execute (TOAS role and flat subregion identities are visible to Vim):
   call setline(1, [
@@ -26,7 +40,7 @@ Execute (TOAS role and flat subregion identities are visible to Vim):
         \ 'state: {}',
         \ '## TOAS:STATE-DIFF/1',
         \ 'state_patch: {}'])
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(1, 4) ==# 'toasRoleSystem'
@@ -66,10 +80,7 @@ Execute (recognized fences delegate and unknown fences remain ordinary):
         \ '```unknown',
         \ 'literal: content',
         \ '```'])
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(2, 4) !~# 'toas'
@@ -89,16 +100,12 @@ Execute (role synchronization does not inherit prior semantic state):
         \ 'assistant body',
         \ '## TOAS:CONTROL',
         \ 'control body'])
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   call cursor(7, 3)
   redraw!
   Assert SyntaxAt(7, 3) !~# 'toasResult\|toasSubregionAssistant'
 
 Execute (semantic groups have restrained theme-owned visual links):
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
   Assert execute('highlight toasRoleUser') =~# 'links to Title'
   Assert execute('highlight toasRoleSystem') =~# 'links to Title'
   Assert execute('highlight toasRoleControl') =~# 'links to Title'
@@ -130,10 +137,7 @@ Execute (escaped less-than remains ordinary Markdown text):
         \ 'literal <div> body',
         \ '\\<|tool_call>',
         \ '\\<https://example.com>'])
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(1, 10) =~# 'toasEscapedLessThan'
@@ -149,10 +153,7 @@ Execute (telemetry comment and decorated headings are recognized):
         \ '<!-- toas: id=bravo target=claude duration=1.2s -->',
         \ 'response content citing [[alpha]] and [[bravo|alias]]',
         \ '## RESULT [charlie OK 42ms]'])
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(1, 4) =~# 'toasRoleAssistant'
@@ -186,10 +187,7 @@ Execute (flat subregion ownership handles fences, escaped less-than, consecutive
         \ 'result outside user turn',
         \ '## ASSISTANT',
         \ 'assistant outside user turn'])
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(3, 10) =~# 'toasEscapedLessThan'
@@ -223,10 +221,7 @@ Execute (subchannel inside user turn resets active subregion and resumes cleanly
         \ '## /TOAS:CHANNEL',
         \ '## RESULT',
         \ 'after channel'])
-  set syntax=markdown
-  syntax on
-  unlet! b:toas_transcript_syntax_loaded
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(3, 2) ==# 'toasResultRegion'
@@ -327,10 +322,7 @@ Execute (python exec/staged toolset fences delegate Python syntax across adaptiv
         \ '    return 1',
         \ '````',
         \ '## /TOAS:CHANNEL'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
@@ -392,10 +384,7 @@ Execute (inert block_id fences delegate recognized languages, keep unrecognized 
         \ '```',
         \ '````',
         \ '## /TOAS:CHANNEL'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
@@ -457,10 +446,7 @@ Execute (yaml, toml, and inert fences match adaptive backtick delimiter lengths 
         \ 'channel inert',
         \ '````',
         \ '## /TOAS:CHANNEL'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(2, 4) ==# 'toasFenceDelimiter'
@@ -563,10 +549,7 @@ Execute (adaptive file verb fences delegate file syntax and preserve nested deli
         \ 'plain text',
         \ '```',
         \ '## TOAS:USER'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(7, 4) ==# 'toasFenceDelimiter'
@@ -628,10 +611,7 @@ Execute (bash, sh, plain python, python exec, and attributed yaml/json exec fenc
         \ '{"ok": true}',
         \ '```',
         \ '## /TOAS:CHANNEL'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert !exists('g:is_bash')
@@ -743,10 +723,7 @@ Execute (toas-output standalone and sectioned fences delegate recognized languag
         \ 'def ch_fn(): pass',
         \ '```',
         \ '## /TOAS:CHANNEL'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
@@ -824,9 +801,8 @@ Execute (closed fences own literal markers through the same-indent adaptive clos
           \ 'still in the result',
           \ '## TOAS:USER',
           \ ])
-    setlocal syntax=markdown
-    unlet! b:current_syntax
-    execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+    call b:toas_refresh_fences()
+    syntax sync fromstart
     for n in [4, 7, 8, 9, 10, 11]
       Assert index(map(synstack(n, 4), 'synIDattr(v:val, "name")'), group) >= 0, header
       Assert SyntaxAt(n, 4) !~# '^toas\%(Role\|Channel\|ResultHeading\|SubregionAssistantHeading\)', header
@@ -859,10 +835,7 @@ Execute (control-turn RESULT and ### RESULT subregions own their bodies flatly w
         \ '## TOAS:ASSISTANT',
         \ '## RESULT',
         \ 'result outside user and control'])
-  set syntax=markdown
-  syntax on
-  unlet! b:current_syntax
-  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  call b:toas_refresh_fences()
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(1, 4) ==# 'toasRoleControl'

@@ -871,7 +871,10 @@ function! s:toas_step_rpc_async_collect(...) abort
     if l:status ==# 'succeeded' || l:status ==# 'failed' || l:status ==# 'cancelled'
       break
     endif
-    sleep 100m
+    let l:poll_sleep_ms = max([0, get(g:, 'toas_watch_poll_sleep_ms', 100)])
+    if l:poll_sleep_ms > 0
+      execute 'sleep ' . l:poll_sleep_ms . 'm'
+    endif
   endwhile
   return s:toas_collect_event_text(l:all_events)
 endfunction
@@ -2917,8 +2920,9 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
             \ . ' pending=' . (has_key(l:pump, 'pending') ? len(l:pump.pending) : 0))
     endif
   endif
-  let l:first_frame_timeout_ms = max([1000, get(g:, 'toas_watch_first_frame_timeout_ms', 45000)])
-  let l:inter_frame_timeout_ms = max([1000, get(g:, 'toas_watch_inter_frame_timeout_ms', 15000)])
+  let l:timeout_min_ms = max([1, get(g:, 'toas_watch_timeout_min_ms', 1000)])
+  let l:first_frame_timeout_ms = max([l:timeout_min_ms, get(g:, 'toas_watch_first_frame_timeout_ms', 45000)])
+  let l:inter_frame_timeout_ms = max([l:timeout_min_ms, get(g:, 'toas_watch_inter_frame_timeout_ms', 15000)])
   let l:received_any_frames = get(l:pump, 'last_progress_ms', -1) >= 0
   let l:idle_basis_ms = l:received_any_frames ? get(l:pump, 'last_progress_ms', l:now_ms) : get(l:pump, 'started_ms', l:now_ms)
   let l:window_basis_ms = get(l:pump, 'timeout_window_started_ms', 0)
@@ -4883,7 +4887,10 @@ function! ToasWatch(...) abort
         call s:toas_notice(printf('toas run %s: %s', l:run_id, l:status))
         break
       endif
-      sleep 100m
+      let l:poll_sleep_ms = max([0, get(g:, 'toas_watch_poll_sleep_ms', 100)])
+      if l:poll_sleep_ms > 0
+        execute 'sleep ' . l:poll_sleep_ms . 'm'
+      endif
     catch
       let g:toas_last_error = v:exception
       echoerr 'ToasWatch failed: ' . g:toas_last_error

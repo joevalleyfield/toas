@@ -92,6 +92,7 @@ let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'ser
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'
+let g:toas_watch_poll_sleep_ms = 5
 
 " Mode 0: auto watch (manual_watch=False)
 execute 'edit ' . fnameescape('{auto_quoted}')
@@ -100,7 +101,7 @@ for g:attempt in [1, 2]
   call ToasStep()
   let g:deadline = reltime()
   while index(['succeeded', 'failed', 'cancelled'], g:toas_last_run_status) < 0 && reltimefloat(reltime(g:deadline)) < 8.0
-    sleep 15m
+    sleep 5m
   endwhile
   let g:capture = {{'status': g:toas_last_run_status, 'text': join(getline(1, '$'), "\n")}}
   call writefile([json_encode(g:capture)], '{workdir_quoted}/auto-' . g:attempt . '.json')

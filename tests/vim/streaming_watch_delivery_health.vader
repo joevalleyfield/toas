@@ -8,7 +8,7 @@ Before:
   let g:toas_step_nonblocking = 1
   let g:toas_notice_enabled = 0
   let g:toas_watch_max_frames_per_tick = 1
-  let g:toas_watch_render_interval_ms = 120
+  let g:toas_watch_render_interval_ms = 30
   let g:toas_watch_apply_bytes_per_tick = 128
   let g:delivery_dir = tempname()
   call mkdir(g:delivery_dir . '/.toas', 'p')
@@ -36,6 +36,7 @@ After:
   call timer_stopall()
   unlet! g:ToasTestLocalHostRequestFn g:ToasTestLocalHostSubscribeFn
   unlet! g:toas_watch_max_frames_per_tick g:toas_watch_render_interval_ms g:toas_watch_apply_bytes_per_tick
+  unlet! g:toas_watch_timeout_min_ms g:toas_watch_inter_frame_timeout_ms
   unlet! g:toas_workdir g:toas_transport_mode
 
 Execute (terminal event and host completion straddle the frame budget):
@@ -50,11 +51,11 @@ Execute (terminal event and host completion straddle the frame budget):
   " A duplicate subscription can already have delivered replayed frames.
   call extend(g:delivery_frames, deepcopy(g:delivery_frames[1:]))
   ToasStep
-  for _ in range(40)
+  for _ in range(80)
     if execute('ToasWatchHealth') =~# 'terminal=1'
       break
     endif
-    sleep 10m
+    sleep 5m
   endfor
   let g:delivery_health = trim(execute('ToasWatchHealth'))
   Assert g:delivery_health =~# 'pending=0 pending_bytes=0 render_pending=0', g:delivery_health
@@ -77,7 +78,7 @@ Execute (lost host window stays lost during silence until a successful acknowled
     if g:delivery_health =~# 'transport=lost'
       break
     endif
-    sleep 10m
+    sleep 5m
   endfor
   Assert g:delivery_health =~# 'transport=lost', g:delivery_health
   Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=0 terminal=0', g:delivery_health
@@ -89,14 +90,15 @@ Execute (lost host window stays lost during silence until a successful acknowled
     if g:delivery_health =~# 'transport=open'
       break
     endif
-    sleep 10m
+    sleep 5m
   endfor
   Assert g:delivery_health =~# 'transport=open', g:delivery_health
   Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=1 terminal=0', g:delivery_health
   Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
 
 Execute (delivery timeout keeps one outstanding subscription and coalesced text drains during silence):
-  let g:toas_watch_inter_frame_timeout_ms = 1000
+  let g:toas_watch_timeout_min_ms = 50
+  let g:toas_watch_inter_frame_timeout_ms = 80
   let g:delivery_frames = [
         \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'first '}}},
         \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': repeat('x', 512)}}},
@@ -108,18 +110,18 @@ Execute (delivery timeout keeps one outstanding subscription and coalesced text 
     if g:delivery_seen =~# 'pending_bytes=[1-9]' && g:delivery_seen =~# 'render_pending=1'
       break
     endif
-    sleep 10m
+    sleep 5m
   endfor
   Assert g:delivery_seen =~# 'pending_bytes=[1-9]'
   Assert g:delivery_seen =~# 'render_pending=1 backlogged=1'
-  for _ in range(150)
+  for _ in range(200)
     let g:delivery_health = trim(execute('ToasWatchHealth'))
     if g:delivery_health =~# 'timeout=1:subscribe_timeout'
       break
     endif
-    sleep 20m
+    sleep 5m
   endfor
   Assert g:delivery_health =~# 'transport=open pending=0 pending_bytes=0 render_pending=0 backlogged=0 timeout=1:subscribe_timeout', g:delivery_health
   AssertEqual 1, g:delivery_subscriptions
   Assert join(getline(1, '$'), "\n") =~# 'first ' . repeat('x', 512)
-  unlet! g:toas_watch_inter_frame_timeout_ms
+  unlet! g:toas_watch_timeout_min_ms g:toas_watch_inter_frame_timeout_ms
