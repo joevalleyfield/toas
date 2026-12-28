@@ -1029,9 +1029,9 @@ def test_start_async_step_passes_all_fns_to_impl(monkeypatch):
 
 
 def test_normalize_workdir_windows_path_shape(monkeypatch):
-    from toas.runtime.async_start_adapter import normalize_workdir
+    from toas.runtime.request_ops import normalize_workdir
 
-    monkeypatch.setattr("toas.runtime.async_start_adapter.sys.platform", "win32")
+    monkeypatch.setattr("toas.runtime.request_ops.sys.platform", "win32")
     assert normalize_workdir("/c/Users/tim/project") == "c:/Users/tim/project"
     assert normalize_workdir("/not-a-windows-path") == "/not-a-windows-path"
 

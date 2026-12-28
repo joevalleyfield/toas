@@ -49,9 +49,9 @@ def wait_for_success(run_id: str) -> dict:
 def delayed_model(monkeypatch):
     from toas.runtime import step_generation_runtime
 
-    entered, release = threading.Event(), threading.Event()
-
     def hold(reply):
+        entered, release = threading.Event(), threading.Event()
+
         def generate(messages, **kwargs):
             entered.set()
             assert release.wait(10)
@@ -75,7 +75,6 @@ def test_idle_warning_is_pinned_at_async_start_for_both_readers(
     config = tmp_path / ".toas/config.toml"
     config.parent.mkdir()
     journal = config.with_name("events.jsonl")
-    entered, release = delayed_model("Done.")
     patient = 'profile = "patient"'
     instant = patient + "\nidle_warning_ms = 0"
     prefix = ""
@@ -97,43 +96,51 @@ def test_idle_warning_is_pinned_at_async_start_for_both_readers(
     }
     submitted[tmp_path / "instant.md"] = prefix + submitted[tmp_path / "instant.md"]
 
-    runs = []
-    try:
-        for path, policy in zip(submitted, (instant, patient, ""), strict=True):
-            path.write_text(submitted[path], encoding="utf-8")
-            config.write_text(f"[health_timing]\n{policy}\n", encoding="utf-8")
-            entered.clear()
-            run = start_async_step({"workdir": str(tmp_path), "session_path": str(path)})
-            runs.append(run["run_id"])
+    for path, policy, severity in zip(
+        submitted, (instant, patient, ""), ("warning", "info", "warning"), strict=True
+    ):
+        path.write_text(submitted[path], encoding="utf-8")
+        config.write_text(f"[health_timing]\n{policy}\n", encoding="utf-8")
+        entered, release = delayed_model("Done.")
+        run = start_async_step({"workdir": str(tmp_path), "session_path": str(path)})
+        run_id = run["run_id"]
+        try:
             assert entered.wait(5)
             assert watch_async_step(run)["health"]["severity"] == (
-                "warning" if len(runs) == 1 else "info"
+                "warning" if path.name == "instant.md" else "info"
             )
-
-        before = journal.read_bytes()
-        observed = time.time()
-        monkeypatch.setattr(activity_health, "time", SimpleNamespace(time=lambda: observed + 6))
-        for run_id, severity in zip(runs, ("warning", "info", "warning"), strict=True):
-            request = {"run_id": run_id, "mode": "follow", "timeout_s": 0.01}
-            first = watch_async_step(request)
-            cursor = first["next_seq"]
-            request["since_seq"] = cursor
-            for reader in (stream_read_async_step_op, watch_async_step):
-                view = reader(request)
-                assert view["next_seq"] == cursor and not view.get("events")
-                assert view["health"] == first["health"]
-            health = first["health"]
-            assert health["state"] == "idle" and health["severity"] == severity
-            assert health["answer_bytes"] == 0 and health["event_seq"] == cursor
-        assert journal.read_bytes() == before
-    finally:
-        release.set()
-    for run_id in runs:
+            before = journal.read_bytes()
+            # Change policy while this run is active. Both readers must use its pinned policy.
+            config.write_text(
+                f"[health_timing]\n{patient if severity == 'warning' else instant}\n",
+                encoding="utf-8",
+            )
+            observed = time.time()
+            with monkeypatch.context() as clock:
+                clock.setattr(
+                    activity_health,
+                    "time",
+                    SimpleNamespace(time=lambda observed=observed: observed + 6),
+                )
+                request = {"run_id": run_id, "mode": "follow", "timeout_s": 0.01}
+                first = watch_async_step(request)
+                cursor = first["next_seq"]
+                request["since_seq"] = cursor
+                for reader in (stream_read_async_step_op, watch_async_step):
+                    view = reader(request)
+                    assert view["next_seq"] == cursor and not view.get("events")
+                    assert view["health"] == first["health"]
+                health = first["health"]
+                assert health["state"] == "idle" and health["severity"] == severity
+                assert health["answer_bytes"] == 0 and health["event_seq"] == cursor
+                assert journal.read_bytes() == before
+        finally:
+            release.set()
         terminal = wait_for_success(run_id)
         assert terminal["health"]["state"] == "terminal"
         assert terminal["health"]["severity"] == "info"
         assert [event["type"] for event in terminal["events"]].count("run_done") == 1
-    assert journal.read_bytes().startswith(before)
+        assert journal.read_bytes().startswith(before)
     assert all(path.read_text(encoding="utf-8") == text for path, text in submitted.items())
 
 

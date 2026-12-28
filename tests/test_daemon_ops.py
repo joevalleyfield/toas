@@ -1,10 +1,9 @@
 import os
-import threading
+import sys
 from pathlib import Path
 
 import pytest
 
-import toas.runtime.request_ops as request_ops
 from toas.runtime.request_ops import handle_default_op, request_workdir, run_op_capture_stdout
 
 
@@ -187,14 +186,14 @@ def test_run_op_capture_stdout_other_supported_ops(op, payload, expected):
 def test_request_workdir_switches_and_restores(tmp_path, monkeypatch):
     original = Path.cwd().resolve()
     monkeypatch.delenv("TOAS_RPC_MODE", raising=False)
-    with request_workdir({"workdir": str(tmp_path)}, process_state_lock=threading.Lock()):
+    with request_workdir({"workdir": str(tmp_path)}):
         assert Path.cwd().resolve() == tmp_path.resolve()
         assert os.environ.get("TOAS_RPC_MODE") == "off"
     assert Path.cwd().resolve() == original
     assert "TOAS_RPC_MODE" not in os.environ
 
     monkeypatch.setenv("TOAS_RPC_MODE", "on")
-    with request_workdir({"workdir": str(tmp_path)}, process_state_lock=threading.Lock()):
+    with request_workdir({"workdir": str(tmp_path)}):
         assert os.environ.get("TOAS_RPC_MODE") == "off"
     assert os.environ.get("TOAS_RPC_MODE") == "on"
 
@@ -203,31 +202,26 @@ def test_request_workdir_invalid_path_raises():
     with pytest.raises(RuntimeError, match="invalid workdir"):
         with request_workdir(
             {"workdir": "/definitely/not/a/real/path"},
-            process_state_lock=threading.Lock(),
         ):
             pass
 
 
 def test_request_workdir_normalizes_msys_path_on_windows(tmp_path, monkeypatch):
-    original = Path.cwd().resolve()
     monkeypatch.chdir(tmp_path)
-    windows_named_dir = tmp_path / r"C:\repo"
-    windows_named_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sys, "platform", "win32")
+    drive = tmp_path.drive.strip(":")
+    if drive:
+        target = tmp_path / "repo"
+        msys_path = f"/{drive}{tmp_path.as_posix()[2:]}/repo"
+    else:
+        target = tmp_path / "c:" / "repo"
+        msys_path = "/c/repo"
+    target.mkdir(parents=True)
 
-    class _OsStub:
-        name = "nt"
-
-        @staticmethod
-        def chdir(path):
-            os.chdir(path)
-
-    monkeypatch.setattr(request_ops, "os", _OsStub)
-
-    with request_workdir({"workdir": "/c/repo"}, process_state_lock=threading.Lock()):
-        assert Path.cwd().resolve() == windows_named_dir.resolve()
+    with request_workdir({"workdir": msys_path}):
+        assert Path.cwd().resolve() == target.resolve()
 
     assert Path.cwd().resolve() == tmp_path.resolve()
-    monkeypatch.chdir(original)
 
 
 def test_handle_default_op_logs_stdout_len(caplog):
@@ -240,7 +234,6 @@ def test_handle_default_op_logs_stdout_len(caplog):
         out = handle_default_op(
             {},
             op="step",
-            process_state_lock=threading.Lock(),
             run_op_capture_stdout_fn=_run,
         )
     assert out == {"stdout": "abc"}

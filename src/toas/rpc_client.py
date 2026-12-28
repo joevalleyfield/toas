@@ -8,6 +8,10 @@ class RpcClientError(RuntimeError):
     pass
 
 
+class RpcBusyError(RpcClientError):
+    """The peer explicitly refused a request before execution."""
+
+
 def rpc_request(op: str, payload: dict | None = None, *, endpoint=None) -> dict:
     if endpoint is None:
         endpoint = default_endpoint()
@@ -23,4 +27,6 @@ def rpc_request(op: str, payload: dict | None = None, *, endpoint=None) -> dict:
         return response["payload"]
 
     error = response["error"]
+    if error["code"] == "busy":
+        raise RpcBusyError(error["message"])
     raise RpcClientError(f"{error['code']}: {error['message']}")

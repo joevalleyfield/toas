@@ -27,7 +27,7 @@ from .async_activity_store_api import (
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
 from .rendering_edges import build_projection_delta_payload, extract_rewritten_transcript
-from .request_ops import step_request_kwargs
+from .request_ops import host_directory, request_workdir, step_request_kwargs
 from .shell_time_limit import ShellRunCancelled, active_shell_run
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 from .tool_stream_context import tool_stream_emitter
@@ -452,10 +452,7 @@ def _run_in_process_worker(
     emit_tool_events_from_line_fn=None,
     write_run_event_fn,
     runtime_step_fn,
-    process_state_lock,
 ) -> None:
-    original = Path.cwd().resolve()
-    original_mode = os.environ.get("TOAS_RPC_MODE")
     proxy = _RunStdoutProxy(run)
 
     def _emit_tool_stream(et: str, pl: dict) -> None:
@@ -463,9 +460,9 @@ def _run_in_process_worker(
 
     try:
         _emit_run_stage(run, "syncing", {"stage": "syncing"})
-        with process_state_lock:
-            os.chdir(Path(run.workdir))
-            os.environ["TOAS_RPC_MODE"] = "off"
+        with request_workdir(
+            {"workdir": run.workdir}, check_cancel=lambda: _raise_if_cancel_requested(run)
+        ):
             with tool_stream_emitter(_emit_tool_stream), active_shell_run(run):
                 with redirect_stdout(proxy), redirect_stderr(proxy):
                     outcome = runtime_step_fn()
@@ -510,16 +507,6 @@ def _run_in_process_worker(
                 run, "error", {"message": run.error}, lane=_terminal_error_lane(run), phase="end"
             )
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
-    finally:
-        with process_state_lock:
-            if original_mode is None:
-                os.environ.pop("TOAS_RPC_MODE", None)
-            else:
-                os.environ["TOAS_RPC_MODE"] = original_mode
-            try:
-                os.chdir(original)
-            except Exception:
-                pass
 
 
 def _dispatch_runtime_step(run: AsyncRun, options: StepRunOptions) -> dict | None:
@@ -707,7 +694,6 @@ def start_async_step(
             "run": run,
             "write_run_event_fn": write_run_event_fn,
             "runtime_step_fn": lambda: _dispatch_runtime_step(run, step_options),
-            "process_state_lock": threading.Lock(),
         }
         if options.run_mode == "cold_asyncio":
             asyncio.run(_run_in_process_worker_async(**kwargs))
@@ -731,9 +717,9 @@ def _resolve_async_step_start_options(
     prompt_progress_stream_enabled_fn,
 ) -> AsyncStepStartOptions:
     run_id = uuid.uuid4().hex[:12]
-    payload_workdir = payload.get("workdir", Path.cwd().resolve())
+    payload_workdir = payload.get("workdir", ".")
     payload_workdir = normalize_workdir_fn(payload_workdir)
-    workdir = str(Path(payload_workdir).resolve())
+    workdir = str((host_directory() / payload_workdir).resolve())
     thinking_enabled = thinking_stream_enabled_fn(workdir)
     prompt_progress_enabled = prompt_progress_stream_enabled_fn(workdir)
     stream_enabled, stream_source, runtime_streaming_mode = _resolve_shell_stream_policy(workdir)
@@ -814,7 +800,6 @@ async def _run_in_process_worker_async(
     emit_tool_events_from_line_fn=None,
     write_run_event_fn,
     runtime_step_fn,
-    process_state_lock,
 ) -> None:
     await asyncio.to_thread(
         _run_in_process_worker,
@@ -822,5 +807,4 @@ async def _run_in_process_worker_async(
         emit_tool_events_from_line_fn=emit_tool_events_from_line_fn,
         write_run_event_fn=write_run_event_fn,
         runtime_step_fn=runtime_step_fn,
-        process_state_lock=process_state_lock,
     )

@@ -2,6 +2,8 @@ import io
 import logging
 import os
 import re
+import sys
+import threading
 from collections.abc import Callable
 from contextlib import contextmanager, redirect_stdout
 from os import environ as _ENVIRON
@@ -24,6 +26,14 @@ def _ensure_file(path: Path) -> None:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+
+
+def normalize_workdir(path: str | os.PathLike[str]) -> str:
+    path = str(path)
+    if sys.platform == "win32":
+        if match := re.match(r"/([a-zA-Z])/(.*)", path):
+            return f"{match.group(1)}:/{match.group(2)}"
+    return path
 
 
 def resolve_events_path(workspace_root: Path | None = None) -> Path:
@@ -76,8 +86,6 @@ logger = logging.getLogger(__name__)
 
 def run_op_capture_stdout(op: str, payload: dict, *, cli_module: Any, capture_stdout: Any) -> str:
     if op == "step":
-        from .async_start_adapter import normalize_workdir
-
         return capture_stdout(
             cli_module.run_step, **step_request_kwargs(payload, normalize_path=normalize_workdir)
         )
@@ -151,46 +159,78 @@ def run_op_capture_stdout(op: str, payload: dict, *, cli_module: Any, capture_st
     raise KeyError(op)
 
 
+class ProcessBusyError(RuntimeError):
+    """A synchronous mutation cannot safely wait beyond its client's deadline."""
+
+
+# Process cwd, RPC mode and redirected streams belong to one execution at a time.
+# Admission and control traffic need the host directory even while cwd is borrowed.
+_PROCESS_STATE = threading.Condition()
+_host_directory: Path | None = None
+
+
+def host_directory() -> Path:
+    with _PROCESS_STATE:
+        return _host_directory or Path.cwd().resolve()
+
+
+def wake_process_waiters() -> None:
+    with _PROCESS_STATE:
+        _PROCESS_STATE.notify_all()
+
+
 @contextmanager
-def request_workdir(payload: dict, *, process_state_lock: Any):
+def request_workdir(
+    payload: dict, *, check_cancel: Callable[[], None] | None = None, wait: bool = True
+):
+    global _host_directory
     workdir = payload.get("workdir")
     if not isinstance(workdir, str) or not workdir:
-        yield
-        return
-    original = Path.cwd().resolve()
-    normalized_workdir = workdir
-    if os.name == "nt":
-        # Accept MSYS/Git-Bash style paths from Vim like /c/Users/...
-        msys_match = re.match(r"^/([a-zA-Z])/(.*)$", workdir)
-        if msys_match:
-            drive = msys_match.group(1).upper()
-            rest = msys_match.group(2).replace("/", "\\")
-            normalized_workdir = f"{drive}:\\{rest}"
-    target = Path(normalized_workdir).expanduser().resolve()
-    if not target.is_dir():
-        raise RuntimeError(f"invalid workdir: {workdir}")
-    with process_state_lock:
+        workdir = "."
+    workdir = normalize_workdir(workdir)
+    with _PROCESS_STATE:
+        while True:
+            if check_cancel is not None:
+                check_cancel()
+            if _host_directory is None:
+                break
+            if not wait:
+                raise ProcessBusyError("another request is executing. Retry after it finishes")
+            _PROCESS_STATE.wait()
+        original = Path.cwd().resolve()
+        target = (original / Path(workdir).expanduser()).resolve()
+        if not target.is_dir():
+            raise RuntimeError(f"invalid workdir: {workdir}")
         previous_rpc_mode = _ENVIRON.get("TOAS_RPC_MODE")
-        _ENVIRON["TOAS_RPC_MODE"] = "off"
         os.chdir(target)
-        try:
-            yield
-        finally:
-            os.chdir(original)
-            if previous_rpc_mode is None:
-                _ENVIRON.pop("TOAS_RPC_MODE", None)
-            else:
-                _ENVIRON["TOAS_RPC_MODE"] = previous_rpc_mode
+        _host_directory = original
+        _ENVIRON["TOAS_RPC_MODE"] = "off"
+    try:
+        yield
+    finally:
+        with _PROCESS_STATE:
+            try:
+                if previous_rpc_mode is None:
+                    _ENVIRON.pop("TOAS_RPC_MODE", None)
+                else:
+                    _ENVIRON["TOAS_RPC_MODE"] = previous_rpc_mode
+                os.chdir(original)
+            finally:
+                _host_directory = None
+                _PROCESS_STATE.notify_all()
 
 
 def handle_default_op(
     payload: dict,
     *,
     op: str,
-    process_state_lock: Any,
     run_op_capture_stdout_fn: Any,
 ) -> dict:
-    with request_workdir(payload, process_state_lock=process_state_lock):
+    # A timed-out mutation could be retried locally while still queued here.
+    mutation = op in {"step", "session_continue"} or (
+        op in {"transcript", "transcript_attempt"} and payload.get("record")
+    )
+    with request_workdir(payload, wait=not mutation):
         stdout = run_op_capture_stdout_fn(op, payload)
     logger.debug("out op=%s stdout_len=%d", op, len(stdout))
     return {"stdout": stdout}

@@ -281,7 +281,6 @@ def test_run_in_process_worker_converts_system_exit_into_failed_terminal_run(tmp
         runtime_step_fn=lambda: (_ for _ in ()).throw(
             SystemExit("forced llm failure for surfacing test")
         ),
-        process_state_lock=threading.Lock(),
     )
 
     assert run.status == "failed"
@@ -358,7 +357,6 @@ def test_run_in_process_worker_does_not_parse_stdout_as_tool_stream(tmp_path):
         emit_tool_events_from_line_fn=_emit_line,
         write_run_event_fn=_write,
         runtime_step_fn=_cli,
-        process_state_lock=threading.Lock(),
     )
     assert run.status == "succeeded"
     assert run.returncode == 0
@@ -378,7 +376,6 @@ def test_run_in_process_worker_does_not_emit_assistant_projection_stdout_as_tool
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *_a, **_k: None,
         runtime_step_fn=_cli,
-        process_state_lock=threading.Lock(),
     )
 
     assert run.status == "succeeded"
@@ -397,7 +394,6 @@ def test_run_in_process_worker_preserves_typed_cancellation(tmp_path):
         runtime_step_fn=lambda: (_ for _ in ()).throw(
             dar._RunCancelledBrokenPipe("run cancelled by user")
         ),
-        process_state_lock=threading.Lock(),
     )
     assert run.status == "cancelled"
     assert run.returncode == 130
@@ -416,9 +412,9 @@ def test_run_in_process_worker_exception_path_and_restore_failure(monkeypatch, t
 
     def _chdir(path):
         calls["n"] += 1
+        real_chdir(path)
         if calls["n"] == 2:
             raise OSError("restore failed")
-        return real_chdir(path)
 
     monkeypatch.setattr(dar.os, "chdir", _chdir)
 
@@ -427,7 +423,6 @@ def test_run_in_process_worker_exception_path_and_restore_failure(monkeypatch, t
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *args: writes.append(args),
         runtime_step_fn=lambda: (_ for _ in ()).throw(RuntimeError("boom")),
-        process_state_lock=threading.Lock(),
     )
     assert run.status == "failed"
     assert run.returncode == 1
@@ -1579,7 +1574,6 @@ def test_run_in_process_worker_async_bridges_via_to_thread():
                 emit_tool_events_from_line_fn=lambda *_a, **_k: None,
                 write_run_event_fn=lambda *_a, **_k: None,
                 runtime_step_fn=lambda: print("answer"),
-                process_state_lock=threading.Lock(),
             )
         )
     finally:
@@ -1719,7 +1713,6 @@ def test_run_in_process_worker_emits_terminal_done_without_stream_env_mutation(
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *args: writes.append(args),
         runtime_step_fn=_runtime_step,
-        process_state_lock=threading.Lock(),
     )
     assert run.status == "succeeded"
     assert run.error is None
@@ -1742,7 +1735,6 @@ def test_run_in_process_worker_leaves_shell_stream_policy_out_of_worker_env(tmp_
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *_a, **_k: None,
         runtime_step_fn=_cli,
-        process_state_lock=threading.Lock(),
     )
     assert seen["value"] == "ambient"
     assert dar.os.environ.get("TOAS_STREAM_STDOUT") == "ambient"
@@ -1986,7 +1978,6 @@ def test_run_in_process_worker_terminal_event_ordering_no_post_terminal_delta(tm
         emit_tool_events_from_line_fn=lambda *_a, **_k: None,
         write_run_event_fn=lambda *_a, **_k: None,
         runtime_step_fn=_cli,
-        process_state_lock=threading.Lock(),
     )
     deltas = [e["payload"]["text"] for e in run.events if e["type"] == "llm_delta"]
     assert deltas == []
@@ -2113,7 +2104,6 @@ def test_integration_subprocess_path_emits_tool_progress_and_terminal_event(tmp_
         ),
         write_run_event_fn=lambda *args: writes.append(args),
         runtime_step_fn=_runtime_step,
-        process_state_lock=threading.Lock(),
     )
 
     assert run.status == "succeeded"
@@ -2206,7 +2196,6 @@ def test_run_in_process_worker_finalizes_when_windows_stream_reader_stays_alive(
         ),
         write_run_event_fn=lambda *args: writes.append(args),
         runtime_step_fn=_runtime_step,
-        process_state_lock=threading.Lock(),
     )
 
     assert run.status == "succeeded"
@@ -2292,7 +2281,6 @@ def test_run_in_process_worker_finalizes_when_posix_stream_reader_stays_alive(
         ),
         write_run_event_fn=lambda *args: writes.append(args),
         runtime_step_fn=_runtime_step,
-        process_state_lock=threading.Lock(),
     )
 
     assert run.status == "succeeded"
@@ -2307,7 +2295,6 @@ def test_run_in_process_worker_finalizes_when_posix_stream_reader_stays_alive(
 def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
     import os
     import sys
-    import threading
     import time
     import types
 
@@ -2412,7 +2399,6 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
         emit_tool_events_from_line_fn=lambda _r, _l: None,
         write_run_event_fn=lambda *args: None,
         runtime_step_fn=_runtime_step,
-        process_state_lock=threading.Lock(),
     )
     assert os.environ.get("TOAS_RPC_MODE") == "auto"
 
@@ -2424,7 +2410,6 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
         emit_tool_events_from_line_fn=lambda _r, _l: None,
         write_run_event_fn=lambda *args: None,
         runtime_step_fn=lambda: None,
-        process_state_lock=threading.Lock(),
     )
     assert "TOAS_RPC_MODE" not in os.environ
 

@@ -1321,7 +1321,7 @@ def test_create_and_register_run_sets_fields_and_registers():
     assert run.stream_thinking_enabled is True
     assert run.stream_prompt_progress_enabled is False
     assert run.run_mode == "cold_asyncio"
-    assert drs._resolve_run_for_watch("created-1") is run
+    assert drs._resolve_run("created-1") is run
 
 
 def test_run_async_or_sync_selects_sync_path():

@@ -178,6 +178,14 @@ Selecting another surface affects later starts. Unsaved editor text supplies the
 content for the chosen path. A channel command that writes to the transcript,
 such as `/abridge`, writes to the transcript being stepped.
 
+A host or daemon accepts concurrent runs on distinct surfaces and executes one
+step at a time per process. A waiting run appears as running on the board.
+Watch, stream and cancel remain available. Cancelling a waiting run records
+cancellation before any transcript or tool work starts. Synchronous reads
+can wait for the active step. A competing synchronous step or session continuation
+returns a busy error before execution. Retry after the active step finishes.
+Relative or omitted workdirs use the host's starting directory.
+
 With `toas step --async N` or Vim `:ToasStep N` for N greater than one,
 exhausting the budget with work pending puts the surface under attention
 as `turn_limit (N turn(s))`. The successful run record carries the executed

@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
-import sys
 import time
 from pathlib import Path
 
@@ -18,14 +16,7 @@ from .async_step_runtime_worker import (
     wait_for_process as wait_for_process_impl,
 )
 from .policy_edges import stream_flags_for_workdir
-
-
-def normalize_workdir(path: str | os.PathLike[str]) -> str:
-    path = str(path)
-    if sys.platform == "win32":
-        if match := re.match(r"/([a-zA-Z])/(.*)", path):
-            return f"{match.group(1)}:/{match.group(2)}"
-    return path
+from .request_ops import normalize_workdir
 
 
 def events_path_for_workdir(workdir: str) -> str:

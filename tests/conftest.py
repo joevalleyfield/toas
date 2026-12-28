@@ -149,11 +149,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.fixture(scope="session", autouse=True)
 def fence_live_workspace_step_calls() -> None:
     """Fail fast if a test invokes step from the live repo working directory."""
-    import toas.cli as cli
+    from toas import cli, cli_session_commands
 
     repo_root = Path(__file__).resolve().parents[1]
-    original_run_step = cli.run_step
-    original_run_step_local = cli._run_step
 
     def _guard() -> None:
         cwd = Path.cwd().resolve()
@@ -163,17 +161,17 @@ def fence_live_workspace_step_calls() -> None:
                 "Use monkeypatch.chdir(tmp_path) before invoking run_step/run_step_local."
             )
 
-    def guarded_run_step(*args, **kwargs):
-        _guard()
-        return original_run_step(*args, **kwargs)
+    def guarded(fn):
+        def run(*args, **kwargs):
+            _guard()
+            return fn(*args, **kwargs)
 
-    def guarded_run_step_local(*args, **kwargs):
-        _guard()
-        return original_run_step_local(*args, **kwargs)
+        return run
 
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(cli, "run_step", guarded_run_step)
-    monkeypatch.setattr(cli, "_run_step", guarded_run_step_local)
+    monkeypatch.setattr(cli, "run_step", guarded(cli.run_step))
+    monkeypatch.setattr(cli, "_run_step", guarded(cli._run_step))
+    monkeypatch.setattr(cli_session_commands, "run_step", guarded(cli_session_commands.run_step))
     try:
         yield
     finally:
@@ -184,6 +182,7 @@ def fence_live_workspace_step_calls() -> None:
 def isolate_live_repo_error_log(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Redirect test error_log() writes targeting live repo `.toas/error.log` to a temp dir."""
     from toas.runtime import (
+        async_activity_store,
         async_activity_store_api,
         async_activity_store_impl,
         async_step_runtime_worker,
@@ -211,6 +210,7 @@ def isolate_live_repo_error_log(tmp_path_factory: pytest.TempPathFactory) -> Non
     for mod in (
         error_log_mod,
         async_activity_store_impl,
+        async_activity_store,
         async_activity_store_api,
         async_step_runtime_worker,
         shell_ops,
@@ -223,37 +223,59 @@ def isolate_live_repo_error_log(tmp_path_factory: pytest.TempPathFactory) -> Non
 
 
 @pytest.fixture(scope="session", autouse=True)
-def fence_live_repo_session_file_writes() -> None:
-    """Fail fast if a test attempts to write live repo `.toas/session.md`."""
+def fence_live_repo_file_writes() -> None:
+    """Fail fast on live transcript, journal or diagnostic mutations."""
     repo_root = Path(__file__).resolve().parents[1]
-    protected = (repo_root / ".toas" / "session.md").resolve()
+    protected = {
+        name: (repo_root / ".toas" / name).resolve()
+        for name in ("session.md", "events.jsonl", "error.log")
+    }
+    original_replace = os.replace
+    original_touch = Path.touch
 
     original_builtin_open = builtins.open
     original_write_text = Path.write_text
     original_write_bytes = Path.write_bytes
     original_open = Path.open
 
+    def guard(file, mode=None):
+        if isinstance(file, (str, bytes, os.PathLike)):
+            name = os.path.basename(os.fsdecode(file))
+            if name in protected:
+                _guard_live_repo_write(file, protected=protected[name], mode=mode)
+
     def guarded_builtin_open(file, mode: str = "r", *args, **kwargs):
-        _guard_live_repo_session_write(file, protected=protected, mode=mode)
+        guard(file, mode)
         return original_builtin_open(file, mode, *args, **kwargs)
 
     def guarded_write_text(self: Path, data: str, *args, **kwargs):
-        _guard_live_repo_session_write(self, protected=protected)
+        guard(self)
         return original_write_text(self, data, *args, **kwargs)
 
     def guarded_write_bytes(self: Path, data: bytes, *args, **kwargs):
-        _guard_live_repo_session_write(self, protected=protected)
+        guard(self)
         return original_write_bytes(self, data, *args, **kwargs)
 
     def guarded_open(self: Path, mode: str = "r", *args, **kwargs):
-        _guard_live_repo_session_write(self, protected=protected, mode=mode)
+        guard(self, mode)
         return original_open(self, mode, *args, **kwargs)
+
+    def guarded_touch(self, *args, **kwargs):
+        guard(self)
+        return original_touch(self, *args, **kwargs)
+
+    def guarded_replace(src, dst, *args, **kwargs):
+        guard(src)
+        guard(dst)
+        return original_replace(src, dst, *args, **kwargs)
 
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(builtins, "open", guarded_builtin_open)
     monkeypatch.setattr(Path, "write_text", guarded_write_text)
     monkeypatch.setattr(Path, "write_bytes", guarded_write_bytes)
     monkeypatch.setattr(Path, "open", guarded_open)
+    monkeypatch.setattr(Path, "touch", guarded_touch)
+    monkeypatch.setattr(os, "replace", guarded_replace)
     try:
         yield
     finally:
@@ -334,7 +356,7 @@ def _is_write_mode(mode: str | None) -> bool:
     return "w" in mode or "a" in mode or "x" in mode or "+" in mode
 
 
-def _guard_live_repo_session_write(
+def _guard_live_repo_write(
     file,
     *,
     protected: Path,
@@ -345,23 +367,14 @@ def _guard_live_repo_session_write(
     if isinstance(file, int):
         return
     try:
-        raw_path = os.fspath(file)
-    except TypeError:
-        return
-    if isinstance(raw_path, bytes):
-        if not raw_path.endswith(b"session.md"):
-            return
-    elif not raw_path.endswith("session.md"):
-        return
-    try:
-        target = _resolved_guard_target(file)
+        target = _resolved_guard_target(os.fsdecode(file))
     except (TypeError, ValueError):
         return
     if target != protected:
         return
     mode_text = f" (mode={mode})" if mode is not None else ""
     raise AssertionError(
-        "Refusing to write live repo .toas/session.md during tests"
+        f"Refusing to write live repo .toas/{protected.name} during tests"
         f"{mode_text}. Use tmp_path/chdir isolation."
     )
 

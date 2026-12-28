@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -90,7 +89,6 @@ def assemble_request_handler_runtime(  # noqa: PLR0913
 def build_request_handler_runtime(
     *,
     cli_module,
-    process_state_lock: threading.Lock | None = None,
     managed_backend_status_fn: Callable[..., dict] = backend_lifecycle_unavailable,
     managed_backend_start_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
     managed_backend_stop_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
@@ -100,10 +98,8 @@ def build_request_handler_runtime(
     capture_stdout_fn=capture_stdout,
     stream_read_async_step_fn=None,
 ) -> RequestHandlerRuntime:
-    lock = process_state_lock or threading.Lock()
     parts = build_request_handler_parts(
         cli_module=cli_module,
-        process_state_lock=lock,
         managed_backend_status_fn=managed_backend_status_fn,
         managed_backend_start_fn=managed_backend_start_fn,
         managed_backend_stop_fn=managed_backend_stop_fn,

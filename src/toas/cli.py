@@ -47,7 +47,7 @@ from .replay_runner import (
     render_prompt_append,
     write_replay_artifact,
 )
-from .rpc_client import RpcClientError, rpc_request
+from .rpc_client import RpcBusyError, RpcClientError, rpc_request
 from .rpc_transport import default_endpoint, endpoint_exists
 from .runtime.cancel_latency_summary import summarize_cancel_latency_file
 from .runtime.presentation_edges import extract_response_stdout as extract_runtime_response_stdout
@@ -142,9 +142,7 @@ def _rpc_enabled_for_call() -> bool:
     mode = _rpc_mode()
     if mode == "off":
         return False
-    if mode == "on":
-        return True
-    return _should_prefer_rpc()
+    return mode == "on" or _should_prefer_rpc()
 
 
 def _rpc_stdout(op: str, payload: dict | None = None) -> bool:
@@ -153,6 +151,8 @@ def _rpc_stdout(op: str, payload: dict | None = None) -> bool:
     payload = with_runtime_workdir(payload, workdir=Path.cwd())
     try:
         response = rpc_request(op, payload)
+    except RpcBusyError as exc:
+        raise SystemExit(f"daemon busy: {exc}") from exc
     except RpcClientError:
         return False
     stdout = extract_runtime_response_stdout(response)

@@ -15,7 +15,9 @@ logger = logging.getLogger(__name__)
 
 from ..rpc_protocol import encode_message
 from .activity_health import HEALTH_TIMING_PROFILES
+from .async_activity_store_api import has_active_runs
 from .process_liveness import probe_process
+from .request_ops import host_directory
 from .session_host_stream_bridge import bridge_stream_subscribe_request
 
 
@@ -42,8 +44,8 @@ def _ignore_owner_check() -> bool:
 def _host_wire_log_path() -> Path:
     raw = os.environ.get("TOAS_HOST_STDIO_WIRE_LOG", "").strip()
     if raw:
-        return Path(raw)
-    return Path.cwd() / ".toas" / "host-stdio-wire.log"
+        return host_directory() / raw
+    return host_directory() / ".toas" / "host-stdio-wire.log"
 
 
 def _host_wire_log(direction: str, payload: bytes) -> None:
@@ -71,8 +73,8 @@ def _host_wire_log(direction: str, payload: bytes) -> None:
 def _host_diag_log_path() -> Path:
     raw = os.environ.get("TOAS_HOST_STDIO_DIAG_LOG", "").strip()
     if raw:
-        return Path(raw)
-    return Path.cwd() / ".toas" / f"host-stdio-diag.{os.getpid()}.log"
+        return host_directory() / raw
+    return host_directory() / ".toas" / f"host-stdio-diag.{os.getpid()}.log"
 
 
 def _host_diag_log(event: str, **fields: Any) -> None:
@@ -173,9 +175,10 @@ def _build_sync_host_io(*, owner_pid: int, sleep_s: float, request_handler=None)
         except OSError:
             return False
 
+    stdout = sys.stdout
     return HostIo(
         read_line=lambda: sys.stdin.buffer.readline(),
-        write_frame=_write_encoded_stdout,
+        write_frame=lambda data: _write_encoded_stdout(data, stdout=stdout),
         sleep_fn=lambda: time.sleep(sleep_s),
         owner_alive_fn=_owner_alive,
         wire_log_fn=_host_wire_log,
@@ -184,7 +187,7 @@ def _build_sync_host_io(*, owner_pid: int, sleep_s: float, request_handler=None)
     )
 
 
-def _write_encoded_stdout(encoded: bytes) -> None:
+def _write_encoded_stdout(encoded: bytes, *, stdout=None) -> None:
     """
     Write framed response bytes to stdout in both normal and CLI-proxied environments.
     Prefer direct fd writes to avoid proxy wrappers that may not expose a raw buffer.
@@ -199,8 +202,9 @@ def _write_encoded_stdout(encoded: bytes) -> None:
     if use_fd_write:
         os.write(1, encoded)
         return
-    sys.stdout.buffer.write(encoded)
-    sys.stdout.buffer.flush()
+    target = stdout or sys.stdout
+    target.buffer.write(encoded)
+    target.buffer.flush()
 
 
 def _serve_loop_sync(io: HostIo, owner_pid: int = -1) -> None:
@@ -297,6 +301,29 @@ def _handle_stdio_json_request_line(
                 threading.Thread(target=_run_stream_subscribe, daemon=True).start()
                 return []
             return _handle_stream_subscribe_request(validated, handle_runtime_request)
+        # Keep the reader free for cancellation while a CLI request waits for cwd.
+        if (
+            stream_emit_fn is not None
+            and validated["op"]
+            in {
+                "history",
+                "heads",
+                "prompt",
+                "prompts",
+                "skill",
+                "skills",
+                "llm_input",
+                "transcript",
+                "transcript_attempt",
+            }
+            and has_active_runs()
+        ):
+
+            def _run_cli_request() -> None:
+                stream_emit_fn(handle_runtime_request(validated))
+
+            threading.Thread(target=_run_cli_request, daemon=True).start()
+            return []
         return handle_runtime_request(validated)
     except RpcProtocolError as exc:
         return make_error_response("invalid", code="protocol_error", message=str(exc))

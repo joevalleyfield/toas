@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import threading
 from collections.abc import Callable
 
 from . import async_start_adapter
@@ -40,7 +39,6 @@ def backend_lifecycle_unavailable(*_args, **_kwargs) -> dict:
 def build_request_handler_parts(  # noqa: PLR0913
     *,
     cli_module,
-    process_state_lock: threading.Lock,
     managed_backend_status_fn: Callable[..., dict] = backend_lifecycle_unavailable,
     managed_backend_start_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
     managed_backend_stop_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
@@ -100,7 +98,6 @@ def build_request_handler_parts(  # noqa: PLR0913
         return handle_default_op(
             payload,
             op=op,
-            process_state_lock=process_state_lock,
             run_op_capture_stdout_fn=_run_op_capture_stdout,
         )
 

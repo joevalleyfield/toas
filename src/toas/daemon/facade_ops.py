@@ -8,17 +8,14 @@ def run_op_capture_stdout_wrapper(*, op: str, payload: dict, cli_module, capture
 
 
 @contextmanager
-def request_workdir_wrapper(*, payload: dict, process_state_lock):
-    with request_workdir(payload, process_state_lock=process_state_lock):
+def request_workdir_wrapper(*, payload: dict):
+    with request_workdir(payload):
         yield
 
 
-def handle_default_op_wrapper(
-    *, payload: dict, op: str, process_state_lock, run_op_capture_stdout_fn
-):
+def handle_default_op_wrapper(*, payload: dict, op: str, run_op_capture_stdout_fn):
     return handle_default_op(
         payload,
         op=op,
-        process_state_lock=process_state_lock,
         run_op_capture_stdout_fn=run_op_capture_stdout_fn,
     )

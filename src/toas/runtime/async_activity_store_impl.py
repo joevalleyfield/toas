@@ -17,6 +17,7 @@ from ..runtime.event_classification import (
     event_policy,
 )
 from ..runtime.watch_envelope_adapter import watch_response_with_envelopes
+from .request_ops import wake_process_waiters
 
 logger = logging.getLogger(__name__)
 
@@ -158,10 +159,6 @@ def _debug_log(payload: dict) -> None:
         logger.debug("%s", json.dumps(payload, default=str))
 
 
-def _debug_log_safe(payload: dict) -> None:
-    _debug_log(payload)
-
-
 def register_run(run: AsyncRun) -> None:
     with _RUNS_LOCK:
         _RUNS[run.run_id] = run
@@ -189,10 +186,12 @@ def create_and_register_run(
 
 def has_active_runs() -> bool:
     with _RUNS_LOCK:
-        for run in _RUNS.values():
-            with run.lock:
-                if run.status in {"running", "cancelling"}:
-                    return True
+        runs = list(_RUNS.values())
+    # Terminal persistence takes the registry lock while holding run.lock.
+    for run in runs:
+        with run.lock:
+            if run.status in {"running", "cancelling"}:
+                return True
     return False
 
 
@@ -241,7 +240,7 @@ def emit_stream_event(
             text = payload.get("text", "")
             if isinstance(text, str):
                 preview = text[:120]
-        _debug_log_safe(
+        _debug_log(
             {
                 "kind": "stream_event_emit",
                 "run_id": run.run_id,
@@ -274,7 +273,7 @@ def finalize_terminal_state(run: AsyncRun, *, write_run_event_fn) -> None:
             },
             workdir=run.workdir,
         )
-        _debug_log_safe(
+        _debug_log(
             {
                 "kind": "terminal_finalize_exception",
                 "run_id": run.run_id,
@@ -327,7 +326,7 @@ def _finalize_terminal_event_once(run: AsyncRun) -> None:
     if llm_activity_seen:
         emit_stream_event(run, "llm_done", terminal_payload, lane="llm_answer", phase="end")
     emit_stream_event(run, "run_done", terminal_payload, lane="run", phase="end")
-    _debug_log_safe(
+    _debug_log(
         {
             "kind": "terminal_event_emitted",
             "run_id": run.run_id,
@@ -394,7 +393,7 @@ def _parse_watch_request(payload: dict) -> _ReadRequest:
     return _ReadRequest(run_id, offset, since_seq, mode, timeout_s)
 
 
-def _resolve_run_for_watch(run_id: str) -> AsyncRun:
+def _resolve_run(run_id: str) -> AsyncRun:
     with _RUNS_LOCK:
         run = _RUNS.get(run_id)
     if run is None:
@@ -518,7 +517,7 @@ def watch_async_step(payload: dict) -> dict:
     run_mode = stream_view["run_mode"]
     # The output watermark remains only as a nonsemantic follow/wakeup cursor.
     # Event sequence is the sole replay/render cursor.
-    _debug_log_safe(
+    _debug_log(
         {
             "kind": "watch",
             "run_id": request.run_id,
@@ -556,7 +555,7 @@ def watch_async_step(payload: dict) -> dict:
 
 
 def _read_window(request: _ReadRequest) -> tuple[AsyncRun, dict]:
-    run = _resolve_run_for_watch(request.run_id)
+    run = _resolve_run(request.run_id)
     _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
     if request.mode == "follow":
         _run_async_or_sync(
@@ -629,7 +628,7 @@ def stream_read_async_step(
             "run_mode": run.run_mode,
             "health": build_activity_health(run, timing_profile=run.meta.get("health_timing")),
         }
-    _debug_log_safe(
+    _debug_log(
         {
             "kind": "stream_read_return",
             "run_id": run.run_id,
@@ -755,7 +754,7 @@ def _apply_cancellation_terminality_policy(run: AsyncRun, *, write_run_event_fn=
             run.status = "cancelled"
             run.updated_at = time.time()
             run.error = run.error or "cancel timed out; forced termination"
-            _debug_log_safe(
+            _debug_log(
                 {
                     "kind": "cancel_force_terminalized",
                     "run_id": run.run_id,
@@ -780,10 +779,7 @@ def cancel_async_step(payload: dict) -> dict:
     run_id = str(payload.get("run_id", "")).strip()
     if not run_id:
         raise RuntimeError("cancel requires run_id")
-    with _RUNS_LOCK:
-        run = _RUNS.get(run_id)
-    if run is None:
-        raise RuntimeError(f"unknown run_id: {run_id}")
+    run = _resolve_run(run_id)
     _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
     with run.lock:
         current = run.status
@@ -832,7 +828,7 @@ def cancel_async_step(payload: dict) -> dict:
         cancel_closer = run.meta.get("cancel_closer")
         if supports_observation:
             run.meta["cancel_intent_at"] = run.updated_at
-            _debug_log_safe(
+            _debug_log(
                 {
                     "kind": "cancel_intent_recorded",
                     "run_id": run.run_id,
@@ -844,7 +840,7 @@ def cancel_async_step(payload: dict) -> dict:
             return add_lifecycle_envelope({"run_id": run_id, "status": "cancelling"}, kind="cancel")
         run.cancel_requested = True
         run.cancel_requested_at = run.updated_at
-        _debug_log_safe(
+        _debug_log(
             {
                 "kind": "cancel_requested",
                 "run_id": run.run_id,
@@ -853,11 +849,12 @@ def cancel_async_step(payload: dict) -> dict:
                 "run_mode": run.run_mode,
             }
         )
+    wake_process_waiters()
     if callable(cancel_closer):
         try:
             cancel_closer()
         except Exception as exc:
-            _debug_log_safe(
+            _debug_log(
                 {
                     "kind": "cancel_closer_failed",
                     "run_id": run.run_id,

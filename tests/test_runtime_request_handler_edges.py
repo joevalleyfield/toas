@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import threading
-
 import pytest
 
 from toas.runtime.request_handler_edges import (
@@ -19,7 +17,6 @@ class _CliStub:
 def _parts(**overrides):
     defaults = {
         "cli_module": _CliStub,
-        "process_state_lock": threading.Lock(),
         "capture_stdout_fn": lambda fn, *args, **kwargs: f"{fn.__name__}:{args}:{kwargs}",
     }
     defaults.update(overrides)

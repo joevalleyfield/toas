@@ -56,17 +56,13 @@ def test_facade_ops_wrappers_delegate(monkeypatch):
         seen["capture"] = (op, payload, cli_module, capture_stdout)
         return "captured"
 
-    def _request_workdir(payload, *, process_state_lock):
-        seen["request"] = (payload, process_state_lock)
-        yield
-
-    def _handle_default_op(payload, *, op, process_state_lock, run_op_capture_stdout_fn):
-        seen["handle"] = (payload, op, process_state_lock, run_op_capture_stdout_fn)
+    def _handle_default_op(payload, *, op, run_op_capture_stdout_fn):
+        seen["handle"] = (payload, op, run_op_capture_stdout_fn)
         return {"stdout": "ok"}
 
     @contextmanager
-    def _request_workdir(payload, *, process_state_lock):
-        seen["request"] = (payload, process_state_lock)
+    def _request_workdir(payload):
+        seen["request"] = payload
         yield
 
     monkeypatch.setattr(fo, "run_op_capture_stdout", _capture)
@@ -82,10 +78,9 @@ def test_facade_ops_wrappers_delegate(monkeypatch):
     assert fo.handle_default_op_wrapper(
         payload={},
         op="heads",
-        process_state_lock=object(),
         run_op_capture_stdout_fn=str,
     ) == {"stdout": "ok"}
-    with fo.request_workdir_wrapper(payload={}, process_state_lock=object()):
+    with fo.request_workdir_wrapper(payload={}):
         pass
     assert seen["capture"][0] == "heads"
     assert seen["handle"][1] == "heads"

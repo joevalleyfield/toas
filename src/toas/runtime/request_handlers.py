@@ -1,8 +1,8 @@
 from collections.abc import Callable
-from pathlib import Path
 
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope, add_status_envelope
 from .control_plane import build_control_plane_snapshot, build_observer_info
+from .request_ops import host_directory, normalize_workdir
 from .shell_time_limit import adjust_async_step_time_limit
 
 
@@ -12,7 +12,7 @@ def handle_status(payload: dict) -> dict:
 
 
 def handle_control_plane_snapshot(payload: dict) -> dict:
-    workdir = str(payload.get("workdir", Path.cwd().resolve()))
+    workdir = str(host_directory() / normalize_workdir(str(payload.get("workdir", "."))))
     observer = build_observer_info(scope="session_host", attached=True, endpoint="stdio")
     return add_status_envelope(build_control_plane_snapshot(workdir=workdir, observer=observer))
 
@@ -44,7 +44,7 @@ def handle_cancel(payload: dict, *, cancel_async_step_fn) -> dict:
 
 def handle_backend_status(payload: dict, *, managed_backend_status_fn) -> dict:
     mode = str(payload.get("mode", "external")).strip() or "external"
-    workdir = str(payload.get("workdir", Path.cwd().resolve()))
+    workdir = str(host_directory() / normalize_workdir(str(payload.get("workdir", "."))))
     return add_status_envelope(managed_backend_status_fn(mode=mode, workdir=workdir))
 
 

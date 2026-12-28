@@ -2,6 +2,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from .request_ops import ProcessBusyError
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,6 +23,8 @@ def safe_op_call(
         validator = payload_validators.get(op, validate_payload_object)
         validated_payload = validator(payload)
         return make_ok_response(request_id, handler(validated_payload))
+    except ProcessBusyError as exc:
+        return make_error_response(request_id, code="busy", message=str(exc))
     except KeyError:
         return make_error_response(request_id, code="unknown_op", message=f"unknown op: {op}")
     except (SystemExit, RuntimeError, ValueError, TypeError) as exc:

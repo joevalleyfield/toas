@@ -10,6 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .request_ops import host_directory, normalize_workdir
+
 logger = logging.getLogger(__name__)
 
 
@@ -249,11 +251,16 @@ def make_graph_event_writer(write_record_fn: Callable) -> Callable:
 def request_from_payload(payload: dict) -> BackendLifecycleRequest:
     """Construct a BackendLifecycleRequest from a raw daemon/CLI payload dict."""
     mode = str(payload.get("mode", "external")).strip() or "external"
-    workdir = Path(str(payload.get("workdir", Path.cwd().resolve()))).resolve()
+    base = host_directory()
+    workdir = (base / normalize_workdir(str(payload.get("workdir", ".")))).resolve()
     command_raw = payload.get("command", [])
     command = tuple(str(p) for p in command_raw) if isinstance(command_raw, list) else ()
     cwd_raw = payload.get("cwd")
-    cwd = Path(str(cwd_raw)).resolve() if isinstance(cwd_raw, str) and cwd_raw else workdir
+    cwd = (
+        (base / normalize_workdir(cwd_raw)).resolve()
+        if isinstance(cwd_raw, str) and cwd_raw
+        else workdir
+    )
     health_url = str(payload.get("health_url", "")).strip()
     health_timeout_s = float(payload.get("health_timeout_s", 15.0))
     env_raw = payload.get("env", {})

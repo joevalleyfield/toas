@@ -4,7 +4,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from ..runtime.model_backend_lifecycle import (
     result_to_dict,
 )
 from ..runtime.request_handler_assembly import build_request_handler_runtime
+from ..runtime.request_ops import host_directory
 from .facade_process import (
     is_pid_running as is_pid_running_impl,
 )
@@ -63,7 +63,6 @@ _TOOL_STATUS_LINE_RE = re.compile(r"^\[(OK|ERROR)\]\s+([a-zA-Z0-9_]+):")
 _PROMPT_PROGRESS_LINE_RE = re.compile(
     r"^prompt\s+(\d+)\s*/\s*(\d+)(?:\s*\([^)]+\))?(?:\s*\|\s*cache=(\d+))?(?:\s*\|\s*t=(\d+)ms)?$"
 )
-_PROCESS_STATE_LOCK = threading.Lock()
 _BACKEND_LIFECYCLE = ModelBackendLifecycle(
     active_runs_fn=has_active_runs,
     event_writer_fn=make_graph_event_writer(write_backend_lifecycle_record),
@@ -114,7 +113,6 @@ def _request_handler_runtime():
     if _REQUEST_HANDLER_RUNTIME is None:
         _REQUEST_HANDLER_RUNTIME = build_request_handler_runtime(
             cli_module=cli,
-            process_state_lock=_PROCESS_STATE_LOCK,
             managed_backend_status_fn=_managed_backend_status,
             managed_backend_start_fn=_managed_backend_start,
             managed_backend_stop_fn=_managed_backend_stop,
@@ -134,7 +132,7 @@ def handle_request(request: dict) -> dict:
         resp["payload"]["observer"] = build_observer_info(
             scope="daemon_rpc",
             attached=True,
-            endpoint=endpoint_label(default_endpoint()),
+            endpoint=endpoint_label(default_endpoint(host_directory())),
         )
     return resp
 

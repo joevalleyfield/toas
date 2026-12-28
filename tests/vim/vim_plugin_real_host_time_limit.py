@@ -214,7 +214,7 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 
 
 def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
-    """Run all four time-limit scenarios concurrently in one Vim + one host."""
+    """Admit overlapping runs and check each active shell in one Vim + one host."""
     py = Path(sys.executable).as_posix()
     res = _run_vim_script(
         prefix="toas-vim-tl-all-",
@@ -259,28 +259,18 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             "endwhile",
             "let g:remove_notice = get(g:, 'toas_last_time_limit_notice', '')",
             "let g:remove_tl = get(g:, 'toas_last_time_limit_result', {})",
-            # 3) Kick off already_timed_out (will time out after 1s in parallel).
+            # 3) Queue the shell that will time out after 1s.
             "execute 'edit ' . fnameescape(g:sess_timeout)",
             "let g:buf_timeout = bufnr('%')",
             "write",
             "call ToasStepAsync()",
             "let g:rid_timeout = get(g:, 'toas_active_run_id', '')",
-            # 4) Kick off unlimited user $ shell and immediately press <leader>t while running.
+            # 4) Queue the unlimited user $ shell before cancelling the running shell.
             "execute 'edit ' . fnameescape(g:sess_unlimited)",
             "let g:buf_unlimited = bufnr('%')",
             "write",
             "call ToasStepAsync()",
             "let g:rid_unlimited = get(g:, 'toas_active_run_id', '')",
-            "let g:tl_deadline = reltimefloat(reltime()) + 5.0",
-            "while reltimefloat(reltime()) < g:tl_deadline",
-            "  call feedkeys('\\t', 'tx')",
-            "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'no_time_limit'",
-            "    break",
-            "  endif",
-            "  sleep 20m",
-            "endwhile",
-            "let g:unlim_mid_notice = get(g:, 'toas_last_time_limit_notice', '')",
-            "let g:unlim_mid_tl = get(g:, 'toas_last_time_limit_result', {})",
             # Wait until remove_and_cancel has survived past its original 1s timeout.
             "while reltimefloat(reltime(g:remove_t0)) < 1.15",
             "  sleep 20m",
@@ -291,6 +281,20 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             "call feedkeys('\\x', 'tx')",
             "call ToasWatch(g:rid_remove, '--follow')",
             "let g:res_remove = {'run_id': g:rid_remove, 'status': get(g:, 'toas_last_run_status', ''), 'notice': g:remove_notice, 'tl': g:remove_tl, 'text': join(getline(1, '$'), \"\\n\")}",
+            # Both requests were admitted while the remove scenario was active.
+            # Probe the next shell once the cancelled run releases the host.
+            "execute 'buffer ' . g:buf_unlimited",
+            "let g:toas_active_run_id = g:rid_unlimited",
+            "let g:tl_deadline = reltimefloat(reltime()) + 5.0",
+            "while reltimefloat(reltime()) < g:tl_deadline",
+            "  call feedkeys('\\t', 'tx')",
+            "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'no_time_limit'",
+            "    break",
+            "  endif",
+            "  sleep 20m",
+            "endwhile",
+            "let g:unlim_mid_notice = get(g:, 'toas_last_time_limit_notice', '')",
+            "let g:unlim_mid_tl = get(g:, 'toas_last_time_limit_result', {})",
             # Finalize 1) double.
             "execute 'buffer ' . g:buf_double",
             "let g:toas_active_run_id = g:rid_double",

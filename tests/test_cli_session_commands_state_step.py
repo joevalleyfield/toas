@@ -25,6 +25,11 @@ from toas.runtime.step_options import (
 from toas.transcript import render_transcript
 
 
+@pytest.fixture(autouse=True)
+def _isolated_state_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
 def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch, tmp_path, capsys):
     session = tmp_path / "session.md"
     session.write_text("## TOAS:USER\n\nEarlier conversation.")
@@ -1338,7 +1343,6 @@ def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, c
 
     from toas.runtime.step_generation_runtime import GenerationOutcome, GenerationRunner
 
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     session.write_text("## TOAS:USER\n\nhello", encoding="utf-8")
     events = tmp_path / "events.jsonl"
@@ -1414,7 +1418,6 @@ def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, c
 def test_ordinary_preview_skips_pending_actions(
     monkeypatch, tmp_path, capsys, frontier, preview_options
 ):
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     session.write_text(frontier, encoding="utf-8")
 
@@ -1434,7 +1437,6 @@ def test_ordinary_preview_skips_pending_actions(
 
 
 def test_ordinary_preview_preserves_generation_for_compact(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     authored = "## TOAS:USER\n\nEarlier context\n\n## TOAS:USER\n\n/compact\n"
     session.write_text(authored, encoding="utf-8")
@@ -1463,7 +1465,6 @@ def test_ordinary_preview_response_does_not_journal_model_failure(monkeypatch, t
     from toas.llm import PermanentGenerationError
     from toas.runtime.step_generation_runtime import GenerationRunner
 
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     authored = "## TOAS:USER\n\nInspect a model response.\n"
     session.write_text(authored, encoding="utf-8")
@@ -1511,7 +1512,6 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
 
 @pytest.mark.parametrize("next_turn", ["adopted_output", "new_run", "reexposed_run", "observation"])
 def test_only_active_state_user_turn_can_select_run(monkeypatch, tmp_path, capsys, next_turn):
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     counter = tmp_path / "counter.txt"
     events = tmp_path / ".toas" / "events.jsonl"
@@ -1572,7 +1572,6 @@ def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
     capsys,
     python_command,
 ):
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     events_path = tmp_path / ".toas" / "events.jsonl"
     ignored = python_command("raise RuntimeError('fenced command must stay inert')")
@@ -1749,7 +1748,6 @@ def test_state_turn_pending_tools_execute_at_frontier(
         "    args:\n"
         f"      command: {json.dumps(shell_command)}\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import read_log
 
@@ -1765,7 +1763,6 @@ def test_state_turn_pending_tools_execute_at_frontier(
 
 
 def test_state_pending_tool_uses_workspace_spill_config(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
     (tmp_path / "toas.toml").write_text(
         "[spill]\nthreshold_lines = 20\npreview_lines = 10\n", encoding="utf-8"
     )
@@ -1807,7 +1804,6 @@ def test_state_turn_tools_outside_frontier_do_not_execute(monkeypatch, tmp_path,
         "## TOAS:STATE/2\n\n"
         "state:\n  goal: step 2\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import read_log
 
@@ -1850,7 +1846,6 @@ def test_state_turn_run_command_parity(monkeypatch, tmp_path, capsys, python_com
         "## TOAS:USER\n\n"
         "/run\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
 
     # Step 1: /run resolves pending_tools from STATE/1 and executes them
@@ -1883,7 +1878,6 @@ def test_state_turn_branching_seeds_snapshot_and_isolates_diff(monkeypatch, tmp_
     session = tmp_path / "session.md"
     events_path = tmp_path / ".toas" / "events.jsonl"
     session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: branch-A\n  val: 10\n")
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import list_heads, read_log
 
@@ -1996,7 +1990,6 @@ def test_state_proposal_overtake_and_cancellation(monkeypatch, tmp_path, capsys)
     )
     # Operator explicitly empties pending_tools in session.md
     session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: test\npending_tools: []\n")
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import read_log
 
@@ -2041,7 +2034,6 @@ def test_state_intermediate_user_turn_edit_branches_dag(
         "### RESULT\n\nturn-A\n\n"
         "## TOAS:STATE/2\n\nstate:\n  goal: advanced\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import list_heads, read_log
 
@@ -2145,7 +2137,6 @@ def test_state_infer_from_parses_directive_and_projects_sequence(monkeypatch, tm
         "## TOAS:STATE/2\n\nstate:\n  goal: original\n  step: 2\n\n"
         "## TOAS:USER\n\nPlease rethink direction.\n/infer-from STATE/1\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.config import OperatorConfig
 
@@ -2204,7 +2195,6 @@ def test_state_infer_from_pretty_preview_request_preserves_sequence(monkeypatch,
         "## TOAS:STATE/2\n\nstate:\n  goal: original\n  step: 2\n\n"
         "## TOAS:USER\n\nPlease rethink direction.\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
 
     class MockRunner:
@@ -2238,7 +2228,6 @@ def test_state_infer_from_cli_option_parity(monkeypatch, tmp_path, capsys):
         "## TOAS:STATE/2\n\nstate:\n  goal: original\n  step: 2\n\n"
         "## TOAS:USER\n\nPlease rethink direction.\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.config import OperatorConfig
 
@@ -2267,7 +2256,6 @@ def test_state_infer_from_advances_frontier_and_single_step_lifetime(monkeypatch
         "## TOAS:STATE/2\n\nstate:\n  count: 2\n\n"
         "## TOAS:USER\n\n/infer-from STATE/1\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas.config import OperatorConfig
 
     received_packets = []
@@ -2309,7 +2297,6 @@ def test_state_infer_from_overtakes_earlier_pending_proposal(monkeypatch, tmp_pa
         "      command: echo should-not-run\n\n"
         "## TOAS:USER\n\nSkip that tool.\n/infer-from STATE/1\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas.config import OperatorConfig
 
     class MockRunner:
@@ -2333,7 +2320,6 @@ def test_state_infer_from_invalid_label_raises_error(monkeypatch, tmp_path):
     session.write_text(
         "## TOAS:STATE/1\n\nstate:\n  step: 1\n\n## TOAS:USER\n\n/infer-from STATE/99\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
 
     with pytest.raises(ValueError, match="STATE/99"):
@@ -2343,7 +2329,6 @@ def test_state_infer_from_invalid_label_raises_error(monkeypatch, tmp_path):
 def test_state_infer_from_rejected_on_non_state_transcript(monkeypatch, tmp_path):
     session = tmp_path / "session.md"
     session.write_text("## TOAS:USER\n\nHello\n")
-    monkeypatch.chdir(tmp_path)
     from toas import cli_session_commands
 
     with pytest.raises(
@@ -3055,7 +3040,6 @@ def test_state_step_infers_turn_referencing_named_handle(tmp_path, monkeypatch):
     from toas import cli_session_commands
     from toas.runtime.state_step import parse_state_turn
 
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     session.write_text(
         "## TOAS:STATE [[alpha]]\n\nprotocol: toas.state-step/1\nstate:\n  goal: test named handle\n\n",
@@ -3140,7 +3124,6 @@ def test_state_pending_transition_from_earlier_turn_does_not_execute_on_reseeded
         "List open tasks.\n\n"
         "## TOAS:USER\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import read_log
 
@@ -3207,7 +3190,6 @@ def test_state_pending_transition_cancelled_when_pending_tools_deleted_by_operat
         ],
     )
     session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: test\n")
-    monkeypatch.chdir(tmp_path)
     from toas import cli
     from toas.graph import read_log
 
@@ -3260,7 +3242,6 @@ def test_state_preview_request_does_not_report_execute_batch_for_reseeded_turn(
         "List open tasks.\n\n"
         "## TOAS:USER\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
 
     cli.run_step(session_path=str(session), preview=True)
@@ -3276,7 +3257,6 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
     session.write_text(
         "## TOAS:STATE/1\n\nstate:\n  goal: List tasks\n\n## TOAS:USER\n\nPlease list the tasks.\n"
     )
-    monkeypatch.chdir(tmp_path)
     from toas import cli
 
     class MockRunner:
@@ -3324,7 +3304,6 @@ def test_state_batch_projection_keeps_operation_identity_after_result_edits(
     capsys,
     failure_index,
 ):
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     events = events_dir / "events.jsonl"
@@ -3449,7 +3428,6 @@ def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(
     from toas.graph import project_llm_input
     from toas.runtime.session_step_edges import redact_secret_lines
 
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     events = events_dir / "events.jsonl"
@@ -3496,7 +3474,6 @@ def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(
 ):
     from toas import cli
 
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     events = events_dir / "events.jsonl"
@@ -3530,7 +3507,6 @@ def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(
 
 
 def test_user_run_over_state_proposal_inherits_continue_on_error(tmp_path, monkeypatch, capsys):
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     (events_dir / "events.jsonl").touch()
@@ -3632,7 +3608,6 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
 ):
     from toas import cli
 
-    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
     journal = tmp_path / ".toas" / "events.jsonl"
     original = (
@@ -3730,7 +3705,6 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
     capsys,
     expected_statuses,
 ):
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     events = events_dir / "events.jsonl"
@@ -3879,7 +3853,6 @@ def test_state_step_input_turn_honors_route_coupled_native_lane_error_guidance(
 ):
     from toas import cli_session_commands
 
-    monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
     events_dir.mkdir()
     (events_dir / "events.jsonl").touch()
