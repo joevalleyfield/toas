@@ -10,6 +10,12 @@ Before:
   let g:toas_cold_mode = 'projected'
   let g:toas_watch_poll_i = 0
   let g:toas_sub_window_i = 0
+  let g:toas_prec_sid = ''
+  for g:prec_script_line in split(execute('scriptnames'), "\n")
+    if g:prec_script_line =~# 'vim/plugin/toas\.vim$'
+      let g:toas_prec_sid = '<SNR>' . matchstr(g:prec_script_line, '^\s*\zs\d\+\ze:') . '_'
+    endif
+  endfor
 
   function! g:ToasPrecedenceRpc(op, payload, timeout_s) abort
     if a:op ==# 'step_async_cold'
@@ -98,6 +104,20 @@ After:
   unlet! g:toas_cold_mode
   unlet! g:toas_watch_poll_i
   unlet! g:toas_sub_window_i
+  unlet! g:toas_prec_sid
+  unlet! g:prec_script_line
+  unlet! g:PrecEnsurePump
+  unlet! g:PrecPumpFrame
+  unlet! g:PrecPumpTick
+  unlet! g:prec_pump
+  unlet! g:prec_pump2
+  unlet! g:prec_resp
+  unlet! g:prec_saved_inter_timeout
+  unlet! g:prec_timeout_resp
+  unlet! g:prec_saw_closed
+  unlet! g:prec_complete_running
+  unlet! g:prec_complete_legacy
+  unlet! g:prec_complete_outer
   unlet! g:toas_transport_mode
   let g:toas_step_lane_order = ['default', 'warm', 'cold', 'synchronous']
 
@@ -151,3 +171,86 @@ Execute (ToasWatch follow waits past child llm_done for delayed projection_delta
   Assert get(g:, 'toas_last_run_status', '') ==# 'succeeded'
   Assert g:sub_delayed_text =~# 'Delayed authoritative'
   Assert g:sub_delayed_text !~# 'provisional draft'
+
+Execute (timer watch pump isolates child llm_done in last_llm_status across timeout/EOF and consults it on legacy push_complete):
+  let g:PrecEnsurePump = function(g:toas_prec_sid . 'toas_watch_pump_ensure_state')
+  let g:PrecPumpFrame = function(g:toas_prec_sid . 'toas_watch_pump_frame_to_response')
+  let g:PrecPumpTick = function(g:toas_prec_sid . 'toas_watch_pump_tick')
+  let g:prec_pump = call(g:PrecEnsurePump, ['rpump_llmdone_test'])
+  let g:prec_resp = call(g:PrecPumpFrame, [
+        \ 'rpump_llmdone_test',
+        \ {'ok': v:true, 'request_id': 'sub-1', 'payload': {'kind': 'push_event', 'run_id': 'rpump_llmdone_test', 'event': {'type': 'llm_done', 'lane': 'llm_answer', 'phase': 'end', 'seq': 1, 'payload': {'status': 'succeeded'}}}},
+        \ g:prec_pump,
+        \ 100,
+        \ ])
+  AssertEqual 'running', g:prec_resp.payload.status
+  AssertEqual 'running', g:prec_pump.last_status
+  AssertEqual 'succeeded', g:prec_pump.last_llm_status
+
+  " HARVEST_TIMEOUT between llm_done and projection_delta/run_done must not finalize the run.
+  let g:prec_saved_inter_timeout = get(g:, 'toas_watch_inter_frame_timeout_ms', 15000)
+  let g:toas_watch_inter_frame_timeout_ms = 1000
+  let g:prec_pump.phase = 'harvest'
+  let g:prec_pump.pending = []
+  let g:prec_pump.ingress_lines = []
+  let g:prec_pump.last_progress_ms = 1
+  let g:prec_pump.timeout_window_started_ms = 1
+  let g:prec_timeout_resp = call(g:PrecPumpTick, ['rpump_llmdone_test', {}])
+  let g:toas_watch_inter_frame_timeout_ms = g:prec_saved_inter_timeout
+  AssertEqual {}, g:prec_timeout_resp
+  AssertEqual 'running', g:prec_pump.last_status
+
+  " EOF between llm_done and run_done must throw transport loss rather than falsely finalizing.
+  let g:prec_pump.channel = {}
+  let g:prec_saw_closed = 0
+  try
+    call call(g:PrecPumpTick, ['rpump_llmdone_test', {}])
+  catch /local_host unavailable: host channel closed/
+    let g:prec_saw_closed = 1
+  endtry
+  AssertEqual 1, g:prec_saw_closed
+  unlet g:prec_pump.channel
+
+  " push_complete with explicit running status does not consult last_llm_status.
+  let g:prec_complete_running = call(g:PrecPumpFrame, [
+        \ 'rpump_llmdone_test',
+        \ {'ok': v:true, 'request_id': 'sub-1', 'payload': {'kind': 'push_complete', 'run_id': 'rpump_llmdone_test', 'complete': v:true, 'status': 'running', 'observer': {'kind': 'host'}}},
+        \ g:prec_pump,
+        \ 200,
+        \ ])
+  AssertEqual 'running', g:prec_complete_running.payload.status
+  AssertEqual 'running', g:prec_pump.last_status
+
+  " Legacy push_complete with absent outer status falls back to last_llm_status when last_status is running.
+  let g:prec_pump.last_llm_status = 'cancelled'
+  let g:prec_complete_legacy = call(g:PrecPumpFrame, [
+        \ 'rpump_llmdone_test',
+        \ {'ok': v:true, 'request_id': 'sub-1', 'payload': {'kind': 'push_complete', 'run_id': 'rpump_llmdone_test', 'complete': v:true, 'observer': {'kind': 'host'}}},
+        \ g:prec_pump,
+        \ 300,
+        \ ])
+  AssertEqual 'cancelled', g:prec_complete_legacy.payload.status
+  AssertEqual 'cancelled', g:prec_pump.last_status
+
+  " Outer run_done populates last_status and takes precedence over last_llm_status.
+  let g:prec_pump2 = call(g:PrecEnsurePump, ['rpump_rundone_test'])
+  call call(g:PrecPumpFrame, [
+        \ 'rpump_rundone_test',
+        \ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': 'rpump_rundone_test', 'event': {'type': 'llm_done', 'lane': 'llm_answer', 'phase': 'end', 'seq': 1, 'payload': {'status': 'succeeded'}}}},
+        \ g:prec_pump2,
+        \ 100,
+        \ ])
+  call call(g:PrecPumpFrame, [
+        \ 'rpump_rundone_test',
+        \ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': 'rpump_rundone_test', 'event': {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 2, 'payload': {'status': 'failed'}}}},
+        \ g:prec_pump2,
+        \ 150,
+        \ ])
+  AssertEqual 'failed', g:prec_pump2.last_status
+  let g:prec_complete_outer = call(g:PrecPumpFrame, [
+        \ 'rpump_rundone_test',
+        \ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_complete', 'run_id': 'rpump_rundone_test', 'complete': v:true, 'observer': {'kind': 'host'}}},
+        \ g:prec_pump2,
+        \ 200,
+        \ ])
+  AssertEqual 'failed', g:prec_complete_outer.payload.status

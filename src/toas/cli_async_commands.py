@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .runtime.event_classification import event_policy, is_terminal_event
+from .runtime.event_classification import event_policy, is_outer_terminal_event
 from .runtime.rendering_edges import (
     StreamDisplay,
 )
@@ -131,13 +131,19 @@ def _emit_watch_batch(
         event_policy(str(event.get("type", "")))
     for text in display.render(events, live=live):
         print_fn(text, end="")
+    outer_status = response.get("status")
     for event in events:
-        kind = str(event.get("type", ""))
         payload = event.get("payload")
-        final_flag = bool(payload.get("final")) if isinstance(payload, dict) else False
-        if event.get("lane") == "run" and event.get("phase") == "end":
-            return True
-        if not event.get("lane") and is_terminal_event(kind, final_flag=final_flag):
+        final_flag = bool(
+            event.get("final") or (payload.get("final") if isinstance(payload, dict) else False)
+        )
+        if is_outer_terminal_event(
+            str(event.get("type", "")),
+            lane=str(event.get("lane", "")),
+            phase=str(event.get("phase", "")),
+            outer_status=outer_status,
+            final_flag=final_flag,
+        ):
             return True
     return False
 
@@ -155,6 +161,8 @@ def _iter_watch_events(response: dict) -> list[dict]:
                 "type": str(envelope.get("kind", "")),
                 "payload": payload_dict,
             }
+            if envelope.get("final") is True:
+                item["final"] = True
             for key in ("lane", "phase"):
                 val = envelope.get(key) or payload_dict.get(key)
                 if isinstance(val, str) and val:

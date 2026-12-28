@@ -71,3 +71,14 @@ on `28e54be6`:
   `./scripts/check.sh` (with `NO_PROXY`/`no_proxy` for `127.0.0.1,localhost`).
 - Update `tasks/open/260614-legacy-and-fidelity-adapter-precedence.md` with the
   reconciled caller disposition for `stream_read.out` and unscoped `llm_done`.
+
+## Resolution (2026-12-28)
+
+- Extracted shared `is_outer_terminal_event()` in `src/toas/runtime/event_classification.py` and updated `src/toas/cli_async_commands.py` (`_emit_watch_batch` / `run_watch`) and `src/toas/cli_demo_async_client.py` (`_print_envelopes` / `_DemoReads.consume`) so child or unscoped `llm_done` (and child-lane `error`) never terminate observation while outer `status == "running"`. Legacy `llm_done` outer terminality applies only when outer `status` is absent (`""` / `None` / `"unknown"`).
+- Updated `vim/plugin/toas.vim` (`s:toas_watch_pump_ensure_state`, `s:toas_watch_pump_frame_to_response`) so child `llm_done` writes `pump.last_llm_status` instead of `pump.last_status`, preventing premature completion on EOF or `HARVEST_TIMEOUT` before `projection_delta`/`run_done`, while consulting `last_llm_status` as a legacy fallback on `push_complete complete=v:true` when outer `payload.status` and `last_status` are absent.
+- Updated `src/toas/runtime/async_activity_store_impl.py` (`finalize_terminal_state`) so its exception fallback emits `error` (`lane="run"`), optional `llm_done` (`lane="llm_answer"` when `llm_activity_seen`), and always `run_done` (`lane="run", phase="end"`).
+- Audited `stream_read.out` callers (`src/` and `vim/`) and `event_classification.py`: confirmed only `render_stream_read_text` retains the `events`-absent `out` fallback (while `watch_async_step` reads `len(out)` only for wakeup offset), clarified the `llm_done` policy comment in `event_classification.py`, and updated `tasks/open/260614-legacy-and-fidelity-adapter-precedence.md`.
+
+## Release Note
+
+Prevent child `llm_done` events from prematurely terminating `toas watch`, the async demo client, and Vim's nonblocking watch pump while a run is still active, and ensure runtime exception finalization always emits outer `run_done`.

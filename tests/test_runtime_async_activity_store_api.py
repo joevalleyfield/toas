@@ -123,7 +123,11 @@ def test_finalize_terminal_state_exception_with_llm_activity(monkeypatch):
     finalize_terminal_state(run, write_run_event_fn=bad_write)
     assert run.status == "failed"
     assert run.terminal_event_emitted is True
-    assert any(e["type"] == "llm_done" for e in run.events)
+    assert [(e["type"], e.get("lane"), e.get("phase")) for e in run.events] == [
+        ("error", "run", "end"),
+        ("llm_done", "llm_answer", "end"),
+        ("run_done", "run", "end"),
+    ]
     assert len(calls) == 1
 
 

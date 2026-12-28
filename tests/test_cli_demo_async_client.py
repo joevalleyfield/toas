@@ -280,15 +280,29 @@ class TestPrintEnvelopes:
         assert result is False
         assert "envelope kind=tool_call status=started" in capsys.readouterr().out
 
-    def test_llm_done_sets_terminal_true(self, capsys):
-        payload = {"envelopes": [{"kind": "llm_done"}]}
-        result = _print_envelopes(payload)
-        assert result is True
+    def test_llm_done_with_running_status_is_not_terminal(self, capsys):
+        for env in (
+            {"kind": "llm_done"},
+            {"kind": "llm_done", "lane": "llm_answer", "phase": "end"},
+            {"kind": "error", "lane": "llm_answer", "phase": "end"},
+        ):
+            payload = {"status": "running", "envelopes": [env]}
+            assert _print_envelopes(payload) is False
+        assert "envelope kind=llm_done" in capsys.readouterr().out
 
-    def test_run_done_sets_terminal_true(self, capsys):
-        payload = {"envelopes": [{"kind": "run_done"}]}
+    @pytest.mark.parametrize("outer_status", [None, "", "unknown"])
+    def test_llm_done_sets_terminal_when_outer_status_absent(self, outer_status, capsys):
+        payload: dict[str, object] = {"envelopes": [{"kind": "llm_done"}]}
+        if outer_status is not None:
+            payload["status"] = outer_status
+        assert _print_envelopes(payload) is True
+        assert "envelope kind=llm_done" in capsys.readouterr().out
+
+    def test_run_done_sets_terminal_true_even_while_running(self, capsys):
+        payload = {"status": "running", "envelopes": [{"kind": "run_done"}]}
         result = _print_envelopes(payload)
         assert result is True
+        assert "envelope kind=run_done" in capsys.readouterr().out
 
     def test_cancelled_sets_terminal_true(self, capsys):
         payload = {"envelopes": [{"kind": "cancelled"}]}
@@ -974,6 +988,15 @@ class TestRunDemo:
                         "next_offset": 1,
                         "next_seq": 1,
                         "envelopes": [{"kind": "llm_done"}],
+                    },
+                },
+                {
+                    "ok": True,
+                    "payload": {
+                        "status": "running",
+                        "next_offset": 1,
+                        "next_seq": 2,
+                        "envelopes": [{"kind": "run_done"}],
                     },
                 },
             ]

@@ -271,25 +271,15 @@ def finalize_terminal_state(run: AsyncRun, *, write_run_event_fn) -> None:
             }
         )
         if not run.terminal_event_emitted:
-            terminal_kind, terminal_lane = _terminal_event_kind_and_lane(run)
-            emit_stream_event(run, "error", {"message": run.error}, lane=terminal_lane, phase="end")
-            emit_stream_event(
-                run,
-                terminal_kind,
-                {"status": "failed", "error": run.error},
-                lane=terminal_lane,
-                phase="end",
-            )
+            terminal_payload = {"status": "failed", "error": run.error}
+            emit_stream_event(run, "error", {"message": run.error}, lane="run", phase="end")
+            if bool(run.meta.get("llm_activity_seen")):
+                emit_stream_event(run, "llm_done", terminal_payload, lane="llm_answer", phase="end")
+            emit_stream_event(run, "run_done", terminal_payload, lane="run", phase="end")
             run.terminal_event_emitted = True
         if not run.terminal_record_written:
             write_run_event_fn(run.workdir, run.run_id, run.status, run.error)
             run.terminal_record_written = True
-
-
-def _terminal_event_kind_and_lane(run: AsyncRun) -> tuple[str, str]:
-    if bool(run.meta.get("llm_activity_seen")):
-        return "llm_done", "llm_answer"
-    return "run_done", "run"
 
 
 def _finalize_terminal_event_once(run: AsyncRun) -> None:

@@ -12,6 +12,7 @@ from typing import Any
 
 from toas.rpc_client import rpc_request
 from toas.rpc_transport import DEFAULT_RPC_TIMEOUT_S
+from toas.runtime.event_classification import is_outer_terminal_event
 from toas.runtime.pipe_reader import PipeReader
 from toas.runtime.rendering_edges import StreamDisplay, render_stream_read_text
 
@@ -256,18 +257,17 @@ def _start_host(
 
 
 def _print_envelopes(payload: dict[str, Any]) -> bool:
-    terminal = False
-    for env in payload.get("envelopes") or []:
-        if isinstance(env, dict):
-            kind = env.get("kind", "unknown")
-            status = (env.get("payload") or {}).get("status")
-            if status:
-                print(f"envelope kind={kind} status={status}")
-            else:
-                print(f"envelope kind={kind}")
-            lane = env.get("lane") or (env.get("payload") or {}).get("lane")
-            if kind in {"run_done", "cancelled"} or (not lane and kind in {"llm_done", "error"}):
-                terminal = True
+    outer_status, terminal = payload.get("status"), False
+    for env in (e for e in (payload.get("envelopes") or []) if isinstance(e, dict)):
+        kind, ep = str(env.get("kind", "unknown")), env.get("payload")
+        ep = ep if isinstance(ep, dict) else {}
+        print(f"envelope kind={kind}" + (f" status={s}" if (s := ep.get("status")) else ""))
+        lane = str(env.get("lane") or ep.get("lane") or "")
+        phase = str(env.get("phase") or ep.get("phase") or "")
+        if (
+            kind.strip().lower() in {"run_done", "cancelled", "llm_done", "error"} or lane
+        ) and is_outer_terminal_event(kind, lane=lane, phase=phase, outer_status=outer_status):
+            terminal = True
     return terminal
 
 

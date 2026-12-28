@@ -264,7 +264,7 @@ def test_run_watch_without_follow_prints_status_once():
     assert out == ["[run running] offset=5 backend=rpc\n"]
 
 
-def test_run_watch_returns_when_terminal_event_present_even_if_status_running():
+def test_run_watch_returns_when_outer_run_done_present_even_if_status_running():
     out = []
 
     def _rpc(_op, _payload=None):
@@ -272,16 +272,96 @@ def test_run_watch_returns_when_terminal_event_present_even_if_status_running():
             "status": "running",
             "next_offset": 0,
             "next_seq": 1,
-            "events": [{"type": "llm_done", "payload": {"status": "succeeded"}}],
+            "events": [
+                {
+                    "type": "run_done",
+                    "lane": "run",
+                    "phase": "end",
+                    "payload": {"status": "succeeded"},
+                }
+            ],
         }
 
     run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=out))
     assert out == []
 
 
-def test_run_watch_uses_envelopes_when_present() -> None:
+def test_run_watch_follow_does_not_exit_on_llm_done_while_status_running():
+    out = []
+    sleeps = []
+    calls = [
+        {
+            "status": "running",
+            "next_offset": 0,
+            "next_seq": 1,
+            "events": [{"type": "llm_done", "payload": {"status": "succeeded"}}],
+        },
+        {
+            "status": "running",
+            "next_offset": 0,
+            "next_seq": 2,
+            "events": [
+                {
+                    "type": "llm_done",
+                    "lane": "llm_answer",
+                    "phase": "end",
+                    "payload": {"status": "succeeded"},
+                },
+                {
+                    "type": "error",
+                    "lane": "tool",
+                    "phase": "end",
+                    "payload": {"message": "tool err"},
+                },
+            ],
+        },
+        {
+            "status": "running",
+            "next_offset": 12,
+            "next_seq": 3,
+            "events": [
+                {
+                    "type": "projection_delta",
+                    "lane": "projection",
+                    "phase": "delta",
+                    "payload": {"text": "## TOAS:ASSISTANT\n\nDone\n"},
+                },
+                {
+                    "type": "run_done",
+                    "lane": "run",
+                    "phase": "end",
+                    "payload": {"status": "succeeded"},
+                },
+            ],
+        },
+    ]
+
+    run_watch("r1", follow=True, deps=_deps(rpc=lambda *_: calls.pop(0), out=out, sleeps=sleeps))
+    assert "".join(out) == "## TOAS:ASSISTANT\n\nDone\n"
+    assert sleeps == [0.1, 0.1]
+
+
+@pytest.mark.parametrize("outer_status", [None, "", "unknown"])
+def test_run_watch_legacy_llm_done_terminates_only_when_outer_status_absent(outer_status):
+    out = []
+
     def _rpc(_op, _payload=None):
-        return {
+        resp = {
+            "next_offset": 0,
+            "next_seq": 1,
+            "events": [{"type": "llm_done", "payload": {"status": "succeeded"}}],
+        }
+        if outer_status is not None:
+            resp["status"] = outer_status
+        return resp
+
+    run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=out))
+    assert out == []
+
+
+def test_run_watch_uses_envelopes_when_present() -> None:
+    calls = [
+        {
             "status": "running",
             "next_offset": 0,
             "next_seq": 1,
@@ -297,9 +377,28 @@ def test_run_watch_uses_envelopes_when_present() -> None:
                     "cancel_of": None,
                 }
             ],
-        }
+        },
+        {
+            "status": "running",
+            "next_offset": 0,
+            "next_seq": 2,
+            "envelopes": [
+                {
+                    "session_id": "r1",
+                    "activity_id": "r1",
+                    "event_id": 2,
+                    "kind": "run_done",
+                    "ts": "2026-05-16T00:00:01Z",
+                    "payload": {"status": "succeeded"},
+                    "final": True,
+                    "cancel_of": None,
+                }
+            ],
+        },
+    ]
 
-    run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=[]))
+    run_watch("r1", follow=True, deps=_deps(rpc=lambda *_: calls.pop(0), out=[]))
+    assert calls == []
 
 
 def test_run_watch_envelope_payload_lane_phase_survive_event_normalization() -> None:

@@ -201,6 +201,7 @@ function! s:toas_watch_pump_ensure_state(run_id) abort
           \ 'last_progress_ms': -1,
           \ 'longest_idle_ms': 0,
           \ 'last_status': 'running',
+          \ 'last_llm_status': '',
           \ 'last_push_complete': -1,
           \ 'subscribe_started_ms': 0,
           \ 'ticks_since_subscribe': 0,
@@ -3038,10 +3039,17 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
     call s:toas_wire_log('OK op=stream_subscribe request_id=' . string(get(a:parsed, 'request_id', '')) . ' kind=push_complete complete=' . (l:complete ? '1' : '0'))
     let l:status = 'running'
     if l:complete
-      let l:status = s:toas_stable_run_status(get(l:payload, 'status', ''), a:pump.last_status)
-      if !s:toas_is_terminal_status(l:status) && !has_key(l:payload, 'observer')
-        " Legacy complete-only frames predate explicit status and observer.
-        let l:status = 'succeeded'
+      let l:outer_status = s:toas_normalize_run_status(get(l:payload, 'status', ''))
+      let l:outer_status_absent = (l:outer_status ==# '' || l:outer_status ==# 'unknown')
+      let l:status = s:toas_stable_run_status(l:outer_status, a:pump.last_status)
+      if !s:toas_is_terminal_status(l:status) && l:outer_status_absent
+        let l:llm_status = s:toas_normalize_run_status(get(a:pump, 'last_llm_status', ''))
+        if s:toas_is_terminal_status(l:llm_status)
+          let l:status = l:llm_status
+        elseif !has_key(l:payload, 'observer')
+          " Legacy complete-only frames predate explicit status and observer.
+          let l:status = 'succeeded'
+        endif
       endif
     endif
     let a:pump.phase = 'subscribe_send'
@@ -3090,15 +3098,16 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
       if l:event_status ==# 'completed'
         let l:event_status = 'succeeded'
       endif
-      let l:is_terminal_lane_phase = (l:event_phase ==# 'end' && (l:event_lane ==# 'llm_answer' || l:event_lane ==# 'run'))
-      " Host subscribe frames may omit explicit event `type` while still preserving
-      " lane/phase terminality. Accept either the canonical done types or the
-      " lane+phase terminal shape when the payload status is terminal.
-      if ((l:event_type ==# 'llm_done' || l:event_type ==# 'run_done') || l:is_terminal_lane_phase)
-            \ && s:toas_is_terminal_status(l:event_status)
+      let l:is_run_end = (l:event_lane ==# 'run' && l:event_phase ==# 'end')
+      let l:is_llm_end = (l:event_lane ==# 'llm_answer' && l:event_phase ==# 'end')
+      " Keep child llm_done tentative in last_llm_status so EOF or
+      " HARVEST_TIMEOUT before projection_delta/run_done cannot prematurely
+      " finalize the run; push_complete consults last_llm_status only as a
+      " legacy fallback when outer payload.status and last_status are absent.
+      if (l:event_type ==# 'run_done' || l:is_run_end) && s:toas_is_terminal_status(l:event_status)
         let a:pump.last_status = l:event_status
-        " A terminal event can precede the projection and push_complete by
-        " several ticks. Keep pumping until the host closes this window.
+      elseif (l:event_type ==# 'llm_done' || l:is_llm_end) && s:toas_is_terminal_status(l:event_status)
+        let a:pump.last_llm_status = l:event_status
       endif
     endfor
     if !empty(l:events)

@@ -83,7 +83,8 @@ _EVENT_POLICIES: dict[str, EventPolicy] = {
     "run_done": EventPolicy(
         "run_done", durable=True, projected=True, ephemeral=False, terminal=True
     ),
-    # Shared runtime terminal answer shape; treated as terminal projected outcome.
+    # Child-lane terminal answer marker (also accepted by legacy consumers when outer status is
+    # absent); whole-run completion belongs to run_done.
     "llm_done": EventPolicy(
         "llm_done", durable=True, projected=True, ephemeral=False, terminal=True
     ),
@@ -140,3 +141,26 @@ def is_ephemeral_event(kind: str) -> bool:
 
 def is_terminal_event(kind: str, *, final_flag: bool = False) -> bool:
     return final_flag or event_policy(kind).terminal
+
+
+def is_outer_terminal_event(
+    kind: str,
+    *,
+    lane: str = "",
+    phase: str = "",
+    outer_status: object = None,
+    final_flag: bool = False,
+) -> bool:
+    """Return True when an event closes the outer run rather than only a child lane."""
+    norm_kind = str(kind).strip().lower()
+    norm_lane = str(lane).strip().lower()
+    norm_phase = str(phase).strip().lower()
+    norm_status = str(outer_status).strip().lower() if isinstance(outer_status, str) else ""
+    outer_status_absent = norm_status in {"", "unknown"}
+    if (norm_lane == "run" and norm_phase == "end") or norm_kind in {"run_done", "cancelled"}:
+        return True
+    if norm_kind == "llm_done" or (norm_lane == "llm_answer" and norm_phase == "end"):
+        return outer_status_absent
+    if norm_lane:
+        return norm_lane == "run" and is_terminal_event(norm_kind, final_flag=final_flag)
+    return is_terminal_event(norm_kind, final_flag=final_flag)
