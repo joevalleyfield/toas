@@ -125,7 +125,9 @@ when the outer status is absent. Vim manual follow defers provisional
 chunks across subscription and fallback windows, then uses canonical
 transcript spacing. Explicit one-shot Vim polls can still display a live
 preview. The remaining adapter work is the vocabulary and retirement
-inventory below, including the unscoped CLI terminal fallback.
+inventory below, including the unscoped CLI terminal fallback (gap-closing
+implementation tracked in
+`261227-reconcile-unscoped-llm-done-and-stream-read-callers`).
 
 ## Legacy Retirement Candidates
 
