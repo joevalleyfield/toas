@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import atexit
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -25,23 +28,46 @@ def _git(repo: Path, *args: str) -> str:
     ).strip()
 
 
+_TEMPLATE_GIT_REPO: Path | None = None
+
+
+def _get_template_git_repo() -> Path:
+    global _TEMPLATE_GIT_REPO
+    if _TEMPLATE_GIT_REPO is not None and _TEMPLATE_GIT_REPO.exists():
+        return _TEMPLATE_GIT_REPO
+    tmpdir = Path(tempfile.mkdtemp(prefix="toas-rel-tpl-"))
+    atexit.register(shutil.rmtree, tmpdir, True)
+    repo = tmpdir / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Test Operator")
+    _git(repo, "config", "user.email", "operator@example.com")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "toas"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    _git(repo, "add", "pyproject.toml")
+    _git(repo, "commit", "-m", "chore: init repo")
+    _TEMPLATE_GIT_REPO = repo
+    return repo
+
+
 def _init_repo(
     tmp_path: Path,
     *,
     package_version: str = "0.1.0",
 ) -> Path:
     repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init")
-    _git(repo, "config", "user.name", "Test Operator")
-    _git(repo, "config", "user.email", "operator@example.com")
-    (repo / "pyproject.toml").write_text(
-        f'[project]\nname = "toas"\nversion = "{package_version}"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    _git(repo, "add", "pyproject.toml")
-    _git(repo, "commit", "-m", "chore: init repo")
+    shutil.copytree(_get_template_git_repo(), repo)
+    if package_version != "0.1.0":
+        (repo / "pyproject.toml").write_text(
+            f'[project]\nname = "toas"\nversion = "{package_version}"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        _git(repo, "add", "pyproject.toml")
+        _git(repo, "commit", "--amend", "-m", "chore: init repo")
     return repo
 
 

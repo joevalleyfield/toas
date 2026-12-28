@@ -6763,6 +6763,32 @@ def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, app
 def test_user_bash_timeout_records_failed_result_and_stops_plan(
     monkeypatch, tmp_path, capsys, destination
 ):
+    from toas.tools_cluster import shell_ops, shell_streaming
+
+    orig_wait = shell_streaming.wait_for_process_with_time_limit
+
+    def _fast_wait(*, proc, timeout_s, error_message_fn, controller=None):
+        reported = timeout_s
+        return orig_wait(
+            proc=proc,
+            timeout_s=0.05 if timeout_s == 1 else timeout_s,
+            error_message_fn=lambda _t: error_message_fn(reported),
+            controller=controller,
+        )
+
+    orig_captured = shell_ops._run_subprocess_with_timeout_diagnostics
+
+    def _fast_captured(*, argv, cwd, timeout_s, env, input=None):
+        return orig_captured(
+            argv=argv,
+            cwd=cwd,
+            timeout_s=0.05 if timeout_s == 1 else timeout_s,
+            env=env,
+            input=input,
+        )
+
+    monkeypatch.setattr(shell_streaming, "wait_for_process_with_time_limit", _fast_wait)
+    monkeypatch.setattr(shell_ops, "_run_subprocess_with_timeout_diagnostics", _fast_captured)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session = Path(".toas/session.md")
     journal = Path(".toas/events.jsonl")

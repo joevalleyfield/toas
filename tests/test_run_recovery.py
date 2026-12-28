@@ -228,7 +228,10 @@ def test_bounded_unsaved_step_keeps_admitted_surface_after_selection_change(tmp_
         (None, "Done.", "succeeded"),
     ],
 )
-def test_async_budget_on_live_and_journal_boards(tmp_path, monkeypatch, budget, reply, expected):
+def test_async_budget_on_live_and_journal_boards(
+    tmp_path, monkeypatch, capsys, budget, reply, expected
+):
+    from toas.runtime import async_activity_store_impl as store
     from toas.runtime import step_generation_runtime as generation
     from toas.runtime.control_plane import build_control_plane_snapshot
 
@@ -264,9 +267,17 @@ def test_async_budget_on_live_and_journal_boards(tmp_path, monkeypatch, budget, 
     assert [event["payload"]["status"] for event in terminal] == ["succeeded"]
 
     live = build_control_plane_snapshot(workdir=tmp_path)
-    local = json.loads(
-        subprocess.check_output([sys.executable, "-m", "toas", "board", "--local", "--json"])
-    )
+    with store._RUNS_LOCK:
+        saved_run = store._RUNS.pop(run_id, None)
+    try:
+        capsys.readouterr()
+        monkeypatch.setattr(sys, "argv", ["toas", "board", "--local", "--json"])
+        cli.main()
+        local = json.loads(capsys.readouterr().out)
+    finally:
+        if saved_run is not None:
+            with store._RUNS_LOCK:
+                store._RUNS[run_id] = saved_run
     for board, source in [(live, "live"), (local, "journal")]:
         (row,) = board["surfaces"]
         assert row["run"]["source"] == source and row["run"]["run_id"] == run_id
@@ -277,17 +288,18 @@ def test_async_budget_on_live_and_journal_boards(tmp_path, monkeypatch, budget, 
             assert row["tier"] == "ready"
 
     if expected == "turn_limit":
-        restored = subprocess.check_output(
-            [sys.executable, "-m", "toas", "recover", run_id],
-            text=True,
-            encoding="utf-8",
-        )
+        capsys.readouterr()
+        recover(monkeypatch, run_id)
+        restored = capsys.readouterr().out
         assert restored.startswith(submitted)
         assert restored.strip().endswith(reply)
         assert restored.count("### RESULT") == 1
         prefix = journal.read_bytes()
         session.write_text(restored, encoding="utf-8")
-        assert b"pending" in subprocess.check_output([sys.executable, "-m", "toas", "step"])
+        capsys.readouterr()
+        monkeypatch.setattr(sys, "argv", ["toas", "step"])
+        cli.main()
+        assert "pending" in capsys.readouterr().out
         assert journal.read_bytes().startswith(prefix)
         results = [
             r["payload"]["stdout"] for r in read_log(str(journal)) if r.get("kind") == "tool_result"

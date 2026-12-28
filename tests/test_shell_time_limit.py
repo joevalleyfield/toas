@@ -365,14 +365,29 @@ def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
         _RUNS.pop(run_cancel.run_id, None)
 
 
-def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
+def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch):
+    from toas.runtime import shell_time_limit
+
+    orig_cls = shell_time_limit.LiveShellTimeLimit
+
+    class _FastClockLimit(orig_cls):
+        def __init__(self, *, timeout_s, is_cancelled_fn=None, clock=None):
+            super().__init__(
+                timeout_s=timeout_s,
+                is_cancelled_fn=is_cancelled_fn,
+                clock=clock or (lambda: time.monotonic() * 5.0),
+            )
+
+    monkeypatch.setattr(shell_time_limit, "LiveShellTimeLimit", _FastClockLimit)
+    monkeypatch.setattr(shell_time_limit, "_WAIT_POLL_SLICE_S", 0.01)
+
     runtime = build_request_handler_runtime(cli_module=cli)
     session = tmp_path / "session.md"
     py = sys.executable.replace("\\", "/")
 
-    # 1) USER fenced shell block with timeout_s=1 sleeping 1.05s -> doubled via RPC survives!
+    # 1) USER fenced shell block with timeout_s=1 sleeping 0.25s (=1.25s on 5x clock) -> doubled via RPC survives!
     session.write_text(
-        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.05); print(\'user-doubled-ok\')"\n```\n',
+        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(0.25); print(\'user-doubled-ok\')"\n```\n',
         encoding="utf-8",
     )
     started = runtime.handle_request(
@@ -420,7 +435,22 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
     assert "user-doubled-ok" in proj_text
 
 
-def test_user_lane_async_step_already_timed_out_intact(tmp_path):
+def test_user_lane_async_step_already_timed_out_intact(tmp_path, monkeypatch):
+    from toas.runtime import shell_time_limit
+
+    orig_cls = shell_time_limit.LiveShellTimeLimit
+
+    class _FastClockLimit(orig_cls):
+        def __init__(self, *, timeout_s, is_cancelled_fn=None, clock=None):
+            super().__init__(
+                timeout_s=timeout_s,
+                is_cancelled_fn=is_cancelled_fn,
+                clock=clock or (lambda: time.monotonic() * 10.0),
+            )
+
+    monkeypatch.setattr(shell_time_limit, "LiveShellTimeLimit", _FastClockLimit)
+    monkeypatch.setattr(shell_time_limit, "_WAIT_POLL_SLICE_S", 0.01)
+
     runtime = build_request_handler_runtime(cli_module=cli)
     py = sys.executable.replace("\\", "/")
 

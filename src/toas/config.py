@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import cast
 
@@ -451,45 +452,23 @@ def config_value_choices(dotted_key: str) -> tuple[str, ...] | None:
     )
 
 
+# fmt: off
+_OVERRIDE_CLASSES = {cls.__name__: cls for cls in (
+    OperatorConfig, ExtractionPolicy, GenerationPolicy, TargetGenerationOverrides,
+    TargetCatalogEntry, EndpointCatalogEntry, EndpointRateLimitPolicy, EndpointModelObservation,
+    LLMPolicy, LLMWirePolicy, LLMContinuationPolicy, RuntimePolicy, HealthTimingPolicy,
+    StoragePolicy, ShellPolicy, EnvironmentPolicy, EnvironmentProfile, RuntimeEnvironmentBinding,
+    CapabilityAdvertisementPolicy, PromptPolicy, SessionPolicy, ToolWritePolicy,
+    BackendStartupPolicy, BackendManagedLocalPolicy, BackendPolicy, DiagnosticsPolicy,
+    SpillPolicy, SpillProfile, WorkspacePolicy,
+)}
+# fmt: on
+
+
 def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
-    return cast(
-        OperatorConfig,
-        _apply_overrides_impl(
-            config,
-            nested,
-            classes={
-                "OperatorConfig": OperatorConfig,
-                "ExtractionPolicy": ExtractionPolicy,
-                "GenerationPolicy": GenerationPolicy,
-                "TargetGenerationOverrides": TargetGenerationOverrides,
-                "TargetCatalogEntry": TargetCatalogEntry,
-                "EndpointCatalogEntry": EndpointCatalogEntry,
-                "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
-                "EndpointModelObservation": EndpointModelObservation,
-                "LLMPolicy": LLMPolicy,
-                "LLMWirePolicy": LLMWirePolicy,
-                "LLMContinuationPolicy": LLMContinuationPolicy,
-                "RuntimePolicy": RuntimePolicy,
-                "HealthTimingPolicy": HealthTimingPolicy,
-                "StoragePolicy": StoragePolicy,
-                "ShellPolicy": ShellPolicy,
-                "EnvironmentPolicy": EnvironmentPolicy,
-                "EnvironmentProfile": EnvironmentProfile,
-                "RuntimeEnvironmentBinding": RuntimeEnvironmentBinding,
-                "CapabilityAdvertisementPolicy": CapabilityAdvertisementPolicy,
-                "PromptPolicy": PromptPolicy,
-                "SessionPolicy": SessionPolicy,
-                "ToolWritePolicy": ToolWritePolicy,
-                "BackendStartupPolicy": BackendStartupPolicy,
-                "BackendManagedLocalPolicy": BackendManagedLocalPolicy,
-                "BackendPolicy": BackendPolicy,
-                "DiagnosticsPolicy": DiagnosticsPolicy,
-                "SpillPolicy": SpillPolicy,
-                "SpillProfile": SpillProfile,
-                "WorkspacePolicy": WorkspacePolicy,
-            },
-        ),
-    )
+    if not nested:
+        return config
+    return cast(OperatorConfig, _apply_overrides_impl(config, nested, classes=_OVERRIDE_CLASSES))
 
 
 def apply_dotted_override(
@@ -597,10 +576,16 @@ def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[P
     return (*paths, override) if override is not None else paths
 
 
+@lru_cache(maxsize=1)
+def default_operator_config() -> OperatorConfig:
+    """Return the cached packaged-default OperatorConfig baseline."""
+    return apply_overrides(OperatorConfig(), config_assets.load_default_config_nested())
+
+
 def config_from_discovered_paths_with_diagnostics(
     *, workdir: Path, home: Path | None = None
 ) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
-    config = apply_overrides(OperatorConfig(), config_assets.load_default_config_nested())
+    config = default_operator_config()
     diagnostics: list[ConfigDiagnostic] = []
     for path in discover_config_paths(workdir=workdir, home=home):
         nested, diags = load_file_config_with_diagnostics(path)

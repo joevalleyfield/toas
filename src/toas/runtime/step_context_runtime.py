@@ -13,10 +13,10 @@ from ..config import (
     OperatorConfig,
     _nested_override,
     apply_overrides,
+    default_operator_config,
     discover_config_paths,
     load_file_config_with_diagnostics,
 )
-from ..config_assets import load_default_config_nested
 from ..config_overrides import merge_config_updates
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
@@ -305,7 +305,7 @@ def resolve_runtime_generation_context(
     file_nested: dict[str, object] = {}
     file_key_sources: dict[str, str] = {}
     config_diagnostics: list[ConfigDiagnostic] = []
-    file_config = apply_overrides(OperatorConfig(), load_default_config_nested())
+    file_config = default_operator_config()
     grant_sources: dict[str, str] = {}
     for candidate in discover_config_paths(workdir=Path.cwd()):
         loaded, diags = load_file_config_with_diagnostics(candidate)
@@ -331,7 +331,9 @@ def resolve_runtime_generation_context(
                 file_key_sources[dotted] = str(candidate)
     policy_state = active_policy_state(events, head_id=head_id, lineage_ids=lineage_ids)
     session_overrides = policy_state["config_overrides"]
-    operator_config = apply_overrides(file_config, session_overrides)
+    operator_config = (
+        apply_overrides(file_config, session_overrides) if session_overrides else file_config
+    )
     config_sources = deps.build_config_sources(
         file_nested=file_nested,
         session_overrides=session_overrides,

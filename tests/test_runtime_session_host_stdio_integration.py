@@ -146,100 +146,98 @@ def test_request_timeout_reports_live_child_without_waiting_for_stderr_eof(stder
             assert not err_thread.is_alive()
 
 
-def test_host_stdio_watch_returns_error_frame_or_clean_exit(tmp_path: Path):
-    proc = _spawn_host_stdio(workdir=tmp_path)
+@pytest.fixture(scope="module")
+def shared_host_stdio(tmp_path_factory: pytest.TempPathFactory):
+    root = tmp_path_factory.mktemp("shared-host-stdio")
+    proc = _spawn_host_stdio(workdir=root)
     q, _ = _start_pump(proc.stdout)
     stderr_q, _ = _start_pump(proc.stderr)
     try:
-        try:
-            resp = _request(
-                proc,
-                q,
-                stderr_q,
-                {
-                    "protocol_version": 1,
-                    "request_id": "r-watch",
-                    "op": "watch",
-                    "payload": {"workdir": str(tmp_path)},
-                },
-            )
-            assert resp["protocol_version"] == 1
-            assert resp["request_id"] == "r-watch"
-            assert resp["ok"] is False
-            assert resp["error"]["code"] in {"op_error", "protocol_error", "internal_error"}
-        except AssertionError:
-            # NOTE: Non-editor subprocess stdio harnesses may observe clean early host exit
-            # with no framed bytes. Vim job/channel integration tests are the authoritative
-            # transport validation path for editor-host behavior.
-            assert proc.poll() == 0
+        yield proc, q, stderr_q
     finally:
-        proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=3)
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=3)
 
 
-def test_host_stdio_step_async_returns_framed_response_or_clean_exit(tmp_path: Path):
-    (tmp_path / "session.md").write_text("hello\n", encoding="utf-8")
-    proc = _spawn_host_stdio(workdir=tmp_path)
-    q, _ = _start_pump(proc.stdout)
-    stderr_q, _ = _start_pump(proc.stderr)
+def test_host_stdio_watch_returns_error_frame_or_clean_exit(tmp_path: Path, shared_host_stdio):
+    proc, q, stderr_q = shared_host_stdio
     try:
-        try:
-            resp = _request(
-                proc,
-                q,
-                stderr_q,
-                {
-                    "protocol_version": 1,
-                    "request_id": "r-step",
-                    "op": "step_async",
-                    "payload": {"workdir": str(tmp_path)},
-                },
-            )
-            assert resp["protocol_version"] == 1
-            assert resp["request_id"] == "r-step"
-            assert "ok" in resp
-            # We only assert framing/shape here; behavior outcome may vary by backend config.
-            if resp["ok"]:
-                assert isinstance(resp.get("payload", {}), dict)
-            else:
-                assert isinstance(resp.get("error", {}), dict)
-        except AssertionError:
-            assert proc.poll() == 0
-    finally:
-        proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=3)
-
-
-def test_host_stdio_sequential_watch_then_step_async_shape(tmp_path: Path):
-    proc = _spawn_host_stdio(workdir=tmp_path)
-    q, _ = _start_pump(proc.stdout)
-    stderr_q, _ = _start_pump(proc.stderr)
-    try:
-        outcomes: list[dict | None] = []
-        for req in (
+        resp = _request(
+            proc,
+            q,
+            stderr_q,
             {
                 "protocol_version": 1,
                 "request_id": "r-watch",
                 "op": "watch",
                 "payload": {"workdir": str(tmp_path)},
             },
+        )
+        assert resp["protocol_version"] == 1
+        assert resp["request_id"] == "r-watch"
+        assert resp["ok"] is False
+        assert resp["error"]["code"] in {"op_error", "protocol_error", "internal_error"}
+    except AssertionError:
+        # NOTE: Non-editor subprocess stdio harnesses may observe clean early host exit
+        # with no framed bytes. Vim job/channel integration tests are the authoritative
+        # transport validation path for editor-host behavior.
+        assert proc.poll() == 0
+
+
+def test_host_stdio_step_async_returns_framed_response_or_clean_exit(
+    tmp_path: Path, shared_host_stdio
+):
+    (tmp_path / "session.md").write_text("hello\n", encoding="utf-8")
+    proc, q, stderr_q = shared_host_stdio
+    try:
+        resp = _request(
+            proc,
+            q,
+            stderr_q,
             {
                 "protocol_version": 1,
                 "request_id": "r-step",
                 "op": "step_async",
                 "payload": {"workdir": str(tmp_path)},
             },
-        ):
-            try:
-                outcomes.append(_request(proc, q, stderr_q, req))
-            except AssertionError:
-                # An earlier good frame must not hide a later live-host timeout.
-                assert proc.poll() == 0
-                outcomes.append(None)
-                break
+        )
+        assert resp["protocol_version"] == 1
+        assert resp["request_id"] == "r-step"
+        assert "ok" in resp
+        # We only assert framing/shape here; behavior outcome may vary by backend config.
+        if resp["ok"]:
+            assert isinstance(resp.get("payload", {}), dict)
+        else:
+            assert isinstance(resp.get("error", {}), dict)
+    except AssertionError:
+        assert proc.poll() == 0
 
-        # At least one shaped interaction should be observable before clean exit.
-        assert any(isinstance(x, dict) for x in outcomes) or proc.poll() == 0
-    finally:
-        proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=3)
+
+def test_host_stdio_sequential_watch_then_step_async_shape(tmp_path: Path, shared_host_stdio):
+    proc, q, stderr_q = shared_host_stdio
+    outcomes: list[dict | None] = []
+    for req in (
+        {
+            "protocol_version": 1,
+            "request_id": "r-watch-seq",
+            "op": "watch",
+            "payload": {"workdir": str(tmp_path)},
+        },
+        {
+            "protocol_version": 1,
+            "request_id": "r-step-seq",
+            "op": "step_async",
+            "payload": {"workdir": str(tmp_path)},
+        },
+    ):
+        try:
+            outcomes.append(_request(proc, q, stderr_q, req))
+        except AssertionError:
+            # An earlier good frame must not hide a later live-host timeout.
+            assert proc.poll() == 0
+            outcomes.append(None)
+            break
+
+    # At least one shaped interaction should be observable before clean exit.
+    assert any(isinstance(x, dict) for x in outcomes) or proc.poll() == 0

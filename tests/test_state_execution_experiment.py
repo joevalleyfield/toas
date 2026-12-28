@@ -394,7 +394,16 @@ def test_module_entrypoint_guard_runs(monkeypatch):
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_offline_pair_uses_independent_fixtures_and_real_commits(short_tmp_path):
+def test_offline_pair_uses_independent_fixtures_and_real_commits(
+    short_tmp_path, template_jj_fixture, monkeypatch
+):
+    import toas.experiments.state_execution as experiment
+
+    def _clone_fixture(root: Path) -> dict:
+        _, fixture = _clone_jj_fixture(template_jj_fixture, root)
+        return fixture
+
+    monkeypatch.setattr(experiment, "create_fixture", _clone_fixture)
     tmp_path = short_tmp_path
     result = run_pair(tmp_path / "run")
     assert result["same_initial_snapshot"] is True

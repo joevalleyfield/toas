@@ -44,20 +44,31 @@ def test_read_file_and_scratch(watch):
 
 
 def test_stream_capture_and_redirect(watch):
-    call = {
+    stream_call = {
         "tool_name": "exec",
         "args": {
             "argv": [
                 sys.executable,
                 "-c",
-                "import os,sys,time; s=os.environ['WATCH_PROBE']; print(s[:8],end='',flush=True); time.sleep(.16); print(s[8:]); print(s,file=sys.stderr)",
+                "import os,sys,time; s=os.environ['WATCH_PROBE']; print(s[:8],end='',flush=True); time.sleep(.04); print(s[8:]); print(s,file=sys.stderr)",
             ]
         },
+    }
+    redirect_call = {
+        "tool_name": "exec",
+        "args": {
+            "argv": [
+                sys.executable,
+                "-c",
+                "import os,sys; s=os.environ['WATCH_PROBE']; print(s); print(s,file=sys.stderr)",
+            ]
+        },
+        "out": "raw.txt",
     }
     events = []
     with tool_stream_emitter(lambda kind, data: events.append((kind, data))):
         [result] = execute_plan(
-            [call],
+            [stream_call],
             stream_stdout_enabled=True,
             executable_grant_policy=ExecutableGrantPolicy(default=True),
         )
@@ -65,7 +76,7 @@ def test_stream_capture_and_redirect(watch):
     assert SECRET not in json.dumps([events, result])
     assert SECRET[:8] not in json.dumps(events)
     [result] = execute_plan(
-        [{**call, "out": "raw.txt"}], executable_grant_policy=ExecutableGrantPolicy(default=True)
+        [redirect_call], executable_grant_policy=ExecutableGrantPolicy(default=True)
     )
     assert Path("raw.txt").read_text(encoding="utf-8") == SECRET + "\n"
     assert SECRET not in json.dumps(result)

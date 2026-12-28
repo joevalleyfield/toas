@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,13 +9,13 @@ from toas.acceptance_harness import load_workspace_config, materialize_workspace
 
 
 def run_cli(cwd: Path, argv: list[str]) -> subprocess.CompletedProcess:
-    import os
-
     env = dict(os.environ)
     project_root = Path(__file__).resolve().parents[1]
-    env["PYTHONPATH"] = f"{project_root}/src:{env.get('PYTHONPATH', '')}"
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(project_root / "src"), env.get("PYTHONPATH", "")])
+    )
     return subprocess.run(
-        ["uv", "run", "toas"] + argv,
+        [sys.executable, "-m", "toas", *argv],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -21,9 +23,9 @@ def run_cli(cwd: Path, argv: list[str]) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.fixture
-def smoke_workspace(tmp_path):
-    repo = tmp_path / "smoke_repo"
+@pytest.fixture(scope="module")
+def smoke_workspace(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("smoke") / "smoke_repo"
     materialize_workspace(target_dir=repo, cfg=load_workspace_config())
     (repo / ".toas").mkdir(exist_ok=True)
     (repo / ".toas" / "events.jsonl").write_text("")

@@ -329,7 +329,9 @@ def _resolved_guard_target(pathlike: str | Path) -> Path:
 def _is_write_mode(mode: str | None) -> bool:
     if mode is None:
         return True
-    return any(flag in mode for flag in ("w", "a", "x", "+"))
+    if mode in ("r", "rb", "rt"):
+        return False
+    return "w" in mode or "a" in mode or "x" in mode or "+" in mode
 
 
 def _guard_live_repo_session_write(
@@ -341,6 +343,15 @@ def _guard_live_repo_session_write(
     if not _is_write_mode(mode):
         return
     if isinstance(file, int):
+        return
+    try:
+        raw_path = os.fspath(file)
+    except TypeError:
+        return
+    if isinstance(raw_path, bytes):
+        if not raw_path.endswith(b"session.md"):
+            return
+    elif not raw_path.endswith("session.md"):
         return
     try:
         target = _resolved_guard_target(file)

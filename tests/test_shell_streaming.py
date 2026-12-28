@@ -572,11 +572,11 @@ def test_run_streaming_subprocess_with_input(tmp_path) -> None:
 
 @pytest.mark.slow
 def test_run_streaming_subprocess_times_out_when_child_does_not_read_input(tmp_path) -> None:
-    with pytest.raises(RuntimeError, match="timed out after 1s"):
+    with pytest.raises(RuntimeError, match="timed out after 0.08s"):
         shell_streaming.run_streaming_subprocess(
             argv=[sys.executable, "-c", "import time; time.sleep(10)"],
             cwd=tmp_path,
-            timeout_s=1,
+            timeout_s=0.08,  # type: ignore[arg-type]
             env=dict(shell_streaming.os.environ),
             input="y" * (1024 * 1024),
         )
@@ -588,7 +588,7 @@ def test_xtrace_progress_formats_split_marker_without_changing_capture(tmp_path)
     events = []
     script = (
         "import sys,time; "
-        "sys.stdout.write('+::toas:'); sys.stdout.flush(); time.sleep(0.25); "
+        "sys.stdout.write('+::toas:'); sys.stdout.flush(); time.sleep(0.05); "
         "sys.stdout.write('xtrace: first\\n++::toas:xtrace: nested\\n'); sys.stdout.flush(); "
         "sys.stderr.write('regular +::toas:xtrace: text\\n+other\\n+'); sys.stderr.flush()"
     )

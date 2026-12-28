@@ -1256,7 +1256,7 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         started = time.monotonic()
         result = dsw.run_delegate_skill_tool(
-            {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": 0.18},
+            {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": 0.06},
             workspace_root=tmp_path,
         )
         elapsed = time.monotonic() - started
@@ -1370,10 +1370,11 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     # 2. In-flight slow custom runner cancelled via is_cancelled
     flag = {"cancelled": False}
     entered = threading.Event()
+    cancelled_evt = threading.Event()
 
     def _slow_runner(_m: list[dict[str, str]]) -> str:
         entered.set()
-        time.sleep(0.5)
+        cancelled_evt.wait(timeout=1.0)
         return "late"
 
     def _trigger_cancel() -> None:
@@ -1381,12 +1382,15 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
         flag["cancelled"] = True
 
     threading.Thread(target=_trigger_cancel, daemon=True).start()
-    with dsw.delegation_runtime_context(is_cancelled=lambda: flag["cancelled"]):
-        res_mid = dsw.run_delegate_skill_tool(
-            {"name": "worker", "task": "Mid-cancelled", "timeout_s": 5.0},
-            workspace_root=tmp_path,
-            model_runner=_slow_runner,
-        )
+    try:
+        with dsw.delegation_runtime_context(is_cancelled=lambda: flag["cancelled"]):
+            res_mid = dsw.run_delegate_skill_tool(
+                {"name": "worker", "task": "Mid-cancelled", "timeout_s": 5.0},
+                workspace_root=tmp_path,
+                model_runner=_slow_runner,
+            )
+    finally:
+        cancelled_evt.set()
     assert res_mid["status"] == "cancelled"
     assert res_mid["turns_used"] == 1
 
@@ -1404,7 +1408,7 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
             "- operation: write_file\n  arguments:\n    path: after_cancel.txt\n    content: nope\n"
             "```"
         )
-        timer = threading.Timer(0.15, lambda: cancel_async_step({"run_id": exec_run.run_id}))
+        timer = threading.Timer(0.05, lambda: cancel_async_step({"run_id": exec_run.run_id}))
         timer.start()
         with active_shell_run(exec_run), dsw.delegated_model_runner(lambda _m: exec_plan):
             [res_exec_cancel] = execute_plan(

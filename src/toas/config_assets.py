@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 import tomllib
@@ -32,6 +33,7 @@ def provider_profile_asset_source(profile_name: str) -> str:
     return f"{PROVIDER_PROFILES_ASSET_PREFIX}{profile_name}"
 
 
+@lru_cache(maxsize=1)
 def load_default_config_nested() -> dict[str, Any]:
     """Load the packaged baseline configuration asset as a nested dict."""
     return tomllib.loads(load_packaged_asset("config", "defaults", suffix=".toml").content)
@@ -48,6 +50,7 @@ def default_asset_has_key(defaults_nested: dict[str, Any], dotted_key: str) -> b
     return True
 
 
+@lru_cache(maxsize=1)
 def load_provider_profiles() -> dict[str, ProviderProfile]:
     """Load and validate packaged opt-in provider wire profiles."""
     from .runtime.continuation_affinity import parse_continuation_carriers

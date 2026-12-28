@@ -1550,10 +1550,10 @@ class TestRunDemoAsyncStdio:
             workdir=str(tmp_path),
             backend_mode="local",
             mode="poll",
-            read_timeout_s=1.0,
+            read_timeout_s=0.02,
             request_timeout_s=5.0,
-            poll_interval_s=0.1,
-            max_seconds=1.0,
+            poll_interval_s=0.01,
+            max_seconds=0.02,
             host_cmd=["toas", "host", "serve", "--stdio-json"],
             ignore_owner_check=False,
             subscribe=True,
@@ -1584,7 +1584,7 @@ class TestRunDemoAsyncStdio:
                 mock.patch.object(AsyncHostClient, "request_stream", new=fake_request_stream),
                 mock.patch(
                     "toas.cli_demo_async_client.time.time",
-                    side_effect=[100.0, 100.5, 101.1],
+                    side_effect=[100.0, 100.01, 100.1],
                 ),
             ):
                 result = asyncio.run(_run_demo_async_stdio(args))

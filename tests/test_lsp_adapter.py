@@ -689,10 +689,10 @@ def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) ->
             timing=LspTimingConfig(
                 debounce_s=0.0,
                 coalesce_s=0.0,
-                retry_delay_s=0.005,
+                retry_delay_s=0.001,
                 max_edit_retries=2,
-                request_timeout_s=0.02,
-                poll_interval_s=0.01,
+                request_timeout_s=0.005,
+                poll_interval_s=0.002,
             ),
             write_bytes=out2.extend,
             clock=lambda: 100.0,
@@ -727,7 +727,9 @@ def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) ->
                 "params": {"command": "toas.cancel"},
             }
         )
-        await asyncio.sleep(0.15)
+        if active2 := srv2._active_runs.get(uri):
+            if active2.task is not None:
+                await asyncio.wait_for(active2.task, 1.0)
         assert len(host2.cancel_calls) == 2
         await srv2.close()
 
@@ -795,7 +797,9 @@ def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) ->
         )
         # Because _reply_ok_no_insert does not insert the RUN markers into doc.text, flush detects missing_anchor
         await srv3.start_step(uri)
-        await asyncio.sleep(0.08)
+        if active3 := srv3._active_runs.get(uri):
+            if active3.task is not None:
+                await asyncio.wait_for(active3.task, 1.0)
         msgs3 = _decode_frames(bytes(out3))
         assert any(
             m.get("method") == "$/progress"
@@ -858,7 +862,9 @@ def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) ->
         q_close.put_nowait(
             {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}}
         )
-        await asyncio.sleep(0.08)
+        if active4 := srv4._active_runs.get(uri):
+            if active4.task is not None:
+                await asyncio.wait_for(active4.task, 1.0)
         await srv4.close()
 
     asyncio.run(scenario())
@@ -2650,7 +2656,11 @@ def test_recover_closed_document_with_version_guard(tmp_path: Path) -> None:
             applied.set()
         server._rpc.resolve_response({"id": frame["id"], "result": {"applied": not reject}})
 
-    server = LspServer(host=host, write_bytes=reply, timing=LspTimingConfig(max_edit_retries=2))
+    server = LspServer(
+        host=host,
+        write_bytes=reply,
+        timing=LspTimingConfig(max_edit_retries=2, retry_delay_s=0.002),
+    )
 
     async def open_doc(text: str) -> None:
         await server.handle_message(
@@ -2711,11 +2721,19 @@ def test_recover_closed_document_with_version_guard(tmp_path: Path) -> None:
         applied.clear()
         await command("toas.recover")
         await asyncio.wait_for(applied.wait(), 1)
-        await asyncio.sleep(0.1)
+        for _ in range(5):
+            if "message" in frames[-1].get("params", {}):
+                break
+            await asyncio.sleep(0.005)
         assert "edit declined" in frames[-1]["params"]["message"]
         close_on_reject = True
+        applied.clear()
         await command("toas.recover")
-        await asyncio.sleep(0.1)
+        await asyncio.wait_for(applied.wait(), 1)
+        for _ in range(5):
+            if "message" in frames[-1].get("params", {}):
+                break
+            await asyncio.sleep(0.005)
         assert "edit declined" in frames[-1]["params"]["message"]
         assert uri not in server._docs
         await open_doc(submitted)
