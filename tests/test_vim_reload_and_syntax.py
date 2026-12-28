@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -25,6 +26,7 @@ def test_vim_toas_reload_and_syntax(tmp_path: Path) -> None:
         **os.environ,
         "TOAS_TEST_PLUGIN": plugin_copy.as_posix(),
         "TOAS_TEST_SYNTAX": syntax_copy.as_posix(),
+        "TOAS_TEST_PYTHON": sys.executable,
     }
     result = subprocess.run(
         [

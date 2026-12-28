@@ -94,7 +94,9 @@ class WindowsTerminal:
         self.process._server.close()
 
 
-def spawn(command, args, *, encoding="utf-8", timeout=10, cwd=None, env=None):
+def spawn(command, args, *, encoding="utf-8", timeout=None, cwd=None, env=None):
+    if timeout is None:
+        timeout = 25 if os.name == "nt" else 10
     if command == "vim":
         command = os.environ.get("TOAS_TEST_VIM_BIN", command)
     if os.name != "nt":

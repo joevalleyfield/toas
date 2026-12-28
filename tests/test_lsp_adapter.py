@@ -516,7 +516,11 @@ def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) 
                 }
             }
         )
-        await asyncio.sleep(0.03)
+        for _ in range(50):
+            active = server._active_runs.get(uri)
+            if active is not None and active.pending.markers:
+                break
+            await asyncio.sleep(0.02)
         hint_request = {
             "id": 21,
             "method": "textDocument/inlayHint",
@@ -1168,7 +1172,14 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
         )
         await asyncio.sleep(0.02)
         now[0] = 102.5
-        await asyncio.sleep(0.03)
+        for _ in range(50):
+            if any(
+                f.get("method") == "$/progress"
+                and f["params"]["value"].get("message") == "awaiting first token (2s)"
+                for f in _decode_frames(bytes(out))
+            ):
+                break
+            await asyncio.sleep(0.02)
         q.put_nowait(
             {
                 "payload": {

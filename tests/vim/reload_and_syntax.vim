@@ -53,7 +53,8 @@ call assert_equal(s:transcript_buf, bufnr())
 " 2. Start a dummy local_host job and preserve user config across :ToasReload.
 let g:toas_transport_mode = 'local_host'
 let g:toas_step_timeout_s = 77.0
-let g:ToasTestLocalHostStartCmd = ['python3', '-c', 'import time; time.sleep(30)']
+let s:test_python = empty($TOAS_TEST_PYTHON) ? 'python3' : $TOAS_TEST_PYTHON
+let g:ToasTestLocalHostStartCmd = [s:test_python, '-c', 'import time; time.sleep(30)']
 
 ToasHostStart
 let s:pid1 = str2nr(trim(execute('ToasHostPid')))
