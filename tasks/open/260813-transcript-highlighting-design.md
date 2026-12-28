@@ -177,3 +177,13 @@ fence syntax, delegating Python, YAML and TOML. Unknown nested file languages
 receive inert fence delimiter highlighting. The focused Vim probe exercises
 two nested file fences, intervening output, and recovery to the next role.
 The wider highlighting design remains open.
+
+## Result And Executable Fence Alignment — 2026-12-28
+
+Closed follow-on [`261228-vim-syntax-results-and-exec-fences`](../closed/261228-vim-syntax-results-and-exec-fences.md):
+added `@toasSh` (`syntax/sh.vim` with scoped `b:is_bash = 1` and no global
+leak), extended adaptive delegation to `bash`/`sh`/plain and attributed
+`python`/`yaml exec`/`json exec` fences, added top-level and 3+ backtick
+sectioned `toas-output` delegation across `python`, `yaml`, `toml`, `json`,
+`diff`, `bash`, and `sh`, and extended flat `toasResultRegion` subregion
+ownership to `## TOAS:CONTROL` turns.

@@ -128,7 +128,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261228-vim-syntax-results-and-exec-fences]** Align Vim Transcript Syntax With Results And Executable Fences
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -192,11 +191,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261228-vim-syntax-results-and-exec-fences]** Align Vim Transcript Syntax With Results And Executable Fences
 - **[T261228-retire-stream-read-aggregate]** Retire the stream_read aggregate
 - **[T261227-stream-read-cursor-fidelity]** Show each async result once across read windows
 - **[T261227-stream-projection-and-terminal-precedence]** Reconcile stream projection and terminal precedence across consumers
 - **[T261227-reconcile-unscoped-llm-done-and-stream-read-callers]** Reconcile unscoped llm_done and stream_read.out callers
-- **[T261227-preserve-native-failure-on-retry]** Preserve the original failure when the model call stays visible
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

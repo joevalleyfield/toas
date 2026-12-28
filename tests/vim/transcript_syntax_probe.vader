@@ -578,3 +578,270 @@ Execute (adaptive file verb fences delegate file syntax and preserve nested deli
   Assert SyntaxAt(13, 2) ==# 'toasFileVerbFence'
   Assert SyntaxAt(14, 2) ==# 'toasFenceDelimiter'
   Assert SyntaxAt(15, 4) ==# 'toasRoleUser'
+
+Execute (bash, sh, plain python, python exec, and attributed yaml/json exec fences delegate cleanly across adaptive lengths, channels, and role resets):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '```bash',
+        \ 'if [[ -f app.py ]]; then echo "ok"; fi',
+        \ '```',
+        \ '````bash exec timeout_s=5 cwd=sub',
+        \ '```',
+        \ 'echo "adaptive bash"',
+        \ '````',
+        \ '```sh exec continue_on_error=true',
+        \ 'if [ -n "$HOME" ]; then echo "sh"; fi',
+        \ '```',
+        \ '```python',
+        \ '# toas: exec',
+        \ 'def plain_py():',
+        \ '    return 1',
+        \ '```',
+        \ '````python exec timeout_s=5 cwd=sub stdin=b1 out=o.txt err=e.txt continue_on_error=true',
+        \ '```',
+        \ 'def attr_py():',
+        \ '    return 2',
+        \ '````',
+        \ '```yaml exec timeout_s=5 continue_on_error=true',
+        \ 'operation: read_file',
+        \ '```',
+        \ '```json exec continue_on_error=true',
+        \ '{"operation": "echo"}',
+        \ '```',
+        \ '```bash exec',
+        \ 'echo "unclosed bash"',
+        \ '## TOAS:ASSISTANT',
+        \ 'recovered after unclosed bash',
+        \ '## TOAS:CHANNEL helper',
+        \ '````bash exec timeout_s=5',
+        \ '## TOAS:USER',
+        \ '```',
+        \ 'echo "in_channel"',
+        \ '````',
+        \ '```sh exec',
+        \ 'echo "sh_channel"',
+        \ '```',
+        \ '```yaml exec timeout_s=5',
+        \ 'key: val',
+        \ '```',
+        \ '```json exec continue_on_error=true',
+        \ '{"ok": true}',
+        \ '```',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert !exists('g:is_bash')
+  Assert !exists('b:is_bash')
+  Assert SyntaxAt(2, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(3, 1) =~# '\csh'
+  Assert SyntaxAt(5, 5) ==# 'toasFenceDelimiter'
+  Assert index(map(synstack(6, 2), 'synIDattr(v:val, "name")'), 'toasBashFence') >= 0
+  Assert SyntaxAt(6, 2) !=# 'toasFenceDelimiter'
+  Assert SyntaxAt(7, 1) =~# '\csh'
+  Assert SyntaxAt(8, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(9, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(10, 1) =~# '\csh'
+  Assert SyntaxAt(12, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(13, 2) =~# 'pythonComment'
+  Assert SyntaxAt(14, 1) =~# 'pythonStatement'
+  Assert SyntaxAt(17, 5) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(18, 2) ==# 'toasPythonFence'
+  Assert SyntaxAt(19, 1) =~# 'pythonStatement'
+  Assert SyntaxAt(21, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(22, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(23, 2) =~# '\cyaml'
+  Assert SyntaxAt(25, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(26, 3) =~# '\cjson'
+  Assert SyntaxAt(28, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(29, 1) =~# '\csh'
+  Assert SyntaxAt(30, 4) ==# 'toasRoleAssistant'
+  Assert SyntaxAt(31, 2) !~# 'sh\|toasBashFence'
+  Assert SyntaxAt(33, 5) ==# 'toasFenceDelimiter'
+  Assert index(map(synstack(34, 2), 'synIDattr(v:val, "name")'), 'toasChannelBashFence') >= 0
+  Assert SyntaxAt(34, 2) !=# 'toasRoleUser'
+  Assert index(map(synstack(35, 2), 'synIDattr(v:val, "name")'), 'toasChannelBashFence') >= 0
+  Assert SyntaxAt(35, 2) !=# 'toasFenceDelimiter'
+  Assert SyntaxAt(36, 1) =~# '\csh'
+  Assert SyntaxAt(37, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(39, 1) =~# '\csh'
+  Assert SyntaxAt(42, 2) =~# '\cyaml'
+  Assert SyntaxAt(45, 3) =~# '\cjson'
+  Assert SyntaxAt(47, 4) ==# 'toasChannelEnd'
+
+Execute (toas-output standalone and sectioned fences delegate recognized languages, keep unrecognized bodies inert, and respect channels/role resets):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ '```python toas-output kind=file source=read_file potency=inert path=app.py block_id=ib_1',
+        \ 'def hi():',
+        \ '    return 1',
+        \ '```',
+        \ '```bash toas-output kind=file source="cat run.sh" potency=inert path=run.sh block_id=ib_2',
+        \ 'echo "hello"',
+        \ '```',
+        \ '```sh toas-output kind=file source="cat posix.sh" potency=inert path=posix.sh block_id=ib_3',
+        \ 'if [ -f x ]; then echo ok; fi',
+        \ '```',
+        \ '```yaml toas-output kind=file source=read_file potency=inert path=cfg.yaml block_id=ib_4',
+        \ 'mode: fast',
+        \ '```',
+        \ '```toml toas-output kind=file source=read_file potency=inert path=cfg.toml block_id=ib_5',
+        \ 'enabled = true',
+        \ '```',
+        \ '```json toas-output kind=file source=read_file potency=inert path=pkg.json block_id=ib_6',
+        \ '{"name": "toas"}',
+        \ '```',
+        \ '```diff toas-output kind=file source=read_file potency=inert path=p.diff block_id=ib_7',
+        \ '-old',
+        \ '+new',
+        \ '```',
+        \ '```rust toas-output kind=file source=read_file potency=inert path=lib.rs block_id=ib_8',
+        \ 'fn main() {}',
+        \ '```',
+        \ '```text toas-output kind=stdout source=tool.shell potency=inert',
+        \ 'plain stdout',
+        \ '```',
+        \ '```text toas-output kind=combined source=tool.shell_script potency=inert sections=auto',
+        \ '$ echo section',
+        \ 'section',
+        \ '```',
+        \ '````text toas-output kind=combined source=tool.shell_script potency=inert sections=xtrace',
+        \ '```bash toas-output kind=file source="cat run.sh" potency=inert path=run.sh',
+        \ 'echo "nested bash"',
+        \ '```',
+        \ '```sh toas-output kind=file source="cat p.sh" potency=inert path=p.sh',
+        \ 'echo "nested sh"',
+        \ '```',
+        \ '```json toas-output kind=file source="cat pkg.json" potency=inert path=pkg.json',
+        \ '{"k": 1}',
+        \ '```',
+        \ '```diff toas-output kind=file source="cat p.diff" potency=inert path=p.diff',
+        \ '-a',
+        \ '+b',
+        \ '```',
+        \ '```rust toas-output kind=file source="cat lib.rs" potency=inert path=lib.rs',
+        \ 'fn nested() {}',
+        \ '```',
+        \ '````',
+        \ '````text toas-output kind=combined source=tool.shell_script potency=inert sections=xtrace',
+        \ 'unclosed xtrace',
+        \ '## TOAS:ASSISTANT',
+        \ 'recovered after unclosed xtrace',
+        \ '## TOAS:CHANNEL helper',
+        \ '````text toas-output kind=combined source=tool.shell_script potency=inert sections=xtrace',
+        \ '## TOAS:USER',
+        \ '```bash toas-output kind=file source="cat run.sh" potency=inert path=run.sh',
+        \ 'echo "ch"',
+        \ '```',
+        \ '````',
+        \ '```python toas-output kind=file source=read_file potency=inert path=ch.py block_id=ib_9',
+        \ '## TOAS:USER',
+        \ 'def ch_fn(): pass',
+        \ '```',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(4, 1) =~# 'pythonStatement'
+  Assert SyntaxAt(7, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(8, 1) =~# '\csh'
+  Assert SyntaxAt(10, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(11, 1) =~# '\csh'
+  Assert SyntaxAt(13, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(14, 1) =~# '\cyaml'
+  Assert SyntaxAt(16, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(17, 1) =~# '\ctoml'
+  Assert SyntaxAt(19, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(20, 3) =~# '\cjson'
+  Assert SyntaxAt(22, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(23, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(24, 1) ==# 'diffAdded'
+  Assert SyntaxAt(26, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(27, 1) ==# 'toasToasOutputFence'
+  Assert SyntaxAt(29, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(30, 1) ==# 'toasToasOutputFence'
+  Assert SyntaxAt(32, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(33, 1) ==# 'toasSectionOutput'
+  Assert SyntaxAt(36, 5) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(37, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(38, 1) =~# '\csh'
+  Assert SyntaxAt(40, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(41, 1) =~# '\csh'
+  Assert SyntaxAt(43, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(44, 3) =~# '\cjson'
+  Assert SyntaxAt(46, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(47, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(48, 1) ==# 'diffAdded'
+  Assert SyntaxAt(50, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(51, 1) ==# 'toasNestedFileFence'
+  Assert SyntaxAt(53, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(56, 4) ==# 'toasRoleAssistant'
+  Assert SyntaxAt(57, 2) !~# 'toasSectionOutput'
+  Assert SyntaxAt(59, 5) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(60, 2) ==# 'toasChannelSectionOutput'
+  Assert SyntaxAt(62, 1) =~# '\csh'
+  Assert SyntaxAt(64, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(66, 2) =~# 'pythonComment'
+  Assert SyntaxAt(67, 1) =~# 'pythonStatement'
+  Assert SyntaxAt(69, 4) ==# 'toasChannelEnd'
+
+Execute (control-turn RESULT and ### RESULT subregions own their bodies flatly while assistant RESULT stays excluded):
+  call setline(1, [
+        \ '## TOAS:CONTROL',
+        \ '/help tools',
+        \ '## RESULT',
+        \ 'tools:',
+        \ '## ASSISTANT',
+        \ 'nested assistant in control',
+        \ '### RESULT [bravo.p1.o1 OK slash_command 1.2k]',
+        \ '```text toas-output kind=view source=command.help potency=inert',
+        \ 'help body',
+        \ '```',
+        \ 'after fence in control result',
+        \ '## TOAS:CHANNEL helper',
+        \ '### RESULT',
+        \ 'inside channel result',
+        \ '## /TOAS:CHANNEL',
+        \ '### RESULT',
+        \ 'after channel control result',
+        \ '## TOAS:CONTROL',
+        \ '/config show',
+        \ '## TOAS:ASSISTANT',
+        \ '## RESULT',
+        \ 'result outside user and control'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(1, 4) ==# 'toasRoleControl'
+  Assert SyntaxAt(2, 2) !~# 'toasResult\|toasSubregionAssistant'
+  Assert SyntaxAt(3, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(4, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(5, 4) ==# 'toasSubregionAssistantHeading'
+  Assert SyntaxAt(6, 2) ==# 'toasSubregionAssistantRegion'
+  Assert index(map(synstack(6, 2), 'synIDattr(v:val, "name")'), 'toasResultRegion') == -1
+  Assert SyntaxAt(7, 5) ==# 'toasResultHeading'
+  Assert SyntaxAt(8, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(9, 2) ==# 'toasToasOutputFence'
+  Assert index(map(synstack(9, 2), 'synIDattr(v:val, "name")'), 'toasResultRegion') >= 0
+  Assert SyntaxAt(11, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(12, 4) ==# 'toasChannelStart'
+  Assert SyntaxAt(14, 2) !~# 'toasResultRegion'
+  Assert SyntaxAt(15, 4) ==# 'toasChannelEnd'
+  Assert SyntaxAt(17, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(18, 4) ==# 'toasRoleControl'
+  Assert count(map(synstack(19, 2), 'synIDattr(v:val, "name")'), 'toasControlTurn') == 1
+  Assert SyntaxAt(19, 2) !~# 'toasResult\|toasSubregionAssistant'
+  Assert SyntaxAt(20, 4) ==# 'toasRoleAssistant'
+  Assert SyntaxAt(21, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(22, 2) !~# 'toasResult\|toasSubregionAssistant'
