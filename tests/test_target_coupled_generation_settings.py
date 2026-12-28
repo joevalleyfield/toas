@@ -1591,8 +1591,6 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
 
         transcript = "## TOAS:USER\n\nTurn 1.\n"
         session.write_text(transcript, encoding="utf-8")
-        prev_out = run_step_subprocess()
-        assert "chat-ok:m-plain" in prev_out
 
         monkeypatch.chdir(tmp_path)
         for key in list(os.environ):
@@ -1602,6 +1600,15 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
         monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
         monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
         capsys.readouterr()
+
+        if stream:
+            # Keep one genuine fresh-process CLI smoke; run non-streaming variant in-process.
+            prev_out = run_step_subprocess()
+        else:
+            monkeypatch.setattr(sys, "argv", ["toas", "step"])
+            cli.main()
+            prev_out = capsys.readouterr().out
+        assert "chat-ok:m-plain" in prev_out
 
         for target, prompt, expected_out in [
             ("chat_mapped", "Turn 2.", "chat-ok:m-mapped"),

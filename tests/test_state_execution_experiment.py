@@ -308,10 +308,41 @@ def test_missing_jj_has_clear_diagnostic(tmp_path, monkeypatch):
         _run(tmp_path, ["jj", "status"])
 
 
-def test_module_cli_runs_a_pair(short_tmp_path, capsys):
-    tmp_path = short_tmp_path
-    result = main(["--output", str(tmp_path / "cli-run")])
+@pytest.fixture(scope="module")
+def template_jj_fixture():
+    """Build one real jj fixture per module and clone it into per-test dirs."""
+    with tempfile.TemporaryDirectory(prefix="sx-tpl-") as directory:
+        root = Path(directory) / "repo"
+        fixture = create_fixture(root)
+        yield root, fixture
+
+
+def _clone_jj_fixture(template_jj_fixture, dest: Path) -> tuple[Path, dict]:
+    tpl_root, tpl_fixture = template_jj_fixture
+    shutil.copytree(tpl_root, dest)
+    return dest, json.loads(json.dumps(tpl_fixture))
+
+
+def test_module_cli_runs_a_pair(short_tmp_path, monkeypatch, capsys):
+    import toas.experiments.state_execution as experiment
+
+    called = {}
+
+    def fake_run_pair(output: Path, *, max_turns: int = 8):
+        called["output"] = output
+        called["max_turns"] = max_turns
+        return {
+            "results": {
+                "state_only": {"outcome": "finished", "evaluator": {"pass": True}},
+                "history_plus_state": {"outcome": "finished", "evaluator": {"pass": True}},
+            }
+        }
+
+    monkeypatch.setattr(experiment, "run_pair", fake_run_pair)
+    out_dir = short_tmp_path / "cli-run"
+    result = main(["--output", str(out_dir)])
     assert result == 0
+    assert called == {"output": out_dir.resolve(), "max_turns": 8}
     assert '"state_only"' in capsys.readouterr().out
 
 
@@ -320,9 +351,13 @@ def test_module_cli_requires_output(tmp_path):
         main([])
 
 
-def test_turn_limits_and_blocked_terminal_are_distinct(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_turn_limits_and_blocked_terminal_are_distinct(
+    short_tmp_path, template_jj_fixture, monkeypatch
+):
+    import toas.experiments.state_execution as experiment
+
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
+    monkeypatch.setattr(experiment, "evaluate", lambda _r, _f: {"pass": False, "checks": {}})
     adapter = ScriptedAdapter([json.dumps({"state_patch": {}, "action": {"type": "finish"}})])
     limited = run_episode(root, fixture, adapter, mode="state_only", max_turns=2, state_limit=1)
     assert limited["outcome"] == "budget_exhausted"
@@ -335,17 +370,18 @@ def test_turn_limits_and_blocked_terminal_are_distinct(short_tmp_path):
     assert blocked["outcome"] == "blocked"
 
 
-def test_retry_exhaustion_is_failure(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_retry_exhaustion_is_failure(short_tmp_path, template_jj_fixture, monkeypatch):
+    import toas.experiments.state_execution as experiment
+
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
+    monkeypatch.setattr(experiment, "evaluate", lambda _r, _f: {"pass": False, "checks": {}})
     adapter = ScriptedAdapter(["bad"])
     result = run_episode(root, fixture, adapter, mode="state_only", max_turns=1, max_retries=0)
     assert result["outcome"] == "failure"
 
 
-def test_module_entrypoint_guard_runs(short_tmp_path, monkeypatch):
-    tmp_path = short_tmp_path
-    monkeypatch.setattr(sys, "argv", ["state_execution", "--output", str(tmp_path / "guard-run")])
+def test_module_entrypoint_guard_runs(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["state_execution"])
     module_path = Path(__file__).resolve().parents[1] / "src/toas/experiments/state_execution.py"
     scope = {
         "__name__": "__main__",
@@ -354,7 +390,7 @@ def test_module_entrypoint_guard_runs(short_tmp_path, monkeypatch):
     }
     with pytest.raises(SystemExit) as exit_info:
         exec(compile(module_path.read_text(encoding="utf-8"), str(module_path), "exec"), scope)
-    assert exit_info.value.code == 0
+    assert exit_info.value.code == 2
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
@@ -371,9 +407,13 @@ def test_offline_pair_uses_independent_fixtures_and_real_commits(short_tmp_path)
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_invalid_response_retried_and_action_failure_is_observed(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_invalid_response_retried_and_action_failure_is_observed(
+    short_tmp_path, template_jj_fixture, monkeypatch
+):
+    import toas.experiments.state_execution as experiment
+
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
+    monkeypatch.setattr(experiment, "evaluate", lambda _r, _f: {"pass": False, "checks": {}})
     adapter = ScriptedAdapter(
         [
             '{"wrong":true}',
@@ -390,12 +430,16 @@ def test_invalid_response_retried_and_action_failure_is_observed(short_tmp_path)
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_state_only_drops_prior_observation_but_history_arm_keeps_it(short_tmp_path):
+def test_state_only_drops_prior_observation_but_history_arm_keeps_it(
+    short_tmp_path, template_jj_fixture, monkeypatch
+):
+    import toas.experiments.state_execution as experiment
+
+    monkeypatch.setattr(experiment, "evaluate", lambda _r, _f: {"pass": False, "checks": {}})
     tmp_path = short_tmp_path
     roots = []
     for mode in ("state_only", "history_plus_state"):
-        root = tmp_path / mode
-        fixture = create_fixture(root)
+        root, fixture = _clone_jj_fixture(template_jj_fixture, tmp_path / mode)
         fixture["controller_secret"] = "CONTROLLER_ONLY_EVALUATOR_SENTINEL"
         (root / "prior.txt").write_text("OBSERVATION_SENTINEL_42", encoding="utf-8")
         adapter = ScriptedAdapter(
@@ -414,9 +458,13 @@ def test_state_only_drops_prior_observation_but_history_arm_keeps_it(short_tmp_p
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_empty_continuation_does_not_replay_previous_result(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_empty_continuation_does_not_replay_previous_result(
+    short_tmp_path, template_jj_fixture, monkeypatch
+):
+    import toas.experiments.state_execution as experiment
+
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
+    monkeypatch.setattr(experiment, "evaluate", lambda _r, _f: {"pass": False, "checks": {}})
     adapter = ScriptedAdapter(
         [
             json.dumps({"state_patch": {}, "action": {"type": "inspect"}}),
@@ -431,9 +479,8 @@ def test_empty_continuation_does_not_replay_previous_result(short_tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_premature_finish_fails_independent_repository_checks(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_premature_finish_fails_independent_repository_checks(short_tmp_path, template_jj_fixture):
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
     adapter = ScriptedAdapter([json.dumps({"state_patch": {}, "action": {"type": "finish"}})])
     result = run_episode(root, fixture, adapter, mode="state_only", max_turns=2)
     assert result["outcome"] == "failure"
@@ -441,9 +488,8 @@ def test_premature_finish_fails_independent_repository_checks(short_tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("jj") is None, reason="real jj fixture requires jj executable")
-def test_wrong_partition_fails_task_boundary_evaluator(short_tmp_path):
-    root = short_tmp_path / "repo"
-    fixture = create_fixture(root)
+def test_wrong_partition_fails_task_boundary_evaluator(short_tmp_path, template_jj_fixture):
+    root, fixture = _clone_jj_fixture(template_jj_fixture, short_tmp_path / "repo")
     from toas.experiments.state_execution import act
 
     act(

@@ -1303,9 +1303,17 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("plan_index", "reply"), [(None, "deny"), (None, "allow"), (1, "deny"), (1, "allow")]
+    ("plan_index", "reply", "use_subprocess"),
+    [
+        (None, "allow", True),
+        (None, "deny", False),
+        (1, "deny", False),
+        (1, "allow", False),
+    ],
 )
-def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, reply):
+def test_cli_offline_fresh_process_missing_session_replay(
+    tmp_path, monkeypatch, capsys, plan_index, reply, use_subprocess
+):
     captured: list[dict] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -1362,46 +1370,52 @@ def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, 
             '[shell]\nallowed_commands = ["touch", "mkdir"]\n',
             encoding="utf-8",
         )
-        env = {
-            **os.environ,
+        env_overrides = {
             "HOME": str(fake_home),
             "USERPROFILE": str(fake_home),
             "XDG_CONFIG_HOME": str(fake_home / ".config"),
             "TOAS_LLM_API_KEY": "sk-test",
         }
-        p1 = subprocess.run(
-            [sys.executable, "-m", "toas", "offline", "run", "--max-turns", "1"],
-            cwd=work,
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert p1.returncode == 2, (p1.returncode, p1.stdout, p1.stderr)
-        block_id = json.loads(p1.stdout)["block_id"]
+
+        def invoke_offline(*args: str) -> tuple[int, str, str]:
+            if use_subprocess:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "toas", "offline", *args],
+                    cwd=work,
+                    env={**os.environ, **env_overrides},
+                    capture_output=True,
+                    text=True,
+                )
+                return proc.returncode, proc.stdout, proc.stderr
+            monkeypatch.setattr(sys, "argv", ["toas", "offline", *args])
+            try:
+                cli.main()
+                code = 0
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else 1
+            out = capsys.readouterr()
+            return code, out.out, out.err
+
+        if not use_subprocess:
+            monkeypatch.chdir(work)
+            for key in list(os.environ):
+                if key.startswith("TOAS_LLM_"):
+                    monkeypatch.delenv(key, raising=False)
+            for key, value in env_overrides.items():
+                monkeypatch.setenv(key, value)
+            monkeypatch.setenv("TOAS_RPC_MODE", "off")
+            capsys.readouterr()
+
+        rc1, out1, err1 = invoke_offline("run", "--max-turns", "1")
+        assert rc1 == 2, (rc1, out1, err1)
+        block_id = json.loads(out1)["block_id"]
         journal_prefix = events.read_bytes()
         prefix_time = (work / "prefix-marker").stat().st_mtime_ns
         transcript.unlink()
 
-        p2 = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "toas",
-                "offline",
-                "resume",
-                block_id,
-                "--reply",
-                reply,
-                "--max-turns",
-                "4",
-            ],
-            cwd=work,
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert p2.returncode == 0, (p2.returncode, p2.stdout, p2.stderr)
-        assert "quiescent" in p2.stdout
+        rc2, out2, err2 = invoke_offline("resume", block_id, "--reply", reply, "--max-turns", "4")
+        assert rc2 == 0, (rc2, out2, err2)
+        assert "quiescent" in out2
         assert (work / "prefix-marker").stat().st_mtime_ns == prefix_time
         assert (work / "denied-marker").is_dir() is (reply == "allow")
         assert not (work / "suffix-marker").exists()

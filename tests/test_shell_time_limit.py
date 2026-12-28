@@ -277,7 +277,7 @@ def test_captured_subprocess_with_time_limit_and_stdin(tmp_path):
 
 
 def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
-    # 1) Double remaining time on an assistant shell run lets a 0.9s command beat a 0.6s timeout.
+    # 1) Double remaining time on an assistant shell run, then release the child cleanly.
     run_double = create_and_register_run(
         run_id="tl-asst-double",
         workdir=str(tmp_path),
@@ -285,12 +285,21 @@ def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
         stream_prompt_progress_enabled=False,
         run_mode="cold",
     )
+    release_file = tmp_path / "release.flag"
+    wait_code = (
+        "import pathlib, time; "
+        f"p = pathlib.Path({str(release_file)!r}); "
+        "deadline = time.monotonic() + 5.0\n"
+        "while not p.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "print('asst-survived', flush=True)\n"
+    )
     out: dict = {}
 
     def _run_double() -> None:
         with active_shell_run(run_double):
             out["res"] = execute_shell_call(
-                {"argv": _sleep_argv(0.85, "asst-survived"), "timeout_s": 1},
+                {"argv": [sys.executable, "-c", wait_code], "timeout_s": 1},
                 context="assistant",
                 workspace_path_fn=lambda p: (tmp_path / p).resolve(),
                 effective_shell_allowed={sys.executable, Path(sys.executable).name},
@@ -301,15 +310,17 @@ def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
         t.start()
         deadline = time.monotonic() + 3.0
         while "shell_time_limit" not in run_double.meta and time.monotonic() < deadline:
-            time.sleep(0.02)
+            time.sleep(0.005)
         resp = adjust_async_step_time_limit({"run_id": run_double.run_id, "action": "double"})
         assert resp["outcome"] == "doubled"
         assert resp["remaining_s"] > 1.0
+        release_file.write_text("go", encoding="utf-8")
         t.join(timeout=5.0)
         assert not t.is_alive()
         assert out["res"]["ok"] is True
         assert "asst-survived" in out["res"]["stdout"]
     finally:
+        release_file.touch(exist_ok=True)
         _RUNS.pop(run_double.run_id, None)
 
     # 2) Remove time limit on an assistant shell run, then cancel via cancel_async_step.
@@ -339,7 +350,7 @@ def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
         t.start()
         deadline = time.monotonic() + 3.0
         while "shell_time_limit" not in run_cancel.meta and time.monotonic() < deadline:
-            time.sleep(0.02)
+            time.sleep(0.005)
         removed = adjust_async_step_time_limit({"run_id": run_cancel.run_id, "action": "remove"})
         assert removed["outcome"] == "removed"
         assert removed["unlimited"] is True
@@ -359,9 +370,9 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
     session = tmp_path / "session.md"
     py = sys.executable.replace("\\", "/")
 
-    # 1) USER fenced shell block with timeout_s=1 sleeping 1.2s -> doubled via RPC survives!
+    # 1) USER fenced shell block with timeout_s=1 sleeping 1.05s -> doubled via RPC survives!
     session.write_text(
-        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.2); print(\'user-doubled-ok\')"\n```\n',
+        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.05); print(\'user-doubled-ok\')"\n```\n',
         encoding="utf-8",
     )
     started = runtime.handle_request(
@@ -390,7 +401,7 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
         if resp["payload"]["outcome"] == "doubled":
             adjusted = resp["payload"]
             break
-        time.sleep(0.05)
+        time.sleep(0.01)
     assert adjusted is not None and adjusted["remaining_s"] > 1.0
 
     # Wait for run completion.
@@ -400,7 +411,7 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
         watched = watch_async_step({"run_id": run_id, "offset": 0, "mode": "poll"})
         if watched["status"] in {"succeeded", "failed", "cancelled"}:
             break
-        time.sleep(0.05)
+        time.sleep(0.01)
     assert watched["status"] == "succeeded"
     proj_text = "".join(
         e["payload"].get("text", "") for e in watched["events"] if e["type"] == "projection_delta"
@@ -438,7 +449,7 @@ def test_user_lane_async_step_already_timed_out_intact(tmp_path):
         watched2 = watch_async_step({"run_id": run_id2, "offset": 0, "mode": "poll"})
         if watched2["status"] in {"succeeded", "failed", "cancelled"}:
             break
-        time.sleep(0.05)
+        time.sleep(0.01)
     before_proj = "".join(
         e["payload"].get("text", "") for e in watched2["events"] if e["type"] == "projection_delta"
     )

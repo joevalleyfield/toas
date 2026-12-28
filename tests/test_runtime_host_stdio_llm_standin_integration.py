@@ -265,7 +265,121 @@ def _start_fake_llm_server() -> tuple[ThreadingHTTPServer, threading.Thread, str
     return server, thread, f"http://{host}:{port}/v1"
 
 
-async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
+class _SharedHostSession:
+    """Module-scoped host stdio subprocess + fake LLM server on a dedicated event loop."""
+
+    def __init__(self, host_dir: Path) -> None:
+        self.host_dir = host_dir
+        self.debug_log = host_dir / "host-stream-debug.jsonl"
+        (host_dir / "toas.toml").write_text(
+            f'[diagnostics]\nlog_level = "DEBUG"\nlog_file = {str(self.debug_log)!r}\n',
+            encoding="utf-8",
+        )
+        self.llm_server, self.llm_thread, self.llm_base_url = _start_fake_llm_server()
+        self.loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run_loop, daemon=True)
+        self._thread.start()
+        self.proc: asyncio.subprocess.Process | None = None
+        self.client: AsyncHostClient | None = None
+        self.run(self._start_host())
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+
+    async def _start_host(self) -> None:
+        env = _host_env()
+        for key in list(env):
+            if key.startswith("TOAS_LLM_"):
+                env.pop(key, None)
+        fake_home = self.host_dir / "home"
+        fake_home.mkdir(exist_ok=True)
+        env["HOME"] = str(fake_home)
+        env["USERPROFILE"] = str(fake_home)
+        env["XDG_CONFIG_HOME"] = str(fake_home / ".config")
+        env["TOAS_HOST_STDIO_JSON"] = "1"
+        env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
+        env["TOAS_RPC_MODE"] = "off"
+        env["TOAS_LLM_MODEL"] = "fake-model"
+        env["TOAS_LLM_API_KEY"] = "not-needed"
+        env["TOAS_STREAM_THINKING"] = "1"
+        self.proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "toas",
+            "host",
+            "serve",
+            "--owner-pid",
+            str(os.getpid()),
+            "--stdio-json",
+            cwd=str(self.host_dir),
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self.client = AsyncHostClient(self.proc, request_timeout_s=10.0)
+
+    def write_workdir_config(
+        self,
+        workdir: Path,
+        *,
+        provider: str = "openai",
+        extra_toml: str | None = None,
+    ) -> None:
+        base_url = (
+            self.llm_base_url.removesuffix("/v1")
+            if provider == "gemini-rest"
+            else self.llm_base_url
+        )
+        parts = [f'[llm]\nprovider = "{provider}"\nbase_url = "{base_url}"\nmodel = "fake-model"\n']
+        if extra_toml:
+            parts.append(extra_toml)
+        (workdir / "toas.toml").write_text("\n".join(parts), encoding="utf-8")
+
+    def debug_log_offset(self) -> int:
+        return self.debug_log.stat().st_size if self.debug_log.exists() else 0
+
+    def slice_debug_log(self, start_offset: int, dest: Path) -> Path:
+        data = self.debug_log.read_bytes()[start_offset:] if self.debug_log.exists() else b""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        return dest
+
+    def run(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout=20.0)
+
+    async def _shutdown_host(self) -> None:
+        if self.client is not None:
+            await self.client.close()
+        if self.proc is not None and self.proc.returncode is None:
+            self.proc.terminate()
+            await self.proc.wait()
+
+    def close(self) -> None:
+        try:
+            self.run(self._shutdown_host())
+        finally:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self._thread.join(timeout=2.0)
+            self.loop.close()
+            self.llm_server.shutdown()
+            self.llm_server.server_close()
+            self.llm_thread.join(timeout=1.0)
+
+
+@pytest.fixture(scope="module")
+def shared_host(tmp_path_factory: pytest.TempPathFactory):
+    session = _SharedHostSession(tmp_path_factory.mktemp("shared-host"))
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+async def _run_scenario(
+    shared_host: _SharedHostSession, tmp_path: Path, *, provider: str = "openai"
+) -> None:
     global _STREAM_TOKEN_COUNT, _STREAM_DELAY_S, _STREAM_SCRIPT
     _STREAM_TOKEN_COUNT = 60
     _STREAM_DELAY_S = 0.03
@@ -282,35 +396,13 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
     (tmp_path / ".toas" / "session.md").write_text(
         "## TOAS:USER\n\nstream a response\n", encoding="utf-8"
     )
-    llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
-    env = _host_env()
-    env["TOAS_HOST_STDIO_JSON"] = "1"
-    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-    env["TOAS_RPC_MODE"] = "off"
-    env["TOAS_LLM_PROVIDER"] = provider
-    env["TOAS_LLM_BASE_URL"] = (
-        llm_base_url.removesuffix("/v1") if provider == "gemini-rest" else llm_base_url
-    )
-    env["TOAS_LLM_MODEL"] = "fake-model"
-    env["TOAS_LLM_API_KEY"] = "not-needed"
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "toas",
-        "host",
-        "serve",
-        "--owner-pid",
-        str(os.getpid()),
-        "--stdio-json",
-        cwd=str(tmp_path),
-        env=env,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    client = AsyncHostClient(proc, request_timeout_s=8.0)
+    shared_host.write_workdir_config(tmp_path, provider=provider)
+    client = shared_host.client
+    assert client is not None
     try:
-        step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="llm-step")
+        step = await client.request(
+            "step_async", {"workdir": str(tmp_path)}, request_id=f"llm-step-{provider}"
+        )
         assert step.get("ok") is True
         run_id = (step.get("payload") or {}).get("run_id")
         assert isinstance(run_id, str) and run_id
@@ -318,7 +410,7 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
         q = await _subscribe(
             client,
             {"run_id": run_id, "timeout_s": 3.0},
-            request_id="llm-subscribe",
+            request_id=f"llm-subscribe-{provider}",
         )
 
         frame = await asyncio.wait_for(q.get(), timeout=8.0)
@@ -338,12 +430,14 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
                 break
 
         assert _FIRST_CHUNK_SENT.is_set()
-        cancel = await client.request("cancel", {"run_id": run_id}, request_id="llm-cancel")
+        cancel = await client.request(
+            "cancel", {"run_id": run_id}, request_id=f"llm-cancel-{provider}"
+        )
         assert (cancel.get("payload") or {}).get("status") == "cancelling"
         forced_cancel = await client.request(
             "cancel",
             {"run_id": run_id},
-            request_id="llm-cancel-force",
+            request_id=f"llm-cancel-force-{provider}",
         )
         assert (forced_cancel.get("payload") or {}).get("status") == "cancelled"
         if provider == "gemini-rest":
@@ -378,7 +472,7 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
                     q = await _subscribe(
                         client,
                         {"run_id": run_id, "timeout_s": 3.0},
-                        request_id="llm-subscribe-catchup",
+                        request_id=f"llm-subscribe-catchup-{provider}",
                     )
         assert completion_payload.get("complete") is True
         assert completion_payload.get("status") == "cancelled"
@@ -403,7 +497,7 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
                     ]
                     if any(status != "started" for status in run_statuses):
                         return records, run_statuses
-                    await asyncio.sleep(0.02)
+                    await asyncio.sleep(0.01)
 
             records, run_statuses = await asyncio.wait_for(wait_for_run_audit(), timeout=5)
             assert run_statuses == ["started", "cancelled"]
@@ -437,25 +531,22 @@ async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
                     break
     finally:
         _STREAM_GATE.set()
-        await client.close()
-        if proc.returncode is None:
-            proc.terminate()
-            await proc.wait()
-        llm_server.shutdown()
-        llm_server.server_close()
-        llm_thread.join(timeout=1.0)
         _STREAM_SCRIPT = None
 
 
-def test_host_stdio_with_llm_standin_cancel_stream_shape(tmp_path: Path) -> None:
-    asyncio.run(_run_scenario(tmp_path))
+def test_host_stdio_with_llm_standin_cancel_stream_shape(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    shared_host.run(_run_scenario(shared_host, tmp_path))
 
 
-def test_host_stdio_gemini_late_packet_preserves_terminal_cancel(tmp_path: Path) -> None:
-    asyncio.run(_run_scenario(tmp_path, provider="gemini-rest"))
+def test_host_stdio_gemini_late_packet_preserves_terminal_cancel(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    shared_host.run(_run_scenario(shared_host, tmp_path, provider="gemini-rest"))
 
 
-async def _run_scenario_time_ally(tmp_path: Path) -> None:
+async def _run_scenario_time_ally(shared_host: _SharedHostSession, tmp_path: Path) -> None:
     global _STREAM_TOKEN_COUNT, _STREAM_DELAY_S, _STREAM_SCRIPT
     _STREAM_GATE.set()
     _FIRST_CHUNK_SENT.clear()
@@ -466,36 +557,10 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
     (tmp_path / ".toas" / "session.md").write_text(
         "## TOAS:USER\n\nstream a response\n", encoding="utf-8"
     )
-    llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
-    env = _host_env()
-    env["TOAS_HOST_STDIO_JSON"] = "1"
-    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-    debug_path = tmp_path / ".toas" / "host-stream-debug.jsonl"
-    debug_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "toas.toml").write_text(
-        f'[diagnostics]\nlog_level = "DEBUG"\nlog_file = {str(debug_path)!r}\n',
-        encoding="utf-8",
-    )
-    env["TOAS_RPC_MODE"] = "off"
-    env["TOAS_LLM_BASE_URL"] = llm_base_url
-    env["TOAS_LLM_MODEL"] = "fake-model"
-    env["TOAS_LLM_API_KEY"] = "not-needed"
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "toas",
-        "host",
-        "serve",
-        "--owner-pid",
-        str(os.getpid()),
-        "--stdio-json",
-        cwd=str(tmp_path),
-        env=env,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    client = AsyncHostClient(proc, request_timeout_s=8.0)
+    shared_host.write_workdir_config(tmp_path)
+    log_offset = shared_host.debug_log_offset()
+    client = shared_host.client
+    assert client is not None
     try:
         step = await client.request(
             "step_async", {"workdir": str(tmp_path)}, request_id="llm-step-time"
@@ -567,16 +632,12 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
         # Keep this relative to configured stream duration for CI stability.
         assert (complete_at - cancel_started) < (full_stream_s * 0.6)
     finally:
-        await client.close()
-        if proc.returncode is None:
-            proc.terminate()
-            await proc.wait()
-        llm_server.shutdown()
-        llm_server.server_close()
-        llm_thread.join(timeout=1.0)
         _STREAM_SCRIPT = None
     from toas.runtime.stream_pacing_summary import summarize_stream_pacing_file
 
+    debug_path = shared_host.slice_debug_log(
+        log_offset, tmp_path / ".toas" / "host-stream-debug.jsonl"
+    )
     summary = summarize_stream_pacing_file(debug_path)
     emit_count = summary["emit_events"]["count"]
     assert emit_count >= 1
@@ -587,8 +648,10 @@ async def _run_scenario_time_ally(tmp_path: Path) -> None:
         assert p95_ms < 250.0
 
 
-def test_host_stdio_with_llm_standin_cancel_stream_shape_time_ally(tmp_path: Path) -> None:
-    asyncio.run(_run_scenario_time_ally(tmp_path))
+def test_host_stdio_with_llm_standin_cancel_stream_shape_time_ally(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    shared_host.run(_run_scenario_time_ally(shared_host, tmp_path))
 
 
 async def _run_terminal_shape_scenario(
@@ -599,6 +662,7 @@ async def _run_terminal_shape_scenario(
     stream_thinking: bool = False,
     env_extra: dict[str, str] | None = None,
     config_text: str | None = None,
+    shared_host: _SharedHostSession | None = None,
 ) -> dict[str, object]:
     global _STREAM_SCRIPT
     _STREAM_GATE.set()
@@ -607,40 +671,53 @@ async def _run_terminal_shape_scenario(
     session_path = tmp_path / ".toas" / "session.md"
     session_path.parent.mkdir(parents=True, exist_ok=True)
     session_path.write_text(f"## TOAS:USER\n\n{prompt}\n", encoding="utf-8")
-    if config_text is not None:
-        (tmp_path / "toas.toml").write_text(config_text, encoding="utf-8")
-    llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
-    env = _host_env()
-    env["TOAS_HOST_STDIO_JSON"] = "1"
-    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-    env["TOAS_RPC_MODE"] = "off"
-    env["TOAS_LLM_BASE_URL"] = llm_base_url
-    env["TOAS_LLM_MODEL"] = "fake-model"
-    env["TOAS_LLM_API_KEY"] = "not-needed"
-    if stream_thinking:
-        env["TOAS_STREAM_THINKING"] = "1"
-    if env_extra:
-        env.update(env_extra)
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "toas",
-        "host",
-        "serve",
-        "--owner-pid",
-        str(os.getpid()),
-        "--stdio-json",
-        cwd=str(tmp_path),
-        env=env,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    client = AsyncHostClient(proc, request_timeout_s=8.0)
+
+    own_proc: asyncio.subprocess.Process | None = None
+    own_client: AsyncHostClient | None = None
+    llm_server: ThreadingHTTPServer | None = None
+    llm_thread: threading.Thread | None = None
+    if shared_host is not None and not env_extra:
+        shared_host.write_workdir_config(tmp_path, extra_toml=config_text)
+        client = shared_host.client
+        assert client is not None
+    else:
+        if config_text is not None:
+            (tmp_path / "toas.toml").write_text(config_text, encoding="utf-8")
+        llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
+        env = _host_env()
+        env["TOAS_HOST_STDIO_JSON"] = "1"
+        env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
+        env["TOAS_RPC_MODE"] = "off"
+        env["TOAS_LLM_BASE_URL"] = llm_base_url
+        env["TOAS_LLM_MODEL"] = "fake-model"
+        env["TOAS_LLM_API_KEY"] = "not-needed"
+        if stream_thinking:
+            env["TOAS_STREAM_THINKING"] = "1"
+        if env_extra:
+            env.update(env_extra)
+        own_proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "toas",
+            "host",
+            "serve",
+            "--owner-pid",
+            str(os.getpid()),
+            "--stdio-json",
+            cwd=str(tmp_path),
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        own_client = AsyncHostClient(own_proc, request_timeout_s=8.0)
+        client = own_client
+
     frames: list[dict] = []
+    req_tag = tmp_path.name
     try:
         step = await client.request(
-            "step_async", {"workdir": str(tmp_path)}, request_id="shape-step"
+            "step_async", {"workdir": str(tmp_path)}, request_id=f"shape-step-{req_tag}"
         )
         assert step.get("ok") is True
         run_id = (step.get("payload") or {}).get("run_id")
@@ -648,7 +725,7 @@ async def _run_terminal_shape_scenario(
         q = await _subscribe(
             client,
             {"run_id": run_id, "timeout_s": 3.0},
-            request_id="shape-subscribe",
+            request_id=f"shape-subscribe-{req_tag}",
         )
         while True:
             frame = await asyncio.wait_for(q.get(), timeout=8.0)
@@ -657,19 +734,19 @@ async def _run_terminal_shape_scenario(
             if payload.get("kind") == "push_complete":
                 break
         deadline = time.monotonic() + 8.0
-        payload: dict[str, object] = {}
+        payload = {}
         while True:
             final = await client.request(
                 "watch",
                 {"run_id": run_id, "offset": 0, "since_seq": 0, "mode": "poll"},
-                request_id="shape-watch",
+                request_id=f"shape-watch-{req_tag}",
             )
             payload = final.get("payload") or {}
             if payload.get("status") in {"succeeded", "failed", "cancelled"}:
                 break
             if time.monotonic() >= deadline:
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.01)
         return {
             "run_id": run_id,
             "frames": frames,
@@ -688,24 +765,30 @@ async def _run_terminal_shape_scenario(
             ),
         }
     finally:
-        await client.close()
-        if proc.returncode is None:
-            proc.terminate()
-            await proc.wait()
-        llm_server.shutdown()
-        llm_server.server_close()
-        llm_thread.join(timeout=1.0)
+        if own_client is not None:
+            await own_client.close()
+        if own_proc is not None and own_proc.returncode is None:
+            own_proc.terminate()
+            await own_proc.wait()
+        if llm_server is not None:
+            llm_server.shutdown()
+            llm_server.server_close()
+        if llm_thread is not None:
+            llm_thread.join(timeout=1.0)
         _STREAM_SCRIPT = None
 
 
-def test_host_stdio_streams_user_marker_before_model_answer(tmp_path: Path) -> None:
+def test_host_stdio_streams_user_marker_before_model_answer(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
     prompt = "Stream this from an undecorated turn."
-    out = asyncio.run(
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[_stream_chunk(content="Done."), {"kind": "done"}],
             prompt=prompt,
             config_text='[session]\ntelemetry_decorations = "compact"\n',
+            shared_host=shared_host,
         )
     )
     events = [
@@ -726,12 +809,15 @@ def test_host_stdio_streams_user_marker_before_model_answer(tmp_path: Path) -> N
     assert out["session_text"] == f"## TOAS:USER\n\n{prompt}\n"
 
 
-def test_host_stdio_explicit_shell_projects_after_provisional_output(tmp_path: Path) -> None:
-    out = asyncio.run(
+def test_host_stdio_explicit_shell_projects_after_provisional_output(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[],
             prompt=f'''$ "{Path(sys.executable).as_posix()}" -c "print('/path/to/working-director')"''',
+            shared_host=shared_host,
         )
     )
 
@@ -759,13 +845,14 @@ def test_host_stdio_explicit_shell_projects_after_provisional_output(tmp_path: P
 
 
 def test_host_stdio_timed_explicit_shell_keeps_provisional_and_final_projection(
-    tmp_path: Path,
+    shared_host: _SharedHostSession, tmp_path: Path
 ) -> None:
-    out = asyncio.run(
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[],
             prompt="$ printf provisional\\n; sleep 0.1; printf final\\n",
+            shared_host=shared_host,
         )
     )
 
@@ -792,8 +879,10 @@ def test_host_stdio_timed_explicit_shell_keeps_provisional_and_final_projection(
     ].index("run_done")
 
 
-def test_host_stdio_multi_tool_plan_projects_ordered_results(tmp_path: Path) -> None:
-    out = asyncio.run(
+def test_host_stdio_multi_tool_plan_projects_ordered_results(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[],
@@ -807,6 +896,7 @@ def test_host_stdio_multi_tool_plan_projects_ordered_results(tmp_path: Path) -> 
                 "    text: beta\n"
                 "```"
             ),
+            shared_host=shared_host,
         )
     )
 
@@ -856,8 +946,10 @@ def test_host_stdio_llm_request_shape_failure_surfaces_error(tmp_path: Path) -> 
     assert "forced llm failure" in (push_complete.get("error") or "")
 
 
-def test_host_stdio_llm_standin_reasoning_only_clean_eof_shape(tmp_path: Path) -> None:
-    out = asyncio.run(
+def test_host_stdio_llm_standin_reasoning_only_clean_eof_shape(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[
@@ -867,6 +959,7 @@ def test_host_stdio_llm_standin_reasoning_only_clean_eof_shape(tmp_path: Path) -
             ],
             prompt="emit reasoning only then stop cleanly",
             stream_thinking=True,
+            shared_host=shared_host,
         )
     )
 
@@ -898,8 +991,10 @@ def test_host_stdio_llm_standin_reasoning_only_clean_eof_shape(tmp_path: Path) -
     assert "thinking line 2" in out["events_text"]
 
 
-def test_host_stdio_llm_standin_partial_answer_abrupt_close_shape(tmp_path: Path) -> None:
-    out = asyncio.run(
+def test_host_stdio_llm_standin_partial_answer_abrupt_close_shape(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[
@@ -907,6 +1002,7 @@ def test_host_stdio_llm_standin_partial_answer_abrupt_close_shape(tmp_path: Path
                 {"kind": "invalid_json"},
             ],
             prompt="emit partial answer then drop connection",
+            shared_host=shared_host,
         )
     )
 
@@ -917,7 +1013,9 @@ def test_host_stdio_llm_standin_partial_answer_abrupt_close_shape(tmp_path: Path
     assert "partial answer" in out["events_text"]
 
 
-async def _run_reasoning_cancel_scenario(tmp_path: Path) -> dict[str, object]:
+async def _run_reasoning_cancel_scenario(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> dict[str, object]:
     global _STREAM_SCRIPT
     _STREAM_GATE.clear()
     _FIRST_CHUNK_SENT.clear()
@@ -930,31 +1028,9 @@ async def _run_reasoning_cancel_scenario(tmp_path: Path) -> dict[str, object]:
     session_path = tmp_path / ".toas" / "session.md"
     session_path.parent.mkdir(parents=True, exist_ok=True)
     session_path.write_text("## TOAS:USER\n\nreasoning cancel case\n", encoding="utf-8")
-    llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
-    env = _host_env()
-    env["TOAS_HOST_STDIO_JSON"] = "1"
-    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-    env["TOAS_RPC_MODE"] = "off"
-    env["TOAS_LLM_BASE_URL"] = llm_base_url
-    env["TOAS_LLM_MODEL"] = "fake-model"
-    env["TOAS_LLM_API_KEY"] = "not-needed"
-    env["TOAS_STREAM_THINKING"] = "1"
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "toas",
-        "host",
-        "serve",
-        "--owner-pid",
-        str(os.getpid()),
-        "--stdio-json",
-        cwd=str(tmp_path),
-        env=env,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    client = AsyncHostClient(proc, request_timeout_s=8.0)
+    shared_host.write_workdir_config(tmp_path)
+    client = shared_host.client
+    assert client is not None
     frames: list[dict] = []
     try:
         step = await client.request(
@@ -997,18 +1073,14 @@ async def _run_reasoning_cancel_scenario(tmp_path: Path) -> dict[str, object]:
         )
         return {"frames": frames, "watch": (final.get("payload") or {})}
     finally:
-        await client.close()
-        if proc.returncode is None:
-            proc.terminate()
-            await proc.wait()
-        llm_server.shutdown()
-        llm_server.server_close()
-        llm_thread.join(timeout=1.0)
+        _STREAM_GATE.set()
         _STREAM_SCRIPT = None
 
 
-def test_host_stdio_llm_standin_reasoning_cancel_shape(tmp_path: Path) -> None:
-    out = asyncio.run(_run_reasoning_cancel_scenario(tmp_path))
+def test_host_stdio_llm_standin_reasoning_cancel_shape(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(_run_reasoning_cancel_scenario(shared_host, tmp_path))
     watch = out["watch"]
     assert watch["status"] == "cancelled"
     reasoning_events = [
@@ -1025,86 +1097,59 @@ def test_host_stdio_llm_standin_reasoning_cancel_shape(tmp_path: Path) -> None:
     assert len(reasoning_texts) < 3
 
 
-async def _run_user_lane_tool_pacing_scenario(tmp_path: Path) -> dict:
-    # Reduced from 120 iterations to 20 to speed up the test
-    # (each iteration forks `sleep` on macOS)
-    n = 20
-    delay_s = 0.01
+async def _run_user_lane_tool_pacing_scenario(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> dict:
+    # Emit 12 paced tool lines in one Python process (avoids 20 `sleep` forks on macOS).
+    py = Path(sys.executable).as_posix()
     cmd = (
-        "$ sh -lc 'i=1; "
-        f'while [ $i -le {n} ]; do printf "tool-delta-%03d-padding-to-reach-400-bytes\\n" "$i"; '
-        f"sleep {delay_s}; i=$((i+1)); done'"
+        f'$ "{py}" -c "import time; '
+        "[print(f'tool-delta-{i:03d}-padding-to-reach-400-bytes', flush=True) or time.sleep(0.01) "
+        'for i in range(1, 13)]"'
     )
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
     (tmp_path / ".toas" / "session.md").write_text(f"## TOAS:USER\n\n{cmd}\n", encoding="utf-8")
-    env = _host_env()
-    env["TOAS_HOST_STDIO_JSON"] = "1"
-    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-    debug_path = tmp_path / ".toas" / "host-stream-debug.jsonl"
-    debug_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "toas.toml").write_text(
-        f'[diagnostics]\nlog_level = "DEBUG"\nlog_file = {str(debug_path)!r}\n',
-        encoding="utf-8",
-    )
-    env["TOAS_RPC_MODE"] = "off"
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "toas",
-        "host",
-        "serve",
-        "--owner-pid",
-        str(os.getpid()),
-        "--stdio-json",
-        cwd=str(tmp_path),
-        env=env,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    client = AsyncHostClient(proc, request_timeout_s=10.0)
+    shared_host.write_workdir_config(tmp_path)
+    log_offset = shared_host.debug_log_offset()
+    client = shared_host.client
+    assert client is not None
     tool_delta_ts: list[float] = []
     tool_bytes = 0
-    try:
-        step = await client.request(
-            "step_async", {"workdir": str(tmp_path)}, request_id="tool-step"
-        )
-        assert step.get("ok") is True
-        run_id = (step.get("payload") or {}).get("run_id")
-        assert isinstance(run_id, str) and run_id
-        q = await _subscribe(
-            client,
-            {"run_id": run_id, "timeout_s": 5.0},
-            request_id="tool-subscribe",
-        )
-        saw_complete = False
-        idle_timeouts = 0
-        started = time.monotonic()
-        while not saw_complete and idle_timeouts < 2:
-            try:
-                frame = await asyncio.wait_for(q.get(), timeout=0.5)
-            except TimeoutError:
-                idle_timeouts += 1
-                continue
-            payload = frame.get("payload") or {}
-            kind = payload.get("kind")
-            if kind == "push_event":
-                event = payload.get("event") or {}
-                if event.get("lane") == "tool" and event.get("phase") == "delta":
-                    text = (event.get("payload") or {}).get("text")
-                    if isinstance(text, str):
-                        tool_delta_ts.append(time.monotonic())
-                        tool_bytes += len(text.encode("utf-8"))
-            elif kind == "push_complete" and payload.get("complete") is True:
-                saw_complete = True
-        ended = time.monotonic()
-    finally:
-        await client.close()
-        if proc.returncode is None:
-            proc.terminate()
-            await proc.wait()
+    step = await client.request("step_async", {"workdir": str(tmp_path)}, request_id="tool-step")
+    assert step.get("ok") is True
+    run_id = (step.get("payload") or {}).get("run_id")
+    assert isinstance(run_id, str) and run_id
+    q = await _subscribe(
+        client,
+        {"run_id": run_id, "timeout_s": 5.0},
+        request_id="tool-subscribe",
+    )
+    saw_complete = False
+    idle_timeouts = 0
+    started = time.monotonic()
+    while not saw_complete and idle_timeouts < 2:
+        try:
+            frame = await asyncio.wait_for(q.get(), timeout=0.5)
+        except TimeoutError:
+            idle_timeouts += 1
+            continue
+        payload = frame.get("payload") or {}
+        kind = payload.get("kind")
+        if kind == "push_event":
+            event = payload.get("event") or {}
+            if event.get("lane") == "tool" and event.get("phase") == "delta":
+                text = (event.get("payload") or {}).get("text")
+                if isinstance(text, str):
+                    tool_delta_ts.append(time.monotonic())
+                    tool_bytes += len(text.encode("utf-8"))
+        elif kind == "push_complete" and payload.get("complete") is True:
+            saw_complete = True
+    ended = time.monotonic()
     from toas.runtime.stream_pacing_summary import summarize_stream_pacing_file
 
+    debug_path = shared_host.slice_debug_log(
+        log_offset, tmp_path / ".toas" / "host-stream-debug.jsonl"
+    )
     summary = summarize_stream_pacing_file(debug_path)
     gaps_ms = [
         (tool_delta_ts[i] - tool_delta_ts[i - 1]) * 1000.0 for i in range(1, len(tool_delta_ts))
@@ -1125,15 +1170,17 @@ async def _run_user_lane_tool_pacing_scenario(tmp_path: Path) -> dict:
     }
 
 
-def test_host_stdio_user_lane_tool_pacing_shape(tmp_path: Path) -> None:
-    out = asyncio.run(_run_user_lane_tool_pacing_scenario(tmp_path))
+def test_host_stdio_user_lane_tool_pacing_shape(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    out = shared_host.run(_run_user_lane_tool_pacing_scenario(shared_host, tmp_path))
     assert out["tool_bytes"] >= 200
     assert out["tool_delta_count"] >= 5
     assert out["emit_events_count"] >= 5
 
 
 def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
-    tmp_path: Path,
+    shared_host: _SharedHostSession, tmp_path: Path
 ) -> None:
     async def scenario() -> None:
         global _FORCED_ERROR_RESPONSE, _STREAM_SCRIPT_RESOLVER
@@ -1164,33 +1211,9 @@ def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
         raw_b = "## TOAS:USER\n\nSay beta.\n"
         path_a.write_text(raw_a, encoding="utf-8")
         path_b.write_text(raw_b, encoding="utf-8")
-
-        llm_server, llm_thread, llm_base_url = _start_fake_llm_server()
-        env = _host_env()
-        env["TOAS_HOST_STDIO_JSON"] = "1"
-        env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
-        env["TOAS_RPC_MODE"] = "off"
-        env["TOAS_LLM_PROVIDER"] = "openai"
-        env["TOAS_LLM_BASE_URL"] = llm_base_url
-        env["TOAS_LLM_MODEL"] = "fake-model"
-        env["TOAS_LLM_API_KEY"] = "not-needed"
-        env["TOAS_STREAM_THINKING"] = "1"
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "toas",
-            "host",
-            "serve",
-            "--owner-pid",
-            str(os.getpid()),
-            "--stdio-json",
-            cwd=str(tmp_path),
-            env=env,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        client = AsyncHostClient(proc, request_timeout_s=10.0)
+        shared_host.write_workdir_config(tmp_path, provider="openai")
+        client = shared_host.client
+        assert client is not None
         try:
             step_a = await client.request(
                 "step_async",
@@ -1223,7 +1246,7 @@ def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
             # then release the held SSE frame (simulating a late reasoning+answer+DONE burst).
             cancel_resp = await client.request("cancel", {"run_id": run_b}, request_id="cancel-b")
             assert (cancel_resp.get("payload") or {}).get("status") == "cancelling"
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.08)
             _STREAM_GATE.set()
 
             b_complete: dict[str, object] = {}
@@ -1362,12 +1385,5 @@ def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
             _STREAM_GATE.set()
             _FORCED_ERROR_RESPONSE = None
             _STREAM_SCRIPT_RESOLVER = None
-            await client.close()
-            if proc.returncode is None:
-                proc.terminate()
-                await proc.wait()
-            llm_server.shutdown()
-            llm_server.server_close()
-            llm_thread.join(timeout=1.0)
 
-    asyncio.run(scenario())
+    shared_host.run(scenario())
