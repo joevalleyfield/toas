@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-28
 
-- **Release (`0.0.15.0`).** [0.0.15.0](../docs/releases/0.0.15.0.md) cuts the
-  next minor release inside epoch `0` (`20` `feat`/`fix` commits, `21` closed
-  tasks since `0.0.14.0`, debt `241.47` vs `250.93` gate, `7.04%` reduction;
-  see the [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)).
-- **Next.** Address the open clearing-pass follow-ons
-  ([EOF/PPID=1 host-serve liveness](open/261228-host-serve-eof-and-ppid-one.md)
-  and [journal isolation / chdir lock](open/261228-journal-isolation-and-chdir-lock.md)),
-  or finish [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  (`stream_read.out` and status-absent `llm_done` fallbacks once supported
-  peers are confirmed).
-- **Vim transcript syntax.** [Transcript highlighting](closed/260813-transcript-highlighting-design.md)
-  and [results/exec fences](closed/261228-vim-syntax-results-and-exec-fences.md)
-  shipped in `0.0.15.0`, preserving literal markers inside closed fences.
+- **Journal isolation.** [Overlapping host steps](closed/261228-journal-isolation-and-chdir-lock.md)
+  now execute one at a time per process. Distinct runs remain visible and
+  cancellable. A synchronous mutation gets a busy response before execution
+  so a daemon timeout cannot trigger a second execution of a waiting command.
+- **Next.** Check [host liveness after editor exit](open/261228-host-serve-eof-and-ppid-one.md)
+  against a real stdio parent and the detached host lifecycle. Verify that
+  closing the editor releases the host while a deliberate detached session
+  retains its owner. Then reconcile [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
+  with supported peers before retiring the remaining input fallbacks.
+- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
+  The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
+  records the platform checks and debt reduction.
 
 ### Queue reading
 
