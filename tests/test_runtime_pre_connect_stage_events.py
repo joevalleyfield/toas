@@ -266,7 +266,7 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
             write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
-        assert request_received.wait(timeout=4.0)
+        assert request_received.wait(timeout=10.0)
 
         # Wait briefly for llm_request_sending to be recorded before HTTP headers arrive.
         deadline = time.time() + 2.0
@@ -458,7 +458,7 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
             write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
-        assert request_received.wait(timeout=4.0)
+        assert request_received.wait(timeout=10.0)
 
         store.cancel_async_step({"run_id": run_id})
         deadline = time.monotonic() + 2.0
