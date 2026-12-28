@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
-from vim_terminal import EOF, spawn
+from fast_toas_cmd import fast_toas_env
 
 from toas.runtime.native_tool_ingress import project_native_tool_calls
 
@@ -57,21 +58,23 @@ def test_vim_toas_flip_view_cycle_diff_original_and_undo(tmp_path: Path) -> None
         encoding="utf-8",
     )
 
-    args = ["-Nu", "NONE", "-i", "NONE", "-n", "-S", script.as_posix()]
-    child = spawn(
-        "vim",
-        args,
+    vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
+    proc = subprocess.run(
+        [vim_bin, "-Nu", "NONE", "-i", "NONE", "-n", "-es", "-S", script.as_posix()],
         cwd=str(tmp_path),
-        env={
-            **os.environ,
-            "TOAS_TEST_REPO": repo.as_posix(),
-            "TOAS_TEST_PYTHON": sys.executable,
-        },
+        env=fast_toas_env(
+            {
+                **os.environ,
+                "TOAS_TEST_REPO": repo.as_posix(),
+                "TOAS_TEST_PYTHON": sys.executable,
+            }
+        ),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
     )
-    try:
-        child.expect(EOF)
-    finally:
-        child.close()
     errors = tmp_path / "flip-view-errors.txt"
-    assert errors.exists(), child.before
-    assert child.exitstatus == 0, errors.read_text(encoding="utf-8")
+    assert errors.exists(), proc.stderr + "\n" + proc.stdout
+    assert proc.returncode == 0, errors.read_text(encoding="utf-8") + "\n" + proc.stderr

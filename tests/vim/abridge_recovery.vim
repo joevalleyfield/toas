@@ -1,6 +1,6 @@
 set nocompatible hidden noswapfile
 execute 'source ' . fnameescape($TOAS_TEST_REPO . '/vim/plugin/toas.vim')
-let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas']
+let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [$TOAS_TEST_PYTHON, '-m', 'toas']
 let g:toas_workdir = getcwd()
 let g:toas_notice_enabled = 0
 let s:errors = []

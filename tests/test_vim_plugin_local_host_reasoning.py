@@ -10,22 +10,18 @@ from threading import Thread
 
 import pytest
 
+_VIM_DIR = str(Path(__file__).resolve().parent / "vim")
+if _VIM_DIR not in sys.path:
+    sys.path.insert(0, _VIM_DIR)
+
+import vim_plugin_local_host_reasoning as _reasoning_driver  # noqa: E402
+
 
 def test_local_host_reasoning_renders_thinking_block_in_plugin_surface():
-    root = Path(__file__).resolve().parents[1]
-    script = root / "tests" / "vim" / "vim_plugin_local_host_reasoning.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", "vim", "--timeout-s", "20"],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=40,
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True
+    payload = _reasoning_driver.run("vim", 20.0)
+    assert payload["ok"] is True, payload
     result = payload["result"]
+    assert isinstance(result, dict)
     assert result["run_id"] != ""
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
@@ -35,23 +31,32 @@ def test_local_host_reasoning_renders_thinking_block_in_plugin_surface():
     assert "final answer" in result["text"]
 
 
-@pytest.mark.parametrize("manual_watch", [False, True])
-def test_vim_state_rejection_projects_an_editable_retry(tmp_path, manual_watch):
+@pytest.fixture(scope="module")
+def _state_rejection_results(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, dict]:
+    """Run both auto-watch and manual-watch state-rejection retry flows in one Vim + host."""
     root = Path(__file__).resolve().parents[1]
-    session = tmp_path / "session.md"
-    session.write_text("## TOAS:STATE/1\n\nstate: {goal: Repair the response}\n")
+    base = tmp_path_factory.mktemp("state-rejection")
     rejected = (
         "Invalid response. " * 20
         + "\n/done\n/approve\n/sync\n/infer-from missing\nRejected response ends here."
     )
     corrected = '{"state_patch":{"repaired":true},"tool_calls":[]}'
-    packets = []
+
+    auto_session = base / "auto.md"
+    manual_session = base / "manual.md"
+    auto_session.write_text("## TOAS:STATE/1\n\nstate: {goal: Repair auto}\n", encoding="utf-8")
+    manual_session.write_text("## TOAS:STATE/1\n\nstate: {goal: Repair manual}\n", encoding="utf-8")
+    packets_by_mode: dict[bool, list[dict]] = {False: [], True: []}
 
     class ModelHandler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            packets.append(json.loads(request["messages"][-1]["content"]))
-            delta = {"content": rejected if len(packets) == 1 else corrected}
+            packet = json.loads(request["messages"][-1]["content"])
+            goal = str(packet.get("state", {}).get("goal", ""))
+            mode = "manual" in goal
+            bucket = packets_by_mode[mode]
+            bucket.append(packet)
+            delta = {"content": rejected if len(bucket) == 1 else corrected}
             chunk = {
                 "id": "state-repair",
                 "object": "chat.completion.chunk",
@@ -66,37 +71,50 @@ def test_vim_state_rejection_projects_an_editable_retry(tmp_path, manual_watch):
             self.end_headers()
             self.wfile.write(body)
 
+        def log_message(self, *_args):
+            return
+
     def _vim_quote(path: Path) -> str:
         return path.as_posix().replace("'", "''")
 
     plugin_quoted = _vim_quote(root / "vim" / "plugin" / "toas.vim")
-    workdir_quoted = _vim_quote(tmp_path)
+    workdir_quoted = _vim_quote(base)
     python_quoted = _vim_quote(Path(sys.executable))
-    session_quoted = _vim_quote(session)
+    auto_quoted = _vim_quote(auto_session)
+    manual_quoted = _vim_quote(manual_session)
 
-    script = tmp_path / "repair.vim"
+    script = base / "repair.vim"
     script.write_text(
         rf"""set nocompatible hidden noswapfile
 execute 'source ' . fnameescape('{plugin_quoted}')
 let g:toas_workdir = '{workdir_quoted}'
-let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'serve', '--session', '{session_quoted}', '--stdio-json']
+let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'serve', '--session', '{auto_quoted}', '--stdio-json']
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'
-execute 'edit ' . fnameescape('{session_quoted}')
+
+" Mode 0: auto watch (manual_watch=False)
+execute 'edit ' . fnameescape('{auto_quoted}')
 for g:attempt in [1, 2]
-  if {int(manual_watch)}
-    call ToasStepAsync()
-    call ToasWatch(g:toas_active_run_id, '--follow')
-  else
-    call ToasStep()
-    let g:deadline = reltime()
-    while index(['succeeded', 'failed', 'cancelled'], g:toas_last_run_status) < 0 && reltimefloat(reltime(g:deadline)) < 8.0
-      sleep 20m
-    endwhile
-  endif
+  let g:toas_last_run_status = ''
+  call ToasStep()
+  let g:deadline = reltime()
+  while index(['succeeded', 'failed', 'cancelled'], g:toas_last_run_status) < 0 && reltimefloat(reltime(g:deadline)) < 8.0
+    sleep 15m
+  endwhile
   let g:capture = {{'status': g:toas_last_run_status, 'text': join(getline(1, '$'), "\n")}}
-  call writefile([json_encode(g:capture)], '{workdir_quoted}/attempt-' . g:attempt . '.json')
+  call writefile([json_encode(g:capture)], '{workdir_quoted}/auto-' . g:attempt . '.json')
+  write
+endfor
+
+" Mode 1: manual watch (manual_watch=True)
+execute 'edit ' . fnameescape('{manual_quoted}')
+for g:attempt in [1, 2]
+  let g:toas_last_run_status = ''
+  call ToasStepAsync()
+  call ToasWatch(g:toas_active_run_id, '--follow')
+  let g:capture = {{'status': g:toas_last_run_status, 'text': join(getline(1, '$'), "\n")}}
+  call writefile([json_encode(g:capture)], '{workdir_quoted}/manual-' . g:attempt . '.json')
   write
 endfor
 qa!
@@ -109,18 +127,20 @@ qa!
         try:
             env = {
                 **os.environ,
-                "HOME": str(tmp_path),
-                "USERPROFILE": str(tmp_path),
-                "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+                "HOME": str(base),
+                "USERPROFILE": str(base),
+                "XDG_CONFIG_HOME": str(base / ".config"),
                 "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]]),
                 "TOAS_RPC_MODE": "off",
                 "TOAS_LLM_API_KEY": "loopback",
                 "TOAS_LLM_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
             }
+            vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
             result = subprocess.run(
-                ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", script.as_posix()],
-                cwd=tmp_path,
+                [vim_bin, "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", script.as_posix()],
+                cwd=base,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=25,
@@ -129,8 +149,34 @@ qa!
         finally:
             server.shutdown()
             thread.join()
-    first = json.loads((tmp_path / "attempt-1.json").read_text())
-    second = json.loads((tmp_path / "attempt-2.json").read_text())
+
+    return {
+        False: {
+            "first": json.loads((base / "auto-1.json").read_text(encoding="utf-8")),
+            "second": json.loads((base / "auto-2.json").read_text(encoding="utf-8")),
+            "packets": packets_by_mode[False],
+            "rejected": rejected,
+            "corrected": corrected,
+        },
+        True: {
+            "first": json.loads((base / "manual-1.json").read_text(encoding="utf-8")),
+            "second": json.loads((base / "manual-2.json").read_text(encoding="utf-8")),
+            "packets": packets_by_mode[True],
+            "rejected": rejected,
+            "corrected": corrected,
+        },
+    }
+
+
+@pytest.mark.parametrize("manual_watch", [False, True])
+def test_vim_state_rejection_projects_an_editable_retry(_state_rejection_results, manual_watch):
+    data = _state_rejection_results[manual_watch]
+    first = data["first"]
+    second = data["second"]
+    packets = data["packets"]
+    rejected = data["rejected"]
+    corrected = data["corrected"]
+
     assert first["status"] == "failed"
     assert "## TOAS:RUN" not in first["text"]
     assert "kind=rejected_response source=model.state potency=inert" in first["text"]

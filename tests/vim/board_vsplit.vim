@@ -92,7 +92,7 @@ let s:board_lines_after_jump = getbufline(s:board_buf, 1, '$')
 call s:assert(s:board_lines_after_jump[2] =~# '(seen)', 'expected jumped terminal row marked seen: ' . s:board_lines_after_jump[2])
 
 " 4. A successful run at its budget with a stale disk transcript requires explicit adoption.
-let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas']
+let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [$TOAS_TEST_PYTHON, '-m', 'toas']
 let s:source = "## TOAS:USER\n\n$ echo stale\n"
 let s:result = "\n## TOAS:USER\n\n### RESULT\n\nexample output\n"
 let s:record = {'kind': 'run', 'payload': {'run_id': 'run-ok', 'status': 'succeeded',

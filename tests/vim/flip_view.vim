@@ -1,7 +1,7 @@
 set nocompatible hidden
 let s:repo = $TOAS_TEST_REPO
 let s:python = $TOAS_TEST_PYTHON
-let g:toas_cmd = [s:python, '-m', 'toas']
+let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [s:python, '-m', 'toas']
 let g:toas_workdir = getcwd()
 execute 'set runtimepath^=' . fnameescape(s:repo . '/vim')
 syntax on

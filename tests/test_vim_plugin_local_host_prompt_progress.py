@@ -1,26 +1,20 @@
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
+_VIM_DIR = str(Path(__file__).resolve().parent / "vim")
+if _VIM_DIR not in sys.path:
+    sys.path.insert(0, _VIM_DIR)
+
+import vim_plugin_local_host_prompt_progress as _progress_driver  # noqa: E402
+
 
 def test_local_host_prompt_progress_renders_in_plugin_surface():
-    root = Path(__file__).resolve().parents[1]
-    script = root / "tests" / "vim" / "vim_plugin_local_host_prompt_progress.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", "vim", "--timeout-s", "20"],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=40,
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True
+    payload = _progress_driver.run("vim", 20.0)
+    assert payload["ok"] is True, payload
     result = payload["result"]
+    assert isinstance(result, dict)
     assert result["run_id"] != ""
     assert result["status"] == "succeeded"
     assert result["run_kind"] == "llm"

@@ -3,14 +3,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-from vim_terminal import EOF, spawn
 
 
 class _FakeReasoningHandler(BaseHTTPRequestHandler):
@@ -134,21 +133,30 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             env["OPENAI_API_KEY"] = "not-needed"
             env["TOAS_STREAM_THINKING"] = "1"
 
-            child = spawn(
-                vim_bin,
-                ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script.as_posix()],
+            resolved_bin = (
+                os.environ.get("TOAS_TEST_VIM_BIN", vim_bin) if vim_bin == "vim" else vim_bin
+            )
+            is_nvim = "nvim" in Path(resolved_bin).name.lower()
+            headless_args = (
+                ["--headless", "-Nu", "NONE", "-n", "-i", "NONE", "-S", script.as_posix()]
+                if is_nvim
+                else ["-Nu", "NONE", "-n", "-i", "NONE", "-es", "-S", script.as_posix()]
+            )
+            proc = subprocess.run(
+                [resolved_bin, *headless_args],
                 cwd=str(tdp),
                 env=env,
-                encoding="utf-8",
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
                 timeout=timeout_s,
             )
-            child.expect(EOF)
-            child.close()
             if not out.exists():
                 return {
                     "ok": False,
                     "result": None,
-                    "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else "",
+                    "stdout_tail": (proc.stderr + "\n" + proc.stdout)[-1200:],
                 }
             result = json.loads(out.read_text(encoding="utf-8").strip())
             ok = (

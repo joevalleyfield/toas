@@ -1,10 +1,10 @@
 set nocompatible hidden
 let s:repo = $TOAS_TEST_REPO
 let s:python = $TOAS_TEST_PYTHON
-let g:toas_cmd = [s:python, '-m', 'toas']
+let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [s:python, '-m', 'toas']
 let g:toas_workdir = getcwd()
-let g:toas_outline_cursor_debounce_ms = 20
-let g:toas_outline_debounce_ms = 20
+let g:toas_outline_cursor_debounce_ms = 5
+let g:toas_outline_debounce_ms = 5
 execute 'set runtimepath^=' . fnameescape(s:repo . '/vim')
 syntax on
 runtime plugin/toas.vim
@@ -116,7 +116,7 @@ doautocmd InsertLeave
 let s:outline_buf = winbufnr(s:outline_win)
 let s:started = reltime()
 while len(getbufline(s:outline_buf, 1, '$')) < 4 && reltimefloat(reltime(s:started)) < 2
-  sleep 20m
+  sleep 10m
 endwhile
 let s:outline_lines = getbufline(s:outline_buf, 1, '$')
 call s:check(len(s:outline_lines) == 4, 'expected 4 outline lines after live refresh, got ' . len(s:outline_lines))
@@ -136,7 +136,7 @@ call append(line('$'), [
 doautocmd InsertLeave
 let s:started = reltime()
 while len(getbufline(s:outline_buf, 1, '$')) < 5 && reltimefloat(reltime(s:started)) < 2
-  sleep 20m
+  sleep 10m
 endwhile
 call win_gotoid(s:outline_win)
 call cursor(5, match(getline(5), 'demo_target') + 1)

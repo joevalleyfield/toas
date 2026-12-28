@@ -19,6 +19,8 @@ def run_phase2(*, vim_bin: str, timeout_s: float, delay_ms: int) -> dict[str, ob
         vim_cmd = [vim_bin, "-X", "-Nu", "NONE", "-n"]
         logs.append("CMD " + " ".join(vim_cmd))
         child = spawn(vim_cmd[0], vim_cmd[1:], encoding="utf-8", timeout=timeout_s, env=os.environ)
+        if hasattr(child, "delaybeforesend"):
+            child.delaybeforesend = 0.01
         # Interactive setup after UI is alive (plugin-free)
         child.send(":set nocompatible noswapfile shortmess+=I\r")
         child.send(":file baseline-async.txt\r")
@@ -29,12 +31,12 @@ def run_phase2(*, vim_bin: str, timeout_s: float, delay_ms: int) -> dict[str, ob
         )
         child.send(
             ":call timer_start("
-            + str(delay_ms + 250)
+            + str(delay_ms + 40)
             + ", {-> execute('write! "
             + out_path.as_posix().replace("'", "''")
             + "')})\r"
         )
-        child.send(":call timer_start(" + str(delay_ms + 450) + ", {-> execute('qa!')})\r")
+        child.send(":call timer_start(" + str(delay_ms + 80) + ", {-> execute('qa!')})\r")
 
         # Prove foreground interactivity while timers are pending.
         child.send("\x0c")

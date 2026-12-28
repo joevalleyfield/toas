@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+from fast_toas_cmd import fast_toas_env
 from vim_terminal import EOF, spawn
 
 
@@ -16,11 +17,13 @@ def test_vim_toas_outline_vsplit_jump_depth_and_toggle(tmp_path: Path) -> None:
         args,
         cwd=str(tmp_path),
         timeout=30,
-        env={
-            **os.environ,
-            "TOAS_TEST_REPO": repo.as_posix(),
-            "TOAS_TEST_PYTHON": sys.executable,
-        },
+        env=fast_toas_env(
+            {
+                **os.environ,
+                "TOAS_TEST_REPO": repo.as_posix(),
+                "TOAS_TEST_PYTHON": sys.executable,
+            }
+        ),
     )
     try:
         child.expect(EOF)

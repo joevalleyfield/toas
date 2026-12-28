@@ -14,6 +14,12 @@ from toas.runtime.native_tool_ingress import project_native_tool_calls
 pytestmark = pytest.mark.slow
 
 _ROOT = Path(__file__).resolve().parents[1]
+_VIM_DIR = str(_ROOT / "tests" / "vim")
+if _VIM_DIR not in sys.path:
+    sys.path.insert(0, _VIM_DIR)
+
+import vim_plugin_real_host_smoke as _smoke_driver  # noqa: E402
+from fast_toas_cmd import fast_toas_env  # noqa: E402
 
 
 def _require_nvim() -> str:
@@ -25,19 +31,10 @@ def _require_nvim() -> str:
 
 def test_neovim_real_host_plugin_surface_smoke() -> None:
     nvim = _require_nvim()
-    script = _ROOT / "tests" / "vim" / "vim_plugin_real_host_smoke.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", nvim, "--timeout-s", "20"],
-        cwd=str(_ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=40,
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True
+    payload = _smoke_driver.run(nvim, 20.0)
+    assert payload["ok"] is True, payload
     result = payload["result"]
+    assert isinstance(result, dict)
     assert result["run_id"] != ""
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
@@ -50,11 +47,13 @@ def test_neovim_outline_vsplit_async_refresh(tmp_path: Path) -> None:
     proc = subprocess.run(
         [nvim, "--headless", "-u", "NONE", "-i", "NONE", "-n", "-S", script.as_posix()],
         cwd=str(tmp_path),
-        env={
-            **os.environ,
-            "TOAS_TEST_REPO": _ROOT.as_posix(),
-            "TOAS_TEST_PYTHON": sys.executable,
-        },
+        env=fast_toas_env(
+            {
+                **os.environ,
+                "TOAS_TEST_REPO": _ROOT.as_posix(),
+                "TOAS_TEST_PYTHON": sys.executable,
+            }
+        ),
         capture_output=True,
         text=True,
         check=False,
@@ -115,12 +114,16 @@ def test_neovim_flip_view(tmp_path: Path) -> None:
     proc = subprocess.run(
         [nvim, "--headless", "-u", "NONE", "-i", "NONE", "-n", "-S", script.as_posix()],
         cwd=str(tmp_path),
-        env={
-            **os.environ,
-            "TOAS_TEST_REPO": _ROOT.as_posix(),
-            "TOAS_TEST_PYTHON": sys.executable,
-            "PYTHONPATH": os.pathsep.join([str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
-        },
+        env=fast_toas_env(
+            {
+                **os.environ,
+                "TOAS_TEST_REPO": _ROOT.as_posix(),
+                "TOAS_TEST_PYTHON": sys.executable,
+                "PYTHONPATH": os.pathsep.join(
+                    [str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]
+                ),
+            }
+        ),
         capture_output=True,
         text=True,
         check=False,

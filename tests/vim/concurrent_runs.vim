@@ -23,7 +23,7 @@ call writefile(['## TOAS:USER', '', 'PROMPT_A initial'], s:a_path)
 call writefile(['## TOAS:USER', '', 'PROMPT_B initial'], s:b_path)
 
 let g:toas_workdir = s:workdir_posix
-let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas']
+let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [$TOAS_TEST_PYTHON, '-m', 'toas']
 let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', s:a_path, '--stdio-json']
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
@@ -45,7 +45,7 @@ call setline(3, 'PROMPT_B edited_mid_run')
 call writefile(['go'], s:workdir_posix . '/release_a')
 let s:t0 = reltime()
 while reltimefloat(reltime(s:t0)) < 10.0
-  sleep 40m
+  sleep 15m
   let s:a_text = join(getbufline(s:buf_a, 1, '$'), "\n")
   if s:a_text =~# 'Reply A done' && s:a_text !~# 'TOAS:RUN'
     break
@@ -58,7 +58,7 @@ call s:assert(s:a_text =~# 'Reply A done' && s:a_text !~# 'TOAS:RUN', 'hidden bu
 call writefile(['go'], s:workdir_posix . '/release_b')
 let s:t1 = reltime()
 while reltimefloat(reltime(s:t1)) < 10.0
-  sleep 40m
+  sleep 15m
   let s:b_text = join(getbufline(s:buf_b, 1, '$'), "\n")
   if s:b_text =~# 'Reply B done' && s:b_text !~# 'TOAS:RUN'
     break

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -8,57 +7,77 @@ from pathlib import Path
 
 import pytest
 
+_VIM_DIR = str(Path(__file__).resolve().parent / "vim")
+if _VIM_DIR not in sys.path:
+    sys.path.insert(0, _VIM_DIR)
+
+import vim_plugin_real_host_smoke as _smoke_driver  # noqa: E402
+from fast_toas_cmd import get_fast_toas_cmd  # noqa: E402
+
 
 def test_real_host_plugin_surface_smoke():
-    root = Path(__file__).resolve().parents[1]
-    script = root / "tests" / "vim" / "vim_plugin_real_host_smoke.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--vim-bin", "vim", "--timeout-s", "20"],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=40,
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True
+    payload = _smoke_driver.run("vim", 20.0)
+    assert payload["ok"] is True, payload
     result = payload["result"]
+    assert isinstance(result, dict)
     assert result["run_id"] != ""
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
     assert "hello from fake llm" in result["text"]
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_manual_follow_saves_the_recoverable_shell_projection(tmp_path, fallback):
+@pytest.fixture(scope="module")
+def _manual_follow_results(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, dict[str, str]]:
+    """Run both direct-subscribe and fallback-poll manual-follow cases in one Vim + host."""
     root = Path(__file__).resolve().parents[1]
-    session = tmp_path / "session.md"
+    base = tmp_path_factory.mktemp("manual-follow")
     runner = Path(sys.executable).as_posix()
-    session.write_text(
+    cmd_line = (
         f'## TOAS:USER\n\n$ "{runner}" -c "import time; print(\'first\',flush=True); '
-        "time.sleep(0.4); print('second')\"\n",
-        encoding="utf-8",
+        "time.sleep(0.08); print('second')\"\n"
     )
-    (tmp_path / "watch.vim").write_text(
+    direct_session = base / "direct.md"
+    fallback_session = base / "fallback.md"
+    direct_session.write_text(cmd_line, encoding="utf-8")
+    fallback_session.write_text(cmd_line, encoding="utf-8")
+
+    (base / "watch.vim").write_text(
         """set nocompatible hidden noswapfile
 let &rtp = $TOAS_TEST_REPO . '/vim,' . &rtp
 runtime plugin/toas.vim
 let g:toas_workdir = getcwd()
-let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', 'session.md', '--stdio-json']
+let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', 'direct.md', '--stdio-json']
 let g:toas_transport_mode = 'local_host'
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
-edit session.md
+
+" Kick off both shell runs concurrently on the shared local host.
+edit direct.md
+let g:buf_direct = bufnr('%')
 ToasStepAsync
-if $TOAS_TEST_POLL ==# '1'
-  function! g:Fallback(run_id, timeout_s) abort
-    throw 'local_host unavailable'
-  endfunction
-  let g:ToasTestLocalHostSubscribeFn = function('g:Fallback')
-endif
-call ToasWatch(g:toas_active_run_id, '--follow')
-call writefile([g:toas_active_run_id, g:toas_last_run_status], 'run')
+let g:rid_direct = g:toas_active_run_id
+
+edit fallback.md
+let g:buf_fallback = bufnr('%')
+ToasStepAsync
+let g:rid_fallback = g:toas_active_run_id
+
+" Case 1: direct local_host subscribe (fallback=False)
+execute 'buffer ' . g:buf_direct
+let g:toas_active_run_id = g:rid_direct
+call ToasWatch(g:rid_direct, '--follow')
+call writefile([g:rid_direct, g:toas_last_run_status], 'run_direct')
+write
+
+" Case 2: subscribe throws -> poll fallback (fallback=True)
+execute 'buffer ' . g:buf_fallback
+let g:toas_active_run_id = g:rid_fallback
+function! g:Fallback(run_id, timeout_s) abort
+  throw 'local_host unavailable'
+endfunction
+let g:ToasTestLocalHostSubscribeFn = function('g:Fallback')
+call ToasWatch(g:rid_fallback, '--follow')
+call writefile([g:rid_fallback, g:toas_last_run_status], 'run_fallback')
 write
 qa!
 """,
@@ -68,32 +87,51 @@ qa!
         **os.environ,
         "TOAS_TEST_REPO": root.as_posix(),
         "TOAS_TEST_PYTHON": sys.executable,
-        "TOAS_TEST_POLL": str(int(fallback)),
         "TOAS_STREAM_STDOUT": "1",
         "TOAS_RPC_MODE": "off",
-        "HOME": str(tmp_path),
-        "USERPROFILE": str(tmp_path),
+        "HOME": str(base),
+        "USERPROFILE": str(base),
     }
+    vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
     result = subprocess.run(
-        ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "watch.vim"],
-        cwd=tmp_path,
+        [vim_bin, "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "watch.vim"],
+        cwd=base,
         env=env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=20,
     )
     assert result.returncode == 0, result.stderr
-    run_id, status = (tmp_path / "run").read_text().splitlines()
-    assert status == "succeeded"
-    recovered = subprocess.check_output(
-        [sys.executable, "-m", "toas", "recover", run_id, "--session", str(session)],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        timeout=10,
-    )
-    assert "first\nsecond" in recovered
-    assert session.read_text(encoding="utf-8") == recovered
+
+    fast_cmd = get_fast_toas_cmd()
+    outcomes: dict[bool, dict[str, str]] = {}
+    for fallback, sess_path, run_file in (
+        (False, direct_session, base / "run_direct"),
+        (True, fallback_session, base / "run_fallback"),
+    ):
+        run_id, status = run_file.read_text(encoding="utf-8").splitlines()
+        recovered = subprocess.check_output(
+            [*fast_cmd, "recover", run_id, "--session", str(sess_path)],
+            cwd=base,
+            env=env,
+            text=True,
+            timeout=10,
+        )
+        outcomes[fallback] = {
+            "status": status,
+            "recovered": recovered,
+            "disk": sess_path.read_text(encoding="utf-8"),
+        }
+    return outcomes
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_manual_follow_saves_the_recoverable_shell_projection(_manual_follow_results, fallback):
+    outcome = _manual_follow_results[fallback]
+    assert outcome["status"] == "succeeded"
+    assert "first\nsecond" in outcome["recovered"]
+    assert outcome["disk"] == outcome["recovered"]
 
 
 def test_host_exit_during_silence_keeps_run_and_marks_last_producer_stale(tmp_path):
@@ -140,8 +178,9 @@ call writefile([trim(execute('ToasWatchHealth'))] + getline(1, '$'), 'out')
 qa!
 """,
     )
+    vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
     result = subprocess.run(
-        ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "trial.vim"],
+        [vim_bin, "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "trial.vim"],
         cwd=tmp_path,
         env={
             **os.environ,
@@ -150,6 +189,7 @@ qa!
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
         },
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=15,
