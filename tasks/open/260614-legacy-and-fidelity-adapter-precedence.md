@@ -3,7 +3,7 @@ FKA: 260614-compatibility-domain-truth-precedence
 AKA: envelope legacy precedence; domain truth precedence; compatibility response truth; fidelity lowering adapters; legacy field retirement
 Legacy index:
 
-keywords: transport, investigation, inception, architecture, legacy, protocol, envelope, truth, adapter, fidelity
+keywords: transport, investigation, active, architecture, legacy, protocol, envelope, truth, adapter, fidelity
 
 # Legacy And Fidelity-Adapter Precedence
 
@@ -42,8 +42,11 @@ transition window, then retired as soon as callers no longer need them.
 
 ## Inception Note
 
-This task is intentionally inception-only. It should become active when protocol
-or adapter work needs to decide a concrete precedence/retirement rule.
+Promoted from inception on 2026-12-27 after auditing current operator stream
+consumers (`toas watch`, Vim `cold` collect and `ToasWatch`, LSP
+`format_final_block`, `cli_demo_async_client`, and `stream_subscribe`).
+Gap-closing implementation is tracked in
+`261227-stream-projection-and-terminal-precedence`.
 
 ## Alignment Target
 
