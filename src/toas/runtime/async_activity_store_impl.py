@@ -14,6 +14,7 @@ from ..runtime.error_log import error_log as error_log
 from ..runtime.event_classification import (
     EVENT_META_FLAGS,
     LOGGED_STREAM_EVENT_TYPES,
+    TERMINAL_RUN_STATUSES,
     event_policy,
 )
 from ..runtime.watch_envelope_adapter import watch_response_with_envelopes
@@ -75,7 +76,6 @@ def clear_cancel_closer(run: AsyncRun, closer=None) -> None:
 
 _RUNS: dict[str, AsyncRun] = {}
 _RUNS_LOCK = threading.Lock()
-_TERMINAL_RUN_STATUSES = {"succeeded", "failed", "cancelled"}
 
 
 def _follow_poll_interval_s() -> float:
@@ -415,7 +415,7 @@ def _follow_intervals(run: AsyncRun, *, timeout_s: float, offset: int, since_seq
     while True:
         with run.lock:
             status, output_len, seq = run.status, run.output_watermark.chars, run.event_seq
-        terminal = status in _TERMINAL_RUN_STATUSES
+        terminal = status in TERMINAL_RUN_STATUSES
         output_changed = output_len > offset
         events_changed = seq > since_seq
         observation = {
@@ -614,7 +614,7 @@ def stream_read_async_step(
             if initial_event_seq is not None:
                 next_seq = min(max(since_seq, initial_event_seq), run.event_seq)
         # A bounded prefix cannot publish the outcome of events it withheld.
-        if next_seq < run.event_seq and status in _TERMINAL_RUN_STATUSES:
+        if next_seq < run.event_seq and status in TERMINAL_RUN_STATUSES:
             status, err = "running", None
         seq_events = [
             dict(event) for event in run.events if since_seq < int(event.get("seq", 0)) <= next_seq

@@ -96,7 +96,7 @@ if !exists('g:toas_lane_cooldown_steps')
 endif
 if !exists('g:toas_transport_mode')
   " Architecture-shift default: Vim's primary path is editor-owned local host.
-  " RPC remains an explicit compatibility opt-back (`g:toas_transport_mode='rpc_local_backend'`).
+  " RPC remains an explicit transport choice (`g:toas_transport_mode='rpc_local_backend'`).
   let g:toas_transport_mode = 'local_host'
 endif
 if !exists('g:toas_local_host_debug_single_lane')
@@ -201,7 +201,6 @@ function! s:toas_watch_pump_ensure_state(run_id) abort
           \ 'last_progress_ms': -1,
           \ 'longest_idle_ms': 0,
           \ 'last_status': 'running',
-          \ 'last_llm_status': '',
           \ 'last_push_complete': -1,
           \ 'subscribe_started_ms': 0,
           \ 'ticks_since_subscribe': 0,
@@ -1088,6 +1087,14 @@ endfunction
 function! s:toas_is_terminal_status(status) abort
   let l:s = s:toas_normalize_run_status(a:status)
   return l:s ==# 'succeeded' || l:s ==# 'failed' || l:s ==# 'cancelled'
+endfunction
+
+function! s:toas_run_end_status(event) abort
+  if get(a:event, 'type', '') ==# 'run_done'
+        \ || (get(a:event, 'lane', '') ==# 'run' && get(a:event, 'phase', '') ==# 'end')
+    return s:toas_normalize_run_status(get(get(a:event, 'payload', {}), 'status', ''))
+  endif
+  return ''
 endfunction
 
 function! s:toas_stable_run_status(candidate, previous) abort
@@ -3043,24 +3050,12 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
     call s:toas_wire_log('OK op=stream_subscribe request_id=' . string(get(a:parsed, 'request_id', '')) . ' kind=push_complete complete=' . (l:complete ? '1' : '0'))
     let l:status = 'running'
     if l:complete
-      let l:outer_status = s:toas_normalize_run_status(get(l:payload, 'status', ''))
-      let l:outer_status_absent = (l:outer_status ==# '' || l:outer_status ==# 'unknown')
-      let l:status = s:toas_stable_run_status(l:outer_status, a:pump.last_status)
-      if !s:toas_is_terminal_status(l:status) && l:outer_status_absent
-        let l:llm_status = s:toas_normalize_run_status(get(a:pump, 'last_llm_status', ''))
-        if s:toas_is_terminal_status(l:llm_status)
-          let l:status = l:llm_status
-        elseif !has_key(l:payload, 'observer')
-          " Legacy complete-only frames predate explicit status and observer.
-          let l:status = 'succeeded'
-        endif
-      endif
+      let l:status = s:toas_stable_run_status(get(l:payload, 'status', ''), a:pump.last_status)
     endif
     let a:pump.phase = 'subscribe_send'
     let a:pump.request_id = ''
-    if s:toas_is_terminal_status(l:status)
-      let a:pump.last_status = l:status
-    else
+    let a:pump.last_status = l:status
+    if !s:toas_is_terminal_status(l:status)
       call s:toas_watch_pump_record_resubscribe(a:pump, 'window_complete', a:now_ms)
     endif
     call s:toas_watch_pump_update_longest_idle(a:pump, a:now_ms)
@@ -3089,29 +3084,9 @@ function! s:toas_watch_pump_frame_to_response(run_id, parsed, pump, now_ms) abor
       endif
     endif
     for l:event in l:events
-      let l:event_status = ''
-      let l:event_type = type(l:event) == type({}) ? get(l:event, 'type', '') : ''
-      let l:event_lane = type(l:event) == type({}) ? get(l:event, 'lane', '') : ''
-      let l:event_phase = type(l:event) == type({}) ? get(l:event, 'phase', '') : ''
-      if type(l:event) == type({})
-        let l:raw_status = get(get(l:event, 'payload', {}), 'status', '')
-        if type(l:raw_status) == type('')
-          let l:event_status = tolower(l:raw_status)
-        endif
-      endif
-      if l:event_status ==# 'completed'
-        let l:event_status = 'succeeded'
-      endif
-      let l:is_run_end = (l:event_lane ==# 'run' && l:event_phase ==# 'end')
-      let l:is_llm_end = (l:event_lane ==# 'llm_answer' && l:event_phase ==# 'end')
-      " Keep child llm_done tentative in last_llm_status so EOF or
-      " HARVEST_TIMEOUT before projection_delta/run_done cannot prematurely
-      " finalize the run; push_complete consults last_llm_status only as a
-      " legacy fallback when outer payload.status and last_status are absent.
-      if (l:event_type ==# 'run_done' || l:is_run_end) && s:toas_is_terminal_status(l:event_status)
+      let l:event_status = s:toas_run_end_status(l:event)
+      if s:toas_is_terminal_status(l:event_status)
         let a:pump.last_status = l:event_status
-      elseif (l:event_type ==# 'llm_done' || l:is_llm_end) && s:toas_is_terminal_status(l:event_status)
-        let a:pump.last_llm_status = l:event_status
       endif
     endfor
     if !empty(l:events)
@@ -4141,7 +4116,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
 endfunction
 
 function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
-  " Compatibility helper: this blocking collector is kept for fallback watch paths
+  " This blocking collector is kept for manual follow and fallback watch paths
   " and tests. Primary follow behavior is timer/callback push processing.
   if exists('g:ToasTestLocalHostSubscribeFn') && type(g:ToasTestLocalHostSubscribeFn) == type(function('tr'))
     return call(g:ToasTestLocalHostSubscribeFn, [a:run_id, a:timeout_s])
@@ -4666,6 +4641,7 @@ function! ToasWatch(...) abort
 
   let l:provisional = []
   let l:reasoning = ''
+  let l:status = s:toas_stable_run_status('running', get(s:toas_run_status, l:run_id, ''))
   let l:poll_collect_state = {'answer_projected': 0}
   while 1
     if s:toas_transport_mode() ==# 'local_host' && l:follow
@@ -4768,36 +4744,17 @@ function! ToasWatch(...) abort
                 call s:toas_append_watch_lines(l:lines)
               endif
             endif
-            let l:ev_type = get(l:event, 'type', '')
-            let l:ev_phase = get(l:event, 'phase', '')
-            if (l:lane ==# 'llm_answer' && l:ev_phase ==# 'end') || l:ev_type ==# 'llm_done'
-              let l:status = s:toas_normalize_run_status(get(get(l:event, 'payload', {}), 'status', ''))
-              if l:status !=# ''
-                let g:toas_last_run_status = l:status
-              endif
-            elseif (l:lane ==# 'run' && l:ev_phase ==# 'end') || l:ev_type ==# 'run_done'
-              let l:status = s:toas_normalize_run_status(get(get(l:event, 'payload', {}), 'status', ''))
-              if l:status !=# ''
-                let g:toas_last_run_status = l:status
-                if s:toas_is_terminal_status(l:status)
-                  let l:terminal_seen = 1
-                endif
-              endif
+            let l:outcome = s:toas_run_end_status(l:event)
+            if s:toas_is_terminal_status(l:outcome)
+              let l:status = l:outcome
+              let l:terminal_seen = 1
             endif
           elseif l:kind ==# 'push_complete'
-            let l:complete = get(l:pl, 'complete', v:false)
-            let l:payload_status = s:toas_normalize_run_status(get(l:pl, 'status', ''))
-            if l:complete == v:true && s:toas_is_terminal_status(l:payload_status)
-              let g:toas_last_run_status = l:payload_status
-              let l:terminal_seen = 1
-            elseif l:complete == v:true && g:toas_last_run_status ==# ''
-              let g:toas_last_run_status = 'succeeded'
-              let l:terminal_seen = 1
-            elseif l:complete == v:true && s:toas_is_terminal_status(g:toas_last_run_status)
-              let l:terminal_seen = 1
-            endif
+            let l:status = s:toas_stable_run_status(get(l:pl, 'status', ''), l:status)
+            let l:terminal_seen = get(l:pl, 'complete', v:false) == v:true && s:toas_is_terminal_status(l:status)
           endif
         endfor
+        let g:toas_last_run_status = l:status
         let g:toas_active_run_id = l:run_id
         if l:terminal_seen
           call s:toas_append_watch_lines(split(l:reasoning, "\n") + l:provisional)
@@ -4843,10 +4800,7 @@ function! ToasWatch(...) abort
       let l:resp = s:toas_request('watch', l:payload, 5.0)
       let l:data = get(l:resp, 'payload', {})
       let l:events = get(l:data, 'events', [])
-      let l:status = s:toas_stable_run_status(
-            \ get(l:data, 'status', ''),
-            \ get(g:, 'toas_last_run_status', ''),
-            \ )
+      let l:status = s:toas_stable_run_status(get(l:data, 'status', ''), l:status)
       let l:poll_collect_state.defer = l:follow && !s:toas_is_terminal_status(l:status)
       let l:text = s:toas_collect_event_text(l:events, l:poll_collect_state)
       if l:text ==# '' && type(l:events) == type([])

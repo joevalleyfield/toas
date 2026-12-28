@@ -31,11 +31,9 @@ def test_terminal_policy_by_kind_and_final_flag():
     assert is_terminal_event("status", final_flag=True) is True
 
 
-def test_llm_done_alias_supported_for_existing_stream_shape():
-    # llm_done marks the llm_answer child lane end (and legacy status-absent fallback);
-    # whole-run completion is governed by run_done.
+def test_llm_done_closes_only_the_answer_lane():
     policy = event_policy("llm_done")
-    assert policy.terminal is True
+    assert policy.terminal is False
     assert policy.projected is True
 
 

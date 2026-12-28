@@ -19,7 +19,7 @@ The intended critique questions are:
 - Does each domain have a clear source of truth?
 - Where should dependency injection cross boundaries, and where is it hiding
   missing ownership?
-- Which pieces should remain compatibility adapters rather than become owners?
+- Which pieces should remain transport and presentation adapters rather than become owners?
 
 ## How To Read This Draft
 
@@ -30,7 +30,7 @@ Current transition state:
 
 ```text
 CLI, host, and daemon surfaces
-  -> call a mix of runtime modules, compatibility facades, and focused helpers
+  -> call a mix of runtime modules, legacy facades, and focused helpers
     -> append/query graph state
     -> execute tools and model calls
     -> render stdout/transcript/protocol responses
@@ -270,7 +270,7 @@ Effective Policy And Authority:
   the same policy differently.
 
 Transport And Protocol:
-- May know framing, request ids, envelopes, compatibility payloads, carrier
+- May know framing, request ids, envelopes, legacy payloads, carrier
   errors, and protocol validation.
 - Must not decide semantic success, activity terminality, transcript branch
   parentage, capability authority, or backend lifecycle truth.
@@ -283,7 +283,7 @@ Transport And Protocol:
 
 Surface Adapters:
 - May know CLI args, editor/web command shapes, stdout conventions, user-facing
-  wording, and adapter compatibility.
+  wording, and interface-specific display limits.
 - Must not decide durable meaning, operator consequences, activity terminality,
   or lifecycle/process ownership.
 - Parsed commands, rendered messages, diagnostics, and presentation requests may
@@ -307,7 +307,7 @@ Projection And Rendering:
 
 Do not conflate these terms:
 
-- `daemon`: compatibility RPC service process
+- `daemon`: optional RPC service process
 - `host`: session-owned local runtime transport process
 - `backend`: model-serving/provider lifecycle target
 - `server`: internal implementation word
@@ -319,7 +319,7 @@ Current aliases:
 
 Direction:
 
-- keep `daemon` available for compatibility
+- keep `daemon` available for RPC clients
 - make `host` the primary local persistent runtime path
 - make `backend` runtime-owned as model-serving lifecycle
 - avoid adding public `toas server` unless a future product shape needs a
@@ -381,14 +381,14 @@ Ports
 
 Adapters
   CLI output adapter
-  daemon RPC compatibility adapter
+  daemon RPC adapter
   host/local request adapter
 ```
 
 Landed evidence:
 
 - `toas backend ...` can operate locally when daemon RPC is off
-- daemon backend operations preserve legacy/envelope response compatibility
+- daemon backend operations derive legacy and envelope fields from the lifecycle result
 - the lifecycle domain has an explicit request/result contract
 - tests target backend lifecycle contracts as well as adapter behavior
 - CLI, daemon/RPC, and stdio-host request paths adapt to the lifecycle domain
@@ -409,7 +409,7 @@ This proposal does not require:
 
 - an immediate package rename
 - a public `toas server` command
-- removing daemon compatibility
+- removing daemon RPC
 - forcing every subsystem through one host process
 - introducing a framework-style service container
 - turning every helper into a class
@@ -457,7 +457,7 @@ Update expectations:
   longer guides work.
 - When a new subsystem does not fit a domain, add the force or record why the
   existing domain map is insufficient.
-- When a new compatibility path appears, name the semantic owner separately from
+- When a new legacy path appears, name the semantic owner separately from
   the adapter.
 
 ## Migration Strategy
@@ -504,9 +504,9 @@ Evidence needed:
 - Test: backend lifecycle domain tests cover external mode, managed-local
   start, health failure, status, stop blocked by active runs, restart, stale
   config, and provider-failure handoff before daemon adapter tests assert
-  compatibility shapes.
+  legacy payloads.
 - Test: daemon/RPC backend operations preserve legacy and envelope response
-  compatibility while deriving both from the same lifecycle command/result
+  shapes while deriving both from the same lifecycle command/result
   contract.
 - Test: `toas step` behavior remains owned by transcript reconciliation,
   operator semantics, durable state, model invocation/capabilities, and
@@ -519,7 +519,7 @@ Evidence needed:
 - Manual scenario: run `TOAS_RPC_MODE=off toas backend status` once local
   backend support exists and confirm the local path does not require daemon
   ownership.
-- Manual scenario: run a backend through daemon compatibility and confirm
+- Manual scenario: run a backend through daemon RPC and confirm
   operator-visible output stays compatible while the lifecycle domain remains
   the semantic source.
 - Trace/example: show config changes while a backend is alive and confirm status
@@ -550,13 +550,13 @@ These risks should stay visible while moving from proposal to implementation.
 | Architecture vocabulary hides ordinary code | Terms like domain, port, lifecycle, and policy can become ceremony | Prefer narrow modules and functions until a real ownership force needs an object |
 | Dependency injection becomes callback assembly | Injected workflow steps can make callers own behavior indirectly | Inject environmental/domain ports; let controllers own command policy |
 | Backend lifecycle overfits the current LLM backend | The current model-serving shape may not match future provider/process needs | Keep scope model-serving, name non-LLM supervision pressure as a new force |
-| Hidden global process state survives in adapters | Daemon/host compatibility can keep cached process truth by accident | Give adapters transport/cache state only; lifecycle registry owns live process truth |
+| Hidden global process state survives in adapters | Daemon and host adapters can keep cached process truth by accident | Give adapters transport/cache state only; lifecycle registry owns live process truth |
 | Transcript/state ambiguity leaks into execution | Rendered text, branch alignment, and durable graph facts can blur | Preserve reconciliation handoff and test branch-or-refuse behavior |
 | Activity durability is under-specified | Live stream state and durable activity facts can be mistaken for each other | Split live-only, crash-surviving, and replayable facts before broad activity changes |
 | Human recovery path is unclear | If reconciliation, lifecycle, or policy refuses, operators need a repair route | Surface diagnostics that name the owner and preserve durable state for manual repair |
 | Agent misuse risk | Agents may optimize for passing local tests by routing around authority or adapters | Add must-not-regress tests for authority lanes, transport truth, and durable mutation |
 | Token/cost risk | More architecture ceremony can cause agents to over-read or over-refactor | Use the domain map to choose the smallest slice and stop after evidence obligations are met |
-| Compatibility path masks domain failure | Legacy response fields may appear successful while the domain result failed | Generate compatibility payloads from domain results and test mismatch handling |
+| Legacy response masks domain failure | Legacy response fields may appear successful while the domain result failed | Generate legacy payloads from domain results and test mismatch handling |
 | Decision drift | Proposed decisions may become de facto accepted without evidence | Require decision status updates when implementation lands or when follow-up tasks are split |
 
 ## Remaining Questions
@@ -609,11 +609,11 @@ Decision status meanings:
 | Evaluate invariant: host liveness is not activity terminality | Proposed | Attachment loss should not rewrite run outcome | Activity Lifecycle must decide continue/cancel/fail/orphan | Host death directly marks run failed/cancelled | Explicit host-loss behavior | Failure Ownership |
 | Split Surface Adapters from Projection And Rendering | Proposed | Parsing/user wording differs from semantic-safe projection | Projection text remains display state, not canonical state | Keep CLI parsing/render/projection as one presentation bucket | Projection contract tests independent of CLI | Split/Merge |
 | Add Effective Policy And Authority as a domain | Proposed | Config, owner identity, grants, and authority provenance are scattered | Need one resolved-policy path; policy consumption remains separate | Leave precedence scattered across CLI/operator/tools/host | Inventory current policy resolution paths | State Ownership |
-| Transport and protocol carry meaning but do not own it | Proposed | RPC/envelope compatibility must not become semantic truth | Envelopes and legacy fields stay adapter concerns | Let daemon/RPC response shapes define domain meaning | Compatibility handling rules | Failure Ownership |
-| Prefer stdio/session host as primary local persistent path while daemon remains compatibility | Proposed | Session-rooted ownership and low ambient service reliance | Daemon should shrink toward adapter role | Daemon as architectural center | Continued local-host parity | Runtime Direction / `525` follow-ons |
+| Transport and protocol carry meaning but do not own it | Proposed | RPC envelopes must not become semantic truth | Envelopes and legacy fields stay adapter concerns | Let daemon/RPC response shapes define domain meaning | Response precedence | Failure Ownership |
+| Prefer stdio/session host as primary local persistent path with daemon as an RPC adapter | Proposed | Session-rooted ownership and low ambient service reliance | Daemon should shrink toward adapter role | Daemon as architectural center | Continued local-host parity | Runtime Direction / `525` follow-ons |
 | Move model backend lifecycle to a runtime-owned workspace/domain boundary with daemon/host adapters | Accepted by implementation | Backend lifecycle is primary enough not to be daemon-owned; process state needs explicit ownership | The first proof slice landed; daemon/RPC, CLI, and stdio-host paths now adapt to the lifecycle domain | Keep daemon-owned backend lifecycle singleton | Landed `ModelBackendLifecycle` and adapter tests; remaining registry/keying questions tracked separately | Architecture coordination / backend lifecycle follow-ups |
 | Use a common backend lifecycle command/result contract behind CLI, daemon, and later host adapters | Accepted for current backend commands | Compatibility adapters must not become semantic owners; local and RPC paths need parity | Adapter response shapes should continue deriving from lifecycle request/result objects | Let each adapter assemble lifecycle behavior independently | Current request/result contract and adapter wiring landed; revisit if new backend operations appear | Flow Architect / Transport And Protocol |
-| Decide explicit keying for model backend process state | Unresolved | Avoid singleton leakage while preserving compatibility | Must choose workspace-only or workspace plus backend configuration identity | Retain daemon global singleton | Usage expectations and compatibility risk | State Ownership / backend lifecycle task |
+| Decide explicit keying for model backend process state | Unresolved | Avoid singleton leakage while preserving existing callers | Must choose workspace-only or workspace plus backend configuration identity | Retain daemon global singleton | Usage expectations and compatibility risk | State Ownership / backend lifecycle task |
 | Include startup-config identity or stale marker in backend process state | Proposed | Workspace-only running state cannot prove which startup config produced the live process | `backend status` needs stale/restart-required vocabulary; config changes do not silently apply | Workspace-only key with no stale marker; silent restart/apply on config change | Config-change-while-running status tests | State Ownership / Failure Ownership |
 | Treat config change as not backend restart | Accepted as invariant; stale reporting unresolved | Startup-only lifecycle config differs from runtime-adjustable invocation policy | Live backend must not silently adopt config changes; stale/restart-required status remains a follow-up | Auto-restart/apply on config change | Current code has no silent restart/apply path; needs stale status tests | Failure Ownership / backend lifecycle follow-up |
 | Treat backend health as observation, not durable availability | Accepted for current lifecycle slice | Health can pass and process can later die | Lifecycle owns status; Model Invocation owns call failure | Treat successful health check as durable proof | Start health and process-exit status behavior are tested; durable availability is not inferred | Failure Ownership |
@@ -642,8 +642,9 @@ These items are important but do not yet fit as decisions:
   facts survive crash and which are live-only.
 - Effective policy resolution path: the force is identified, but the concrete
   resolver shape is not.
-- Compatibility response precedence: the draft implies envelope/domain truth
-  should win, but exact legacy fallback rules need protocol-specific review.
+- Response precedence: see [protocol notes](protocol-notes.md#read-windows-and-display)
+  for event replay and [daemon response fields](protocol-notes.md#daemon-op-dual-shape-contract-post-519)
+  for lifecycle status.
 - Cancellation idempotency and terminal convergence: the need is clear, but the
   policy shape belongs in Activity Lifecycle work.
 - Transcript reconciliation handoff object: the split is recommended, but the
@@ -692,7 +693,7 @@ Top unresolved ownership risks:
 - Projection and transcript reconciliation can still blur if rendered text is
   treated as canonical.
 - Session host supervision and activity lifecycle need a hard restart/loss rule.
-- Daemon compatibility globals and pid/socket files must stay adapter-only.
+- Daemon transport globals and pid/socket files must stay adapter-only.
 
 ### Flow
 
@@ -727,7 +728,7 @@ is not yet the final failure contract.
 | --- | --- | --- | --- | --- | --- | --- |
 | Host dies mid-activity | Session Host Supervision via process/owner liveness; clients via broken stdio | Host state may clear or stale records; Activity Lifecycle records only if policy emits terminal event | Activity Lifecycle decides run outcome; Session Host Supervision decides attachment loss | Surface Adapter, Transport error, or watch/status view | None unless Activity Lifecycle records cancel/fail/orphan terminality | Host death must not silently become run success or failure |
 | Daemon/RPC stale endpoint | Transport And Protocol health check or request failure | Adapter may clean pid/socket; no semantic durable record by default | Transport decides reconnect/fallback; domain decides semantic retry if any | CLI daemon status or RPC error | None | Transport fallback must not mask semantic failure |
-| Stale daemon compatibility response shape | Transport/adapter schema handling | Usually diagnostic only | Compatibility adapter chooses legacy/envelope fallback; domain meaning should not change | Surface Adapter if response cannot be consumed | None | Legacy fields must not incorrectly override envelope/domain truth |
+| Stale daemon response shape | Transport/adapter schema handling | Usually diagnostic only | RPC adapter reads envelope fields first, then legacy fields; domain meaning should not change | Surface Adapter if response cannot be consumed | None | Legacy fields must not incorrectly override envelope/domain truth |
 | Transcript branch ambiguity | Transcript Reconciliation during alignment | Durable State records branch/head/control only if operation proceeds | Transcript Reconciliation and Operator Semantics choose branch parent or refuse | CLI/stdout diagnostic or transcript projection | New branch/head records if accepted; otherwise none | Prior history must never be mutated or silently reparented |
 | Edited prior aligned content | Transcript Reconciliation | Durable State appends branch content | Transcript Reconciliation owns branch creation semantics | Projection/stdout/history | New branch/head facts | Edit must not be treated as undo or mutation |
 | Subscriber reconnects after terminal event | Transport receives watch/subscribe; Activity Lifecycle checks run/event state | No semantic record unless reconnect diagnostics exist | Activity Lifecycle returns replay/terminal response | Watch/subscribe output | None | Terminal consequence must not be replayed as new work |
@@ -747,8 +748,8 @@ Top unresolved failure ownership gaps:
 - Host death policy for active activities is not explicit enough.
 - Config changes must not apply to already-running model backend processes
   unless explicit restart/apply occurs.
-- Compatibility response handling needs a rule that envelope/domain truth wins
-  over stale legacy fields.
+- The domain result governs both response shapes. The CLI reads lifecycle
+  envelopes first, then legacy fields.
 - Transcript branch ambiguity needs an explicit fail-safe: branch or refuse,
   never mutate.
 - Cancellation needs documented idempotency and terminal convergence rules.
@@ -792,7 +793,7 @@ not implementation steps.
 | Model Backend Lifecycle | Process spawner, health probe, active-run query, lifecycle event writer, clock/sleep, workspace/config key resolver | Model request shaper, prompt builder, generic worker supervisor, CLI output formatter | `subprocess.Popen` globals and daemon `_MANAGED_BACKEND` state used as domain model | Fake process table, health probe, event writer, active-run query | Config change implicitly restarts backend; model invocation failure mutates process state |
 | Session Host Supervision | Process liveness checker, host record store, stdio reader/writer, request handler port, owner identity provider | Activity terminality policy, model backend process state, durable graph append semantics | Host stop code directly cancels runs or marks them terminal | Fake owner liveness, host record store, stdio frames | Host death decides activity outcome |
 | Effective Policy And Authority | Config file reader, durable override reader, env provider, owner identity provider, grant records | Capability execution, model HTTP calls, backend process mutation, transcript branch decision | Consumers pass execution callbacks into policy resolver | Fixed config/env/grants/owner identity sources | Consumers recompute precedence differently |
-| Transport And Protocol | Byte stream/socket/named-pipe ports, encoder/decoder, request router port, compatibility schema handlers | Domain operation internals, graph appenders, model/capability implementations | Request assembly constructs application behavior from many callbacks | In-memory transport frames and fake request router | Envelope/legacy response fallback chooses semantic truth |
+| Transport And Protocol | Byte stream/socket/named-pipe ports, encoder/decoder, request router port, legacy schema handlers | Domain operation internals, graph appenders, model/capability implementations | Request assembly constructs application behavior from many callbacks | In-memory transport frames and fake request router | Envelope/legacy response fallback chooses semantic truth |
 | Surface Adapters | Argument parser, domain command ports, presenter/renderer ports, environment/cwd provider | Graph storage internals, model HTTP client, backend process registry, activity store internals | CLI wrapper imports daemon, or host request handling imports broad `toas.cli` | Fake command port plus captured output | Command wording or stdout shape changes domain behavior |
 | Projection And Rendering | Semantic records/views, projection policy, escaping/fence formatter, display style if needed | Durable append, tool execution, model invocation, backend lifecycle mutation | Renderer repairs missing provenance by mutating source records | Fixed semantic record list | Rendered text feeds back as canonical state without reconciliation |
 
@@ -818,9 +819,9 @@ First implementation slice sketch:
 
 - extract model-serving process state and lifecycle mechanics out of
   `toas.daemon.backend_lifecycle`
-- keep daemon as a compatibility adapter
+- keep daemon as an RPC adapter
 - preserve `toas backend ...` output
-- preserve daemon RPC legacy plus envelope response compatibility
+- preserve daemon RPC legacy and envelope fields for current callers
 - add domain tests before adapter tests
 
 Probable module target:
@@ -911,7 +912,7 @@ Architectural follow-up prompts:
 - `State Ownership Architect`: settle the backend process identity key and the
   durable meaning of lifecycle observations before adding new status records.
 - `Flow Architect`: walk CLI local, daemon RPC, host exposure, and model
-  invocation flows separately so compatibility adapters do not become the
+  invocation flows separately so transport adapters do not become the
   semantic owner.
 - `Failure Ownership Architect`: decide which start, health, process death,
   active-run, and stale-config failures change durable meaning and which only
@@ -935,12 +936,12 @@ Boundary Invariant Architect:
   module remains a narrow model-serving lifecycle domain; a future
   `toas/backends/` package becomes attractive once there is more than one
   backend-facing domain to group.
-- Daemon code may adapt backend lifecycle requests and compatibility responses,
+- Daemon code may adapt backend lifecycle requests and legacy responses,
   but must not retain the process registry as the source of truth.
 - Host exposure is not part of the first boundary unless it can reuse the same
   lifecycle command/result contract without adding host-only semantics.
 - The placement is wrong if model request shaping, prompt construction, generic
-  worker supervision, or daemon compatibility response rules become reasons to
+  worker supervision, or daemon response rules become reasons to
   edit the lifecycle domain.
 
 State Ownership Architect:
@@ -966,9 +967,9 @@ Flow Architect:
   resolves backend config; Model Backend Lifecycle executes status/start/stop;
   Surface Adapter renders the result. Durable State records only explicit
   lifecycle facts chosen by the lifecycle domain.
-- Daemon RPC flow: Surface Adapter sends a compatibility request; Transport
+- Daemon RPC flow: Surface Adapter sends an RPC request; Transport
   carries it; daemon adapter translates to the same lifecycle command/result;
-  compatibility fields are rendered from the domain result, not vice versa.
+  legacy fields are rendered from the domain result, not vice versa.
 - Host exposure flow: host may carry lifecycle requests only after the command
   contract exists. Host identity/liveness must not alter backend lifecycle
   meaning.
@@ -997,7 +998,7 @@ Failure Ownership Architect:
   be queried afterward, but provider failure alone must not mutate backend
   process state.
 - Compatibility failure: Transport/daemon adapters detect stale RPC or schema
-  mismatch. They may fall back or report compatibility errors, but must not hide
+  mismatch. They may fall back or report protocol errors, but must not hide
   a domain failure behind a successful legacy payload.
 
 Port / DI Architect:
@@ -1023,7 +1024,7 @@ Architecture Decision Extractor:
   Rationale: this tests the masterplan's boundaries without expanding backend
   into generic supervision.
   Rejected alternative: keep daemon-owned process globals as lifecycle truth.
-  Consequence: daemon compatibility tests should sit behind domain contract
+  Consequence: daemon RPC tests should sit behind domain contract
   tests.
   Open follow-up: choose exact module/package placement.
 - Decision, proposed: backend process state should include workspace plus

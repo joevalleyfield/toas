@@ -246,8 +246,8 @@ are preserved.
 The resolution order is domain-specific. Ordinary `OperatorConfig` values use
 the [config precedence contract](notes/2026-05-09-config-precedence-principles.md).
 Child-process environment is a separate consumer with its own layering, and
-TOAS control-plane environment variables are compatibility inputs rather than
-transcript state. The complete distinction is maintained in the [transcript
+TOAS control-plane environment variables are host bootstrap inputs. The
+complete distinction is maintained in the [transcript
 control-state contract](notes/2026-09-20-transcript-control-state-contract.md).
 
 The intended history rule is branch-forward: a delta inserted at a frontier

@@ -103,7 +103,7 @@ client/editor/web-session
           └── model client/runtime
 ```
 
-Standalone daemon mode may still exist as an optional legacy surface, but should
+Standalone daemon mode may still exist as an optional RPC adapter, but should
 not define the architecture.
 
 ### 3. STIG/security posture matters
@@ -240,9 +240,9 @@ Current runtime streams use explicit lanes for independent child lifecycles:
 - `projection`: transcript/graph/run projection deltas, closed by `projection_done`
 - `run`: outer activity lifecycle, closed by `run_done`
 
-Only `run_done` means the whole activity is complete. Child-lane done markers
-are useful ordering and rendering signals, but they are not whole-run
-terminality.
+The runtime emits `run_done` for whole-activity completion. A terminal run
+status also covers a subscriber that has already consumed that event. Child
+lane endings provide ordering and rendering signals.
 
 Likely event categories:
 

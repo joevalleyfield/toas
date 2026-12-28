@@ -9,7 +9,8 @@ from contextvars import ContextVar
 from typing import Any
 
 from .async_activity_store_api import _RUNS, AsyncRun
-from .async_activity_store_impl import _RUNS_LOCK, _TERMINAL_RUN_STATUSES
+from .async_activity_store_impl import _RUNS_LOCK
+from .event_classification import TERMINAL_RUN_STATUSES
 
 _ACTIVE_SHELL_RUN: ContextVar[AsyncRun | None] = ContextVar("TOAS_ACTIVE_SHELL_RUN", default=None)
 _ACTIVE_EXECUTION_LIMIT: ContextVar[
@@ -220,9 +221,9 @@ def adjust_async_step_time_limit(payload: dict[str, Any]) -> dict[str, Any]:
         result = controller.adjust(action)
         if result["outcome"] == "already_timed_out":
             return {"run_id": run_id, "action": action, "status": status, **result}
-        if status not in _TERMINAL_RUN_STATUSES and result["outcome"] != "already_finished":
+        if status not in TERMINAL_RUN_STATUSES and result["outcome"] != "already_finished":
             return {"run_id": run_id, "action": action, "status": status, **result}
-    outcome = "already_finished" if status in _TERMINAL_RUN_STATUSES else "no_active_shell"
+    outcome = "already_finished" if status in TERMINAL_RUN_STATUSES else "no_active_shell"
     return {
         "run_id": run_id,
         "action": action,

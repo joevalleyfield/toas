@@ -51,7 +51,7 @@ def build_case(workdir: Path) -> VimUnitCase:
         "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_ack', 'run_id': a:run_id}},",
         "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': \"one-\"}}}},",
         "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': \"two\"}}}},",
-        "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'llm_done', 'lane': 'llm_answer', 'phase': 'end', 'seq': 3, 'payload': {'status': 'succeeded'}}}},",
+        "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 3, 'payload': {'status': 'succeeded'}}}},",
         "        \\ {'ok': v:true, 'request_id': 'sub-2', 'payload': {'kind': 'push_complete', 'run_id': a:run_id, 'complete': v:true}},",
         "        \\ ]",
         "endfunction",

@@ -242,8 +242,8 @@ def test_handle_stream_subscribe_request_emits_ordered_push_frames():
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": "a"}},
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -258,6 +258,7 @@ def test_handle_stream_subscribe_request_emits_ordered_push_frames():
     assert all(frame["request_id"] == "req-1" for frame in out)
     assert out[-1]["payload"]["complete"] is True
     assert out[-1]["payload"]["reason"] == "terminal_event"
+    assert out[-1]["payload"]["status"] == "succeeded"
 
 
 def test_handle_stream_subscribe_request_preserves_lane_phase_metadata_on_push_event():
@@ -283,8 +284,8 @@ def test_handle_stream_subscribe_request_preserves_lane_phase_metadata_on_push_e
                         "payload": {"text": "think-1"},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -374,8 +375,8 @@ def test_handle_stream_subscribe_request_preserves_result_chunk_without_user_mar
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": chunk}},
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -442,8 +443,8 @@ def test_handle_stream_subscribe_request_forwards_semantic_events_without_text_p
                         "payload": {"text": "tool line\n"},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -456,7 +457,7 @@ def test_handle_stream_subscribe_request_forwards_semantic_events_without_text_p
     pushed = [
         f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
     ]
-    assert [event["type"] for event in pushed] == ["tool_progress", "llm_done"]
+    assert [event["type"] for event in pushed] == ["tool_progress", "run_done"]
 
 
 def test_handle_stream_subscribe_request_forwards_terminal_events_without_text_deltas():
@@ -482,8 +483,8 @@ def test_handle_stream_subscribe_request_forwards_terminal_events_without_text_d
                         "payload": {"operation": "shell", "ok": True},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -496,7 +497,7 @@ def test_handle_stream_subscribe_request_forwards_terminal_events_without_text_d
     pushed = [
         f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
     ]
-    assert [event["type"] for event in pushed] == ["tool_done", "llm_done"]
+    assert [event["type"] for event in pushed] == ["tool_done", "run_done"]
 
 
 def test_handle_stream_subscribe_request_preserves_sparse_semantic_tool_text():
@@ -529,8 +530,8 @@ def test_handle_stream_subscribe_request_preserves_sparse_semantic_tool_text():
                         "payload": {"text": "[OK] procedure: repo_discovery_triage_v1: 4 steps\n"},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 3,
                         "payload": {"status": "succeeded"},
@@ -543,7 +544,7 @@ def test_handle_stream_subscribe_request_preserves_sparse_semantic_tool_text():
     pushed = [
         f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
     ]
-    assert [event["type"] for event in pushed] == ["tool_progress", "tool_progress", "llm_done"]
+    assert [event["type"] for event in pushed] == ["tool_progress", "tool_progress", "run_done"]
 
 
 def test_handle_stream_subscribe_request_eventless_read_does_not_advance_backend_cursor():
@@ -715,8 +716,8 @@ def test_handle_stream_subscribe_request_does_not_duplicate_complete_tool_text()
                         "payload": {"text": chunk_text},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -729,7 +730,7 @@ def test_handle_stream_subscribe_request_does_not_duplicate_complete_tool_text()
     pushed = [
         f["payload"]["event"] for f in out if f.get("payload", {}).get("kind") == "push_event"
     ]
-    assert [event["type"] for event in pushed] == ["tool_progress", "llm_done"]
+    assert [event["type"] for event in pushed] == ["tool_progress", "run_done"]
 
 
 def test_handle_stream_subscribe_request_event_only_path_does_not_emit_compat_events():
@@ -755,8 +756,8 @@ def test_handle_stream_subscribe_request_event_only_path_does_not_emit_compat_ev
                         "payload": {"text": "hello"},
                     },
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -838,8 +839,8 @@ def test_handle_stream_subscribe_request_since_seq_monotonic_across_reads_with_r
             "payload": {
                 "events": [
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 6,
                         "payload": {"status": "succeeded"},
@@ -955,8 +956,8 @@ def test_handle_stream_subscribe_request_marks_complete_on_cancelled_terminal_pa
                 "events": [
                     {"type": "llm_delta", "seq": 1, "payload": {"text": "working"}},
                     {
-                        "type": "status",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "cancelled"},
@@ -1240,8 +1241,8 @@ def test_handle_stream_subscribe_request_streams_until_terminal_or_timeout(monke
             "payload": {
                 "events": [
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 2,
                         "payload": {"status": "succeeded"},
@@ -1685,8 +1686,8 @@ def test_handle_stdio_json_request_line_stream_subscribe_without_emit_fn_returns
             "payload": {
                 "events": [
                     {
-                        "type": "llm_done",
-                        "lane": "llm_answer",
+                        "type": "run_done",
+                        "lane": "run",
                         "phase": "end",
                         "seq": 1,
                         "payload": {"status": "succeeded"},

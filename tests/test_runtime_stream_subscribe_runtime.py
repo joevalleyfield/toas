@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from toas.runtime.event_classification import is_outer_terminal_event
 from toas.runtime.stream_subscribe_runtime import (
     SubscribeReadState,
     consume_subscribe_read_payload,
-    lane_phase_terminal_event,
 )
 
 
@@ -62,7 +62,7 @@ def test_consume_subscribe_read_payload_treats_tool_done_as_non_terminal():
     assert [event["type"] for event in result.new_events] == ["tool_done"]
 
 
-def test_consume_subscribe_read_payload_treats_legacy_llm_answer_end_as_terminal():
+def test_consume_subscribe_read_payload_waits_for_run_end_even_without_status():
     result = consume_subscribe_read_payload(
         {
             "events": [
@@ -79,8 +79,8 @@ def test_consume_subscribe_read_payload_treats_legacy_llm_answer_end_as_terminal
         state=SubscribeReadState(seen_seq=0, prev_seq=0, prev_offset=0),
     )
 
-    assert result.done is True
-    assert result.complete_reason == "terminal_event"
+    assert result.done is False
+    assert result.complete_reason == "unknown"
 
 
 def test_running_subscribe_waits_for_projection_after_llm_end():
@@ -118,6 +118,19 @@ def test_consume_subscribe_read_payload_uses_terminal_status_when_no_terminal_ev
     assert result.complete_reason == "terminal_status"
 
 
+def test_failed_outer_status_ends_old_finalization_without_run_done():
+    result = consume_subscribe_read_payload(
+        {
+            "status": "failed",
+            "events": [{"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 7}],
+        },
+        state=SubscribeReadState(seen_seq=6, prev_seq=6, prev_offset=0),
+    )
+    assert result.done
+    assert result.run_status == "failed"
+    assert result.complete_reason == "terminal_status"
+
+
 def test_consume_subscribe_read_payload_keeps_since_seq_monotonic_on_regressive_next_seq():
     result = consume_subscribe_read_payload(
         {
@@ -141,11 +154,12 @@ def test_consume_subscribe_read_payload_keeps_since_seq_monotonic_on_regressive_
     assert result.next_offset == 9
 
 
-def test_lane_phase_terminal_event_only_accepts_llm_answer_and_run_end():
-    assert lane_phase_terminal_event({"lane": "llm_answer", "phase": "end"}) is True
-    assert lane_phase_terminal_event({"lane": "run", "phase": "end"}) is True
-    assert lane_phase_terminal_event({"lane": "tool", "phase": "end"}) is False
-    assert lane_phase_terminal_event({"lane": "projection", "phase": "end"}) is False
+def test_outer_terminal_event_only_accepts_run_end():
+    assert is_outer_terminal_event({"lane": "llm_answer", "phase": "end"}) is False
+    assert is_outer_terminal_event({"lane": "run", "phase": "end"}) is True
+    assert is_outer_terminal_event({"lane": "tool", "phase": "end"}) is False
+    assert is_outer_terminal_event({"lane": "projection", "phase": "end"}) is False
+    assert is_outer_terminal_event({"type": "llm_done", "final": True}) is False
 
 
 def test_subscribe_read_events_skips_non_dict_events():

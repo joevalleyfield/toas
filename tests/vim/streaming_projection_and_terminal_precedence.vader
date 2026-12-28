@@ -116,7 +116,7 @@ After:
   unlet! g:prec_timeout_resp
   unlet! g:prec_saw_closed
   unlet! g:prec_complete_running
-  unlet! g:prec_complete_legacy
+  unlet! g:prec_complete_no_status
   unlet! g:prec_complete_outer
   unlet! g:toas_transport_mode
   let g:toas_step_lane_order = ['default', 'warm', 'cold', 'synchronous']
@@ -172,7 +172,7 @@ Execute (ToasWatch follow waits past child llm_done for delayed projection_delta
   Assert g:sub_delayed_text =~# 'Delayed authoritative'
   Assert g:sub_delayed_text !~# 'provisional draft'
 
-Execute (timer watch pump isolates child llm_done in last_llm_status across timeout/EOF and consults it on legacy push_complete):
+Execute (timer pump waits for a run outcome across child completion and timeout/EOF):
   let g:PrecEnsurePump = function(g:toas_prec_sid . 'toas_watch_pump_ensure_state')
   let g:PrecPumpFrame = function(g:toas_prec_sid . 'toas_watch_pump_frame_to_response')
   let g:PrecPumpTick = function(g:toas_prec_sid . 'toas_watch_pump_tick')
@@ -185,7 +185,6 @@ Execute (timer watch pump isolates child llm_done in last_llm_status across time
         \ ])
   AssertEqual 'running', g:prec_resp.payload.status
   AssertEqual 'running', g:prec_pump.last_status
-  AssertEqual 'succeeded', g:prec_pump.last_llm_status
 
   " HARVEST_TIMEOUT between llm_done and projection_delta/run_done must not finalize the run.
   let g:prec_saved_inter_timeout = get(g:, 'toas_watch_inter_frame_timeout_ms', 15000)
@@ -211,7 +210,7 @@ Execute (timer watch pump isolates child llm_done in last_llm_status across time
   AssertEqual 1, g:prec_saw_closed
   unlet g:prec_pump.channel
 
-  " push_complete with explicit running status does not consult last_llm_status.
+  " push_complete with explicit running status is nonterminal.
   let g:prec_complete_running = call(g:PrecPumpFrame, [
         \ 'rpump_llmdone_test',
         \ {'ok': v:true, 'request_id': 'sub-1', 'payload': {'kind': 'push_complete', 'run_id': 'rpump_llmdone_test', 'complete': v:true, 'status': 'running', 'observer': {'kind': 'host'}}},
@@ -221,18 +220,17 @@ Execute (timer watch pump isolates child llm_done in last_llm_status across time
   AssertEqual 'running', g:prec_complete_running.payload.status
   AssertEqual 'running', g:prec_pump.last_status
 
-  " Legacy push_complete with absent outer status falls back to last_llm_status when last_status is running.
-  let g:prec_pump.last_llm_status = 'cancelled'
-  let g:prec_complete_legacy = call(g:PrecPumpFrame, [
+  " A missing outer status cannot promote a child ending.
+  let g:prec_complete_no_status = call(g:PrecPumpFrame, [
         \ 'rpump_llmdone_test',
         \ {'ok': v:true, 'request_id': 'sub-1', 'payload': {'kind': 'push_complete', 'run_id': 'rpump_llmdone_test', 'complete': v:true, 'observer': {'kind': 'host'}}},
         \ g:prec_pump,
         \ 300,
         \ ])
-  AssertEqual 'cancelled', g:prec_complete_legacy.payload.status
-  AssertEqual 'cancelled', g:prec_pump.last_status
+  AssertEqual 'running', g:prec_complete_no_status.payload.status
+  AssertEqual 'running', g:prec_pump.last_status
 
-  " Outer run_done populates last_status and takes precedence over last_llm_status.
+  " Outer run_done provides the outcome when push_complete omits status.
   let g:prec_pump2 = call(g:PrecEnsurePump, ['rpump_rundone_test'])
   call call(g:PrecPumpFrame, [
         \ 'rpump_rundone_test',

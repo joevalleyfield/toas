@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+from .event_classification import TERMINAL_RUN_STATUSES, is_outer_terminal_event
 
 
 @dataclass(frozen=True)
@@ -24,11 +24,27 @@ class SubscribeReadResult:
     complete_reason: str
 
 
-def lane_phase_terminal_event(event: dict[str, Any], *, run_status: str = "") -> bool:
-    lane = str(event.get("lane", "")).strip().lower()
-    phase = str(event.get("phase", "")).strip().lower()
-    # Legacy LLM-only windows can omit the outer status entirely.
-    return phase == "end" and (lane == "run" or (lane == "llm_answer" and not run_status))
+@dataclass
+class PushCursor:
+    """Track delivered events and outer run outcome across subscription windows."""
+
+    since_seq: int = 0
+    status: str = "unknown"
+    error: str = ""
+
+    def observe(self, payload: dict[str, Any]) -> None:
+        event = payload.get("event") or {}
+        observer = payload.get("observer") or {}
+        for value in (event.get("seq"), observer.get("last_seq")):
+            if isinstance(value, int):
+                self.since_seq = max(self.since_seq, value)
+        if is_outer_terminal_event(event):
+            outcome = event.get("payload") or {}
+            self.status = str(outcome.get("status") or "unknown")
+            self.error = str(outcome.get("error") or "")
+        if payload.get("kind") == "push_complete" and payload.get("complete") is True:
+            self.status = str(payload.get("status") or self.status)
+            self.error = str(payload.get("error") or self.error)
 
 
 def consume_subscribe_read_payload(
@@ -51,8 +67,10 @@ def consume_subscribe_read_payload(
         max_event_seq = max(max_event_seq, evt_seq)
         if evt_seq > state.seen_seq:
             new_events.append(evt)
-            if not done and lane_phase_terminal_event(evt, run_status=run_status):
+            if not done and is_outer_terminal_event(evt):
                 done = True
+                if not run_status:
+                    run_status = str((evt.get("payload") or {}).get("status", ""))
 
     seen_seq = max(state.seen_seq, max_event_seq)
     next_offset = _coerce_int(payload.get("next_offset"), default=state.prev_offset)

@@ -5,7 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .runtime.event_classification import event_policy, is_outer_terminal_event
+from .runtime.event_classification import (
+    TERMINAL_RUN_STATUSES,
+    event_policy,
+    is_outer_terminal_event,
+)
 from .runtime.rendering_edges import (
     StreamDisplay,
 )
@@ -107,7 +111,7 @@ def run_watch(
         payload["offset"] = int(response.get("next_offset", payload["offset"]))
         payload["since_seq"] = int(response.get("next_seq", payload["since_seq"]))
         status = str(response.get("status", "unknown"))
-        if status in {"succeeded", "failed", "cancelled"}:
+        if status in TERMINAL_RUN_STATUSES:
             if status != "succeeded":
                 error = response.get("error")
                 if isinstance(error, str) and error:
@@ -131,21 +135,7 @@ def _emit_watch_batch(
         event_policy(str(event.get("type", "")))
     for text in display.render(events, live=live):
         print_fn(text, end="")
-    outer_status = response.get("status")
-    for event in events:
-        payload = event.get("payload")
-        final_flag = bool(
-            event.get("final") or (payload.get("final") if isinstance(payload, dict) else False)
-        )
-        if is_outer_terminal_event(
-            str(event.get("type", "")),
-            lane=str(event.get("lane", "")),
-            phase=str(event.get("phase", "")),
-            outer_status=outer_status,
-            final_flag=final_flag,
-        ):
-            return True
-    return False
+    return any(is_outer_terminal_event(event) for event in events)
 
 
 def _iter_watch_events(response: dict) -> list[dict]:

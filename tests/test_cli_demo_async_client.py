@@ -133,6 +133,9 @@ def test_subscribe_race_resubscribes_after_incomplete_push_complete(capsys):
     async def scenario():
         first_queue = asyncio.Queue()
         await first_queue.put(
+            {"payload": {"kind": "push_event", "event": {"type": "tool_progress", "seq": 3}}}
+        )
+        await first_queue.put(
             {
                 "payload": {
                     "kind": "push_complete",
@@ -152,6 +155,7 @@ def test_subscribe_race_resubscribes_after_incomplete_push_complete(capsys):
                 self.subscriptions = 0
 
             async def request_stream(self, op, payload, *, request_id=None):
+                assert payload["since_seq"] == 3
                 self.subscriptions += 1
                 return second_queue
 
@@ -183,6 +187,37 @@ def test_subscribe_race_timeout_cancels_pending_timer(capsys):
 
     assert asyncio.run(scenario()) == 3
     assert "timed out waiting for push_complete/cancel timers" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "events, status, code, expected",
+    [
+        (["llm_done"], None, 2, "complete without terminal status"),
+        (["llm_done", "run_done"], "running", 2, "complete without terminal status"),
+        (["llm_done", "run_done"], None, 4, "terminal_status=failed"),
+        (["llm_done"], "failed", 4, "terminal_status=failed"),
+    ],
+)
+def test_subscribe_reports_only_outer_outcomes(events, status, code, expected, capsys):
+    async def scenario():
+        queue = asyncio.Queue()
+        for kind in events:
+            outcome = {"status": "succeeded"}
+            if kind == "run_done" and status is None:
+                outcome = {"status": "failed", "error": "finalization failed\ntraceback"}
+            event = {"type": kind, "payload": outcome}
+            await queue.put({"payload": {"kind": "push_event", "event": event}})
+        await queue.put({"payload": {"kind": "push_complete", "status": status, "complete": True}})
+        return await _run_subscribe_experiment(
+            _RaceClient([]), queue, run_id="r1", args=_race_args(cancel_after_s=None)
+        )
+
+    assert asyncio.run(scenario()) == code
+    output = capsys.readouterr().out
+    assert expected in output
+    if status is None and "run_done" in events:
+        assert "error=finalization failed\n" in output
+        assert "traceback" not in output
 
 
 def test_subscribe_race_second_cancel_can_win_before_cancelled_completion(capsys):
@@ -254,91 +289,21 @@ def _close_proc(proc: subprocess.Popen[bytes]) -> None:
 
 
 class TestPrintEnvelopes:
-    def test_empty_payload_returns_false(self, capsys):
-        assert _print_envelopes({}) is False
-        assert capsys.readouterr().out == ""
-
-    def test_no_envelopes_key_returns_false(self, capsys):
-        assert _print_envelopes({"other": True}) is False
-        assert capsys.readouterr().out == ""
-
-    def test_empty_envelopes_list_returns_false(self, capsys):
-        assert _print_envelopes({"envelopes": []}) is False
-        assert capsys.readouterr().out == ""
-
-    def test_prints_kind_without_status(self, capsys):
-        payload = {"envelopes": [{"kind": "llm_delta"}]}
-        result = _print_envelopes(payload)
-        assert result is False
-        assert "envelope kind=llm_delta" in capsys.readouterr().out
-
-    def test_prints_kind_with_status(self, capsys):
-        payload = {
-            "envelopes": [{"kind": "tool_call", "payload": {"status": "started"}}],
-        }
-        result = _print_envelopes(payload)
-        assert result is False
-        assert "envelope kind=tool_call status=started" in capsys.readouterr().out
-
-    def test_llm_done_with_running_status_is_not_terminal(self, capsys):
-        for env in (
-            {"kind": "llm_done"},
-            {"kind": "llm_done", "lane": "llm_answer", "phase": "end"},
-            {"kind": "error", "lane": "llm_answer", "phase": "end"},
-        ):
-            payload = {"status": "running", "envelopes": [env]}
-            assert _print_envelopes(payload) is False
-        assert "envelope kind=llm_done" in capsys.readouterr().out
-
-    @pytest.mark.parametrize("outer_status", [None, "", "unknown"])
-    def test_llm_done_sets_terminal_when_outer_status_absent(self, outer_status, capsys):
-        payload: dict[str, object] = {"envelopes": [{"kind": "llm_done"}]}
-        if outer_status is not None:
-            payload["status"] = outer_status
-        assert _print_envelopes(payload) is True
-        assert "envelope kind=llm_done" in capsys.readouterr().out
-
-    def test_run_done_sets_terminal_true_even_while_running(self, capsys):
-        payload = {"status": "running", "envelopes": [{"kind": "run_done"}]}
-        result = _print_envelopes(payload)
-        assert result is True
-        assert "envelope kind=run_done" in capsys.readouterr().out
-
-    def test_cancelled_sets_terminal_true(self, capsys):
-        payload = {"envelopes": [{"kind": "cancelled"}]}
-        result = _print_envelopes(payload)
-        assert result is True
-
-    def test_error_sets_terminal_true(self, capsys):
-        payload = {"envelopes": [{"kind": "error"}]}
-        result = _print_envelopes(payload)
-        assert result is True
-
-    def test_non_terminal_kind_returns_false(self, capsys):
-        payload = {
-            "envelopes": [
-                {"kind": "tool_call"},
-                {"kind": "llm_delta"},
-            ],
-        }
-        result = _print_envelopes(payload)
-        assert result is False
-
-    def test_mixed_envelopes_terminal_if_any_terminal(self, capsys):
-        payload = {
-            "envelopes": [
-                {"kind": "tool_call"},
-                {"kind": "llm_done"},
-            ],
-        }
-        result = _print_envelopes(payload)
-        assert result is True
-
-    def test_non_dict_envelope_ignored(self, capsys):
-        payload = {"envelopes": ["string_entry", {"kind": "tool_call"}]}
-        result = _print_envelopes(payload)
-        assert result is False
-        assert capsys.readouterr().out.count("envelope") == 1
+    def test_prints_only_envelopes_and_their_status(self, capsys):
+        _print_envelopes({})
+        _print_envelopes(
+            {
+                "envelopes": [
+                    "ignored",
+                    {"kind": "llm_delta"},
+                    {"kind": "tool_call", "payload": {"status": "started"}},
+                ]
+            }
+        )
+        assert (
+            capsys.readouterr().out
+            == "envelope kind=llm_delta\nenvelope kind=tool_call status=started\n"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -866,7 +831,7 @@ class TestRunDemo:
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},  # step_async
                 {
                     "ok": True,
-                    "payload": {"status": "done", "next_offset": 1, "next_seq": 1},
+                    "payload": {"status": "done", "next_offset": 1, "next_seq": 1, "events": []},
                 },  # stream_read
             ]
             result = _run_demo(args)
@@ -893,7 +858,15 @@ class TestRunDemo:
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
-                {"ok": True, "payload": {"status": "succeeded", "next_offset": 1, "next_seq": 1}},
+                {
+                    "ok": True,
+                    "payload": {
+                        "status": "succeeded",
+                        "next_offset": 1,
+                        "next_seq": 1,
+                        "events": [],
+                    },
+                },
             ]
             result = _run_demo(args)
         assert result == 0
@@ -926,6 +899,7 @@ class TestRunDemo:
                         "error": "boom",
                         "next_offset": 1,
                         "next_seq": 1,
+                        "events": [],
                     },
                 },
             ]
@@ -955,13 +929,21 @@ class TestRunDemo:
             mock_client.request.side_effect = [
                 {"ok": True, "payload": {"status": "running"}},
                 {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
-                {"ok": True, "payload": {"status": "cancelled", "next_offset": 1, "next_seq": 1}},
+                {
+                    "ok": True,
+                    "payload": {
+                        "status": "cancelled",
+                        "next_offset": 1,
+                        "next_seq": 1,
+                        "events": [],
+                    },
+                },
             ]
             result = _run_demo(args)
         assert result == 4
 
-    def test_saw_terminal_envelope_returns_0(self, tmp_path: Path, capsys):
-        """If _print_envelopes returns True, demo returns 0 immediately."""
+    def test_demo_uses_outer_status_over_envelope(self, tmp_path: Path, capsys):
+        """A child ending or diagnostic envelope cannot supersede the read status."""
         from toas.cli_demo_async_client import _run_demo
 
         args = argparse.Namespace(
@@ -987,22 +969,24 @@ class TestRunDemo:
                         "status": "running",
                         "next_offset": 1,
                         "next_seq": 1,
+                        "events": [],
                         "envelopes": [{"kind": "llm_done"}],
                     },
                 },
                 {
                     "ok": True,
                     "payload": {
-                        "status": "running",
+                        "status": "failed",
                         "next_offset": 1,
                         "next_seq": 2,
+                        "events": [],
                         "envelopes": [{"kind": "run_done"}],
                     },
                 },
             ]
             result = _run_demo(args)
-        assert result == 0
-        assert "terminal_status=done" in capsys.readouterr().out
+        assert result == 4
+        assert "terminal_status=failed" in capsys.readouterr().out
 
     def test_timeout_returns_3(self, tmp_path: Path, capsys):
         """Demo returns 3 on max_seconds timeout."""
@@ -1031,6 +1015,7 @@ class TestRunDemo:
                         "status": "running",
                         "next_offset": 1,
                         "next_seq": 1,
+                        "events": [],
                     },
                 },
             ]
@@ -1173,8 +1158,8 @@ class TestRunDemo:
         call_kwargs = mock_start.call_args[1]
         assert call_kwargs["host_env"].get("TOAS_HOST_IGNORE_OWNER_CHECK") == "1"
 
-    def test_output_in_stream_read_is_printed(self, tmp_path: Path, capsys):
-        """stream_read with 'out' in payload prints it."""
+    def test_missing_event_list_is_a_protocol_error(self, tmp_path: Path, capsys):
+        """Do not report success on an obsolete aggregate-only response."""
         from toas.cli_demo_async_client import _run_demo
 
         args = argparse.Namespace(
@@ -1197,7 +1182,7 @@ class TestRunDemo:
                 {
                     "ok": True,
                     "payload": {
-                        "status": "done",
+                        "status": "succeeded",
                         "out": "hello world\n",
                         "next_offset": 1,
                         "next_seq": 1,
@@ -1205,9 +1190,8 @@ class TestRunDemo:
                 },
             ]
             result = _run_demo(args)
-        assert result == 0
-        out = capsys.readouterr().out
-        assert "hello world" in out
+        assert result == 2
+        assert "missing event list" in capsys.readouterr().out
 
     def test_stdio_host_transport_kill_on_terminate_failure(self, tmp_path: Path):
         """If terminate+wait raises, finally calls kill on spawned proc."""
@@ -1391,7 +1375,7 @@ class TestRunDemoAsyncStdio:
                     return {"ok": True, "payload": {"run_id": "r1", "status": "running"}}
                 return {
                     "ok": True,
-                    "payload": {"status": "done", "next_offset": 1, "next_seq": 1},
+                    "payload": {"status": "done", "next_offset": 1, "next_seq": 1, "events": []},
                 }
 
             with mock.patch.object(AsyncHostClient, "request", new=fake_request):
@@ -1439,6 +1423,7 @@ class TestRunDemoAsyncStdio:
                         "error": "boom",
                         "next_offset": 1,
                         "next_seq": 1,
+                        "events": [],
                     },
                 }
 
@@ -1485,7 +1470,9 @@ class TestRunDemoAsyncStdio:
 
             async def fake_request_stream(self, op, payload, **kw):
                 q: asyncio.Queue = asyncio.Queue()
-                await q.put({"payload": {"kind": "push_complete"}})
+                await q.put(
+                    {"payload": {"kind": "push_complete", "status": "succeeded", "complete": True}}
+                )
                 return q
 
             with (
@@ -1666,7 +1653,7 @@ class TestRunDemoAsyncStdio:
                     return {"ok": True, "payload": {"run_id": "r1", "status": "running"}}
                 return {
                     "ok": True,
-                    "payload": {"status": "running", "next_offset": 1, "next_seq": 1},
+                    "payload": {"status": "running", "next_offset": 1, "next_seq": 1, "events": []},
                 }
 
             with mock.patch.object(AsyncHostClient, "request", new=fake_request):
@@ -1885,7 +1872,7 @@ for line in sys.stdin:
                 "protocol_version": 1,
                 "request_id": rid,
                 "ok": True,
-                "payload": {"kind": "push_complete", "run_id": run_id, "complete": True, "reason": "terminal_event"},
+                "payload": {"kind": "push_complete", "run_id": run_id, "complete": True, "status": status, "reason": "terminal_event"},
             }
         )
     else:
@@ -2316,14 +2303,6 @@ def test_stream_read_prefers_canonical_events_over_legacy_out(tmp_path: Path, ca
     assert "raw draft" not in out
     assert "stale delta tail" not in out
     assert "stale legacy tail" not in out
-
-
-def test_render_stream_read_text_falls_back_only_for_legacy_out():
-    from toas.runtime.rendering_edges import render_stream_read_text
-
-    assert render_stream_read_text({"out": "legacy\n"}) == ("legacy\n", False)
-    assert render_stream_read_text({"events": [], "out": "old\n"}) == ("", False)
-    assert render_stream_read_text({"out": 123}) == ("", False)
 
 
 def test_demo_follow_resumes_after_empty_window_and_child_end(capsys):

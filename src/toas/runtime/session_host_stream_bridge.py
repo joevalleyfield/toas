@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .activity_health import validate_health_snapshot, validate_transition_summary
+from .event_classification import TERMINAL_RUN_STATUSES
 from .stream_pacing_summary import StreamPacingAccumulator
 from .stream_subscribe_runtime import SubscribeReadState, consume_subscribe_read_payload
 
@@ -273,9 +274,7 @@ def _consume_successful_read(
     if state.done:
         state.complete_reason = read_result.complete_reason
         state.terminal_status = (
-            read_result.run_status
-            if read_result.run_status in {"succeeded", "failed", "cancelled"}
-            else ""
+            read_result.run_status if read_result.run_status in TERMINAL_RUN_STATUSES else ""
         )
         state.terminal_error = _terminal_error_text(rsp_payload, read_result.new_events)
         _record_transition(

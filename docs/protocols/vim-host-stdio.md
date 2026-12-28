@@ -11,7 +11,7 @@ Vim owns the host lifecycle. `toas host` is a child process of Vim.
 Owner and recorded-host liveness checks must not signal the process. On Windows,
 the shared runtime query uses OpenProcess/GetExitCodeProcess rather than
 `os.kill(pid, 0)`, whose zero signal has console-control semantics. The daemon
-retains its existing query import as a compatibility surface. See
+retains its existing query import as a public facade. See
 [CPython's Windows implementation](https://github.com/python/cpython/blob/3.12/Modules/posixmodule.c#L8381-L8406).
 
 For native Windows and POSIX terminal verification, see the
@@ -120,9 +120,12 @@ Ownership guardrail:
 - semantic lane/phase events are producer-owned; host-stdio frames are transport
   projections of those semantics
 - `tool_done`, `projection_done`, and `llm_done` close child lanes only
-- `run_done` closes the outer runtime activity; `push_complete complete=true`
-  should follow outer run terminality. The host accepts LLM-only terminality
-  for legacy windows without outer status.
+- `run_done` closes the outer runtime activity. A terminal outer status also
+  suffices, including a read after the final event. A complete window carries
+  the run outcome. When status is missing, only an observed outer run ending
+  can supply it. A child ending never supplies it.
+- `push_complete complete=false` closes only the subscription window. Resume
+  from the last delivered sequence on timeout. A new request has its own ID.
 - The host forwards new producer events by sequence. For direct `stream_read`
   requests, see [client migration](../protocol-notes.md#read-windows-and-display).
 

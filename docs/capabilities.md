@@ -26,7 +26,7 @@ Terminology guardrails (current usage):
 - `cli`: operator command surface (`toas ...`) and argument/dispatch handling.
 - `runtime`: semantic execution ownership (frontier resolution, runtime_step consequences, policy application).
 - `host`: session-owned stdio transport process (`toas host ...`) used for persistent local interaction lanes.
-- `daemon`: compatibility RPC transport/service process (`toas daemon ...`); not the semantic owner of runtime behavior.
+- `daemon`: optional RPC transport/service process (`toas daemon ...`) for runtime requests.
 - `async`: execution mode/lifecycle shape (`step --async`, `watch`, `cancel`), independent of whether transport is host- or daemon-routed.
 - Extended glossary: `docs/terminology.md`.
 
@@ -109,7 +109,7 @@ Primary CLI surfaces include:
   [continuation guide](compaction-projections.md#continue-from-a-recorded-handoff).
 - session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
 - parallel control plane: `toas board [--json] [--workdir <path>] [--local]` shows attention, active, ready and idle surfaces alongside an explicit `Scope:` line (`observer` object in `--json`) naming which process supplied live runs (`local CLI + journal`, `daemon RPC + journal`, or `session host + journal`). It joins hot journal `surface_bind` aliases, optional `coordination_state` records, and durable `run` lifecycle records (checking `host_pid` liveness to distinguish live cross-process runs from orphaned starts after an unexpected exit) with the observed process's in-memory run table. When a `toas daemon` endpoint is active and neither `--local` nor `TOAS_RPC_MODE=off` is set, `toas board` queries the daemon's run table; otherwise it runs locally. Async editor hosts (`toas lsp`, Vim), `toas offline run`, and multi-turn CLI `toas step N` runs record `session_path` and `host_pid` in `events.jsonl` so any terminal or editor board on the workspace can observe them. Each host permits one active run per normalized `session_path`.
-- daemon compatibility transport: `toas daemon start|stop|status`
+- daemon RPC transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
 
 Session command surfaces include:
@@ -228,9 +228,9 @@ Transcript/history projection guardrails:
   transient/result material that is not just durable message history rendered
   again.
 
-Callable action schema supports canonical and compatibility forms:
+Callable action schema supports canonical fields and legacy aliases:
 - canonical fields: `operation`, `params`, optional `intent`
-- compatibility aliases: `tool_name`, `args`/`arguments`, `intention`
+- legacy aliases: `tool_name`, `args`/`arguments`, `intention`
 - shell payload guard: reject mixed `argv` + `command`/`cmd` in one call
 
 Native function responses are harvested into this same editable action lane.
@@ -648,7 +648,7 @@ Async primary-surface ownership and cutover controls:
   - `--stdin` and `--control` always execute locally (never daemon-routed)
 - `step --async`, `watch`, `cancel`:
   - local-first lifecycle surfaces in current architecture
-  - rationale: ownership-first async path is primary; RPC remains explicit compatibility opt-back
+  - rationale: the default async path uses the local host. RPC remains an explicit transport choice.
   - ownership migration status: `525` closed after primary runtime/local ownership audit; backend lifecycle ownership is tracked separately by `260614-runtime-owned-backend-lifecycle-architecture`
   - backend mode selector:
     - `TOAS_ASYNC_BACKEND_MODE` (env) overrides config

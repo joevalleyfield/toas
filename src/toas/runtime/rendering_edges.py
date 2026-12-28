@@ -246,15 +246,3 @@ class StreamDisplay:
             lines.append(text)
             self.needs_newline = not text.endswith("\n")
         return lines
-
-
-def render_stream_read_text(
-    payload: dict[str, Any], *, answer_projected: bool = False, display: StreamDisplay | None = None
-) -> tuple[str, bool]:
-    """Render display text from a stream_read payload, preferring canonical events over legacy out."""
-    events = payload.get("events")
-    if isinstance(events, list):
-        state = display or StreamDisplay(projected=answer_projected)
-        return "".join(state.render(events, live=display is not None)), state.projected
-    out = payload.get("out")
-    return (out if isinstance(out, str) else ""), answer_projected

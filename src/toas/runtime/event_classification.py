@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+
 
 @dataclass(frozen=True)
 class EventPolicy:
@@ -83,10 +85,8 @@ _EVENT_POLICIES: dict[str, EventPolicy] = {
     "run_done": EventPolicy(
         "run_done", durable=True, projected=True, ephemeral=False, terminal=True
     ),
-    # Child-lane terminal answer marker (also accepted by legacy consumers when outer status is
-    # absent); whole-run completion belongs to run_done.
     "llm_done": EventPolicy(
-        "llm_done", durable=True, projected=True, ephemeral=False, terminal=True
+        "llm_done", durable=True, projected=True, ephemeral=False, terminal=False
     ),
 }
 
@@ -143,24 +143,19 @@ def is_terminal_event(kind: str, *, final_flag: bool = False) -> bool:
     return final_flag or event_policy(kind).terminal
 
 
-def is_outer_terminal_event(
-    kind: str,
-    *,
-    lane: str = "",
-    phase: str = "",
-    outer_status: object = None,
-    final_flag: bool = False,
-) -> bool:
+def is_outer_terminal_event(event: dict) -> bool:
     """Return True when an event closes the outer run rather than only a child lane."""
-    norm_kind = str(kind).strip().lower()
-    norm_lane = str(lane).strip().lower()
-    norm_phase = str(phase).strip().lower()
-    norm_status = str(outer_status).strip().lower() if isinstance(outer_status, str) else ""
-    outer_status_absent = norm_status in {"", "unknown"}
+    norm_kind = str(event.get("type", "")).strip().lower()
+    norm_lane = str(event.get("lane", "")).strip().lower()
+    norm_phase = str(event.get("phase", "")).strip().lower()
+    if norm_kind in {"llm_done", "tool_done", "projection_done"} or norm_lane not in {"", "run"}:
+        return False
     if (norm_lane == "run" and norm_phase == "end") or norm_kind in {"run_done", "cancelled"}:
         return True
-    if norm_kind == "llm_done" or (norm_lane == "llm_answer" and norm_phase == "end"):
-        return outer_status_absent
-    if norm_lane:
-        return norm_lane == "run" and is_terminal_event(norm_kind, final_flag=final_flag)
+    if norm_kind not in _EVENT_POLICIES:
+        return False
+    payload = event.get("payload")
+    final_flag = bool(
+        event.get("final") or (payload.get("final") if isinstance(payload, dict) else False)
+    )
     return is_terminal_event(norm_kind, final_flag=final_flag)

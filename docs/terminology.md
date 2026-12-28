@@ -20,7 +20,7 @@ This glossary defines terms that are easy to rotate or conflate during architect
   - Session-owned stdio transport process (for example `toas host serve`) used for persistent local interaction lanes.
 
 - `daemon`
-  - Compatibility RPC transport/service process (for example `toas daemon start|stop|status`), not the semantic owner of runtime behavior.
+  - Optional RPC service process (for example `toas daemon start|stop|status`) that carries requests to the runtime.
 
 - `async`
   - Execution mode/lifecycle shape (`step --async`, `watch`, `cancel`) independent from transport process naming.
@@ -38,14 +38,24 @@ This glossary defines terms that are easy to rotate or conflate during architect
 
 ## Protocol/Streaming Terms
 
+- `legacy`
+  - A transition surface with identified callers and a retirement condition.
+    The daemon's top-level lifecycle fields remain while clients depend on them.
+
+- `fidelity-lowering adapter`
+  - A view that intentionally omits detail at an interface boundary. Live
+    stdout labels provisional output and its replacement because it cannot
+    revise already printed bytes. The producer retains the full event sequence.
+
 - `lane`
-  - Semantic stream category (for example `events`, `stdout`, compatibility projections).
+  - Semantic stream category (for example `llm_answer`, `tool`, `projection`, `run`).
 
 - `phase`
   - Lifecycle position within a lane sequence (for example begin/delta/end framing).
 
 - `terminal`
-  - Completion/cancellation/failure boundary after which the activity is considered final for that lane/request.
+  - Completion, cancellation, or failure of the outer run. Child lane endings
+    and subscription window boundaries have separate lifecycles.
 
 ## Durable vs Presented Terms
 
@@ -127,7 +137,7 @@ the original native batch as faithfully adopted.
   - Which module/layer defines semantics and invariants.
 
 - `transport`
-  - How requests/events are carried (stdio, RPC, compatibility channels).
+  - How requests/events are carried (stdio or RPC).
 
 - `execution`
   - Where and how consequence work actually runs.
@@ -151,4 +161,4 @@ These three axes can point to different modules during migration periods.
   - Use for semantic step ownership language in docs/tasks.
 
 - Legacy seam label: `run_step_local`
-  - Existing compatibility-era symbol; retain in code where needed until seam refactors land.
+  - Existing symbol retained for callers until they migrate to the runtime step.

@@ -121,7 +121,7 @@ async def _open_subscription(
     req_id = f"lsp-sub-{buf.run_id}-{buf.renewals}"
     return await ctx.host.subscribe(
         run_id=buf.run_id,
-        since_seq=buf.since_seq,
+        since_seq=buf.cursor.since_seq,
         timeout_s=ctx.timing.subscribe_timeout_s,
         request_id=req_id,
         session_path=uri_to_path(buf.uri),
@@ -160,9 +160,6 @@ async def _handle_push_event(
     event: dict[str, Any],
     progress: ProgressTracker,
 ) -> None:
-    seq = event.get("seq")
-    if isinstance(seq, int):
-        buf.since_seq = max(buf.since_seq, seq)
     ev_type = event.get("type")
     ev_payload = event.get("payload") or {}
     if ev_type == "llm_delta" and event.get("lane") == "llm_answer":
@@ -197,17 +194,10 @@ async def _handle_push_event(
 
 def _handle_push_complete(buf: StreamBuffer, payload: dict[str, Any]) -> bool:
     if payload.get("complete") is True:
-        buf.terminal = (
-            str(payload.get("status") or "unknown"),
-            str(payload.get("error") or ""),
-        )
+        buf.terminal = (buf.cursor.status, buf.cursor.error)
         return True
     reason = str(payload.get("reason") or "unknown")
     if reason in {"idle_timeout", "request_deadline"}:
-        observer = payload.get("observer") or {}
-        last_seq = observer.get("last_seq")
-        if isinstance(last_seq, int):
-            buf.since_seq = max(buf.since_seq, last_seq)
         buf.renewals += 1
         return False
     buf.terminal = (f"incomplete:{reason}", "")
@@ -230,6 +220,7 @@ async def _consume_stream(ctx: StreamContext, active: ActiveRun, buf: StreamBuff
                 )
             continue
         payload = frame.get("payload") or {}
+        buf.cursor.observe(payload)
         kind = payload.get("kind")
         if kind == "push_event":
             await _handle_push_event(

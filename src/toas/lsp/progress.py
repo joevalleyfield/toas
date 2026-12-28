@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from ..runtime.stream_subscribe_runtime import PushCursor
 
 
 def display_model(model: object) -> str:
@@ -113,7 +115,7 @@ class StreamBuffer:
     projected: str = ""
     dirty: bool = False
     last_flush_ts: float = 0.0
-    since_seq: int = 0
+    cursor: PushCursor = field(default_factory=PushCursor)
     renewals: int = 0
     terminal: tuple[str, str] = ("unknown", "")
     damaged_markers: bool = False

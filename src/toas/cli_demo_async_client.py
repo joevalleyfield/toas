@@ -12,9 +12,10 @@ from typing import Any
 
 from toas.rpc_client import rpc_request
 from toas.rpc_transport import DEFAULT_RPC_TIMEOUT_S
-from toas.runtime.event_classification import is_outer_terminal_event
+from toas.runtime.event_classification import TERMINAL_RUN_STATUSES
 from toas.runtime.pipe_reader import PipeReader
-from toas.runtime.rendering_edges import StreamDisplay, render_stream_read_text
+from toas.runtime.rendering_edges import StreamDisplay
+from toas.runtime.stream_subscribe_runtime import PushCursor
 
 
 @dataclass
@@ -256,19 +257,11 @@ def _start_host(
     return HostClient(proc=proc, diag_path=diag_path, request_timeout_s=request_timeout_s)
 
 
-def _print_envelopes(payload: dict[str, Any]) -> bool:
-    outer_status, terminal = payload.get("status"), False
+def _print_envelopes(payload: dict[str, Any]) -> None:
     for env in (e for e in (payload.get("envelopes") or []) if isinstance(e, dict)):
         kind, ep = str(env.get("kind", "unknown")), env.get("payload")
         ep = ep if isinstance(ep, dict) else {}
         print(f"envelope kind={kind}" + (f" status={s}" if (s := ep.get("status")) else ""))
-        lane = str(env.get("lane") or ep.get("lane") or "")
-        phase = str(env.get("phase") or ep.get("phase") or "")
-        if (
-            kind.strip().lower() in {"run_done", "cancelled", "llm_done", "error"} or lane
-        ) and is_outer_terminal_event(kind, lane=lane, phase=phase, outer_status=outer_status):
-            terminal = True
-    return terminal
 
 
 @dataclass
@@ -295,24 +288,27 @@ class _DemoReads:
             print(f"stream_read failed: {response.get('error')}")
             return 2
         payload = response.get("payload") or {}
+        events = payload.get("events")
+        if not isinstance(events, list):
+            print("stream_read failed: missing event list")
+            return 2
         self.offset = int(payload.get("next_offset", self.offset))
         self.since_seq = int(payload.get("next_seq", self.since_seq))
-        out, _ = render_stream_read_text(payload, display=self.display)
+        out = "".join(self.display.render(events, live=True))
         if out:
             print(out, end="", flush=True)
         status = payload.get("status")
-        terminal = status in {"done", "succeeded", "failed", "cancelled"}
+        terminal = status in TERMINAL_RUN_STATUSES or status == "done"
         if self.display.needs_newline and (payload.get("envelopes") or terminal):
             print()
             self.display.needs_newline = False
-        if _print_envelopes(payload) and not terminal:
-            status, terminal = "done", True
+        _print_envelopes(payload)
         if not terminal:
             return None
         print(f"terminal_status={status}")
         if status == "failed":
             print(f"error={payload.get('error') or payload.get('err', '')}")
-        return 0 if status in {"done", "succeeded"} else 4
+        return 0 if status in {"succeeded", "done"} else 4
 
 
 def _trace_push_frame(payload: dict[str, Any], *, run_id: str, started: float) -> str:
@@ -329,6 +325,8 @@ def _trace_push_frame(payload: dict[str, Any], *, run_id: str, started: float) -
                     f"event={event.get('type') or 'unknown'}",
                 )
             )
+            if "seq" in event:
+                parts.append(f"seq={event['seq']}")
             status = (event.get("payload") or {}).get("status")
             if status:
                 parts.append(f"status={status}")
@@ -351,14 +349,21 @@ async def _cancel_after(
     delay_s: float,
     ordinal: int,
     started: float,
-) -> tuple[int, dict[str, Any], float]:
+) -> None:
     await asyncio.sleep(delay_s)
     dispatch_elapsed = max(0.0, time.monotonic() - started)
     print(f"ui t={dispatch_elapsed:.3f}s run={run_id} cancel={ordinal} phase=dispatch")
     response = await client.request(
         "cancel", {"run_id": run_id}, request_id=f"demo-cancel-{ordinal}"
     )
-    return ordinal, response, max(0.0, time.monotonic() - started)
+    elapsed = max(0.0, time.monotonic() - started)
+    result = (
+        (response.get("payload") or {}).get("status")
+        if response.get("ok")
+        else response.get("error")
+    )
+    label = "status" if response.get("ok") else "error"
+    print(f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} {label}={result or 'unknown'}")
 
 
 async def _run_subscribe_experiment(
@@ -369,34 +374,22 @@ async def _run_subscribe_experiment(
     args: argparse.Namespace,
 ) -> int:
     started = time.monotonic()
-    cancel_tasks: set[asyncio.Task[tuple[int, dict[str, Any], float]]] = set()
-    cancel_after_s = getattr(args, "cancel_after_s", None)
-    second_cancel_after_s = getattr(args, "second_cancel_after_s", None)
-    if cancel_after_s is not None:
-        cancel_tasks.add(
-            asyncio.create_task(
-                _cancel_after(
-                    client, run_id=run_id, delay_s=cancel_after_s, ordinal=1, started=started
-                )
-            )
+    first = getattr(args, "cancel_after_s", None)
+    second = getattr(args, "second_cancel_after_s", None)
+    delays = [] if first is None else [first]
+    if first is not None and second is not None:
+        delays.append(first + second)
+    cancel_tasks = {
+        asyncio.create_task(
+            _cancel_after(client, run_id=run_id, delay_s=delay, ordinal=ordinal, started=started)
         )
-        if second_cancel_after_s is not None:
-            cancel_tasks.add(
-                asyncio.create_task(
-                    _cancel_after(
-                        client,
-                        run_id=run_id,
-                        delay_s=cancel_after_s + second_cancel_after_s,
-                        ordinal=2,
-                        started=started,
-                    )
-                )
-            )
+        for ordinal, delay in enumerate(delays, 1)
+    }
 
     frame_task: asyncio.Task[dict[str, Any]] | None = asyncio.create_task(queue.get())
-    terminal_payload: dict[str, Any] | None = None
+    cursor = PushCursor()
     try:
-        while terminal_payload is None or cancel_tasks:
+        while frame_task is not None or cancel_tasks:
             remaining = args.max_seconds - (time.monotonic() - started)
             if remaining <= 0:
                 print("timed out waiting for push_complete/cancel timers")
@@ -409,39 +402,33 @@ async def _run_subscribe_experiment(
                 timeout=min(remaining, args.read_timeout_s + 1.0),
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            if not done:
-                continue
             if frame_task is not None and frame_task in done:
                 frame = frame_task.result()
                 payload = frame.get("payload") or {}
+                cursor.observe(payload)
                 print(_trace_push_frame(payload, run_id=run_id, started=started))
-                if payload.get("kind") == "push_complete" and payload.get("complete") is not False:
-                    terminal_payload = payload
-                    frame_task = None
-                elif payload.get("kind") == "push_complete":
+                complete = payload.get("kind") == "push_complete"
+                finished = complete and payload.get("complete") is True
+                if complete and not finished:
                     queue = await client.request_stream(
                         "stream_subscribe",
-                        {"run_id": run_id, "timeout_s": args.read_timeout_s},
+                        {
+                            "run_id": run_id,
+                            "timeout_s": args.read_timeout_s,
+                            "since_seq": cursor.since_seq,
+                        },
                     )
-                    frame_task = asyncio.create_task(queue.get())
-                else:
-                    frame_task = asyncio.create_task(queue.get())
-            for task in list(cancel_tasks & done):
+                frame_task = None if finished else asyncio.create_task(queue.get())
+            for task in cancel_tasks & done:
                 cancel_tasks.remove(task)
-                ordinal, response, elapsed = task.result()
-                response_payload = response.get("payload") or {}
-                if response.get("ok", False):
-                    print(
-                        f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} status={response_payload.get('status') or 'unknown'}"
-                    )
-                else:
-                    print(
-                        f"ui t={elapsed:.3f}s run={run_id} cancel={ordinal} error={response.get('error') or 'unknown'}"
-                    )
-        assert terminal_payload is not None
-        status = str(terminal_payload.get("status") or "succeeded")
-        print(f"terminal_status={status}")
-        return 0 if status in {"done", "succeeded"} else 4
+                task.result()
+        if cursor.status not in TERMINAL_RUN_STATUSES:
+            print(f"stream_subscribe failed: complete without terminal status ({cursor.status})")
+            return 2
+        print(f"terminal_status={cursor.status}")
+        if cursor.error:
+            print(f"error={cursor.error.splitlines()[0]}")
+        return 0 if cursor.status == "succeeded" else 4
     finally:
         if frame_task is not None:
             frame_task.cancel()

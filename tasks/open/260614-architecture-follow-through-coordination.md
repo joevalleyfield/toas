@@ -158,7 +158,6 @@ Still-open architecture gaps:
 | Activity live-vs-durable state | active-run blocking exists, but crash-surviving activity facts vs live store state remain under-specified | Activity Lifecycle |
 | Host death vs activity terminality | docs carry the invariant, but the policy deserves a focused contract pass | Session Host Supervision / Activity Lifecycle |
 | Transcript reconciliation handoff | still named as a split, but the concrete handoff object remains undesigned | Transcript Reconciliation / Operator Semantics |
-| Compatibility precedence | some consumers prefer envelope payloads for display, but the general rule that domain truth beats legacy fields is not yet consolidated | Transport And Protocol |
 
 Subtask posture:
 
@@ -275,8 +274,6 @@ Evidence this umbrella is working:
 - Transcript Reconciliation to Operator Semantics handoff shape.
 - Transcript parallelism and queue-shaped projection semantics.
 - Events-journal multiplicity, LCP primacy, and merge provenance.
-- Legacy and fidelity-lowering adapter vocabulary, precedence, and retirement
-  pressure.
 - Runtime package growth pressure and package/module placement guidance.
 - Broad force-structure alignment survey across code, docs, names, adapters,
   and task claims.
@@ -302,13 +299,12 @@ This list records which children have been split and which remain candidates.
 | `260627-graph-segmented-read-query-hardening` | closed; see completion record | segmented logical-history read seam with graph/query parity over split storage |
 | `260627-segmented-event-index-and-lookup-hardening` | closed; see completion record | explicit segmented index strategy plus correctness/performance tests |
 | `260627-split-storage-rebuild-and-projection-parity` | closed; see completion record | proof that rebuild/projection semantics remain unchanged across segmented storage |
-| `260614-legacy-and-fidelity-adapter-precedence` | opened inception-only | protocol-specific rule for domain result, full-fidelity stream/event shape, edge adapter view, and legacy fallback precedence |
+| `260614-legacy-and-fidelity-adapter-precedence` | closed; see completion record | per-reader precedence, retirement of aggregate-only input and child completion fallbacks, shared push cursor, and edge vocabulary |
 | `260615-force-structure-alignment-survey` | closed; see completion record | ranked inventory of least-aligned current surfaces and bounded follow-up candidates |
 | `260615-legacy-surface-retirement-inventory` | closed; see completion record | legacy surface table with current consumers and removal evidence |
 | `260615-runtime-package-growth-boundary-audit` | closed; see completion record | runtime module-to-domain map and evidence-backed follow-ups for mixed-domain modules |
 | `260615-retire-dead-modules-and-shims` | closed; see completion record | remove completely unused modules (reconcile.py, runtime_edges.py, step_frontier.py) |
 | `260615-relocate-reconciliation-lcp-logic` | closed; see completion record | move LCP reconciliation calculations from step.py facade to transcript.py |
-| edge fidelity adapter inventory | named marker only | split into a real task only if fidelity-lowering edge views need their own table separate from legacy retirement |
 | `260614-retire-local-suffix-naming-inversion` | closed; see completion record | primary/default path naming no longer carries stale daemon-era `_local` suffix |
 
 

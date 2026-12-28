@@ -102,14 +102,13 @@ Legacy fields are transition surfaces. Fidelity-lowering adapter views are edge
 surfaces for real interface limitations; they must not reduce the fidelity of
 internal producer streams.
 
-### Push Stream Lifecycle (Draft)
+### Push Stream Lifecycle
 
 For push-capable clients, stream transport should support a single-request multi-frame lifecycle:
 
 - `push_ack`: emitted once when a subscribe request is accepted.
 - `push_event`: emitted zero or more times for incremental stream events.
-- `push_complete`: emitted exactly once when the push stream is complete for that request
-  (`done`, `failed`, `cancelled`, or explicit unsubscribe).
+- `push_complete`: emitted exactly once when the subscription window ends.
 
 Notes:
 - `push_complete` is the authoritative boundary that the request has been fully processed.
@@ -127,10 +126,11 @@ For `stream_subscribe` over the stdio host, the default contract is terminal-com
    - all frames for a subscription share the same `request_id`
    - `payload.run_id` remains stable across frames for that subscription
 3. completion semantics (default terminal-complete mode):
-   - `push_complete.payload.complete=true` when the outer run terminal event is observed
-     (`run_done`, `lane=run`, `phase=end`) or, for legacy LLM-only windows, an
-     LLM terminal event is observed (`llm_done`, `lane=llm_answer`, `phase=end`)
-     without an outer status. A running subscription continues through child endings.
+   - `push_complete.payload.complete=true` when the outer run ends. A terminal
+     run status (`succeeded`, `failed`, `cancelled`) suffices even when no new
+     terminal event is available. The host reports that status on completion.
+     If completion omits status, use an observed `run_done` from this run.
+     A child ending such as `llm_done` never establishes the outer outcome.
    - `push_complete.payload.complete=false` when terminality has not been observed in the returned event window
 4. error semantics:
    - if the subscribe request is rejected, return one `ok=false` error frame (no push lifecycle frames).
@@ -150,6 +150,9 @@ Resume/cursor semantics (default terminal-complete mode):
   - `since_seq` advances from `next_seq` when present, otherwise by observed event-seq high-water
 - duplicate events are suppressed by sequence high-water tracking.
 - subscription exits with `complete=false` on timeout or no-progress windows without terminal events.
+- On a quiet window, renew with `since_seq` set to the highest delivered event
+  sequence or `observer.last_seq`, whichever is greater. A new request ID does
+  not reset the cursor. The demo client includes each event's `seq` in its trace.
 - adapter-originated terminal fallback should not impersonate producer-owned
   semantic lanes
 
@@ -170,8 +173,9 @@ Validation anchor:
 - lane axis: `llm_prompt_progress | llm_reasoning | llm_answer | tool | projection | run`
 - phase axis: `begin | delta | end`
 
-Current wire/event payloads may still include legacy `type`, but producers should
-carry lane/phase semantics explicitly when known by call path.
+Event `type` identifies the event. Lane and phase describe its scope and
+position in the lifecycle. The watch envelope carries the same event as
+`kind` with lane and phase in the payload.
 
 - `llm_delta`:
   - semantic meaning: raw model text delta only
@@ -285,12 +289,12 @@ upper bounds. Omission selects the current limit. Zero selects an empty prefix.
 A sequence cap hiding unread events defers terminal status until a later read.
 Health describes the live producer, including activity outside a bounded prefix.
 
-**Client migration.** The daemon and stdio host have removed cumulative
-`out` from `stream_read`. The daemon's single-window `stream_subscribe`
+**Client reads.** The daemon's single-window `stream_subscribe`
 uses the same shape. Consume each event once in sequence order and pass
 `next_seq` as `since_seq` and `next_offset` as `offset` on the next read.
-An empty list means no new events, even if the offset advanced. To support
-older peers, consult legacy `out` only when the event list is absent.
+An empty list means no new events, even if the offset advanced. All tagged
+producers include the event list. The demo reports a protocol error if it
+is missing and ignores the retired cumulative `out` field from older peers.
 
 For each turn, show `tool_progress` and `llm_delta` text provisionally and
 use `projection_delta` for the rendered replacement. Keep the display state
@@ -340,11 +344,11 @@ Current operational contract:
   - legacy lifecycle fields remain unchanged
   - envelope lifecycle payload included for envelope-aware consumers
 
-Compatibility rule:
+Response precedence:
 - legacy consumers ignore envelope keys
 - envelope-aware consumers should prefer envelope payload where present and fall back to legacy fields
 
-## RPC Client Compatibility Surface
+## RPC Client Payload Validation
 
 RPC protocol validation remains intentionally permissive for payload object contents:
 - response payload must be a JSON object

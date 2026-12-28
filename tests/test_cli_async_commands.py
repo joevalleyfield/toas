@@ -342,21 +342,16 @@ def test_run_watch_follow_does_not_exit_on_llm_done_while_status_running():
 
 
 @pytest.mark.parametrize("outer_status", [None, "", "unknown"])
-def test_run_watch_legacy_llm_done_terminates_only_when_outer_status_absent(outer_status):
+def test_run_watch_waits_for_outer_status_even_after_llm_done(outer_status):
     out = []
 
-    def _rpc(_op, _payload=None):
-        resp = {
-            "next_offset": 0,
-            "next_seq": 1,
-            "events": [{"type": "llm_done", "payload": {"status": "succeeded"}}],
-        }
-        if outer_status is not None:
-            resp["status"] = outer_status
-        return resp
+    first = {"events": [{"type": "llm_done", "payload": {"status": "succeeded"}}]}
+    if outer_status is not None:
+        first["status"] = outer_status
+    calls = [first, {"status": "failed", "error": "finalization failed"}]
 
-    run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=out))
-    assert out == []
+    run_watch("r1", follow=True, deps=_deps(rpc=lambda *_: calls.pop(0), out=out))
+    assert out == ["\n[run failed] finalization failed\n"]
 
 
 def test_run_watch_uses_envelopes_when_present() -> None:
