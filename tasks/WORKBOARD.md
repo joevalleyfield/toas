@@ -7,15 +7,14 @@
 
 ### Current focus — 2026-12-28
 
-- **Host liveness.** [Stdio session hosts](closed/261228-host-serve-eof-and-ppid-one.md)
-  now exit promptly on stdin EOF (`EXIT_STDIN_EOF`) and implicit POSIX `PPID == 1`,
-  while Vim `local_host` passes `--owner-pid` (outside `win32unix`) and stops its
-  active host job on exit. Deliberate detached hosts retain their owner check
-  until owner exit.
-- **Next.** Reconcile [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  with supported peers before retiring the remaining input fallbacks
-  (`stream_read.out` and status-absent `llm_done`) and completing the
-  repository-wide vocabulary pass.
+- **Stream continuity.** [Adapter precedence](closed/260614-legacy-and-fidelity-adapter-precedence.md)
+  now covers subscription renewal and completion. The demo showed one tool start
+  across four windows. Watchers use the outer run outcome, and the demo reads
+  the event list supplied by every tagged producer.
+- **Next.** Test [history reuse](open/260627-history-affordances-semantic-restaging.md)
+  on a prior inspection after the file changes. Compare what an operator can
+  inspect and edit with `/replay --dry-run` and `/extract` before rerunning the
+  call. Check whether the previous result and a fresh observation stay distinct.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
   records the platform checks and debt reduction.
