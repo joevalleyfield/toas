@@ -13,7 +13,6 @@ fi
 # Use the portable runner so this script works in Codex Cloud and other clean
 # environments. Local contributors may still invoke .codex-local/bin/uvt
 # directly when they need the declutter-managed developer environment.
-export COVERAGE_CORE="${COVERAGE_CORE:-sysmon}"
 TIMING_REPORT="$(mktemp "${TMPDIR:-/tmp}/toas-pytest-timing.XXXXXX")"
 trap 'rm -f "$TIMING_REPORT"' EXIT
 PYTEST_WORKERS="${TOAS_PYTEST_WORKERS:-$(uv run python -c 'import os; n = os.cpu_count() or 1; print(min(max(1, n - 2 if n > 4 else n), 12))')}"

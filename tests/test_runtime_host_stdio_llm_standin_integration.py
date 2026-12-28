@@ -316,7 +316,7 @@ class _SharedHostSession:
             env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
         )
         self.client = AsyncHostClient(self.proc, request_timeout_s=10.0)
 
@@ -708,7 +708,7 @@ async def _run_terminal_shape_scenario(
             env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
         )
         own_client = AsyncHostClient(own_proc, request_timeout_s=8.0)
         client = own_client
@@ -1113,12 +1113,12 @@ def test_host_stdio_llm_standin_reasoning_cancel_shape(
 async def _run_user_lane_tool_pacing_scenario(
     shared_host: _SharedHostSession, tmp_path: Path
 ) -> dict:
-    # Emit 7 paced tool lines in one Python process (avoids shell `sleep` forks on macOS).
+    # Emit 12 paced tool lines in one Python process (avoids shell `sleep` forks on macOS).
     py = Path(sys.executable).as_posix()
     cmd = (
         f'$ "{py}" -c "import time; '
-        "[print(f'tool-delta-{i:03d}-padding-to-reach-400-bytes', flush=True) or time.sleep(0.005) "
-        'for i in range(1, 8)]"'
+        "[print(f'tool-delta-{i:03d}-padding-to-reach-400-bytes', flush=True) or time.sleep(0.01) "
+        'for i in range(1, 13)]"'
     )
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
     (tmp_path / ".toas" / "session.md").write_text(f"## TOAS:USER\n\n{cmd}\n", encoding="utf-8")

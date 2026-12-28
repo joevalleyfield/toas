@@ -79,30 +79,56 @@ keywords: tooling, perf, active, testing, vim, timing, ci
     tests, consolidated redundant editor+host boots, and moved non-PTY drivers
     to headless `vim -es -S` (`~44s -> 12.25s` serial).
 13. **Wave 2 — Production config caching + non-Vim suite + CI parallelism
-    (`f54da71f`):** Cached packaged `defaults.toml` & `default_operator_config()`
-    in `src/toas/config.py`, fast-pathed `conftest.py` write guard, trimmed
-    heavy non-Vim tests (`59.45s -> 41.14s` CPU), and enabled `-n auto` +
-    `--dist loadscope` + `COVERAGE_CORE=sysmon` in CI and `scripts/check.sh`.
+    (`f54da71f`, `bf06476a`):** Cached packaged `defaults.toml` &
+    `default_operator_config()` in `src/toas/config.py`, fast-pathed
+    `conftest.py` write guard, trimmed heavy non-Vim tests, and enabled
+    `-n auto --dist loadscope` in CI and `scripts/check.sh`.
+14. **Wave 3 — Vim/Neovim timer floor & PTY close delays (`328bd9eb`):**
+    Added testability knobs `g:toas_watch_timeout_min_ms` (default 1000) and
+    `g:toas_watch_poll_sleep_ms` (default 100) in `vim/plugin/toas.vim`,
+    reused syntax buffer in `transcript_syntax_probe.vader`, batched all 42
+    Vader specs into 1 Vim boot (`2.42s`), shared Neovim real-host boot, and
+    trimmed POSIX PTY close delays (`19.26s -> 14.57s` Vim CPU).
+15. **Wave 3 — Production hot paths & `conftest.py` long tail (`0fdb116b`):**
+    `cProfile`-guided wins across 14 `src/toas/` modules (section-only
+    `apply_overrides`, sparse `build_config_sources`, LibYAML `CSafeDumper`,
+    direct `os.environ` lookup in `policy.py`, fast-path transcript/fence/inert
+    scanning, cached `parse_shell_grant` & bundled skill discovery, lazy
+    `mkdir` in `journal_write_lock`) plus session-scoped env isolation and
+    cached parent realpaths in `tests/conftest.py`.
+16. **Wave 3 — Heavy non-Vim test subprocess/server trims (`cdd082a0`):**
+    Shared module-scoped servers and moved redundant subprocesses in-process
+    across 9 heavy test files, and fixed the `watch_b` cancel-timeout race in
+    `test_runtime_host_stdio_llm_standin_integration.py`.
+17. **Wave 3 — Revert `COVERAGE_CORE=sysmon`:** Under Python 3.12 + 12-worker
+    xdist + `pytest-timeout` SIGALRM, `sysmon` reproducibly hung
+    `test_runtime_host_stdio_llm_standin_integration.py`; reverting to default
+    `ctrace` passes `./scripts/check.sh` cleanly in `15.45s` (`6007 passed`,
+    100.00% coverage).
 
 ## Measured Progress (2026-12-28)
 
 - **Cumulative test CPU (`--no-cov`):** `232.30s -> 116.89s` (Wave 1, `-49.7%`)
-  `-> 65.21s` (Wave 2 + `--dist loadscope`, **`-71.9%`**, **`3.56×` faster**).
-  - Vim/Neovim bucket: `101.61s -> 56.81s -> 19.26s` (**`-81.0%`**, **`5.28×` faster**).
-  - Non-Vim bucket (5,960 tests): `130.69s -> 60.08s -> 45.95s` (**`-64.8%`**, **`2.84×` faster**).
-- **Parallel wall (`-n 12 --no-cov`):** `24.98s -> 15.27s -> 14.17s` (`-43.3%`).
-- **Windows host verification:** `22 passed, 2 skipped` on native Windows Vim
-  9.2 (`tests/vendor/vader.vim` not pre-cloned on that host; CI now fetches
-  `vader.vim` on Windows too).
+  `-> 65.21s` (Wave 2, `-71.9%`) `-> 54.87s` (Wave 3, **`-76.4%`**, **`4.23×` faster**).
+  - Vim/Neovim bucket: `101.61s -> 56.81s -> 19.26s -> 14.57s` (**`-85.7%`**, **`6.97×` faster**).
+  - Non-Vim bucket (5,960 tests): `130.69s -> 60.08s -> 45.95s -> 40.30s` (**`-69.2%`**, **`3.24×` faster**).
+- **Parallel wall (`-n 12 --no-cov`):** `24.98s -> 15.27s -> 14.17s -> 10.56s` (**`-57.7%`**).
+- **Full `./scripts/check.sh` (with 100.00% coverage):** `27.06s -> 18.00s -> 15.45s`
+  (`max_fast=0.85s/1.5s`, `max_slow=2.62s/5.0s`).
+- **Windows host verification:** `274 passed, 1 skipped` on native Windows Vim
+  9.2 + Win32 Python (the 1 skipped is Vader only because `tests/vendor/vader.vim`
+  isn't pre-cloned on that host; CI now fetches `vader.vim` on Windows too).
 
 ## Next Wave Candidates (toward >90% / <= 23.2s CPU)
 
-1. **Vader `vim/plugin/toas.vim` wall-clock floor (`5.27s`):** ~2.4s is
-   hardcoded `max([1000, g:toas_watch_inter_frame_timeout_ms])` and
-   `sleep 100m` in `ToasWatch(..., '--follow')`.
-2. **Remaining non-Vim long tail (`45.95s` across ~5,960 tests):**
-   `test_cli.py` (`3.38s`), `test_offline_runner.py` (`2.61s`),
-   `test_cli_session_commands.py` (`2.45s`), `test_state_execution_experiment.py`
-   (`2.21s`), `test_runtime_host_stdio_llm_standin_integration.py` (`2.18s`),
-   `test_runtime_session_rotation.py` (`1.80s`), plus per-test fixture/I/O
-   overhead across ~250 fast files.
+The remaining `54.87s` is now very flat (no single file > `3.4s`):
+- Top files: `test_cli.py` (`3.39s`, 370 tests), `test_vim_vader_unit.py`
+  (`2.58s`, 42 specs in 1 boot), `test_control_plane_board.py` (`2.37s`),
+  `test_state_execution_experiment.py` (`2.35s`, real `jj` CLI),
+  `test_cli_session_commands.py` (`2.27s`, 144 tests),
+  `test_runtime_session_rotation.py` (`1.67s`, 119 tests),
+  `test_release_helpers.py` (`1.61s`, real `git`/`setuptools_scm`).
+- Getting below `23.2s` from here requires structural test-architecture shifts
+  (e.g., in-memory/tmpfs workspace fixtures or shared read-only fixtures across
+  the ~5,960 fast tests averaging ~6.7ms each, and/or moving real-PTY/real-CLI
+  integration tests into a separate boundary tier).

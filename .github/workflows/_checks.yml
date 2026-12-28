@@ -79,8 +79,6 @@ jobs:
         run: bash scripts/fetch_vader.sh
 
       - name: Unit test suite (100% coverage gate)
-        env:
-          COVERAGE_CORE: sysmon
         run: uv run pytest -n auto --dist loadscope -o timeout=60
 
       - name: Acceptance scenarios (deterministic replay)
