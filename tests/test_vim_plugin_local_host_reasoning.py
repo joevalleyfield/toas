@@ -88,7 +88,7 @@ def _state_rejection_results(tmp_path_factory: pytest.TempPathFactory) -> dict[b
         rf"""set nocompatible hidden noswapfile
 execute 'source ' . fnameescape('{plugin_quoted}')
 let g:toas_workdir = '{workdir_quoted}'
-let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'serve', '--session', '{auto_quoted}', '--stdio-json']
+let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'serve', '--session', '{auto_quoted}', '--stdio-json'] + (has('win32unix') ? [] : ['--owner-pid', string(getpid())])
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'

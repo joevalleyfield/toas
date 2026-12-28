@@ -25,20 +25,34 @@ from .session_host_stream_bridge import bridge_stream_subscribe_request
 class HostIo:
     read_line: Any
     write_frame: Any
-    sleep_fn: Any
     owner_alive_fn: Any
     wire_log_fn: Any
     request_handler: Any
     write_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
-def _ignore_owner_check() -> bool:
+def ignore_owner_check() -> bool:
     return os.environ.get("TOAS_HOST_IGNORE_OWNER_CHECK", "").strip().lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
+
+
+def _owner_alive_state(owner_pid: int) -> str | bool:
+    if ignore_owner_check():
+        return "ignored"
+    try:
+        probe_process(owner_pid)
+        return "ok"
+    except PermissionError:
+        # On POSIX, PID 1 is init/launchd; a PermissionError there means reparented orphan.
+        if os.name != "nt" and owner_pid == 1:
+            return False
+        return "permission"
+    except OSError:
+        return False
 
 
 def _host_wire_log_path() -> Path:
@@ -145,14 +159,8 @@ def serve_session_host(*, owner_pid: int, sleep_s: float = 0.25, request_handler
         )
         return
     while True:
-        if not _ignore_owner_check():
-            try:
-                probe_process(owner_pid)
-            except PermissionError:
-                # Owner exists but we are not permitted to signal it.
-                pass
-            except OSError:
-                return
+        if _owner_alive_state(owner_pid) is False:
+            return
         time.sleep(sleep_s)
 
 
@@ -164,23 +172,12 @@ def serve_session_host_stdio_json(
 
 
 def _build_sync_host_io(*, owner_pid: int, sleep_s: float, request_handler=None) -> HostIo:
-    def _owner_alive() -> str | bool:
-        if _ignore_owner_check():
-            return "ignored"
-        try:
-            probe_process(owner_pid)
-            return "ok"
-        except PermissionError:
-            return "permission"
-        except OSError:
-            return False
-
+    _ = sleep_s
     stdout = sys.stdout
     return HostIo(
         read_line=lambda: sys.stdin.buffer.readline(),
         write_frame=lambda data: _write_encoded_stdout(data, stdout=stdout),
-        sleep_fn=lambda: time.sleep(sleep_s),
-        owner_alive_fn=_owner_alive,
+        owner_alive_fn=lambda: _owner_alive_state(owner_pid),
         wire_log_fn=_host_wire_log,
         request_handler=request_handler or _missing_request_handler,
         write_lock=threading.Lock(),
@@ -217,9 +214,8 @@ def _serve_loop_sync(io: HostIo, owner_pid: int = -1) -> None:
         try:
             line = io.read_line()
             if not line:
-                _host_diag_log("READ_EOF_NO_FRAME")
-                io.sleep_fn()
-                continue
+                _host_diag_log("EXIT_STDIN_EOF")
+                return
             _host_diag_log("REQ_RECV")
             io.wire_log_fn("IN", line)
             responses = _handle_stdio_json_request_line(

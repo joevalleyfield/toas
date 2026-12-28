@@ -46,7 +46,7 @@ def _manual_follow_results(tmp_path_factory: pytest.TempPathFactory) -> dict[boo
 let &rtp = $TOAS_TEST_REPO . '/vim,' . &rtp
 runtime plugin/toas.vim
 let g:toas_workdir = getcwd()
-let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', 'direct.md', '--stdio-json']
+let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', 'direct.md', '--stdio-json'] + (has('win32unix') ? [] : ['--owner-pid', string(getpid())])
 let g:toas_transport_mode = 'local_host'
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
@@ -206,3 +206,75 @@ qa!
     assert "## TOAS:RUN lost" in transcript
     assert "hello" in transcript
     assert "begin " in transcript
+
+
+def test_vim_local_host_passes_owner_pid_and_releases_host_on_exit(tmp_path):
+    import json
+    import time
+
+    from toas.runtime.process_liveness import is_pid_running
+
+    root = Path(__file__).resolve().parents[1]
+    (tmp_path / "session.md").write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
+    (tmp_path / "check.vim").write_text(
+        """set nocompatible hidden noswapfile
+let &rtp = $TOAS_TEST_REPO . '/vim,' . &rtp
+runtime plugin/toas.vim
+let g:toas_workdir = getcwd()
+let g:toas_cmd = [$TOAS_TEST_PYTHON, '-m', 'toas.cli']
+let g:toas_transport_mode = 'local_host'
+let g:toas_notice_enabled = 0
+edit session.md
+call ToasHostStart()
+let s:info = {
+      \\ 'vim_pid': getpid(),
+      \\ 'host_pid': str2nr(trim(execute('ToasHostPid'))),
+      \\ 'dbg': trim(execute('ToasHostDebug')),
+      \\ 'win32unix': has('win32unix'),
+      \\ }
+call writefile([json_encode(s:info)], 'out.json')
+qa!
+""",
+        encoding="utf-8",
+    )
+    src_root = str(root / "src")
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    env = {
+        **os.environ,
+        "TOAS_TEST_REPO": root.as_posix(),
+        "TOAS_TEST_PYTHON": sys.executable,
+        "TOAS_RPC_MODE": "off",
+        "PYTHONPATH": f"{src_root}{os.pathsep}{existing_pp}" if existing_pp else src_root,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
+    result = subprocess.run(
+        [vim_bin, "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "check.vim"],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    info = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    host_pid = int(info["host_pid"])
+    assert int(info["vim_pid"]) > 0
+    assert host_pid > 0
+    assert "'--stdio-json'" in info["dbg"]
+    if not info["win32unix"]:
+        assert f"'--owner-pid', '{info['vim_pid']}'" in info["dbg"]
+
+    try:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and is_pid_running(host_pid):
+            time.sleep(0.02)
+        assert not is_pid_running(host_pid), f"host {host_pid} survived Vim exit"
+    finally:
+        if is_pid_running(host_pid):
+            try:
+                os.kill(host_pid, 9)
+            except OSError:
+                pass

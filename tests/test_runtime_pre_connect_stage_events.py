@@ -346,7 +346,6 @@ class _InProcessHostProc:
         io = HostIo(
             read_line=_read_line,
             write_frame=_write_frame,
-            sleep_fn=lambda: None,
             owner_alive_fn=lambda: "ignored" if self._alive else False,
             wire_log_fn=lambda _direction, _data: None,
             request_handler=_host_request_handler,

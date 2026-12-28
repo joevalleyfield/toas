@@ -24,7 +24,7 @@ call writefile(['## TOAS:USER', '', 'PROMPT_B initial'], s:b_path)
 
 let g:toas_workdir = s:workdir_posix
 let g:toas_cmd = !empty($TOAS_TEST_CMD_JSON) ? json_decode($TOAS_TEST_CMD_JSON) : [$TOAS_TEST_PYTHON, '-m', 'toas']
-let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', s:a_path, '--stdio-json']
+let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', s:a_path, '--stdio-json'] + (has('win32unix') ? [] : ['--owner-pid', string(getpid())])
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'

@@ -7,15 +7,15 @@
 
 ### Current focus — 2026-12-28
 
-- **Journal isolation.** [Overlapping host steps](closed/261228-journal-isolation-and-chdir-lock.md)
-  now execute one at a time per process. Distinct runs remain visible and
-  cancellable. A synchronous mutation gets a busy response before execution
-  so a daemon timeout cannot trigger a second execution of a waiting command.
-- **Next.** Check [host liveness after editor exit](open/261228-host-serve-eof-and-ppid-one.md)
-  against a real stdio parent and the detached host lifecycle. Verify that
-  closing the editor releases the host while a deliberate detached session
-  retains its owner. Then reconcile [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  with supported peers before retiring the remaining input fallbacks.
+- **Host liveness.** [Stdio session hosts](closed/261228-host-serve-eof-and-ppid-one.md)
+  now exit promptly on stdin EOF (`EXIT_STDIN_EOF`) and implicit POSIX `PPID == 1`,
+  while Vim `local_host` passes `--owner-pid` (outside `win32unix`) and stops its
+  active host job on exit. Deliberate detached hosts retain their owner check
+  until owner exit.
+- **Next.** Reconcile [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
+  with supported peers before retiring the remaining input fallbacks
+  (`stream_read.out` and status-absent `llm_done`) and completing the
+  repository-wide vocabulary pass.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
   records the platform checks and debt reduction.
@@ -125,7 +125,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261228-host-serve-eof-and-ppid-one]** Prevent stdio session hosts from surviving parent exit via EOF or PPID 1
 - **[T261228-test-performance-and-vim-timer-sweep]** Harden Vim timer tests and scale down slow test bottlenecks
 <!-- WORKBOARD:NOW:END -->
 

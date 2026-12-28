@@ -5281,8 +5281,8 @@ function! s:toas_host_ensure_started() abort
   try
     execute 'lcd! ' . fnameescape(s:toas_workdir())
     let l:toas_cmd = s:toas_cmd()
+    let l:owner_args = has('win32unix') ? [] : ['--owner-pid', string(getpid())]
     if s:toas_transport_mode() ==# 'local_host'
-      "let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve', '--owner-pid', string(getpid()), '--stdio-json']
       if exists('g:ToasTestLocalHostStartCmd')
         if type(g:ToasTestLocalHostStartCmd) == type([])
           let s:toas_host_start_cmd = copy(g:ToasTestLocalHostStartCmd)
@@ -5290,7 +5290,7 @@ function! s:toas_host_ensure_started() abort
           let s:toas_host_start_cmd = split(string(g:ToasTestLocalHostStartCmd))
         endif
       else
-        let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve', '--stdio-json']
+        let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve'] + l:owner_args + ['--stdio-json']
       endif
       let s:toas_host_start_time = reltime()
       let s:toas_host_last_exit = v:null
@@ -5302,7 +5302,7 @@ function! s:toas_host_ensure_started() abort
       let s:toas_host_launch_transport = 'local_host'
       let s:toas_host_channel = toas#transport#job_channel(s:toas_host_job, 1.0)
     else
-      let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve', '--owner-pid', string(getpid())]
+      let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve'] + l:owner_args
       let s:toas_host_start_time = reltime()
       let s:toas_host_last_exit = v:null
       let s:toas_host_stderr_tail = []
@@ -5380,6 +5380,9 @@ function! ToasHostStart() abort
 endfunction
 
 function! s:toas_host_stop_on_exit() abort
+  if s:toas_host_job_handle_valid()
+    call s:toas_host_reset('exit')
+  endif
   call s:toas_set_owner_env()
   call s:toas_system_in_workdir(s:toas_shell_cmd(['host', 'stop']))
 endfunction

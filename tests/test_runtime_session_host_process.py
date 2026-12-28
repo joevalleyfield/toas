@@ -93,14 +93,12 @@ def test_serve_session_host_stdio_json_exits_when_owner_gone(monkeypatch):
     shp.serve_session_host_stdio_json(owner_pid=10, sleep_s=0.01)
 
 
-def test_serve_session_host_stdio_json_sleeps_on_empty_stdin(monkeypatch):
+def test_serve_session_host_stdio_json_exits_on_stdin_eof(monkeypatch):
     state = {"n": 0}
     sleeps: list[float] = []
 
     def _kill(_pid: int):
         state["n"] += 1
-        if state["n"] >= 2:
-            raise OSError("gone")
 
     class _In:
         def readline(self):
@@ -110,7 +108,8 @@ def test_serve_session_host_stdio_json_sleeps_on_empty_stdin(monkeypatch):
     monkeypatch.setattr(shp.sys, "stdin", type("_Stdin", (), {"buffer": _In()})())
     monkeypatch.setattr(shp.time, "sleep", lambda s: sleeps.append(s))
     shp.serve_session_host_stdio_json(owner_pid=10, sleep_s=0.25)
-    assert sleeps == [0.25]
+    assert state["n"] == 1
+    assert sleeps == []
 
 
 def test_serve_session_host_stdio_json_handles_line_and_flushes(monkeypatch):
@@ -158,7 +157,6 @@ def test_serve_loop_sync_handles_owner_gone(monkeypatch):
     io = shp.HostIo(
         read_line=lambda: b"",
         write_frame=lambda _b: calls.append("write"),
-        sleep_fn=lambda: calls.append("sleep"),
         owner_alive_fn=lambda: False,
         wire_log_fn=lambda *_: None,
         request_handler=lambda _request: {},
@@ -1630,7 +1628,6 @@ def test_serve_loop_sync_exits_on_broken_pipe(monkeypatch):
     io = shp.HostIo(
         read_line=lambda: b'{"id":"x"}\n',
         write_frame=lambda _b: (_ for _ in ()).throw(BrokenPipeError()),
-        sleep_fn=lambda: None,
         owner_alive_fn=_owner_alive,
         wire_log_fn=lambda *_: None,
         request_handler=lambda _r: {"id": "x", "ok": True},
@@ -1699,3 +1696,173 @@ def test_handle_stdio_json_request_line_stream_subscribe_without_emit_fn_returns
     result = shp._handle_stdio_json_request_line(b"{}", request_handler=_handler)
     assert isinstance(result, list)
     assert any(f.get("payload", {}).get("kind") == "push_complete" for f in result)
+
+
+def test_owner_alive_returns_false_for_posix_pid_one_permission_error(monkeypatch):
+    monkeypatch.delenv("TOAS_HOST_IGNORE_OWNER_CHECK", raising=False)
+    monkeypatch.setattr(shp.os, "name", "posix")
+
+    def _kill(_pid: int):
+        raise PermissionError("not permitted")
+
+    monkeypatch.setattr(shp, "probe_process", _kill)
+    io = shp._build_sync_host_io(owner_pid=1, sleep_s=0.01)
+    assert io.owner_alive_fn() is False
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(shp.time, "sleep", lambda s: sleeps.append(s))
+    shp.serve_session_host(owner_pid=1, sleep_s=0.01)
+    assert sleeps == []
+
+
+def test_owner_alive_ignores_posix_pid_one_when_check_disabled(monkeypatch):
+    monkeypatch.setenv("TOAS_HOST_IGNORE_OWNER_CHECK", "1")
+    monkeypatch.setattr(shp.os, "name", "posix")
+    io = shp._build_sync_host_io(owner_pid=1, sleep_s=0.01)
+    assert io.owner_alive_fn() == "ignored"
+
+
+def _host_subprocess_env() -> dict[str, str]:
+    import os
+
+    env = dict(os.environ)
+    src_root = str(Path(__file__).resolve().parents[1] / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing}" if existing else src_root
+    return env
+
+
+def test_stdio_json_subprocess_exits_promptly_on_stdin_eof(tmp_path: Path):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    env = _host_subprocess_env()
+    env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "toas",
+            "host",
+            "serve",
+            "--owner-pid",
+            str(os.getpid()),
+            "--stdio-json",
+        ],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        req = json.dumps({"protocol_version": 1, "request_id": "s1", "op": "status", "payload": {}})
+        proc.stdin.write((req + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        resp = json.loads(line.decode("utf-8"))
+        assert resp["request_id"] == "s1"
+        assert resp["ok"] is True
+
+        proc.stdin.close()
+        proc.stdin = None
+        assert proc.wait(timeout=3.0) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=3.0)
+
+
+def test_detached_serve_session_host_retains_owner_until_owner_exits(tmp_path: Path):
+    import subprocess
+    import sys
+    import time
+
+    owner = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    host = subprocess.Popen(
+        [sys.executable, "-m", "toas", "host", "serve", "--owner-pid", str(owner.pid)],
+        cwd=tmp_path,
+        env=_host_subprocess_env(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        time.sleep(0.3)
+        assert owner.poll() is None
+        assert host.poll() is None
+
+        owner.terminate()
+        owner.wait(timeout=3.0)
+        assert host.wait(timeout=3.0) == 0
+    finally:
+        for proc in (host, owner):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=3.0)
+
+
+def test_stdio_json_subprocess_exits_when_reparented_to_ppid_one(tmp_path: Path):
+    import os
+    import subprocess
+    import sys
+
+    if os.name == "nt":
+        return
+
+    stdin_r, stdin_w = os.pipe()
+    pid_r, pid_w = os.pipe()
+    os.set_inheritable(stdin_r, True)
+    os.set_inheritable(pid_w, True)
+
+    spawner_code = (
+        "import os, subprocess, sys; "
+        f"proc = subprocess.Popen([sys.executable, '-m', 'toas', 'host', 'serve', '--stdio-json'], "
+        f"stdin={stdin_r}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); "
+        f"os.write({pid_w}, str(proc.pid).encode()); os.close({pid_w}); os._exit(0)"
+    )
+    spawner = subprocess.Popen(
+        [sys.executable, "-c", spawner_code],
+        cwd=tmp_path,
+        env=_host_subprocess_env(),
+        pass_fds=(stdin_r, pid_w),
+    )
+    os.close(stdin_r)
+    os.close(pid_w)
+    host_pid = None
+    try:
+        spawner.wait(timeout=3.0)
+        raw_pid = b""
+        while True:
+            chunk = os.read(pid_r, 64)
+            if not chunk:
+                break
+            raw_pid += chunk
+        os.close(pid_r)
+        host_pid = int(raw_pid.decode().strip())
+
+        import time
+
+        from toas.runtime.process_liveness import is_pid_running
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and is_pid_running(host_pid):
+            time.sleep(0.02)
+        assert not is_pid_running(host_pid), f"orphaned host {host_pid} survived with stdin open"
+    finally:
+        os.close(stdin_w)
+        if host_pid is not None:
+            try:
+                os.kill(host_pid, 9)
+            except OSError:
+                pass

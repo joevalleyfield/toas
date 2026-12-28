@@ -15,7 +15,7 @@ from .runtime.model_backend_lifecycle import (
     result_to_dict,
 )
 from .runtime.request_handler_assembly import build_request_handler_runtime
-from .runtime.session_host_process import serve_session_host, stop_session_host
+from .runtime.session_host_process import ignore_owner_check, serve_session_host, stop_session_host
 from .runtime.session_host_state import clear_session_host_record, read_session_host_record
 
 _HOST_BACKEND_LIFECYCLE = ModelBackendLifecycle(
@@ -70,7 +70,15 @@ def run_host(argv: list[str]) -> None:
         raise SystemExit("usage: toas host [serve|stop] [--owner-pid <pid>]")
     if argv[0] == "serve":
         global _HOST_DEFAULT_SESSION_PATH
-        owner_pid, stdio_json, session_path = _parse_serve_opts(argv[1:])
+        args = argv[1:]
+        owner_pid, stdio_json, session_path = _parse_serve_opts(args)
+        if (
+            os.name != "nt"
+            and owner_pid == 1
+            and "--owner-pid" not in args
+            and not ignore_owner_check()
+        ):
+            return
         if stdio_json:
             os.environ["TOAS_HOST_STDIO_JSON"] = "1"
         _HOST_DEFAULT_SESSION_PATH = session_path

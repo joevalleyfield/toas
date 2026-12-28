@@ -398,3 +398,48 @@ def test_run_host_serve_import_error(monkeypatch):
 
     # This should run and suppress the ImportError
     chc.run_host(["serve", "--owner-pid", "42"])
+
+
+def test_parse_serve_opts_allows_explicit_owner_pid_one():
+    assert chc._parse_serve_opts(["--owner-pid", "1"]) == (1, False, None)
+
+
+def test_run_host_serve_exits_when_implicit_ppid_is_one_on_posix(monkeypatch):
+    called = []
+    monkeypatch.setattr(chc.os, "name", "posix")
+    monkeypatch.setattr(chc.os, "getppid", lambda: 1)
+    monkeypatch.delenv("TOAS_HOST_IGNORE_OWNER_CHECK", raising=False)
+    monkeypatch.setattr(
+        chc,
+        "serve_session_host",
+        lambda owner_pid, request_handler: called.append(owner_pid),
+    )
+    chc.run_host(["serve"])
+    assert called == []
+
+
+def test_run_host_serve_implicit_ppid_one_respects_ignore_owner_check(monkeypatch):
+    called = []
+    monkeypatch.setattr(chc.os, "name", "posix")
+    monkeypatch.setattr(chc.os, "getppid", lambda: 1)
+    monkeypatch.setenv("TOAS_HOST_IGNORE_OWNER_CHECK", "1")
+    monkeypatch.setattr(
+        chc,
+        "serve_session_host",
+        lambda owner_pid, request_handler: called.append(owner_pid),
+    )
+    chc.run_host(["serve"])
+    assert called == [1]
+
+
+def test_run_host_serve_explicit_owner_pid_one_passes_through(monkeypatch):
+    called = []
+    monkeypatch.setattr(chc.os, "name", "posix")
+    monkeypatch.delenv("TOAS_HOST_IGNORE_OWNER_CHECK", raising=False)
+    monkeypatch.setattr(
+        chc,
+        "serve_session_host",
+        lambda owner_pid, request_handler: called.append(owner_pid),
+    )
+    chc.run_host(["serve", "--owner-pid", "1"])
+    assert called == [1]
