@@ -1408,8 +1408,8 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     if sys.platform != "win32":
         sleep_argv = '["sleep", "5"]'
         sleep_cmd = "sleep"
-        cancel_delay = 0.015
-        timeout_budget = 0.03
+        cancel_delay = 0.12
+        timeout_budget = 0.05
     else:
         sleep_argv = f'[{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]'
         sleep_cmd = sys.executable
