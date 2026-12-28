@@ -3,7 +3,7 @@ FKA:
 AKA: Vim transcript highlighting; Markdown transcript syntax; role-aware transcript rendering; transcript semantic highlighting
 Legacy index:
 
-keywords: surface, explore, inception, usability, markdown, vim, transcript, syntax
+keywords: surface, explore, historical, usability, markdown, vim, transcript, syntax
 
 Related: `260803-language-exec-fenced-block-lane`; `260614-architecture-follow-through-coordination`; `261228-vim-syntax-results-and-exec-fences`
 

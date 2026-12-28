@@ -8,7 +8,7 @@
 ### Current focus — 2026-12-28
 
 - **Vim transcript syntax.** [Transcript highlighting](closed/260813-transcript-highlighting-design.md)
-  now preserves literal markers inside closed fences. An executable heredoc
+  preserves literal markers inside closed fences in `cdac2e24`. An executable heredoc
   can include sample roles and channels without hiding the next result or
   creating a spurious fold.
 - **Next.** [Adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
@@ -16,7 +16,7 @@
   when `events` is absent and status-absent `llm_done` terminality). Check
   supported peers before retiring those.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (17 closures, 18 `feat`/`fix`). Debt is 241.47
+  Review is below the tripwire (18 closures, 19 `feat`/`fix`). Debt is 241.47
   against the 250.93 gate for 0.0.15.0.
 
 ### Queue reading
