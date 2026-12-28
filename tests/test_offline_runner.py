@@ -1301,6 +1301,7 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("plan_index", "reply"), [(None, "deny"), (None, "allow"), (1, "deny"), (1, "allow")]
 )
