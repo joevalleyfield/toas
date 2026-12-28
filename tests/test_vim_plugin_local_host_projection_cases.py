@@ -1,38 +1,77 @@
 from __future__ import annotations
 
-import json
-import subprocess
+import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
 
-def _run_batch(scenarios: list[str]) -> dict[str, dict]:
-    root = Path(__file__).resolve().parents[1]
-    script = root / "tests" / "vim" / "vim_plugin_local_host_projection_cases.py"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(script),
-            "--vim-bin",
-            "vim",
-            "--scenarios",
-            ",".join(scenarios),
-            "--timeout-s",
-            "12",
-        ],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=max(30, 15 * len(scenarios)),
-    )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True, payload
-    return {name: entry["result"] for name, entry in payload["results"].items()}
+_ROOT = Path(__file__).resolve().parents[1]
+
+_ALL_SCENARIOS = [
+    "tool_operation_wrapper",
+    "tool_json_operation_wrapper",
+    "tool_python_toolset_single_line_wrapper",
+    "tool_python_toolset_multiline_adaptive_wrapper",
+    "tool_python_toolset_after_inert_blocks_wrapper",
+    "tool_mixed_file_verb_wrapper",
+    "tool_shell_prompt_wrapper",
+    "tool_quoted_shell_prompt_wrapper",
+    "tool_quoted_yaml_wrapper",
+    "tool_stale_result_block",
+    "tool_python_code_block_wrapper",
+    "tool_python_staged_wrapper",
+    "tool_inert_block_only_wrapper",
+    "tool_prose_annotation_wrapper",
+    "tool_immediate_wrapper",
+    "speculative_tool_overridden_by_llm",
+    "tool_batch_progress_multi_wrapper",
+    "tool_batch_progress_single_wrapper",
+    "tool_silent_watch_events_wrapper",
+    "tool_result_scope_marker",
+    "projection_lane",
+    "state_projection_lane",
+    "channel_projection_lane",
+    "result_scope_bare",
+    "result_scope_user",
+    "result_scope_control",
+    "state_invalid_response_preview_replacement_wrapper",
+    "multi_turn_tool_projection_then_llm_stream",
+    "multi_turn_tool_projection_then_llm_stream_with_prior_answer",
+    "terminal_projection_dedup",
+    "stream_cursor_anchor_below_run",
+    "stream_cursor_anchor_on_end_marker",
+    "stream_cursor_anchor_on_end_marker_with_projection",
+]
 
 
-def test_local_host_tool_wrappers_seed_tool_identity_without_llm_fields():
+def _load_projection_cases_module():
+    module_name = "_toas_test_vim_projection_cases"
+    existing = sys.modules.get(module_name)
+    if existing is None:
+        spec = importlib.util.spec_from_file_location(
+            module_name,
+            _ROOT / "tests" / "vim" / "vim_plugin_local_host_projection_cases.py",
+        )
+        assert spec is not None and spec.loader is not None
+        existing = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = existing
+        spec.loader.exec_module(existing)
+    return existing
+
+
+@pytest.fixture(scope="module")
+def projection_results() -> dict[str, dict]:
+    mod = _load_projection_cases_module()
+    raw = mod.run_scenarios("vim", _ALL_SCENARIOS, timeout_s=20.0)
+    failures = {name: entry for name, entry in raw.items() if not entry.get("ok")}
+    assert not failures, failures
+    return {name: entry["result"] for name, entry in raw.items()}
+
+
+def test_local_host_tool_wrappers_seed_tool_identity_without_llm_fields(
+    projection_results: dict[str, dict],
+):
     wrapper_cases = [
         ("tool_operation_wrapper", "shell_script"),
         ("tool_json_operation_wrapper", "shell_script"),
@@ -41,7 +80,7 @@ def test_local_host_tool_wrappers_seed_tool_identity_without_llm_fields():
         ("tool_python_toolset_after_inert_blocks_wrapper", "write_file"),
         ("tool_mixed_file_verb_wrapper", "replace_block"),
     ]
-    results = _run_batch([s for s, _ in wrapper_cases] + ["tool_shell_prompt_wrapper"])
+    results = projection_results
 
     for scenario, expected_tool in wrapper_cases:
         result = results[scenario]
@@ -62,7 +101,9 @@ def test_local_host_tool_wrappers_seed_tool_identity_without_llm_fields():
     assert "progress: prompt " not in prompt_result["text"]
 
 
-def test_non_callable_and_quoted_frontiers_do_not_seed_tool_identity():
+def test_non_callable_and_quoted_frontiers_do_not_seed_tool_identity(
+    projection_results: dict[str, dict],
+):
     scenarios = [
         "tool_quoted_shell_prompt_wrapper",
         "tool_quoted_yaml_wrapper",
@@ -72,21 +113,14 @@ def test_non_callable_and_quoted_frontiers_do_not_seed_tool_identity():
         "tool_inert_block_only_wrapper",
         "tool_prose_annotation_wrapper",
     ]
-    results = _run_batch(scenarios)
     for scenario in scenarios:
-        assert results[scenario]["text"] == "", scenario
+        assert projection_results[scenario]["text"] == "", scenario
 
 
-def test_local_host_tool_progress_headers_and_override():
-    results = _run_batch(
-        [
-            "tool_immediate_wrapper",
-            "speculative_tool_overridden_by_llm",
-            "tool_batch_progress_multi_wrapper",
-            "tool_batch_progress_single_wrapper",
-            "tool_silent_watch_events_wrapper",
-        ]
-    )
+def test_local_host_tool_progress_headers_and_override(
+    projection_results: dict[str, dict],
+):
+    results = projection_results
 
     immediate = results["tool_immediate_wrapper"]
     assert immediate["run_id"] == "rtoolimmediate1"
@@ -118,18 +152,10 @@ def test_local_host_tool_progress_headers_and_override():
     assert silent["tool_changed"] == 1
 
 
-def test_local_host_projection_lanes_and_result_scopes():
-    results = _run_batch(
-        [
-            "tool_result_scope_marker",
-            "projection_lane",
-            "state_projection_lane",
-            "channel_projection_lane",
-            "result_scope_bare",
-            "result_scope_user",
-            "result_scope_control",
-        ]
-    )
+def test_local_host_projection_lanes_and_result_scopes(
+    projection_results: dict[str, dict],
+):
+    results = projection_results
 
     scope_marker = results["tool_result_scope_marker"]
     assert scope_marker["run_id"] == "rtoolscope1"
@@ -175,15 +201,10 @@ def test_local_host_projection_lanes_and_result_scopes():
         assert "## TOAS:RUN" not in text
 
 
-def test_local_host_multi_turn_streaming_and_preview_replacement():
-    results = _run_batch(
-        [
-            "state_invalid_response_preview_replacement_wrapper",
-            "multi_turn_tool_projection_then_llm_stream",
-            "multi_turn_tool_projection_then_llm_stream_with_prior_answer",
-            "terminal_projection_dedup",
-        ]
-    )
+def test_local_host_multi_turn_streaming_and_preview_replacement(
+    projection_results: dict[str, dict],
+):
+    results = projection_results
 
     inv = results["state_invalid_response_preview_replacement_wrapper"]
     assert inv["run_id"] == "rstateinv1"
@@ -217,14 +238,8 @@ def test_local_host_multi_turn_streaming_and_preview_replacement():
     assert all("TOAS:RUN" not in line for line in dedup["text"])
 
 
-def test_local_host_stream_cursor_anchors():
-    results = _run_batch(
-        [
-            "stream_cursor_anchor_below_run",
-            "stream_cursor_anchor_on_end_marker",
-            "stream_cursor_anchor_on_end_marker_with_projection",
-        ]
-    )
+def test_local_host_stream_cursor_anchors(projection_results: dict[str, dict]):
+    results = projection_results
 
     below = results["stream_cursor_anchor_below_run"]
     assert below["errors"] == []
