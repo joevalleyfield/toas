@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import yaml
 
+from .yaml_loader import safe_load_yaml
+
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
 _INERT_START = "[[inert]]"
 _INERT_END = "[[/inert]]"
@@ -37,7 +39,7 @@ class _LooseCommandExtractor:
     @staticmethod
     def _parse_block(block: str) -> object | None:
         try:
-            return yaml.safe_load(block)
+            return safe_load_yaml(block)
         except yaml.YAMLError:
             return None
 

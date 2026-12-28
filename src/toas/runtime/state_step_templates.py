@@ -11,6 +11,7 @@ import yaml
 
 from ..graph import append_state_step_records
 from ..graph import state_step_records as _state_step_records
+from ..yaml_loader import safe_load_yaml
 from .state_step_format import StateTurnBodySpec, parse_state_turn, render_state_turn_parts
 
 
@@ -85,7 +86,7 @@ def load_state_template(name_or_ref: str = "swe_v1") -> dict[str, Any]:
             raise RuntimeError(f"missing state template: {normalized}") from exc
         raise
     try:
-        data = yaml.safe_load(raw_text) or {}
+        data = safe_load_yaml(raw_text) or {}
     except yaml.YAMLError as exc:
         raise RuntimeError(f"invalid state template yaml: {normalized}") from exc
     if not isinstance(data, dict):

@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 
 from .assets.loader import list_packaged_assets, load_packaged_asset
+from .yaml_loader import safe_load_yaml
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ def list_procedures() -> list[str]:
 
 def _interpolate_procedure_yaml(raw_text: str, *, name: str, params: dict[str, Any]) -> str:
     try:
-        prelim = yaml.safe_load(raw_text) or {}
+        prelim = safe_load_yaml(raw_text) or {}
     except yaml.YAMLError:
         prelim = {}
 
@@ -58,7 +59,7 @@ def load_procedure(name: str, params: dict[str, Any] | None = None) -> Procedure
     raw = _interpolate_procedure_yaml(raw_text, name=normalized, params=actual_params)
 
     try:
-        parsed = yaml.safe_load(raw) or {}
+        parsed = safe_load_yaml(raw) or {}
     except yaml.YAMLError as exc:
         raise RuntimeError(f"invalid procedure asset: {normalized}") from exc
     if not isinstance(parsed, dict):

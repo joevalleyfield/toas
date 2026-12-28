@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from .yaml_loader import safe_load_yaml
+
 
 @dataclass(frozen=True)
 class ReplayStep:
@@ -22,7 +24,7 @@ def load_replay_steps(script_path: Path) -> list[ReplayStep]:
         raise RuntimeError(f"missing replay script: {script_path}") from exc
 
     try:
-        parsed = yaml.safe_load(raw) or {}
+        parsed = safe_load_yaml(raw) or {}
     except yaml.YAMLError as exc:
         raise RuntimeError(f"invalid replay script: {script_path}") from exc
     if not isinstance(parsed, dict):

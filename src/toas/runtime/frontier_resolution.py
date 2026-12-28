@@ -12,6 +12,7 @@ from ..shell_intent import (
     strip_inert_regions,
 )
 from ..tools import validate_call
+from ..yaml_loader import safe_load_yaml
 from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
 from .fence_activation import classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences, scan_visible_staged_fences
@@ -74,8 +75,8 @@ def _source_operation_spans(
         )
         # An item can depend on YAML context outside its marks (e.g. an anchor).
         # The caller can render the normalized plan in that case.
-        combined = normalize_tool_plan(yaml.safe_load("".join(sources)))[0]
-        individual = [normalize_tool_plan(yaml.safe_load(source))[0] for source in sources]
+        combined = normalize_tool_plan(safe_load_yaml("".join(sources)))[0]
+        individual = [normalize_tool_plan(safe_load_yaml(source))[0] for source in sources]
         return sources if combined == plan and individual == [[call] for call in plan] else None
     starts = [body.rfind("\n", 0, item.start_mark.index) + 1 for item in node.value]
     return tuple(body[start:end] for start, end in zip(starts, starts[1:] + [end_pos], strict=True))
@@ -116,7 +117,7 @@ def extract_plan_source(
             continue
         body = match.group(1)
         try:
-            parsed = yaml.safe_load(body)
+            parsed = safe_load_yaml(body)
             normalized, error = normalize_tool_plan(parsed)
             if error is not None or normalized != plan:
                 continue
@@ -128,7 +129,7 @@ def extract_plan_source(
     if not staged and (source_position is None or source_position == 0):
         try:
             source_view = strip_inert_regions(content)
-            parsed = yaml.safe_load(source_view)
+            parsed = safe_load_yaml(source_view)
             normalized, error = normalize_tool_plan(parsed)
             if error is None and normalized == plan:
                 spans = _source_operation_spans(
@@ -143,9 +144,7 @@ def extract_plan_source(
 
 def render_loose_command_preview(command: str) -> str:
     projected = project_loose_command_for_user(command)
-    if "\n" in projected:
-        return f"```sh\n{projected}\n```"
-    return projected
+    return f"```sh\n{projected}\n```" if "\n" in projected else projected
 
 
 def render_plan_as_yaml_preview(
@@ -212,7 +211,7 @@ def extract_staged_plan(content: str) -> list[dict]:
     if len(matches) != 1:
         return []
     try:
-        parsed = yaml.safe_load(matches[0])
+        parsed = safe_load_yaml(matches[0])
     except yaml.YAMLError:
         return []
     plan, error = normalize_tool_plan(parsed)

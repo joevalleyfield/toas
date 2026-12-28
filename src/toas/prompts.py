@@ -1,3 +1,5 @@
+import copy
+import functools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,13 +16,10 @@ from .capability_prompts import (
     render_tool_definitions,
     visible_tool_names,
 )
-from .prompt_render_options import (
-    _OUTPUT_ATTRIBUTION_BY_SECTIONS,
-)
-from .prompt_render_options import (
-    PromptRenderOptions as PromptRenderOptions,
-)
+from .prompt_render_options import _OUTPUT_ATTRIBUTION_BY_SECTIONS
+from .prompt_render_options import PromptRenderOptions as PromptRenderOptions
 from .tools_guidance import render_tools_guidance_compact
+from .yaml_loader import safe_load_yaml
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n?", re.DOTALL)
 
@@ -111,21 +110,23 @@ def parse_prompt_ref(ref: str) -> str:
     return _PROMPT_REF_ALIASES.get(normalized, normalized)
 
 
-def _split_frontmatter(text: str) -> tuple[dict, str]:
+@functools.lru_cache(maxsize=256)
+def _parse_frontmatter_cached(text: str) -> tuple[dict, str]:
     match = _FRONTMATTER_RE.match(text)
     if not match:
         return {}, text.strip()
-
     try:
-        metadata = yaml.safe_load(match.group(1)) or {}
+        metadata = safe_load_yaml(match.group(1)) or {}
     except yaml.YAMLError as exc:
         raise RuntimeError("invalid prompt metadata") from exc
-
     if not isinstance(metadata, dict):
         raise RuntimeError("invalid prompt metadata")
+    return metadata, text[match.end() :].strip()
 
-    content = text[match.end() :].strip()
-    return metadata, content
+
+def _split_frontmatter(text: str) -> tuple[dict, str]:
+    metadata, content = _parse_frontmatter_cached(text)
+    return copy.deepcopy(metadata), content
 
 
 def _load_asset_or_none(
@@ -142,9 +143,7 @@ def _load_asset_or_none(
         raise
 
 
-def _load_static_prompt_content(
-    ref: str,
-) -> str:
+def _load_static_prompt_content(ref: str) -> str:
     try:
         raw = load_packaged_asset("prompts", ref, suffix=".txt").content
     except RuntimeError as exc:

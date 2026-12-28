@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from ..yaml_loader import safe_load_yaml
+
 STATE_MARKER = "## TOAS:STATE/1"
 STATE_DIFF_MARKER = "## TOAS:STATE-DIFF/1"
 STATE_TURN_PATTERN = re.compile(
@@ -134,7 +136,7 @@ def _load_state_turn_body(turn: dict[str, Any]) -> tuple[dict[str, Any], str]:
         body,
     )
     try:
-        payload = yaml.safe_load(body) or {}
+        payload = safe_load_yaml(body) or {}
     except yaml.YAMLError as exc:
         from .yaml_healing import format_yaml_error
 

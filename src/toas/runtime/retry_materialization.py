@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import yaml
 
+from ..yaml_loader import safe_load_yaml
 from .fence_activation import body_marker_timeout_target, classify_fence_activation
 from .markdown_fence import fence_attributes, scan_markdown_fences
 from .tool_plan_normalization import normalize_tool_plan
@@ -55,7 +56,7 @@ def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> Ret
             if "timeout_s" in call["args"]:
                 return (
                     RetryMaterialization(content)
-                    if normalize_tool_plan(yaml.safe_load(content))[0] == [call]
+                    if normalize_tool_plan(safe_load_yaml(content))[0] == [call]
                     else refusal
                 )
             if args.flow_style:
@@ -70,7 +71,7 @@ def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> Ret
                 insertion = f"timeout_s: {timeout_s}\n" + " " * first_key.start_mark.column
 
         patched = content[:start] + insertion + content[start:]
-        plan, error = normalize_tool_plan(yaml.safe_load(patched))
+        plan, error = normalize_tool_plan(safe_load_yaml(patched))
         expected = {**call, "args": {**call["args"], "timeout_s": timeout_s}}
         if error is None and plan == [expected]:
             return RetryMaterialization(patched)

@@ -10,6 +10,7 @@ from ..shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
+from ..yaml_loader import safe_load_yaml
 from .executable_fence_lanes import diagnose_executable_fence, extract_all_fence_plans
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
@@ -46,7 +47,7 @@ def _plan_position(content: str, *, plan: list[dict] | None, yaml_position: str)
         valid_indices: list[int] = []
         for idx, (match, _) in enumerate(sources):
             try:
-                parsed = yaml.safe_load(match.group(1))
+                parsed = safe_load_yaml(match.group(1))
             except yaml.YAMLError:
                 continue
             candidate_plan, _ = normalize_tool_plan(parsed)
@@ -68,7 +69,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
     if not sources:
         raw_candidates: list[tuple[list[dict], int, str | None]] = []
         try:
-            parsed = yaml.safe_load(strip_inert_regions(content))
+            parsed = safe_load_yaml(strip_inert_regions(content))
             candidate_plan, _ = normalize_tool_plan(parsed)
             if candidate_plan is not None:
                 raw_candidates.append((candidate_plan, 0, "toas"))
@@ -89,7 +90,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
             if activation.language == "yaml" and activation.status != "inert":
                 continue
         try:
-            parsed = yaml.safe_load(match.group(1))
+            parsed = safe_load_yaml(match.group(1))
         except yaml.YAMLError:
             continue
         candidate_plan, _ = normalize_tool_plan(parsed)

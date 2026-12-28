@@ -13,6 +13,7 @@ import yaml
 
 from ..tools_cluster.registry import SPILL_CONTROLS
 from ..tools_cluster.rendering import infer_fence_language
+from ..yaml_loader import safe_load_yaml
 from .fence_activation import FenceActivation, resolve_fence_body_text
 from .markdown_fence import (
     MarkdownFence,
@@ -57,12 +58,8 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _attach_call_toolsets(
-    plan: list[dict[str, Any]],
-    toolsets: list[str],
-) -> list[dict[str, Any]]:
-    include_explicit = len(set(toolsets)) > 1 or any(ts != "toas" for ts in toolsets)
-    if not include_explicit:
+def _attach_call_toolsets(plan: list[dict[str, Any]], toolsets: list[str]) -> list[dict[str, Any]]:
+    if len(set(toolsets)) <= 1 and all(ts == "toas" for ts in toolsets):
         return plan
     return [{**call, "toolset": ts} for call, ts in zip(plan, toolsets, strict=True)]
 
@@ -265,7 +262,7 @@ def parse_toolset_fence_plan(
             lambda text: json.loads(text, object_pairs_hook=_reject_duplicate_json_keys),
         )
     if activation.language == "yaml":
-        return _parse_structured_toolset_body(fence, activation.toolsets, yaml.safe_load)
+        return _parse_structured_toolset_body(fence, activation.toolsets, safe_load_yaml)
     return None, None
 
 

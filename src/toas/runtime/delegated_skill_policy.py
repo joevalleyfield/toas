@@ -17,6 +17,7 @@ from ..graph import active_policy_state, message_lineage, read_log
 from ..skills.discovery import Skill, SkillCatalog
 from ..skills.runtime import advertised_skill_names
 from ..step import resolve_selected_endpoint
+from ..yaml_loader import safe_load_yaml
 from .model_targets import (
     resolve_endpoint_generation,
     resolve_model_target,
@@ -358,7 +359,7 @@ def _render_context_files(
 def parse_terminal_handoff(content: str) -> tuple[str, str, dict[str, Any]]:
     for match in reversed(list(_HANDOFF_FENCE_RE.finditer(content))):
         try:
-            parsed = yaml.safe_load(match.group(1))
+            parsed = safe_load_yaml(match.group(1))
         except yaml.YAMLError:
             continue
         if not isinstance(parsed, dict):

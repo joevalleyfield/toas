@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from importlib import resources
 
@@ -19,6 +20,7 @@ def normalize_asset_ref(ref: str) -> str:
     return normalized
 
 
+@functools.lru_cache(maxsize=256)
 def load_packaged_asset(kind: str, ref: str, *, suffix: str) -> PackagedAsset:
     normalized_kind = normalize_asset_ref(kind)
     normalized_ref = normalize_asset_ref(ref)

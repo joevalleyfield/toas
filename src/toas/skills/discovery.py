@@ -11,6 +11,8 @@ from typing import Any
 
 import yaml
 
+from ..yaml_loader import safe_load_yaml
+
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 _BUILTIN_SLASH_COMMANDS = {
@@ -99,7 +101,7 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     body = text[match.end() :].strip()
     raw_yaml = match.group(1)
     try:
-        data = yaml.safe_load(raw_yaml) or {}
+        data = safe_load_yaml(raw_yaml) or {}
     except yaml.YAMLError:
         return {}, body
     if not isinstance(data, dict):

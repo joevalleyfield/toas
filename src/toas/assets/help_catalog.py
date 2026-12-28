@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from typing import Any
 
 import yaml
 
+from ..yaml_loader import safe_load_yaml
 from .loader import load_packaged_asset
 
 
@@ -57,14 +59,33 @@ def _facet(value: Any, *, ref: str) -> HelpFacet:
     )
 
 
-def load_config_help_catalog() -> ConfigHelpCatalog:
-    asset = load_packaged_asset("help", "config", suffix=".yaml")
+def _parse_help_topic(raw_topic: Any, *, ref: str) -> HelpTopic:
+    if not isinstance(raw_topic, dict):
+        raise RuntimeError(f"invalid config help topic in asset: {ref}")
+    topic_id = raw_topic.get("id")
+    topic_summary = raw_topic.get("summary", "")
+    raw_facets = raw_topic.get("facets", {})
+    if not isinstance(topic_id, str) or not topic_id.strip() or not isinstance(topic_summary, str):
+        raise RuntimeError(f"invalid config help topic in asset: {ref}")
+    if not isinstance(raw_facets, dict):
+        raise RuntimeError(f"invalid config help facets in asset: {ref}")
+    return HelpTopic(
+        topic_id=topic_id.strip(),
+        aliases=_string_tuple(raw_topic.get("aliases"), field="aliases", ref=ref),
+        summary=topic_summary.strip(),
+        see_also=_string_tuple(raw_topic.get("see_also"), field="see_also", ref=ref),
+        facets={name: _facet(value, ref=ref) for name, value in raw_facets.items()},
+    )
+
+
+@functools.lru_cache(maxsize=8)
+def _parse_config_help_catalog(content: str, ref: str) -> ConfigHelpCatalog:
     try:
-        parsed = yaml.safe_load(asset.content) or {}
+        parsed = safe_load_yaml(content) or {}
     except yaml.YAMLError as exc:
-        raise RuntimeError(f"invalid help asset: {asset.ref}") from exc
+        raise RuntimeError(f"invalid help asset: {ref}") from exc
     if not isinstance(parsed, dict):
-        raise RuntimeError(f"invalid help asset: {asset.ref}")
+        raise RuntimeError(f"invalid help asset: {ref}")
     summary = parsed.get("summary", "")
     overview = parsed.get("overview", [])
     raw_topics = parsed.get("topics", [])
@@ -74,34 +95,11 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
         or not isinstance(overview, list)
         or not all(isinstance(line, str) for line in overview)
     ):
-        raise RuntimeError(f"invalid config help overview in asset: {asset.ref}")
+        raise RuntimeError(f"invalid config help overview in asset: {ref}")
     if not isinstance(raw_topics, list) or not isinstance(raw_descriptions, dict):
-        raise RuntimeError(f"invalid config help catalog in asset: {asset.ref}")
+        raise RuntimeError(f"invalid config help catalog in asset: {ref}")
 
-    topics: list[HelpTopic] = []
-    for raw_topic in raw_topics:
-        if not isinstance(raw_topic, dict):
-            raise RuntimeError(f"invalid config help topic in asset: {asset.ref}")
-        topic_id = raw_topic.get("id")
-        topic_summary = raw_topic.get("summary", "")
-        raw_facets = raw_topic.get("facets", {})
-        if (
-            not isinstance(topic_id, str)
-            or not topic_id.strip()
-            or not isinstance(topic_summary, str)
-        ):
-            raise RuntimeError(f"invalid config help topic in asset: {asset.ref}")
-        if not isinstance(raw_facets, dict):
-            raise RuntimeError(f"invalid config help facets in asset: {asset.ref}")
-        topics.append(
-            HelpTopic(
-                topic_id=topic_id.strip(),
-                aliases=_string_tuple(raw_topic.get("aliases"), field="aliases", ref=asset.ref),
-                summary=topic_summary.strip(),
-                see_also=_string_tuple(raw_topic.get("see_also"), field="see_also", ref=asset.ref),
-                facets={name: _facet(value, ref=asset.ref) for name, value in raw_facets.items()},
-            )
-        )
+    topics = tuple(_parse_help_topic(raw_topic, ref=ref) for raw_topic in raw_topics)
     descriptions: dict[str, str] = {}
     for key, description in raw_descriptions.items():
         if (
@@ -110,14 +108,19 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
             or not key.strip()
             or not description.strip()
         ):
-            raise RuntimeError(f"invalid config key description in asset: {asset.ref}")
+            raise RuntimeError(f"invalid config key description in asset: {ref}")
         descriptions[key.strip()] = description.strip()
     return ConfigHelpCatalog(
         summary=summary.strip(),
         overview_lines=tuple(overview),
-        topics=tuple(topics),
+        topics=topics,
         key_descriptions=descriptions,
     )
+
+
+def load_config_help_catalog() -> ConfigHelpCatalog:
+    asset = load_packaged_asset("help", "config", suffix=".yaml")
+    return _parse_config_help_catalog(asset.content, asset.ref)
 
 
 def resolve_config_help_topic(catalog: ConfigHelpCatalog, query: str) -> HelpTopic | None:

@@ -11,10 +11,8 @@ import yaml
 from ..assets.presentation_loader import render_template
 from ..shell_intent import extract_yaml_blocks, strip_inert_regions
 from ..tools import validate_call
-from .operator_command_registry import (
-    OperatorCommandDescriptor,
-    build_command_result_node,
-)
+from ..yaml_loader import safe_load_yaml
+from .operator_command_registry import OperatorCommandDescriptor, build_command_result_node
 from .tool_plan_normalization import normalize_tool_plan
 
 
@@ -159,7 +157,7 @@ def _parse_coalesce_source_token(token: str) -> int:
 
 def _validated_plan_from_yaml(block: str) -> list[dict] | None:
     try:
-        parsed = yaml.safe_load(block)
+        parsed = safe_load_yaml(block)
     except yaml.YAMLError:
         return None
     plan, error = normalize_tool_plan(parsed)
@@ -175,7 +173,7 @@ def _validated_plan_from_yaml(block: str) -> list[dict] | None:
 
 def _repair_unindented_yaml_literal(block: str) -> tuple[str, tuple[str, ...]] | None:
     try:
-        yaml.safe_load(block)
+        safe_load_yaml(block)
     except yaml.YAMLError:
         pass
     else:

@@ -16,6 +16,8 @@ from yaml.tokens import (
     ValueToken,
 )
 
+from ..yaml_loader import safe_load_yaml
+
 OPERATION_RE = re.compile(r"^(\s*)-\s+(operation|tool_name|name|tool):")
 ARGS_RE = re.compile(r"^(\s*)(arguments|args|params|intent|intention):")
 SUBKEY_RE = re.compile(
@@ -165,14 +167,14 @@ def heal_candidate_yaml(block: str) -> str | None:
     if block.endswith("\n"):
         healed += "\n"
     try:
-        yaml.safe_load(healed)
+        safe_load_yaml(healed)
         return healed
     except yaml.YAMLError:
         re_quoted = _requote_mid_colon_intent(healed)
         if re_quoted is None:
             return None
         try:
-            yaml.safe_load(re_quoted)
+            safe_load_yaml(re_quoted)
             return re_quoted
         except yaml.YAMLError:
             return None
@@ -208,7 +210,7 @@ def _is_callable_block(text: str) -> bool:
 def _validate_healed_yaml(healed: str) -> bool:
     from .tool_plan_normalization import normalize_tool_plan
 
-    parsed = yaml.safe_load(healed)
+    parsed = safe_load_yaml(healed)
     plan, err = normalize_tool_plan(parsed)
     return plan is not None and err is None
 
@@ -254,12 +256,12 @@ def heal_assistant_completion(content: str) -> str:
 def load_state_seed_yaml(block: str) -> object:
     """Load a generated state seed, allowing reserved indicators in block values."""
     try:
-        return yaml.safe_load(block)
+        return safe_load_yaml(block)
     except ScannerError as original:
         candidate = _quote_state_seed_value(block, original)
         while candidate is not None:
             try:
-                return yaml.safe_load(candidate)
+                return safe_load_yaml(candidate)
             except ScannerError as exc:
                 candidate = _quote_state_seed_value(candidate, exc)
             except yaml.YAMLError:
@@ -384,7 +386,7 @@ def _try_heal_yaml_block(block: str, *, normalize_fn, validate_fn) -> object | N
     healed = heal_candidate_yaml(block)
     if healed is None:
         return None
-    healed_parsed = yaml.safe_load(healed)
+    healed_parsed = safe_load_yaml(healed)
     return (
         healed_parsed
         if _yaml_block_is_valid_plan(
@@ -399,7 +401,7 @@ def _parse_and_heal_yaml(
 ) -> tuple[object | None, yaml.YAMLError | None]:
     parsed, parse_exc = None, None
     try:
-        parsed = yaml.safe_load(block)
+        parsed = safe_load_yaml(block)
     except yaml.YAMLError as exc:
         parse_exc = exc
     if (

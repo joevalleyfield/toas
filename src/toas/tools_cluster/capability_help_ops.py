@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
-import yaml
-
 from ..assets.loader import load_packaged_asset
+from ..yaml_loader import safe_load_yaml
 
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
     "core": (
@@ -229,10 +229,17 @@ _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _load_delegate_skill_help() -> tuple[tuple[str, ...], str]:
-    parsed = yaml.safe_load(load_packaged_asset("help", "delegate_skill", suffix=".yaml").content)
+@functools.lru_cache(maxsize=8)
+def _parse_delegate_skill_help(content: str) -> tuple[tuple[str, ...], str]:
+    parsed = safe_load_yaml(content)
     details = tuple(f"  {line}" for line in parsed["details"])
     return details, str(parsed["example"]).strip()
+
+
+def _load_delegate_skill_help() -> tuple[tuple[str, ...], str]:
+    return _parse_delegate_skill_help(
+        load_packaged_asset("help", "delegate_skill", suffix=".yaml").content
+    )
 
 
 def tool_summary(name: str) -> str:

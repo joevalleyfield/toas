@@ -10,6 +10,7 @@ from ..shell_intent import (
     strip_inert_regions,
 )
 from ..tools_cluster.registry import SPILL_CONTROLS
+from ..yaml_loader import safe_load_yaml
 
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
 _NAME_ALIASES: tuple[str, ...] = ("tool_name", "operation", "name", "tool")
@@ -289,7 +290,7 @@ def _as_tool_plan(parsed: object) -> list[dict] | None:
 
 def _parse_yaml_plan(block: str) -> list[dict] | None:
     try:
-        parsed = yaml.safe_load(block)
+        parsed = safe_load_yaml(block)
     except yaml.YAMLError:
         return None
     return _as_tool_plan(parsed)

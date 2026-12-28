@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from ..yaml_loader import safe_load_yaml
 from .executable_fence_lanes import parse_fence_plan
 from .fence_activation import FenceActivation, classify_fence_activation
 from .markdown_fence import (
@@ -214,7 +215,7 @@ def resolve_failed_candidate_retry(
 
         span = authored.operation_sources[source.start]
         try:
-            if not isolate_flow or normalize_tool_plan(yaml.safe_load(span))[0] == [retry_call]:
+            if not isolate_flow or normalize_tool_plan(safe_load_yaml(span))[0] == [retry_call]:
                 failed_source = span
         except yaml.YAMLError:
             pass

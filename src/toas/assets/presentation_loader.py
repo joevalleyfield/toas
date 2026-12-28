@@ -7,8 +7,7 @@ import functools
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from ..yaml_loader import safe_load_yaml
 from .loader import normalize_asset_ref
 
 _ACTIVE_PRESENTATION_CONTEXT: contextvars.ContextVar[tuple[tuple[str, ...], str | None]] = (
@@ -38,7 +37,7 @@ def _load_packaged_family_catalog(family: str) -> dict[str, str]:
     resource = resources.files("toas").joinpath("assets", "presentation", f"{norm_family}.yaml")
     try:
         raw = resource.read_text(encoding="utf-8")
-        parsed = yaml.safe_load(raw)
+        parsed = safe_load_yaml(raw)
         if isinstance(parsed, dict):
             return {str(k): str(v).rstrip("\r\n") for k, v in parsed.items()}
     except FileNotFoundError:
@@ -68,7 +67,7 @@ def _cached_load_presentation_catalog(
         unified_file = base_dir / ".toas" / "presentation.yaml"
         if unified_file.is_file():
             try:
-                parsed = yaml.safe_load(unified_file.read_text(encoding="utf-8"))
+                parsed = safe_load_yaml(unified_file.read_text(encoding="utf-8"))
                 if (
                     isinstance(parsed, dict)
                     and norm_family in parsed
@@ -84,7 +83,7 @@ def _cached_load_presentation_catalog(
         family_file = base_dir / ".toas" / "assets" / "presentation" / f"{norm_family}.yaml"
         if family_file.is_file():
             try:
-                parsed = yaml.safe_load(family_file.read_text(encoding="utf-8"))
+                parsed = safe_load_yaml(family_file.read_text(encoding="utf-8"))
                 if isinstance(parsed, dict):
                     catalog.update({str(k): str(v).rstrip("\r\n") for k, v in parsed.items()})
             except Exception:
