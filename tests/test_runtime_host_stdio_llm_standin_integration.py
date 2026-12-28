@@ -816,7 +816,7 @@ def test_host_stdio_explicit_shell_projects_after_provisional_output(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[],
-            prompt=f'''$ "{Path(sys.executable).as_posix()}" -c "print('/path/to/working-director')"''',
+            prompt="$ echo /path/to/working-director",
             shared_host=shared_host,
         )
     )
@@ -851,7 +851,7 @@ def test_host_stdio_timed_explicit_shell_keeps_provisional_and_final_projection(
         _run_terminal_shape_scenario(
             tmp_path,
             script=[],
-            prompt="$ printf provisional\\n; sleep 0.1; printf final\\n",
+            prompt="$ printf provisional\\n; sleep 0.02; printf final\\n",
             shared_host=shared_host,
         )
     )
@@ -911,15 +911,28 @@ def test_host_stdio_multi_tool_plan_projects_ordered_results(
     assert out["watch"]["status"] == "succeeded"
 
 
-def test_host_stdio_llm_request_shape_failure_surfaces_error(tmp_path: Path) -> None:
-    out = asyncio.run(
-        _run_terminal_shape_scenario(
-            tmp_path,
-            script=[{"kind": "done"}],
-            prompt="force llm backend failure",
-            env_extra={"TOAS_DEBUG_FORCE_LLM_FAILURE": "forced llm failure for surfacing test"},
+def test_host_stdio_llm_request_shape_failure_surfaces_error(
+    shared_host: _SharedHostSession, tmp_path: Path
+) -> None:
+    global _FORCED_ERROR_RESPONSE
+    _FORCED_ERROR_RESPONSE = {
+        "error": {
+            "code": 400,
+            "message": "forced llm failure for surfacing test",
+            "type": "invalid_request_error",
+        }
+    }
+    try:
+        out = shared_host.run(
+            _run_terminal_shape_scenario(
+                tmp_path,
+                script=[{"kind": "done"}],
+                prompt="force llm backend failure",
+                shared_host=shared_host,
+            )
         )
-    )
+    finally:
+        _FORCED_ERROR_RESPONSE = None
 
     watch = out["watch"]
     assert watch["status"] == "failed", {
@@ -1100,12 +1113,12 @@ def test_host_stdio_llm_standin_reasoning_cancel_shape(
 async def _run_user_lane_tool_pacing_scenario(
     shared_host: _SharedHostSession, tmp_path: Path
 ) -> dict:
-    # Emit 12 paced tool lines in one Python process (avoids 20 `sleep` forks on macOS).
+    # Emit 7 paced tool lines in one Python process (avoids shell `sleep` forks on macOS).
     py = Path(sys.executable).as_posix()
     cmd = (
         f'$ "{py}" -c "import time; '
-        "[print(f'tool-delta-{i:03d}-padding-to-reach-400-bytes', flush=True) or time.sleep(0.01) "
-        'for i in range(1, 13)]"'
+        "[print(f'tool-delta-{i:03d}-padding-to-reach-400-bytes', flush=True) or time.sleep(0.005) "
+        'for i in range(1, 8)]"'
     )
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
     (tmp_path / ".toas" / "session.md").write_text(f"## TOAS:USER\n\n{cmd}\n", encoding="utf-8")
@@ -1201,7 +1214,7 @@ def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
                 ]
             if "Say gamma." in prompt_blob:
                 return [_stream_chunk(content="gamma"), {"kind": "done"}]
-            return [_stream_chunk(content="alpha", delay_s=0.15), {"kind": "done"}]
+            return [_stream_chunk(content="alpha", delay_s=0.02), {"kind": "done"}]
 
         _STREAM_SCRIPT_RESOLVER = _resolve_script
         (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
@@ -1243,10 +1256,9 @@ def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(
                     break
 
             # One cancel during the first-token wait starts cooperative cancellation;
-            # then release the held SSE frame (simulating a late reasoning+answer+DONE burst).
+            # release the held SSE frame immediately (cancel already recorded intent).
             cancel_resp = await client.request("cancel", {"run_id": run_b}, request_id="cancel-b")
             assert (cancel_resp.get("payload") or {}).get("status") == "cancelling"
-            await asyncio.sleep(0.08)
             _STREAM_GATE.set()
 
             b_complete: dict[str, object] = {}

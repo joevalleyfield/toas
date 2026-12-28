@@ -3,22 +3,25 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
+import queue
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from toas.backend_policy import generation_policy_from_config
 from toas.cli_demo_async_client import AsyncHostClient
+from toas.cli_host_commands import _host_request_handler
 from toas.config import OperatorConfig
 from toas.llm import PermanentGenerationError, Settings, TransientGenerationError
 from toas.runtime import async_activity_store_impl as store
 from toas.runtime import async_step_runtime_worker as worker
 from toas.runtime.async_start_adapter import write_run_event
 from toas.runtime.model_invocation_contracts import ModelInvocationPort, ResolvedModelInvocation
+from toas.runtime.session_host_process import HostIo, _serve_loop_sync
 from toas.runtime.step_generation_runtime import GenerationRunner, build_step_cli_deps
 
 
@@ -29,20 +32,34 @@ def _clear_runs():
     store._RUNS.clear()
 
 
-def _start_slow_header_sse_server(
-    *,
-    request_received: threading.Event,
-    allow_headers: threading.Event,
-    answer_text: str = "frontier-ok",
-    stream_mode: bool = True,
-) -> tuple[ThreadingHTTPServer, str]:
+class _SlowHeaderServerState:
+    def __init__(self) -> None:
+        self.request_received = threading.Event()
+        self.allow_headers = threading.Event()
+        self.answer_text = "frontier-ok"
+        self.stream_mode = True
+
+    def reset(
+        self, *, answer_text: str = "frontier-ok", stream_mode: bool = True
+    ) -> tuple[threading.Event, threading.Event]:
+        self.request_received = threading.Event()
+        self.allow_headers = threading.Event()
+        self.answer_text = answer_text
+        self.stream_mode = stream_mode
+        return self.request_received, self.allow_headers
+
+
+@pytest.fixture(scope="module")
+def slow_header_server():
+    state = _SlowHeaderServerState()
+
     class _Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0") or 0)
             _ = self.rfile.read(length)
-            request_received.set()
-            assert allow_headers.wait(timeout=5.0)
-            if not stream_mode:
+            state.request_received.set()
+            assert state.allow_headers.wait(timeout=5.0)
+            if not state.stream_mode:
                 body = json.dumps(
                     {
                         "id": "chatcmpl-1",
@@ -51,7 +68,7 @@ def _start_slow_header_sse_server(
                         "choices": [
                             {
                                 "index": 0,
-                                "message": {"role": "assistant", "content": answer_text},
+                                "message": {"role": "assistant", "content": state.answer_text},
                                 "finish_reason": "stop",
                             }
                         ],
@@ -75,7 +92,7 @@ def _start_slow_header_sse_server(
                 "choices": [
                     {
                         "index": 0,
-                        "delta": {"role": "assistant", "content": answer_text},
+                        "delta": {"role": "assistant", "content": state.answer_text},
                         "finish_reason": None,
                     }
                 ],
@@ -100,7 +117,12 @@ def _start_slow_header_sse_server(
     )
     thread.start()
     host, port = server.server_address[:2]
-    return server, f"http://{host}:{port}/v1"
+    try:
+        yield state, f"http://{host}:{port}/v1"
+    finally:
+        state.allow_headers.set()
+        server.shutdown()
+        server.server_close()
 
 
 def test_generation_runner_emits_request_sending_metadata_across_retries(tmp_path: Path) -> None:
@@ -225,13 +247,10 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_llm_start(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slow_header_server
 ) -> None:
-    request_received = threading.Event()
-    allow_headers = threading.Event()
-    server, base_url = _start_slow_header_sse_server(
-        request_received=request_received, allow_headers=allow_headers, answer_text="hello frontier"
-    )
+    state, base_url = slow_header_server
+    request_received, allow_headers = state.reset(answer_text="hello frontier", stream_mode=True)
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
         _isolate_env(monkeypatch, tmp_path)
@@ -259,7 +278,7 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
             pre_connect_events = snapshot.get("events", [])
             if any(e.get("type") == "llm_request_sending" for e in pre_connect_events):
                 break
-            time.sleep(0.01)
+            time.sleep(0.005)
 
         assert [e["type"] for e in pre_connect_events] == ["syncing", "llm_request_sending"]
         assert pre_connect_events[0]["lane"] == "run"
@@ -290,60 +309,76 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         assert seqs == list(range(1, len(seqs) + 1))
     finally:
         allow_headers.set()
-        server.shutdown()
-        server.server_close()
+
+
+class _InProcessHostStdin:
+    def __init__(self, in_q: queue.Queue[bytes]) -> None:
+        self._q = in_q
+
+    def write(self, data: bytes) -> None:
+        self._q.put(data)
+
+    async def drain(self) -> None:
+        return None
+
+
+class _InProcessHostProc:
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._in_q: queue.Queue[bytes] = queue.Queue()
+        self.stdin = _InProcessHostStdin(self._in_q)
+        self.stdout = asyncio.StreamReader()
+        self.stderr = None
+        self.returncode: int | None = None
+        self._alive = True
+        self._loop = loop
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        def _read_line() -> bytes:
+            item = self._in_q.get()
+            return item
+
+        def _write_frame(data: bytes) -> None:
+            if not self._loop.is_closed():
+                self._loop.call_soon_threadsafe(self.stdout.feed_data, data)
+
+        io = HostIo(
+            read_line=_read_line,
+            write_frame=_write_frame,
+            sleep_fn=lambda: None,
+            owner_alive_fn=lambda: "ignored" if self._alive else False,
+            wire_log_fn=lambda _direction, _data: None,
+            request_handler=_host_request_handler,
+            write_lock=threading.Lock(),
+        )
+        _serve_loop_sync(io, os.getpid())
+        self.returncode = 0
+        if not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self.stdout.feed_eof)
+
+    def stop(self) -> None:
+        self._alive = False
+        self._in_q.put(b"")
+        self._thread.join(timeout=2.0)
 
 
 def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slow_header_server
 ) -> None:
-    request_received = threading.Event()
-    allow_headers = threading.Event()
-    server, base_url = _start_slow_header_sse_server(
-        request_received=request_received,
-        allow_headers=allow_headers,
-        answer_text="host frontier reply",
+    state, base_url = slow_header_server
+    request_received, allow_headers = state.reset(
+        answer_text="host frontier reply", stream_mode=True
     )
+    session_path = _prepare_workspace(tmp_path, base_url)
+    _isolate_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("TOAS_HOST_IGNORE_OWNER_CHECK", "1")
+    monkeypatch.setenv("TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S", "8.0")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
 
     async def _run() -> None:
-        session_path = _prepare_workspace(tmp_path, base_url)
-        env = dict(os.environ)
-        for key in (
-            "TOAS_CONFIG_PATH",
-            "TOAS_LLM_BASE_URL",
-            "TOAS_LLM_MODEL",
-            "TOAS_LLM_PROVIDER",
-            "TOAS_LLM_TARGET",
-            "TOAS_LLM_STREAM_MODE",
-        ):
-            env.pop(key, None)
-        env.update(
-            {
-                "HOME": str(tmp_path / "home"),
-                "USERPROFILE": str(tmp_path / "home"),
-                "TOAS_LLM_API_KEY": "test-key",
-                "TOAS_HOST_IGNORE_OWNER_CHECK": "1",
-                "TOAS_HOST_SUBSCRIBE_DEADLINE_CAP_S": "8.0",
-                "NO_PROXY": "127.0.0.1,localhost",
-                "no_proxy": "127.0.0.1,localhost",
-            }
-        )
-
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "toas",
-            "host",
-            "serve",
-            "--stdio-json",
-            "--owner-pid",
-            str(os.getpid()),
-            cwd=str(tmp_path),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
+        proc: Any = _InProcessHostProc(asyncio.get_running_loop())
         client = AsyncHostClient(proc, request_timeout_s=8.0)
         try:
             accepted = await client.request(
@@ -398,30 +433,21 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
         finally:
             allow_headers.set()
             await client.close()
-            if proc.returncode is None:
-                proc.terminate()
-                await proc.wait()
+            proc.stop()
 
-    try:
-        asyncio.run(_run())
-    finally:
-        server.shutdown()
-        server.server_close()
+    asyncio.run(_run())
 
 
 def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slow_header_server
 ) -> None:
-    request_received = threading.Event()
-    allow_headers = threading.Event()
-    server, base_url = _start_slow_header_sse_server(
-        request_received=request_received, allow_headers=allow_headers
-    )
+    state, base_url = slow_header_server
+    request_received, allow_headers = state.reset(answer_text="frontier-ok", stream_mode=True)
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
         _isolate_env(monkeypatch, tmp_path)
         monkeypatch.setattr(worker, "asyncio_runtime_enabled", lambda: False)
-        monkeypatch.setenv("TOAS_CANCEL_TERMINAL_TIMEOUT_S", "0.05")
+        monkeypatch.setenv("TOAS_CANCEL_TERMINAL_TIMEOUT_S", "0.01")
 
         accepted = worker.start_async_step(
             {"workdir": str(tmp_path), "session_path": str(session_path)},
@@ -436,10 +462,15 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
         assert request_received.wait(timeout=4.0)
 
         store.cancel_async_step({"run_id": run_id})
-        time.sleep(0.08)
-        cancelled_view = store.watch_async_step(
-            {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
-        )
+        deadline = time.monotonic() + 2.0
+        cancelled_view: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            cancelled_view = store.watch_async_step(
+                {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+            )
+            if cancelled_view["status"] == "cancelled":
+                break
+            time.sleep(0.005)
         assert cancelled_view["status"] == "cancelled"
         types = [e["type"] for e in cancelled_view["events"]]
         assert "syncing" in types
@@ -448,64 +479,52 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
         assert types[-1] == "run_done"
     finally:
         allow_headers.set()
-        server.shutdown()
-        server.server_close()
 
 
 def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_start(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slow_header_server
 ) -> None:
-    request_received = threading.Event()
-    allow_headers = threading.Event()
+    state, base_url = slow_header_server
+    _request_received, allow_headers = state.reset(answer_text="non-stream ok", stream_mode=False)
     allow_headers.set()
-    server, base_url = _start_slow_header_sse_server(
-        request_received=request_received,
-        allow_headers=allow_headers,
-        answer_text="non-stream ok",
-        stream_mode=False,
+    session_path = _prepare_workspace(tmp_path, base_url)
+    _isolate_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(worker, "asyncio_runtime_enabled", lambda: False)
+    orig_stream_options = worker.StreamOptions
+    monkeypatch.setattr(
+        worker,
+        "StreamOptions",
+        lambda s_out, s_think, s_prog, _mode, dbg, dbg_file: orig_stream_options(
+            s_out, s_think, s_prog, "disabled", dbg, dbg_file
+        ),
     )
-    try:
-        session_path = _prepare_workspace(tmp_path, base_url)
-        _isolate_env(monkeypatch, tmp_path)
-        monkeypatch.setattr(worker, "asyncio_runtime_enabled", lambda: False)
-        orig_stream_options = worker.StreamOptions
-        monkeypatch.setattr(
-            worker,
-            "StreamOptions",
-            lambda s_out, s_think, s_prog, _mode, dbg, dbg_file: orig_stream_options(
-                s_out, s_think, s_prog, "disabled", dbg, dbg_file
-            ),
-        )
 
-        accepted = worker.start_async_step(
-            {"workdir": str(tmp_path), "session_path": str(session_path)},
-            normalize_workdir_fn=lambda p: p,
-            thinking_stream_enabled_fn=lambda _wd: False,
-            prompt_progress_stream_enabled_fn=lambda _wd: False,
-            stream_process_output_fn=lambda _run: None,
-            wait_for_process_fn=lambda _run: None,
-            write_run_event_fn=write_run_event,
-        )
-        run_id = accepted["run_id"]
-        run = store._RUNS[run_id]
-        assert run.reader_thread is not None
-        run.reader_thread.join(timeout=4.0)
+    accepted = worker.start_async_step(
+        {"workdir": str(tmp_path), "session_path": str(session_path)},
+        normalize_workdir_fn=lambda p: p,
+        thinking_stream_enabled_fn=lambda _wd: False,
+        prompt_progress_stream_enabled_fn=lambda _wd: False,
+        stream_process_output_fn=lambda _run: None,
+        wait_for_process_fn=lambda _run: None,
+        write_run_event_fn=write_run_event,
+    )
+    run_id = accepted["run_id"]
+    run = store._RUNS[run_id]
+    assert run.reader_thread is not None
+    run.reader_thread.join(timeout=4.0)
 
-        snapshot = store.watch_async_step(
-            {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
-        )
-        assert snapshot["status"] == "succeeded"
-        events = snapshot["events"]
-        assert [e["type"] for e in events] == [
-            "syncing",
-            "llm_request_sending",
-            "llm_delta",
-            "projection_delta",
-            "projection_done",
-            "llm_done",
-            "run_done",
-        ]
-        assert events[1]["payload"]["stream"] is False
-    finally:
-        server.shutdown()
-        server.server_close()
+    snapshot = store.watch_async_step(
+        {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+    )
+    assert snapshot["status"] == "succeeded"
+    events = snapshot["events"]
+    assert [e["type"] for e in events] == [
+        "syncing",
+        "llm_request_sending",
+        "llm_delta",
+        "projection_delta",
+        "projection_done",
+        "llm_done",
+        "run_done",
+    ]
+    assert events[1]["payload"]["stream"] is False

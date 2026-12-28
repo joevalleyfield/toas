@@ -6771,7 +6771,7 @@ def test_user_bash_timeout_records_failed_result_and_stops_plan(
         reported = timeout_s
         return orig_wait(
             proc=proc,
-            timeout_s=0.05 if timeout_s == 1 else timeout_s,
+            timeout_s=0.015 if timeout_s == 1 else timeout_s,
             error_message_fn=lambda _t: error_message_fn(reported),
             controller=controller,
         )
@@ -6782,7 +6782,7 @@ def test_user_bash_timeout_records_failed_result_and_stops_plan(
         return orig_captured(
             argv=argv,
             cwd=cwd,
-            timeout_s=0.05 if timeout_s == 1 else timeout_s,
+            timeout_s=0.015 if timeout_s == 1 else timeout_s,
             env=env,
             input=input,
         )

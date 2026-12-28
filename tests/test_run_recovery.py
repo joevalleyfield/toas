@@ -2,7 +2,6 @@
 
 import io
 import json
-import subprocess
 import sys
 import threading
 import time
@@ -35,13 +34,18 @@ def complete(workdir: Path, **payload: object) -> str:
 
 
 def wait_for_success(run_id: str) -> dict:
+    from toas.runtime import async_activity_store_impl as store
+
+    run_obj = store._RUNS.get(run_id)
+    if run_obj is not None and run_obj.reader_thread is not None:
+        run_obj.reader_thread.join(timeout=5)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         run = watch_async_step({"run_id": run_id})
         if run["status"] != "running":
             assert run["status"] == "succeeded", run
             return run
-        time.sleep(0.01)
+        time.sleep(0.001)
     pytest.fail("step did not complete")
 
 
@@ -122,7 +126,7 @@ def test_idle_warning_is_pinned_at_async_start_for_both_readers(
                     "time",
                     SimpleNamespace(time=lambda observed=observed: observed + 6),
                 )
-                request = {"run_id": run_id, "mode": "follow", "timeout_s": 0.01}
+                request = {"run_id": run_id, "mode": "follow", "timeout_s": 0.002}
                 first = watch_async_step(request)
                 cursor = first["next_seq"]
                 request["since_seq"] = cursor
@@ -330,7 +334,9 @@ def test_recover_shell_after_other_surface_and_continue(tmp_path, monkeypatch, c
     run_b = complete(tmp_path, session_path=".toas/b.md")
     journal = a.with_name("events.jsonl")
     before = journal.read_bytes()
-    restored = subprocess.check_output([sys.executable, "-m", "toas", "recover", run_a], text=True)
+    capsys.readouterr()
+    recover(monkeypatch, run_a)
+    restored = capsys.readouterr().out
     assert restored.startswith(a.read_text(encoding="utf-8"))
     assert "### RESULT" in restored and "output-a" in restored and "output-b" not in restored
     assert journal.read_bytes() == before and a.read_bytes() == original

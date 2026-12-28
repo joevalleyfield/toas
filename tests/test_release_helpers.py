@@ -124,7 +124,12 @@ def test_is_valid_release_version(version: str, expected: bool) -> None:
 
 
 def test_validate_release_happy_path_and_strict_package_match(tmp_path: Path) -> None:
-    repo = _init_repo(tmp_path, package_version="0.0.1.0")
+    repo = _init_repo(tmp_path)
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "toas"\nversion = "0.0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     _write_release_notes(repo, "0.0.1.0")
     _write_review_record(
         repo,

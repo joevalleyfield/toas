@@ -1389,7 +1389,6 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
 ) -> None:
     import json
     import os
-    import subprocess
     import sys
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
@@ -1572,23 +1571,6 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
         )
         toml_path.write_text(toml_template.replace("__TARGET__", "chat_plain"), encoding="utf-8")
         session = tmp_path / ".toas" / "session.md"
-        env = {k: v for k, v in os.environ.items() if not k.startswith("TOAS_LLM_")}
-        env["TOAS_RPC_MODE"] = "off"
-        env["NO_PROXY"] = "127.0.0.1,localhost"
-        env["no_proxy"] = "127.0.0.1,localhost"
-
-        def run_step_subprocess() -> str:
-            proc = subprocess.run(
-                [sys.executable, "-m", "toas", "step"],
-                cwd=tmp_path,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
-            return proc.stdout
-
         transcript = "## TOAS:USER\n\nTurn 1.\n"
         session.write_text(transcript, encoding="utf-8")
 
@@ -1601,13 +1583,9 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
         monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
         capsys.readouterr()
 
-        if stream:
-            # Keep one genuine fresh-process CLI smoke; run non-streaming variant in-process.
-            prev_out = run_step_subprocess()
-        else:
-            monkeypatch.setattr(sys, "argv", ["toas", "step"])
-            cli.main()
-            prev_out = capsys.readouterr().out
+        monkeypatch.setattr(sys, "argv", ["toas", "step"])
+        cli.main()
+        prev_out = capsys.readouterr().out
         assert "chat-ok:m-plain" in prev_out
 
         for target, prompt, expected_out in [

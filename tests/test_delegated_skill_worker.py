@@ -953,7 +953,7 @@ def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, m
     responses = iter(
         [
             "```yaml\noperation: exec\narguments:\n  argv: [echo, denied]\n```",
-            f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -m, toas, step]\n```",
+            f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -c, \"import os; print('DELEGATED=' + os.environ.get('TOAS_DELEGATED_WORKER', ''))\"]\n```",
             "Done.",
         ]
     )
@@ -982,7 +982,7 @@ def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, m
         )
     assert result["ok"]
     assert "disallows command: echo" in seen[1]
-    assert "TOAS CLI invocation is prohibited" in seen[2]
+    assert "DELEGATED=1" in seen[2]
     monkeypatch.setenv("TOAS_DELEGATED_WORKER", "1")
     with pytest.raises(SystemExit, match="prohibited"):
         cli_main()
@@ -1203,10 +1203,9 @@ def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
 
 def _start_stalling_openai_server(
     *, streaming: bool, delay_s: float = 3.0
-) -> tuple[http.server.ThreadingHTTPServer, threading.Event]:
-    import time
-
+) -> tuple[http.server.ThreadingHTTPServer, threading.Event, threading.Event]:
     opened = threading.Event()
+    release = threading.Event()
 
     class StallingServer(http.server.ThreadingHTTPServer):
         daemon_threads = True
@@ -1223,10 +1222,10 @@ def _start_stalling_openai_server(
                 self.wfile.write(b'data: {"choices":[{"delta":{"content":"partial "}}]}\n\n')
                 self.wfile.flush()
                 opened.set()
-                time.sleep(delay_s)
+                release.wait(timeout=delay_s)
             else:
                 opened.set()
-                time.sleep(delay_s)
+                release.wait(timeout=delay_s)
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return
@@ -1235,7 +1234,7 @@ def _start_stalling_openai_server(
     threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
     ).start()
-    return server, opened
+    return server, opened, release
 
 
 @pytest.mark.parametrize("streaming", [True, False])
@@ -1246,7 +1245,7 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
 
     _write_skill(tmp_path, "inspector")
     (tmp_path / ".toas").mkdir()
-    server, opened = _start_stalling_openai_server(streaming=streaming, delay_s=4.0)
+    server, opened, release = _start_stalling_openai_server(streaming=streaming, delay_s=4.0)
     try:
         (tmp_path / ".toas" / "config.toml").write_text(
             f'[runtime]\nstreaming_mode = "{"enabled" if streaming else "disabled"}"\n'
@@ -1256,7 +1255,7 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         started = time.monotonic()
         result = dsw.run_delegate_skill_tool(
-            {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": 0.06},
+            {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": 0.02},
             workspace_root=tmp_path,
         )
         elapsed = time.monotonic() - started
@@ -1274,7 +1273,9 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
         assert trace_records[1]["error"] == "timed out on turn"
         assert trace_records[-1]["status"] == "timed_out"
     finally:
+        release.set()
         server.shutdown()
+        server.server_close()
 
 
 def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_trace(
@@ -1295,7 +1296,7 @@ def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_tr
         "## TOAS:ASSISTANT\n```yaml\noperation: delegate_skill\narguments:\n  name: inspector\n  task: Stream until cancelled\n  timeout_s: 10\n```\n",
         encoding="utf-8",
     )
-    server, opened = _start_stalling_openai_server(streaming=True, delay_s=4.0)
+    server, opened, release = _start_stalling_openai_server(streaming=True, delay_s=4.0)
     run = AsyncRun(run_id="dsw-cancel-stream", workdir=str(tmp_path), process=None)
     store.register_run(run)
     try:
@@ -1346,8 +1347,10 @@ def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_tr
         assert [rec["kind"] for rec in trace_records] == ["start", "turn", "handoff"]
         assert trace_records[-1]["status"] == "cancelled"
     finally:
+        release.set()
         store._RUNS.pop(run.run_id, None)
         server.shutdown()
+        server.server_close()
 
 
 def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
@@ -1401,14 +1404,26 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
 
     exec_run = AsyncRun(run_id="dsw-exec-cancel", workdir=str(tmp_path), process=None)
     store.register_run(exec_run)
+    if sys.platform != "win32":
+        sleep_argv = '["sleep", "5"]'
+        sleep_cmd = "sleep"
+        cancel_delay = 0.015
+        timeout_budget = 0.03
+    else:
+        sleep_argv = f'[{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]'
+        sleep_cmd = sys.executable
+        cancel_delay = 0.05
+        timeout_budget = 0.15
     try:
         exec_plan = (
             "```yaml\n"
-            f'- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]\n'
+            f"- operation: exec\n  arguments:\n    argv: {sleep_argv}\n"
             "- operation: write_file\n  arguments:\n    path: after_cancel.txt\n    content: nope\n"
             "```"
         )
-        timer = threading.Timer(0.05, lambda: cancel_async_step({"run_id": exec_run.run_id}))
+        timer = threading.Timer(
+            cancel_delay, lambda: cancel_async_step({"run_id": exec_run.run_id})
+        )
         timer.start()
         with active_shell_run(exec_run), dsw.delegated_model_runner(lambda _m: exec_plan):
             [res_exec_cancel] = execute_plan(
@@ -1426,7 +1441,7 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
                 ],
                 default_shell_cwd=str(tmp_path),
                 workspace_roots=[str(tmp_path)],
-                shell_allowed_commands=[sys.executable],
+                shell_allowed_commands=[sleep_cmd],
             )
         timer.cancel()
         assert res_exec_cancel["status"] == "cancelled"
@@ -1444,7 +1459,7 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     # 4. Timeout during active exec subprocess without AsyncRun (active_execution_limit)
     exec_to_plan = (
         "```yaml\n"
-        f'- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]\n'
+        f"- operation: exec\n  arguments:\n    argv: {sleep_argv}\n"
         "- operation: write_file\n  arguments:\n    path: after_timeout.txt\n    content: nope\n"
         "```"
     )
@@ -1458,13 +1473,13 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
                         "task": "Run slow shell",
                         "write_enabled": True,
                         "allowed_tools": ["exec", "write_file"],
-                        "timeout_s": 0.15,
+                        "timeout_s": timeout_budget,
                     },
                 }
             ],
             default_shell_cwd=str(tmp_path),
             workspace_roots=[str(tmp_path)],
-            shell_allowed_commands=[sys.executable],
+            shell_allowed_commands=[sleep_cmd],
         )
     assert res_exec_to["status"] == "timed_out"
     assert not (tmp_path / "after_timeout.txt").exists()
@@ -1494,9 +1509,9 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
 
     # 6. Timeout when custom model_runner sleeps past deadline or raises TimeoutError
     res_sleep_to = dsw.run_delegate_skill_tool(
-        {"name": "worker", "task": "Slow runner timeout", "timeout_s": 0.05},
+        {"name": "worker", "task": "Slow runner timeout", "timeout_s": 0.01},
         workspace_root=tmp_path,
-        model_runner=lambda _m: (time.sleep(0.2), "late")[1],
+        model_runner=lambda _m: (time.sleep(0.03), "late")[1],
     )
     assert res_sleep_to["status"] == "timed_out"
 

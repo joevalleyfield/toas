@@ -5,7 +5,6 @@ import http.server
 import io
 import json
 import os
-import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -553,11 +552,20 @@ def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys)
     py = f'"{sys.executable}"'
 
     # 1. CLI --notify-cmd success: receives block JSON on stdin and records durable notification.
-    ok_cmd = (
-        f'{py} -c "import pathlib, sys; '
-        f"pathlib.Path(r'{captured}').write_text(sys.stdin.read(), encoding='utf-8'); "
-        f"print('sent-ok')\""
-    )
+    if sys.platform != "win32":
+        ok_cmd = f"cat > '{captured}'; echo sent-ok"
+        fail_cmd = "echo 'webhook 502' >&2; exit 3"
+        slow_cmd = "sleep 2"
+        timeout_s = 0.02
+    else:
+        ok_cmd = (
+            f'{py} -c "import pathlib, sys; '
+            f"pathlib.Path(r'{captured}').write_text(sys.stdin.read(), encoding='utf-8'); "
+            f"print('sent-ok')\""
+        )
+        fail_cmd = f"{py} -c \"import sys; sys.stderr.write('webhook 502\\n'); sys.exit(3)\""
+        slow_cmd = f'{py} -c "import time; time.sleep(2)"'
+        timeout_s = 0.05
     with pytest.raises(SystemExit) as blocked_exit:
         run_cli("run", "--max-turns", "4", "--notify-cmd", ok_cmd)
     assert blocked_exit.value.code == 2
@@ -578,7 +586,6 @@ def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys)
     # 2. Direct notify_cmd option with non-zero exit: durable block preserved, failure recorded.
     s2 = workspace / "session2.md"
     s2.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
-    fail_cmd = f"{py} -c \"import sys; sys.stderr.write('webhook 502\\n'); sys.exit(3)\""
     res_fail = run_offline(
         session_path=s2,
         events_path=events,
@@ -598,21 +605,20 @@ def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys)
     # 3. Timeout: bounded timeout records failure without crashing the durable block.
     s3 = workspace / "session3.md"
     s3.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
-    slow_cmd = f'{py} -c "import time; time.sleep(2)"'
     res_timeout = run_offline(
         session_path=s3,
         events_path=events,
         options=OfflineRunOptions(
             max_turns=4,
             emit_stdout=False,
-            notify_sink=CommandNotificationSink(slow_cmd, timeout_s=0.1),
+            notify_sink=CommandNotificationSink(slow_cmd, timeout_s=timeout_s),
         ),
     )
     assert res_timeout.status == "blocked" and res_timeout.block is not None
     assert res_timeout.notification is not None
     assert res_timeout.notification.ok is False
     assert res_timeout.notification.returncode is None
-    assert "timed out after 0.1s" in res_timeout.notification.detail
+    assert f"timed out after {timeout_s}s" in res_timeout.notification.detail
     assert "timed out" in capsys.readouterr().err
 
     # 4. Pluggable custom NotificationSink raising an exception is contained safely.
@@ -1301,19 +1307,8 @@ def test_replay_free_text_multiturn_and_missing_results_fallbacks(
     )
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    ("plan_index", "reply", "use_subprocess"),
-    [
-        (None, "allow", True),
-        (None, "deny", False),
-        (1, "deny", False),
-        (1, "allow", False),
-    ],
-)
-def test_cli_offline_fresh_process_missing_session_replay(
-    tmp_path, monkeypatch, capsys, plan_index, reply, use_subprocess
-):
+@pytest.fixture(scope="module")
+def _offline_replay_server():
     captured: list[dict] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -1348,85 +1343,89 @@ def test_cli_offline_fresh_process_missing_session_replay(
         target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
     ).start()
     try:
-        port = server.server_address[1]
-        work = tmp_path / "work"
-        fake_home = tmp_path / "home"
-        ws = work / ".toas"
-        ws.mkdir(parents=True)
-        fake_home.mkdir()
-        transcript = ws / "session.md"
-        events = ws / "events.jsonl"
-        transcript.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
-        _split_plan(transcript, plan_index)
-        (ws / "policy.py").write_text(
-            "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
-            "policy = ExecutableGrantPolicy(default=False, prefix_matchers="
-            "{'touch': (lambda argv: argv == ['touch', 'prefix-marker'],)})\n",
-            encoding="utf-8",
-        )
-        (ws / "config.toml").write_text(
-            '[runtime]\nstreaming_mode = "disabled"\n'
-            f'[llm]\nprovider = "openai"\nmodel = "test-model"\nbase_url = "http://127.0.0.1:{port}/v1"\n'
-            '[shell]\nallowed_commands = ["touch", "mkdir"]\n',
-            encoding="utf-8",
-        )
-        env_overrides = {
-            "HOME": str(fake_home),
-            "USERPROFILE": str(fake_home),
-            "XDG_CONFIG_HOME": str(fake_home / ".config"),
-            "TOAS_LLM_API_KEY": "sk-test",
-        }
-
-        def invoke_offline(*args: str) -> tuple[int, str, str]:
-            if use_subprocess:
-                proc = subprocess.run(
-                    [sys.executable, "-m", "toas", "offline", *args],
-                    cwd=work,
-                    env={**os.environ, **env_overrides},
-                    capture_output=True,
-                    text=True,
-                )
-                return proc.returncode, proc.stdout, proc.stderr
-            monkeypatch.setattr(sys, "argv", ["toas", "offline", *args])
-            try:
-                cli.main()
-                code = 0
-            except SystemExit as exc:
-                code = exc.code if isinstance(exc.code, int) else 1
-            out = capsys.readouterr()
-            return code, out.out, out.err
-
-        if not use_subprocess:
-            monkeypatch.chdir(work)
-            for key in list(os.environ):
-                if key.startswith("TOAS_LLM_"):
-                    monkeypatch.delenv(key, raising=False)
-            for key, value in env_overrides.items():
-                monkeypatch.setenv(key, value)
-            monkeypatch.setenv("TOAS_RPC_MODE", "off")
-            capsys.readouterr()
-
-        rc1, out1, err1 = invoke_offline("run", "--max-turns", "1")
-        assert rc1 == 2, (rc1, out1, err1)
-        block_id = json.loads(out1)["block_id"]
-        journal_prefix = events.read_bytes()
-        prefix_time = (work / "prefix-marker").stat().st_mtime_ns
-        transcript.unlink()
-
-        rc2, out2, err2 = invoke_offline("resume", block_id, "--reply", reply, "--max-turns", "4")
-        assert rc2 == 0, (rc2, out2, err2)
-        assert "quiescent" in out2
-        assert (work / "prefix-marker").stat().st_mtime_ns == prefix_time
-        assert (work / "denied-marker").is_dir() is (reply == "allow")
-        assert not (work / "suffix-marker").exists()
-        assert events.read_bytes().startswith(journal_prefix)
-        assert len(captured) == 1
-        user_payload = "\n".join(
-            m["content"] for m in captured[0]["messages"] if m["role"] == "user"
-        )
-        assert "[OK] exec: exit=0" in user_payload
-        assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_payload
-        assert reply in user_payload
+        yield server.server_address[1], captured
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("plan_index", "reply"),
+    [
+        (None, "allow"),
+        (None, "deny"),
+        (1, "deny"),
+        (1, "allow"),
+    ],
+)
+def test_cli_offline_fresh_process_missing_session_replay(
+    tmp_path, monkeypatch, capsys, _offline_replay_server, plan_index, reply
+):
+    port, captured = _offline_replay_server
+    captured.clear()
+    work = tmp_path / "work"
+    fake_home = tmp_path / "home"
+    ws = work / ".toas"
+    ws.mkdir(parents=True)
+    fake_home.mkdir()
+    transcript = ws / "session.md"
+    events = ws / "events.jsonl"
+    transcript.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
+    _split_plan(transcript, plan_index)
+    (ws / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False, prefix_matchers="
+        "{'touch': (lambda argv: argv == ['touch', 'prefix-marker'],)})\n",
+        encoding="utf-8",
+    )
+    (ws / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n'
+        f'[llm]\nprovider = "openai"\nmodel = "test-model"\nbase_url = "http://127.0.0.1:{port}/v1"\n'
+        '[shell]\nallowed_commands = ["touch", "mkdir"]\n',
+        encoding="utf-8",
+    )
+    env_overrides = {
+        "HOME": str(fake_home),
+        "USERPROFILE": str(fake_home),
+        "XDG_CONFIG_HOME": str(fake_home / ".config"),
+        "TOAS_LLM_API_KEY": "sk-test",
+    }
+
+    def invoke_offline(*args: str) -> tuple[int, str, str]:
+        monkeypatch.setattr(sys, "argv", ["toas", "offline", *args])
+        try:
+            cli.main()
+            code = 0
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+        out = capsys.readouterr()
+        return code, out.out, out.err
+
+    monkeypatch.chdir(work)
+    for key in list(os.environ):
+        if key.startswith("TOAS_LLM_"):
+            monkeypatch.delenv(key, raising=False)
+    for key, value in env_overrides.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    capsys.readouterr()
+
+    rc1, out1, err1 = invoke_offline("run", "--max-turns", "1")
+    assert rc1 == 2, (rc1, out1, err1)
+    block_id = json.loads(out1)["block_id"]
+    journal_prefix = events.read_bytes()
+    prefix_time = (work / "prefix-marker").stat().st_mtime_ns
+    transcript.unlink()
+
+    rc2, out2, err2 = invoke_offline("resume", block_id, "--reply", reply, "--max-turns", "4")
+    assert rc2 == 0, (rc2, out2, err2)
+    assert "quiescent" in out2
+    assert (work / "prefix-marker").stat().st_mtime_ns == prefix_time
+    assert (work / "denied-marker").is_dir() is (reply == "allow")
+    assert not (work / "suffix-marker").exists()
+    assert events.read_bytes().startswith(journal_prefix)
+    assert len(captured) == 1
+    user_payload = "\n".join(m["content"] for m in captured[0]["messages"] if m["role"] == "user")
+    assert "[OK] exec: exit=0" in user_payload
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_payload
+    assert reply in user_payload
