@@ -47,12 +47,16 @@ keywords: tooling, perf, active, testing, vim, timing, ci
    remaining loopback `HTTPServer.serve_forever()` call sites across `11` test
    files (eliminating `0.5s` default `shutdown()` idle waits) and trimmed two
    oversized sleeps in `test_delegated_skill_worker.py`.
-5. **Slice 5 (done):** Added `isolate_live_repo_error_log` in `tests/conftest.py`
+5. **Slice 5 (done, `5992b30f`):** Added `isolate_live_repo_error_log` in `tests/conftest.py`
    after `cProfile` revealed that live repo `.toas/error.log` (`9.3 MB`,
    `30,901` lines) was triggering `_prune()` + `30,901 × json.loads()` under
    `journal_write_lock` on every `execute_shell_call()` test lacking
    `monkeypatch.chdir(tmp_path)`. Dropped `max_fast` under `--cov` from
    `1.44s–1.86s` down to `0.86s/1.5s`.
+6. **Slice 6 (done):** Replaced O(N²) JSON-line `_prune()` / `_expired()` in
+   `src/toas/runtime/error_log.py` with O(1) size-based rotation (`512 KB` ×
+   `3` backups via `os.replace`, rotating before append so `.toas/error.log`
+   always holds the newest record).
 
 ## Measured Progress (2026-12-28)
 
@@ -66,9 +70,6 @@ keywords: tooling, perf, active, testing, vim, timing, ci
 1. **Batch `vim_plugin_local_host_projection_cases.py` in subprocesses**
    (`17.84s` across 33 cases): pass `--scenarios` groups (6 subprocesses instead
    of 33) to save ~27 Python boots without running `forkpty()` in xdist workers.
-2. **Production O(N²) `_prune()` in `src/toas/runtime/error_log.py`**: once
-   `.toas/error.log` exceeds 512 KB of `<14d` records, every append re-reads and
-   re-parses the entire file. Needs a size cap or prune-cooldown/watermark.
-3. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
+2. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
    Vim timer flakes and `error.log` lock contention are fixed, parallelizing CI
    runners should cut 4m–8m40s serial CI runs roughly in half.
