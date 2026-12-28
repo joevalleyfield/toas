@@ -350,7 +350,18 @@ def _finalize_terminal_state_once(run: AsyncRun, *, write_run_event_fn) -> None:
     _finalize_terminal_record_once(run, write_run_event_fn=write_run_event_fn)
 
 
-def _parse_watch_request(payload: dict) -> tuple[str, int, int, str, float]:
+@dataclass
+class _ReadRequest:
+    run_id: str
+    offset: int
+    since_seq: int
+    mode: str
+    timeout_s: float
+    initial_output_len: int | None = None
+    initial_event_seq: int | None = None
+
+
+def _parse_watch_request(payload: dict) -> _ReadRequest:
     run_id = str(payload.get("run_id", "")).strip()
     if not run_id:
         raise RuntimeError("watch requires run_id")
@@ -378,7 +389,7 @@ def _parse_watch_request(payload: dict) -> tuple[str, int, int, str, float]:
         raise RuntimeError("timeout_s must be number >= 0") from exc
     if timeout_s < 0:
         raise RuntimeError("timeout_s must be number >= 0")
-    return run_id, offset, since_seq, mode, timeout_s
+    return _ReadRequest(run_id, offset, since_seq, mode, timeout_s)
 
 
 def _resolve_run_for_watch(run_id: str) -> AsyncRun:
@@ -389,111 +400,64 @@ def _resolve_run_for_watch(run_id: str) -> AsyncRun:
     return run
 
 
-def _capture_watch_baseline(run: AsyncRun) -> tuple[int, int]:
-    with run.lock:
-        return len(run.output), run.event_seq
+def _follow_intervals(run: AsyncRun, *, timeout_s: float, offset: int, since_seq: int, suffix: str):
+    deadline = time.time() + timeout_s
+    _debug_log(
+        {
+            "kind": "follow_wait_start" + suffix,
+            "run_id": run.run_id,
+            "timeout_s": timeout_s,
+            "offset": offset,
+            "since_seq": since_seq,
+        }
+    )
+    while True:
+        with run.lock:
+            status, output_len, seq = run.status, len(run.output), run.event_seq
+        terminal = status in _TERMINAL_RUN_STATUSES
+        output_changed = output_len > offset
+        events_changed = seq > since_seq
+        observation = {
+            "run_id": run.run_id,
+            "status": status,
+            "output_len": output_len,
+            "event_seq": seq,
+        }
+        if terminal or output_changed or events_changed:
+            _debug_log(
+                {
+                    "kind": "follow_wait_wake" + suffix,
+                    **observation,
+                    "woke_for_terminal": terminal,
+                    "woke_for_output": output_changed,
+                    "woke_for_event": events_changed,
+                }
+            )
+            return
+        if time.time() >= deadline:
+            _debug_log(
+                {"kind": "follow_wait_timeout" + suffix, "timeout_s": timeout_s, **observation}
+            )
+            return
+        yield _follow_poll_interval_s()
 
 
 def _follow_wait_for_change_or_terminal(
-    *,
-    run: AsyncRun,
-    timeout_s: float,
-    offset: int,
-    since_seq: int,
+    *, run: AsyncRun, timeout_s: float, offset: int, since_seq: int
 ) -> None:
-    deadline = time.time() + timeout_s
-    _debug_log(
-        {
-            "kind": "follow_wait_start",
-            "run_id": run.run_id,
-            "timeout_s": timeout_s,
-            "offset": offset,
-            "since_seq": since_seq,
-        }
-    )
-    while True:
-        with run.lock:
-            status_now = run.status
-            out_len_now = len(run.output)
-            seq_now = run.event_seq
-        if status_now in _TERMINAL_RUN_STATUSES or out_len_now > offset or seq_now > since_seq:
-            _debug_log(
-                {
-                    "kind": "follow_wait_wake",
-                    "run_id": run.run_id,
-                    "status": status_now,
-                    "output_len": out_len_now,
-                    "event_seq": seq_now,
-                    "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES,
-                    "woke_for_output": out_len_now > offset,
-                    "woke_for_event": seq_now > since_seq,
-                }
-            )
-            return
-        if time.time() >= deadline:
-            _debug_log(
-                {
-                    "kind": "follow_wait_timeout",
-                    "run_id": run.run_id,
-                    "timeout_s": timeout_s,
-                    "status": status_now,
-                    "output_len": out_len_now,
-                    "event_seq": seq_now,
-                }
-            )
-            return
-        time.sleep(_follow_poll_interval_s())
+    for delay in _follow_intervals(
+        run, timeout_s=timeout_s, offset=offset, since_seq=since_seq, suffix=""
+    ):
+        time.sleep(delay)
 
 
 async def _follow_wait_for_change_or_terminal_async(
-    *,
-    run: AsyncRun,
-    timeout_s: float,
-    offset: int,
-    since_seq: int,
+    *, run: AsyncRun, timeout_s: float, offset: int, since_seq: int
 ) -> None:
-    deadline = time.time() + timeout_s
-    _debug_log(
-        {
-            "kind": "follow_wait_start_async",
-            "run_id": run.run_id,
-            "timeout_s": timeout_s,
-            "offset": offset,
-            "since_seq": since_seq,
-        }
-    )
-    while True:
-        with run.lock:
-            status_now = run.status
-            out_len_now = len(run.output)
-            seq_now = run.event_seq
-        if status_now in _TERMINAL_RUN_STATUSES or out_len_now > offset or seq_now > since_seq:
-            _debug_log(
-                {
-                    "kind": "follow_wait_wake_async",
-                    "run_id": run.run_id,
-                    "status": status_now,
-                    "output_len": out_len_now,
-                    "event_seq": seq_now,
-                    "woke_for_terminal": status_now in _TERMINAL_RUN_STATUSES,
-                    "woke_for_output": out_len_now > offset,
-                    "woke_for_event": seq_now > since_seq,
-                }
-            )
-            return
-        if time.time() >= deadline:
-            _debug_log(
-                {
-                    "kind": "follow_wait_timeout_async",
-                    "run_id": run.run_id,
-                    "timeout_s": timeout_s,
-                    "status": status_now,
-                    "output_len": out_len_now,
-                    "event_seq": seq_now,
-                }
-            )
-            return
-        await asyncio.sleep(_follow_poll_interval_s())
+    for delay in _follow_intervals(
+        run, timeout_s=timeout_s, offset=offset, since_seq=since_seq, suffix="_async"
+    ):
+        await asyncio.sleep(delay)
 
 
 def _capture_stream_view(
@@ -517,6 +481,11 @@ def _capture_stream_view(
         out = out_full if output_upper_bound is None else out_full[:output_upper_bound]
         if event_upper_seq is None:
             event_upper_seq = run.event_seq
+        else:
+            event_upper_seq = min(max(since_seq, event_upper_seq), run.event_seq)
+        # A bounded prefix cannot publish the outcome of events it withheld.
+        if event_upper_seq < run.event_seq and status in _TERMINAL_RUN_STATUSES:
+            status, err = "running", None
         seq_events = [
             dict(event)
             for event in run.events
@@ -570,46 +539,40 @@ def _event_with_lane_phase_defaults(event: dict) -> dict:
     return out
 
 
-def _build_watch_response(
-    *,
-    run_id: str,
-    run: AsyncRun,
-    mode: str,
-    offset: int,
-    since_seq: int,
-    stream_view: dict,
-) -> dict:
+def watch_async_step(payload: dict) -> dict:
+    request = _parse_watch_request(payload)
+    run, stream_view = _read_window(request)
     out = stream_view["out"]
     status = stream_view["status"]
     err = stream_view["err"]
     next_seq = stream_view["next_seq"]
     seq_events = stream_view["events"]
     run_mode = stream_view["run_mode"]
-    # The byte watermark remains only as a nonsemantic follow/wakeup cursor.
+    # The output watermark remains only as a nonsemantic follow/wakeup cursor.
     # Event sequence is the sole replay/render cursor.
     _debug_log_safe(
         {
             "kind": "watch",
-            "run_id": run_id,
-            "request_offset": offset,
-            "request_since_seq": since_seq,
-            "mode": mode,
+            "run_id": request.run_id,
+            "request_offset": request.offset,
+            "request_since_seq": request.since_seq,
+            "mode": request.mode,
             "status": status,
             "run_mode": run_mode,
             "output_len": len(out),
-            "output_delta_len": max(0, len(out) - offset),
+            "output_delta_len": max(0, len(out) - request.offset),
             "next_offset": len(out),
             "next_seq": next_seq,
             "events_len": len(seq_events),
         }
     )
     response = {
-        "run_id": run_id,
+        "run_id": request.run_id,
         "status": status,
         "run_mode": run_mode,
-        "next_offset": len(out),
+        "next_offset": stream_view["next_offset"],
         "next_seq": next_seq,
-        "mode": mode,
+        "mode": request.mode,
         "stream_policy": {
             "thinking": run.stream_thinking_enabled,
             "prompt_progress": run.stream_prompt_progress_enabled,
@@ -621,63 +584,48 @@ def _build_watch_response(
     effective_err = _derive_failure_error(run=run, status=status, err=err, seq_events=seq_events)
     if effective_err:
         response["error"] = effective_err
-    return watch_response_with_envelopes(response, run_id=run_id)
+    return watch_response_with_envelopes(response, run_id=request.run_id)
 
 
-def watch_async_step(payload: dict) -> dict:
-    run_id, offset, since_seq, mode, timeout_s = _parse_watch_request(payload)
-    run = _resolve_run_for_watch(run_id)
+def _read_window(request: _ReadRequest) -> tuple[AsyncRun, dict]:
+    run = _resolve_run_for_watch(request.run_id)
     _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
-    initial_output_len, initial_event_seq = _capture_watch_baseline(run)
-
-    if mode == "follow":
+    if request.mode == "follow":
         _run_async_or_sync(
             use_asyncio=asyncio_watch_enabled(),
             async_fn=lambda: _follow_wait_for_change_or_terminal_async(
                 run=run,
-                timeout_s=timeout_s,
-                offset=offset,
-                since_seq=since_seq,
+                timeout_s=request.timeout_s,
+                offset=request.offset,
+                since_seq=request.since_seq,
             ),
             sync_fn=lambda: _follow_wait_for_change_or_terminal(
                 run=run,
-                timeout_s=timeout_s,
-                offset=offset,
-                since_seq=since_seq,
+                timeout_s=request.timeout_s,
+                offset=request.offset,
+                since_seq=request.since_seq,
             ),
         )
-
-    _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
-    stream_view = stream_read_async_step(
+        _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
+    return run, stream_read_async_step(
         run=run,
-        mode=mode,
-        since_seq=since_seq,
-        initial_output_len=initial_output_len,
-        initial_event_seq=initial_event_seq,
-    )
-    return _build_watch_response(
-        run_id=run_id,
-        run=run,
-        mode=mode,
-        offset=offset,
-        since_seq=since_seq,
-        stream_view=stream_view,
+        mode=request.mode,
+        since_seq=request.since_seq,
+        initial_output_len=request.initial_output_len,
+        initial_event_seq=request.initial_event_seq,
     )
 
 
 def stream_read_async_step_op(payload: dict) -> dict:
-    run_id, _offset, since_seq, mode, _timeout_s = _parse_watch_request(payload)
-    run = _resolve_run_for_watch(run_id)
-    _apply_cancellation_terminality_policy(run, write_run_event_fn=None)
-    initial_output_len = int(payload.get("initial_output_len", 0))
-    initial_event_seq = int(payload.get("initial_event_seq", 0))
-    return stream_read_async_step(
-        run=run,
-        mode=mode,
-        since_seq=since_seq,
-        initial_output_len=initial_output_len,
-        initial_event_seq=initial_event_seq,
+    request = _parse_watch_request(payload)
+    request.initial_output_len = (
+        int(payload["initial_output_len"]) if "initial_output_len" in payload else None
     )
+    request.initial_event_seq = (
+        int(payload["initial_event_seq"]) if "initial_event_seq" in payload else None
+    )
+    _, view = _read_window(request)
+    return view
 
 
 def stream_read_async_step(
@@ -685,27 +633,20 @@ def stream_read_async_step(
     run: AsyncRun,
     mode: str,
     since_seq: int,
-    initial_output_len: int,
-    initial_event_seq: int,
+    initial_output_len: int | None = None,
+    initial_event_seq: int | None = None,
 ) -> dict:
-    if mode == "poll":
-        out, status, err, next_seq, seq_events, run_mode = _capture_stream_view(
-            run=run,
-            since_seq=since_seq,
-            output_upper_bound=initial_output_len,
-            event_upper_seq=initial_event_seq,
-        )
-    else:
-        out, status, err, next_seq, seq_events, run_mode = _capture_stream_view(
-            run=run,
-            since_seq=since_seq,
-            output_upper_bound=None,
-            event_upper_seq=None,
-        )
+    out, status, err, next_seq, seq_events, run_mode = _capture_stream_view(
+        run=run,
+        since_seq=since_seq,
+        output_upper_bound=initial_output_len if mode == "poll" else None,
+        event_upper_seq=initial_event_seq if mode == "poll" else None,
+    )
     result = {
         "out": out,
         "status": status,
         "err": err,
+        "next_offset": len(out),
         "next_seq": next_seq,
         "events": seq_events,
         "run_mode": run_mode,

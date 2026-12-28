@@ -1219,7 +1219,7 @@ function! s:toas_collect_event_text(events, ...) abort
   endif
   let l:state = a:0 >= 1 && type(a:1) == type({}) ? a:1 : {'answer_projected': 0}
   let l:committed = ''
-  let l:provisional = ''
+  let l:provisional = get(l:state, 'pending', '')
   let l:projected = get(l:state, 'answer_projected', 0)
   for l:event in a:events
     if type(l:event) != type({})
@@ -1228,7 +1228,7 @@ function! s:toas_collect_event_text(events, ...) abort
     let l:type = get(l:event, 'type', '')
     let l:lane = get(l:event, 'lane', '')
     let l:phase = get(l:event, 'phase', '')
-    if l:type ==# 'llm_start' || (l:lane ==# 'llm_answer' && l:phase ==# 'start')
+    if index(['llm_start', 'tool_start'], l:type) >= 0 || (index(['llm_answer', 'tool'], l:lane) >= 0 && index(['start', 'begin'], l:phase) >= 0)
       let l:committed .= l:provisional
       let l:provisional = ''
       let l:projected = 0
@@ -1242,15 +1242,15 @@ function! s:toas_collect_event_text(events, ...) abort
       let l:provisional = ''
       let l:committed .= l:text
       let l:projected = 1
-    elseif l:type ==# 'llm_delta' || l:type ==# 'llm_reasoning' || l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning'
-      if !l:projected
-        let l:provisional .= l:text
-      endif
-    else
+    elseif !l:projected
       let l:provisional .= l:text
     endif
   endfor
   let l:state.answer_projected = l:projected
+  if get(l:state, 'defer', 0)
+    let l:state.pending = l:provisional
+    return l:committed
+  endif
   return l:committed . l:provisional
 endfunction
 
@@ -3957,8 +3957,10 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
       throw v:exception
     endtry
     let l:deadline = reltimefloat(reltime()) + (a:timeout_s > 0.0 ? a:timeout_s : 0.001)
-    let l:read_timeout_ms = (a:op ==# 'watch') ? 8 : 250
-    let l:max_reads = (a:op ==# 'watch') ? 3 : -1
+    " Only timer polls need the short read budget. A manual follow may
+    " legitimately wait for the next event through the host deadline.
+    let l:poll = a:op ==# 'watch' && get(a:payload, 'mode', 'poll') ==# 'poll'
+    let l:read_timeout_ms = l:poll ? 8 : 250
     let l:reads = 0
     while reltimefloat(reltime()) <= l:deadline
       if a:op ==# 'cancel'
@@ -4051,7 +4053,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
       endif
 
       let l:reads += 1
-      if a:op ==# 'watch' && l:reads >= l:max_reads
+      if l:poll && l:reads >= 3
         break
       endif
       call toas#transport#wait_ms(10, {-> stridx(s:toas_host_rx_buffer, "\n") >= 0})
@@ -4650,6 +4652,7 @@ function! ToasWatch(...) abort
   let l:local_seq = l:use_local_cursor ? 0 : get(s:toas_watch_seq, l:run_id, 0)
 
   let l:provisional = []
+  let l:reasoning = ''
   let l:poll_collect_state = {'answer_projected': 0}
   while 1
     if s:toas_transport_mode() ==# 'local_host' && l:follow
@@ -4690,7 +4693,15 @@ function! ToasWatch(...) abort
             call s:toas_capture_error_event(l:run_id, l:event)
             call s:toas_note_run_kind(l:run_id, get(l:event, 'lane', ''))
             call s:toas_note_tool_event_meta(l:run_id, l:event)
+            let l:lane = get(l:event, 'lane', '')
+            if l:lane !=# 'llm_reasoning'
+              let l:reasoning .= s:toas_append_reasoning_close_if_open(l:run_id)
+            endif
             let l:render_text = s:toas_extract_renderable_event_text(l:run_id, l:event)
+            if l:lane ==# 'llm_reasoning'
+              let l:reasoning .= l:render_text
+              continue
+            endif
             if l:render_text !=# ''
               if get(l:event, 'lane', '') ==# 'projection'
                 let s:toas_run_projection_text[l:run_id] = s:toas_apply_chunk_with_carriage(
@@ -4724,24 +4735,22 @@ function! ToasWatch(...) abort
                 let l:render_text = 'progress: ' . l:progress_text . "\n"
               endif
             endif
-            let l:lane = get(l:event, 'lane', '')
-            if l:lane ==# 'projection'
-              if s:toas_projection_replaces_answer(l:event)
-                call filter(l:provisional, '!v:val.is_answer')
-              endif
-              for l:chunk in l:provisional
-                call s:toas_append_watch_lines(l:chunk.lines)
-              endfor
+            " A rendered block supersedes the provisional tool or answer text,
+            " even when it arrives in a later subscription window.
+            if l:lane ==# 'projection' && l:render_text !=# ''
               let l:provisional = []
-            endif
-            if l:render_text !=# ''
+              if !s:toas_projection_replaces_answer(l:event)
+                let l:render_text = l:reasoning . l:render_text
+              endif
+              let l:reasoning = ''
+              call s:toas_append_watch_lines(s:toas_final_run_lines(bufnr('%'), line('$') + 1, l:render_text))
+            elseif l:render_text !=# ''
               let l:lines = split(substitute(l:render_text, '\r', '', 'g'), "\n")
               if l:lane ==# 'tool' && s:toas_tool_event_stream(l:event) ==# 'stderr'
                 call map(l:lines, '"[stderr] " . v:val')
               endif
-              let l:is_answer = l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning'
-              if l:is_answer || !empty(l:provisional)
-                call add(l:provisional, {'lines': l:lines, 'is_answer': l:is_answer})
+              if index(['llm_answer', 'tool'], l:lane) >= 0
+                call extend(l:provisional, l:lines)
               else
                 call s:toas_append_watch_lines(l:lines)
               endif
@@ -4778,10 +4787,7 @@ function! ToasWatch(...) abort
         endfor
         let g:toas_active_run_id = l:run_id
         if l:terminal_seen
-          for l:chunk in l:provisional
-            call s:toas_append_watch_lines(l:chunk.lines)
-          endfor
-          let l:provisional = []
+          call s:toas_append_watch_lines(split(l:reasoning, "\n") + l:provisional)
         endif
         if l:terminal_seen && (g:toas_last_run_status ==# 'failed' || g:toas_last_run_status ==# 'cancelled')
           let l:summary = get(s:toas_run_error_summary, l:run_id, '')
@@ -4824,6 +4830,11 @@ function! ToasWatch(...) abort
       let l:resp = s:toas_request('watch', l:payload, 5.0)
       let l:data = get(l:resp, 'payload', {})
       let l:events = get(l:data, 'events', [])
+      let l:status = s:toas_stable_run_status(
+            \ get(l:data, 'status', ''),
+            \ get(g:, 'toas_last_run_status', ''),
+            \ )
+      let l:poll_collect_state.defer = l:follow && !s:toas_is_terminal_status(l:status)
       let l:text = s:toas_collect_event_text(l:events, l:poll_collect_state)
       if l:text ==# '' && type(l:events) == type([])
         for l:event in l:events
@@ -4841,7 +4852,10 @@ function! ToasWatch(...) abort
       endif
       if l:text !=# ''
         silent! undojoin
-        call s:toas_append_watch_lines(split(substitute(l:text, '\r', '', 'g'), "\n"))
+        let l:lines = l:poll_collect_state.answer_projected
+              \ ? s:toas_final_run_lines(bufnr('%'), line('$') + 1, l:text)
+              \ : split(substitute(l:text, '\r', '', 'g'), "\n")
+        call s:toas_append_watch_lines(l:lines)
       endif
       if l:use_local_cursor
         let l:local_offset = get(l:data, 'next_offset', l:local_offset)
@@ -4850,10 +4864,6 @@ function! ToasWatch(...) abort
         let s:toas_watch_offset[l:run_id] = get(l:data, 'next_offset', get(s:toas_watch_offset, l:run_id, 0))
         let s:toas_watch_seq[l:run_id] = get(l:data, 'next_seq', get(s:toas_watch_seq, l:run_id, 0))
       endif
-      let l:status = s:toas_stable_run_status(
-            \ get(l:data, 'status', ''),
-            \ get(g:, 'toas_last_run_status', ''),
-            \ )
       let g:toas_last_run_status = l:status
       let g:toas_active_run_id = l:run_id
       if s:toas_is_terminal_status(l:status)

@@ -62,7 +62,7 @@ def test_consume_subscribe_read_payload_treats_tool_done_as_non_terminal():
     assert [event["type"] for event in result.new_events] == ["tool_done"]
 
 
-def test_consume_subscribe_read_payload_treats_llm_answer_end_as_terminal():
+def test_consume_subscribe_read_payload_treats_legacy_llm_answer_end_as_terminal():
     result = consume_subscribe_read_payload(
         {
             "events": [
@@ -81,6 +81,19 @@ def test_consume_subscribe_read_payload_treats_llm_answer_end_as_terminal():
 
     assert result.done is True
     assert result.complete_reason == "terminal_event"
+
+
+def test_running_subscribe_waits_for_projection_after_llm_end():
+    result = consume_subscribe_read_payload(
+        {
+            "status": "running",
+            "events": [{"type": "llm_done", "lane": "llm_answer", "phase": "end", "seq": 7}],
+            "next_seq": 7,
+        },
+        state=SubscribeReadState(seen_seq=6, prev_seq=6, prev_offset=0),
+    )
+    assert result.done is False
+    assert result.next_since_seq == 7
 
 
 def test_consume_subscribe_read_payload_uses_terminal_status_when_no_terminal_event():

@@ -7,7 +7,7 @@ from typing import Any
 
 from .runtime.event_classification import event_policy, is_terminal_event
 from .runtime.rendering_edges import (
-    collect_authoritative_stream_texts,
+    StreamDisplay,
 )
 from .runtime.rendering_edges import (
     stream_event_delta_text as _watch_event_text,  # noqa: F401
@@ -94,26 +94,18 @@ def run_watch(
         watch_request = lambda payload: rpc_request_or_exit(
             "watch", payload, error_prefix="watch failed", request=deps.rpc_request
         )
-    next_offset = offset
-    next_seq = 0
-    answer_projected = False
-    need_nl_before_proj = False
+    payload = {
+        "run_id": run_id,
+        "offset": offset,
+        "since_seq": 0,
+        "workdir": str(deps.cwd_resolver()),
+    }
+    display = StreamDisplay()
     while True:
-        payload = {
-            "run_id": run_id,
-            "offset": next_offset,
-            "since_seq": next_seq,
-            "workdir": str(deps.cwd_resolver()),
-        }
         response = watch_request(payload)
-        answer_projected, need_nl_before_proj = _emit_watch_batch(
-            response,
-            print_fn=deps.print_fn,
-            answer_projected=answer_projected,
-            need_nl_before_proj=need_nl_before_proj,
-        )
-        next_offset = int(response.get("next_offset", next_offset))
-        next_seq = int(response.get("next_seq", next_seq))
+        terminal = _emit_watch_batch(response, display, print_fn=deps.print_fn, live=follow)
+        payload["offset"] = int(response.get("next_offset", payload["offset"]))
+        payload["since_seq"] = int(response.get("next_seq", payload["since_seq"]))
         status = str(response.get("status", "unknown"))
         if status in {"succeeded", "failed", "cancelled"}:
             if status != "succeeded":
@@ -123,43 +115,31 @@ def run_watch(
                 else:
                     deps.print_fn(f"\n[run {status}]")
             return
-        if _watch_response_has_terminal_event(response):
+        if terminal:
             return
         if not follow:
-            deps.print_fn(f"[run {status}] offset={next_offset} backend={backend_mode}")
+            deps.print_fn(f"[run {status}] offset={payload['offset']} backend={backend_mode}")
             return
         deps.sleep_fn(0.1)
 
 
-def _watch_response_has_terminal_event(response: dict) -> bool:
-    for event in _iter_watch_events(response):
-        kind = str(event.get("type", ""))
-        payload = event.get("payload")
-        final_flag = bool(payload.get("final")) if isinstance(payload, dict) else False
-        if is_terminal_event(kind, final_flag=final_flag):
-            return True
-    return False
-
-
 def _emit_watch_batch(
-    response: dict,
-    *,
-    print_fn: Callable[..., None],
-    answer_projected: bool,
-    need_nl_before_proj: bool,
-) -> tuple[bool, bool]:
+    response: dict, display: StreamDisplay, *, print_fn: Callable[..., None], live: bool
+) -> bool:
     events = _iter_watch_events(response)
     for event in events:
         event_policy(str(event.get("type", "")))
-    chunks, answer_projected = collect_authoritative_stream_texts(
-        events, answer_projected=answer_projected
-    )
-    for is_projection, event_text in chunks:
-        if is_projection and need_nl_before_proj and not event_text.startswith("\n"):
-            event_text = "\n" + event_text
-        print_fn(event_text, end="")
-        need_nl_before_proj = not event_text.endswith("\n")
-    return answer_projected, need_nl_before_proj
+    for text in display.render(events, live=live):
+        print_fn(text, end="")
+    for event in events:
+        kind = str(event.get("type", ""))
+        payload = event.get("payload")
+        final_flag = bool(payload.get("final")) if isinstance(payload, dict) else False
+        if event.get("lane") == "run" and event.get("phase") == "end":
+            return True
+        if not event.get("lane") and is_terminal_event(kind, final_flag=final_flag):
+            return True
+    return False
 
 
 def _iter_watch_events(response: dict) -> list[dict]:

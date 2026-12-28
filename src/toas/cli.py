@@ -1,6 +1,7 @@
 import json
 import sys
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -32,10 +33,7 @@ from .cli_runtime_commands import run_daemon as run_runtime_daemon
 from .cli_session_views import run_graph as _run_graph_impl
 from .cli_streaming import ClosedSetMarkerStreamEscaper, StreamPresenter, cli_tool_progress
 from .config import config_from_discovered_paths, config_from_file  # noqa: F401
-from .graph import (
-    read_log,
-    surface_bindings,
-)
+from .graph import read_log, surface_bindings
 from .operator_api import bind_surface as operator_bind_surface
 from .operator_api import graph_text as operator_graph_text
 from .operator_api import select_surface as operator_select_surface
@@ -182,7 +180,7 @@ def _make_async_deps():
         load_operator_config_for_cwd=_load_operator_config_for_cwd,
         rpc_enabled_for_call=_rpc_enabled_for_call,
         rpc_request=rpc_request,
-        print_fn=print,
+        print_fn=partial(print, flush=True),
     )
 
 

@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_real_host_plugin_surface_smoke():
     root = Path(__file__).resolve().parents[1]
@@ -26,6 +28,72 @@ def test_real_host_plugin_surface_smoke():
     assert result["status"] == "succeeded"
     assert result["transport"] == "local_host_async"
     assert "hello from fake llm" in result["text"]
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_manual_follow_saves_the_recoverable_shell_projection(tmp_path, fallback):
+    root = Path(__file__).resolve().parents[1]
+    session = tmp_path / "session.md"
+    runner = Path(sys.executable).as_posix()
+    session.write_text(
+        f'## TOAS:USER\n\n$ "{runner}" -c "import time; print(\'first\',flush=True); '
+        "time.sleep(0.4); print('second')\"\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "watch.vim").write_text(
+        """set nocompatible hidden noswapfile
+let &rtp = $TOAS_TEST_REPO . '/vim,' . &rtp
+runtime plugin/toas.vim
+let g:toas_workdir = getcwd()
+let g:ToasTestLocalHostStartCmd = [$TOAS_TEST_PYTHON, '-m', 'toas', 'host', 'serve', '--session', 'session.md', '--stdio-json']
+let g:toas_transport_mode = 'local_host'
+let g:toas_step_nonblocking = 1
+let g:toas_notice_enabled = 0
+edit session.md
+ToasStepAsync
+if $TOAS_TEST_POLL ==# '1'
+  function! g:Fallback(run_id, timeout_s) abort
+    throw 'local_host unavailable'
+  endfunction
+  let g:ToasTestLocalHostSubscribeFn = function('g:Fallback')
+endif
+call ToasWatch(g:toas_active_run_id, '--follow')
+call writefile([g:toas_active_run_id, g:toas_last_run_status], 'run')
+write
+qa!
+""",
+        encoding="utf-8",
+    )
+    env = {
+        **os.environ,
+        "TOAS_TEST_REPO": root.as_posix(),
+        "TOAS_TEST_PYTHON": sys.executable,
+        "TOAS_TEST_POLL": str(int(fallback)),
+        "TOAS_STREAM_STDOUT": "1",
+        "TOAS_RPC_MODE": "off",
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    result = subprocess.run(
+        ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", "watch.vim"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    run_id, status = (tmp_path / "run").read_text().splitlines()
+    assert status == "succeeded"
+    recovered = subprocess.check_output(
+        [sys.executable, "-m", "toas", "recover", run_id, "--session", str(session)],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        timeout=10,
+    )
+    assert "first\nsecond" in recovered
+    assert session.read_text(encoding="utf-8") == recovered
 
 
 def test_host_exit_during_silence_keeps_run_and_marks_last_producer_stale(tmp_path):

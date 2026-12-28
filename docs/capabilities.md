@@ -501,6 +501,9 @@ Shell-lane unification boundary:
 - `watch` mode semantics stay protocol-first:
   - `poll`: return output/events available now
   - `follow`: wait for progression until timeout/terminal
+  - `toas watch RUN --follow` labels provisional text with `[progress]` and its
+    rendered replacement with `[final transcript]`. A fresh completed watch
+    prints the rendered result alone.
 
 Shell grant policy:
 - A transcript `/shell` command defaults to session scope. Its emitted

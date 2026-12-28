@@ -24,10 +24,11 @@ class SubscribeReadResult:
     complete_reason: str
 
 
-def lane_phase_terminal_event(event: dict[str, Any]) -> bool:
+def lane_phase_terminal_event(event: dict[str, Any], *, run_status: str = "") -> bool:
     lane = str(event.get("lane", "")).strip().lower()
     phase = str(event.get("phase", "")).strip().lower()
-    return phase == "end" and lane in {"llm_answer", "run"}
+    # Legacy LLM-only windows can omit the outer status entirely.
+    return phase == "end" and (lane == "run" or (lane == "llm_answer" and not run_status))
 
 
 def consume_subscribe_read_payload(
@@ -50,7 +51,7 @@ def consume_subscribe_read_payload(
         max_event_seq = max(max_event_seq, evt_seq)
         if evt_seq > state.seen_seq:
             new_events.append(evt)
-            if not done and lane_phase_terminal_event(evt):
+            if not done and lane_phase_terminal_event(evt, run_status=run_status):
                 done = True
 
     seen_seq = max(state.seen_seq, max_event_seq)

@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from ..transcript import escape_transcript_content, render_transcript_marker
@@ -203,7 +204,9 @@ def collect_authoritative_stream_texts(
         if not isinstance(event, dict):
             continue
         kind, lane, phase = _event_kind_lane_phase(event)
-        if kind == "llm_start" or (lane == "llm_answer" and phase == "start"):
+        if kind in {"llm_start", "tool_start"} or (
+            lane in {"llm_answer", "tool"} and phase in {"start", "begin"}
+        ):
             committed.extend((False, item) for item in turn_provisional)
             turn_provisional.clear()
             projected = False
@@ -215,24 +218,43 @@ def collect_authoritative_stream_texts(
             turn_provisional.clear()
             committed.append((True, text))
             projected = True
-        elif kind in {"llm_delta", "llm_reasoning"} or lane in {"llm_answer", "llm_reasoning"}:
-            if not projected:
-                turn_provisional.append(text)
-        else:
+        elif not projected:
             turn_provisional.append(text)
     committed.extend((False, item) for item in turn_provisional)
     return committed, projected
 
 
+@dataclass
+class StreamDisplay:
+    """Keep provisional output distinct on append-only stdout across reads."""
+
+    projected: bool = False
+    in_progress: bool = False
+    needs_newline: bool = False
+
+    def render(self, events: list[dict[str, Any]], *, live: bool) -> list[str]:
+        chunks, self.projected = collect_authoritative_stream_texts(
+            events, answer_projected=self.projected
+        )
+        lines = []
+        for projection, text in chunks:
+            if live and projection == self.in_progress:
+                label = "[final transcript]" if projection else "[progress]"
+                prefix = "\n" if self.needs_newline else ""
+                text = f"{prefix}{label}\n{text}"
+                self.in_progress = not projection
+            lines.append(text)
+            self.needs_newline = not text.endswith("\n")
+        return lines
+
+
 def render_stream_read_text(
-    payload: dict[str, Any], *, answer_projected: bool = False
+    payload: dict[str, Any], *, answer_projected: bool = False, display: StreamDisplay | None = None
 ) -> tuple[str, bool]:
     """Render display text from a stream_read payload, preferring canonical events over legacy out."""
     events = payload.get("events")
-    if isinstance(events, list) and events:
-        chunks, projected = collect_authoritative_stream_texts(
-            events, answer_projected=answer_projected
-        )
-        return "".join(text for _is_proj, text in chunks), projected
+    if isinstance(events, list):
+        state = display or StreamDisplay(projected=answer_projected)
+        return "".join(state.render(events, live=display is not None)), state.projected
     out = payload.get("out")
     return (out if isinstance(out, str) else ""), answer_projected

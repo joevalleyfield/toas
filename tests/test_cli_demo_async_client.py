@@ -2295,8 +2295,90 @@ def test_stream_read_prefers_canonical_events_over_legacy_out(tmp_path: Path, ca
     assert "stale legacy tail" not in out
 
 
-def test_render_stream_read_text_falls_back_when_events_empty_or_absent():
+def test_render_stream_read_text_falls_back_only_for_legacy_out():
     from toas.runtime.rendering_edges import render_stream_read_text
 
-    assert render_stream_read_text({"events": [], "out": "legacy\n"}) == ("legacy\n", False)
+    assert render_stream_read_text({"out": "legacy\n"}) == ("legacy\n", False)
+    assert render_stream_read_text({"events": [], "out": "old\n"}) == ("", False)
     assert render_stream_read_text({"out": 123}) == ("", False)
+
+
+def test_demo_follow_resumes_after_empty_window_and_child_end(capsys):
+    with mock.patch("toas.cli_demo_async_client.DaemonRpcClient") as client:
+        request = client.return_value.request
+        request.side_effect = [
+            {"ok": True, "payload": {"status": "ok"}},
+            {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
+            {
+                "ok": True,
+                "payload": {
+                    "status": "running",
+                    "next_offset": 5,
+                    "next_seq": 1,
+                    "out": "first",
+                    "events": [
+                        {"type": "tool_progress", "phase": "delta", "payload": {"text": "first"}}
+                    ],
+                },
+            },
+            {
+                "ok": True,
+                "payload": {
+                    "status": "running",
+                    "next_offset": 5,
+                    "next_seq": 1,
+                    "out": "first",
+                    "events": [],
+                },
+            },
+            {
+                "ok": True,
+                "payload": {
+                    "status": "running",
+                    "next_offset": 5,
+                    "next_seq": 2,
+                    "events": [{"type": "tool_done", "lane": "tool", "phase": "end"}],
+                },
+            },
+            {
+                "ok": True,
+                "payload": {
+                    "status": "succeeded",
+                    "next_offset": 5,
+                    "next_seq": 4,
+                    "events": [
+                        {"type": "projection_delta", "payload": {"text": "RESULT firstsecond\n"}},
+                        {"type": "run_done", "lane": "run", "phase": "end"},
+                    ],
+                },
+            },
+        ]
+        assert main(["--transport", "daemon-rpc", "--mode", "follow"]) == 0
+    reads = [call.args[1] for call in request.call_args_list[2:]]
+    assert [(r["offset"], r["since_seq"]) for r in reads] == [(0, 0), (5, 1), (5, 1), (5, 2)]
+    assert reads[0]["timeout_s"] < 5.0
+    assert capsys.readouterr().out.endswith(
+        "[progress]\nfirst\n[final transcript]\nRESULT firstsecond\nterminal_status=succeeded\n"
+    )
+
+
+def test_demo_terminates_live_progress_line_on_failure(capsys):
+    with mock.patch("toas.cli_demo_async_client.DaemonRpcClient") as client:
+        client.return_value.request.side_effect = [
+            {"ok": True, "payload": {"status": "ok"}},
+            {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
+            {
+                "ok": True,
+                "payload": {
+                    "status": "failed",
+                    "err": "boom",
+                    "events": [
+                        {"type": "llm_delta", "phase": "delta", "payload": {"text": "partial"}}
+                    ],
+                },
+            },
+        ]
+        assert main(["--transport", "daemon-rpc"]) == 4
+    assert capsys.readouterr().out.endswith(
+        "[progress]\npartial\nterminal_status=failed\nerror=boom\n"
+    )

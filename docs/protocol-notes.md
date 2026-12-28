@@ -131,6 +131,7 @@ For `stream_subscribe` over stdio-host legacy/adapter transport, the strict defa
    - `push_complete.payload.complete=true` when the outer run terminal event is observed
      (`run_done`, `lane=run`, `phase=end`) or, for legacy LLM-only windows, an
      LLM terminal event is observed (`llm_done`, `lane=llm_answer`, `phase=end`)
+     without an outer status. A running subscription continues through child endings.
    - `push_complete.payload.complete=false` when terminality has not been observed in the returned event window
 4. error semantics:
    - if the subscribe request is rejected, return one `ok=false` error frame (no push lifecycle frames).
@@ -278,6 +279,23 @@ Current lifecycle rule:
 The watch `offset` and `next_offset` fields remain as opaque output-length
 watermarks for follow/wakeup behavior. They are not render cursors and must not
 replace the semantic `since_seq` / `next_seq` replay cursor.
+
+### Read windows and display
+
+`watch` and `stream_read` capture status, output and events under one run lock.
+Poll reads what is available now. Follow waits for a newer sequence, output
+growth, terminal status or timeout. Resume with both returned cursors.
+`stream_read` poll accepts independent `initial_output_len` and `initial_event_seq`
+upper bounds. Omission selects the current limit. Zero selects an empty prefix.
+A sequence cap hiding unread events defers terminal status until a later read.
+Health describes the live producer, including activity outside a bounded prefix.
+
+The `stream_read` event list is authoritative even when empty. Legacy `out`
+is cumulative and serves only readers of payloads without an event list.
+Live stdout labels provisional deltas with `[progress]` and the rendering
+that supersedes them with `[final transcript]`. Completed replay prints the
+projection alone. Vim manual follow holds provisional text through the last
+window and uses the same transcript separator as finalized RUN regions.
 
 ### Adapter Boundaries
 

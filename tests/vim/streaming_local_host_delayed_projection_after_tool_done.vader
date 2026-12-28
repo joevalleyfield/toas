@@ -87,5 +87,6 @@ Execute (manual follow consumes projection delayed past tool_done):
   AssertEqual 2, g:toas_delayed_projection_subscribe_calls
   Assert get(g:, 'toas_last_run_status', '') ==# 'succeeded'
   Assert g:delayed_projection_text =~# 'hi mom'
+  AssertEqual 1, count(getline(1, '$'), 'hi mom')
   Assert g:delayed_projection_text =~# '## RESULT'
   Assert g:delayed_projection_text =~# '\[OK\] shell'

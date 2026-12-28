@@ -468,36 +468,58 @@ def test_stream_read_async_step_matches_mode_bounds():
     assert len(follow_view["events"]) == 2
 
 
-def test_watch_async_step_poll_snapshots_available_now_only():
-    # Baseline is captured before the stream view is built; concurrent writes
-    # that happen after the baseline must not bleed into the poll response.
+def test_stream_read_poll_snapshots_and_resumes_without_stranding_terminal_events():
     run = drs.AsyncRun(run_id="r4", workdir="/tmp", process=None)
+    drs.register_run(run)
+    request = {"run_id": "r4", "mode": "poll", "offset": 99}
     with run.lock:
         run.output = "a"
-        drs.emit_stream_event(run, "llm_delta", {"text": "a"})
+        drs.emit_stream_event(run, "llm_delta", {"text": "a"}, lane="llm_answer", phase="delta")
+    first = drs.stream_read_async_step_op(request)
+    assert (first["status"], first["next_offset"], first["next_seq"]) == ("running", 1, 1)
+    with run.lock:
+        run.output = "ab"
+        drs.emit_stream_event(run, "llm_delta", {"text": "b"}, lane="llm_answer", phase="delta")
+        run.status = "succeeded"
+        drs.finalize_terminal_state(run, write_run_event_fn=lambda *_: None)
+    for limit in (0, 1, 3):
+        bounded = drs.stream_read_async_step_op(
+            dict(request, initial_output_len=0, initial_event_seq=limit)
+        )
+        assert bounded["out"] == ""
+        assert bounded["next_offset"] == 0
+        assert bounded["next_seq"] == limit
+        assert bounded["status"] == "running"
+        assert [e["seq"] for e in bounded["events"]] == list(range(1, limit + 1))
+    tail = drs.stream_read_async_step_op(dict(request, since_seq=first["next_seq"]))
+    assert tail["status"] == "succeeded"
+    assert tail["out"] == "ab"
+    assert [e["type"] for e in tail["events"]] == ["llm_delta", "llm_done", "run_done"]
+    assert tail["events"] == drs.watch_async_step(dict(request, since_seq=1))["events"]
+    capped = drs.stream_read_async_step_op(dict(request, since_seq=2, initial_event_seq=1))
+    assert capped["events"] == []
+    assert capped["next_seq"] == 2
+    assert capped["status"] == "running"
+    empty = drs.stream_read_async_step_op(dict(request, since_seq=tail["next_seq"]))
+    assert empty["events"] == []
+    assert empty["status"] == "succeeded"
+    assert empty["next_seq"] == tail["next_seq"]
+
+
+def test_stream_read_follow_waits_for_event_without_output_growth(monkeypatch):
+    monkeypatch.setenv("TOAS_DAEMON_ASYNCIO_WATCH", "off")
+    run = drs.AsyncRun(run_id="follow", workdir="/tmp", process=None)
     drs.register_run(run)
 
-    original_capture = drs._capture_watch_baseline
+    def emit(_duration):
+        with run.lock:
+            drs.emit_stream_event(run, "tool_done", {"ok": True}, lane="tool", phase="end")
 
-    def _capture_and_mutate(r):
-        baseline = original_capture(r)
-        # Simulate a concurrent write that arrives after the baseline snapshot.
-        with r.lock:
-            r.output = "ab"
-            drs.emit_stream_event(r, "llm_delta", {"text": "b"})
-        return baseline
-
-    drs._capture_watch_baseline = _capture_and_mutate
-    try:
-        out = drs.watch_async_step({"run_id": "r4", "mode": "poll", "offset": 0, "since_seq": 0})
-    finally:
-        drs._capture_watch_baseline = original_capture
-
-    assert out["mode"] == "poll"
-    assert "chunk" not in out
-    assert out["next_offset"] == 1
-    assert out["next_seq"] == 1
-    assert len(out["events"]) == 1
+    monkeypatch.setattr(drs.time, "sleep", emit)
+    view = drs.stream_read_async_step_op({"run_id": run.run_id, "mode": "follow"})
+    assert view["next_offset"] == 0
+    assert view["next_seq"] == 1
+    assert view["events"][0]["type"] == "tool_done"
 
 
 def test_watch_async_step_follow_waits_for_new_output(monkeypatch):

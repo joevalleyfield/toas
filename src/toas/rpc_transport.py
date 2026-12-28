@@ -7,6 +7,8 @@ from typing import Any
 from .rpc_unix import UnixRpcServer, send_unix_request
 from .rpc_windows import WindowsRpcServer, send_windows_request
 
+DEFAULT_RPC_TIMEOUT_S = 5.0
+
 
 class RpcTransportError(RuntimeError):
     pass
@@ -49,7 +51,7 @@ def make_server(endpoint: str | Path, handler: Callable[[dict[str, Any]], dict[s
 
 
 def send_request(
-    endpoint: str | Path, request: dict[str, Any], *, timeout_s: float = 5.0
+    endpoint: str | Path, request: dict[str, Any], *, timeout_s: float = DEFAULT_RPC_TIMEOUT_S
 ) -> dict[str, Any]:
     try:
         if isinstance(endpoint, Path):

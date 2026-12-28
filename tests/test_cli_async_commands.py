@@ -1046,7 +1046,7 @@ def test_run_watch_preserves_multi_turn_deltas_and_drops_same_turn_stale_tail():
     ]
 
 
-def test_run_watch_follow_inserts_newline_before_delayed_projection_delta():
+def test_run_watch_follow_labels_progress_before_delayed_projection_delta():
     out = []
     sleeps = []
     calls = [
@@ -1078,8 +1078,14 @@ def test_run_watch_follow_inserts_newline_before_delayed_projection_delta():
         },
         {
             "status": "running",
-            "next_offset": 20,
+            "next_offset": 6,
             "next_seq": 3,
+            "events": [{"type": "llm_done", "lane": "llm_answer", "phase": "end"}],
+        },
+        {
+            "status": "running",
+            "next_offset": 20,
+            "next_seq": 4,
             "events": [
                 {
                     "type": "projection_delta",
@@ -1092,7 +1098,7 @@ def test_run_watch_follow_inserts_newline_before_delayed_projection_delta():
         {
             "status": "succeeded",
             "next_offset": 20,
-            "next_seq": 4,
+            "next_seq": 5,
             "events": [
                 {
                     "type": "llm_delta",
@@ -1114,7 +1120,7 @@ def test_run_watch_follow_inserts_newline_before_delayed_projection_delta():
         return calls.pop(0)
 
     run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=out, sleeps=sleeps))
-    assert "".join(out) == "Hello!\n## TOAS:ASSISTANT\n\nHello!\n"
+    assert "".join(out) == "[progress]\nHello!\n[final transcript]\n## TOAS:ASSISTANT\n\nHello!\n"
 
 
 def test_run_watch_envelopes_preserve_top_level_lane_phase_and_projection_precedence():
@@ -1155,3 +1161,27 @@ def test_run_watch_envelopes_preserve_top_level_lane_phase_and_projection_preced
 
     run_watch("r1", follow=False, deps=_deps(rpc=_rpc, out=out))
     assert out == ["## TOAS:ASSISTANT\n\nrendered\n"]
+
+
+def test_watch_live_tool_turn_after_projection_ignores_stale_tool_tail():
+    out = []
+    calls = [
+        {
+            "status": "running",
+            "events": [{"type": "projection_delta", "payload": {"text": "one\n"}}],
+        },
+        {
+            "status": "running",
+            "events": [
+                {"type": "tool_progress", "phase": "delta", "payload": {"text": "stale"}},
+                {"type": "tool_start", "lane": "tool", "phase": "begin"},
+                {"type": "tool_progress", "phase": "delta", "payload": {"text": "two\n"}},
+            ],
+        },
+        {
+            "status": "succeeded",
+            "events": [{"type": "projection_delta", "payload": {"text": "result\n"}}],
+        },
+    ]
+    run_watch("r1", follow=True, deps=_deps(rpc=lambda *_: calls.pop(0), out=out))
+    assert "".join(out) == "one\n[progress]\ntwo\n[final transcript]\nresult\n"

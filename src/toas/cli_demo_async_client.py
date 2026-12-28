@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from toas.rpc_client import rpc_request
+from toas.rpc_transport import DEFAULT_RPC_TIMEOUT_S
 from toas.runtime.pipe_reader import PipeReader
-from toas.runtime.rendering_edges import render_stream_read_text
+from toas.runtime.rendering_edges import StreamDisplay, render_stream_read_text
 
 
 @dataclass
@@ -264,9 +265,54 @@ def _print_envelopes(payload: dict[str, Any]) -> bool:
                 print(f"envelope kind={kind} status={status}")
             else:
                 print(f"envelope kind={kind}")
-            if kind in {"llm_done", "run_done", "cancelled", "error"}:
+            lane = env.get("lane") or (env.get("payload") or {}).get("lane")
+            if kind in {"run_done", "cancelled"} or (not lane and kind in {"llm_done", "error"}):
                 terminal = True
     return terminal
+
+
+@dataclass
+class _DemoReads:
+    args: argparse.Namespace
+    run_id: str
+    deadline: float
+    display: StreamDisplay = field(default_factory=StreamDisplay)
+    offset: int = 0
+    since_seq: int = 0
+
+    def request(self) -> dict:
+        # Leave time for the transport to deliver an empty follow window.
+        return {
+            "run_id": self.run_id,
+            "mode": self.args.mode,
+            "offset": self.offset,
+            "since_seq": self.since_seq,
+            "timeout_s": min(self.args.read_timeout_s, self.deadline * 0.9),
+        }
+
+    def consume(self, response: dict) -> int | None:
+        if not response.get("ok", False):
+            print(f"stream_read failed: {response.get('error')}")
+            return 2
+        payload = response.get("payload") or {}
+        self.offset = int(payload.get("next_offset", self.offset))
+        self.since_seq = int(payload.get("next_seq", self.since_seq))
+        out, _ = render_stream_read_text(payload, display=self.display)
+        if out:
+            print(out, end="", flush=True)
+        status = payload.get("status")
+        terminal = status in {"done", "succeeded", "failed", "cancelled"}
+        if self.display.needs_newline and (payload.get("envelopes") or terminal):
+            print()
+            self.display.needs_newline = False
+        if _print_envelopes(payload) and not terminal:
+            status, terminal = "done", True
+        if not terminal:
+            return None
+        print(f"terminal_status={status}")
+        if status == "failed":
+            print(f"error={payload.get('error') or payload.get('err', '')}")
+        return 0 if status in {"done", "succeeded"} else 4
 
 
 def _trace_push_frame(payload: dict[str, Any], *, run_id: str, started: float) -> str:
@@ -448,45 +494,16 @@ def _run_demo(args: argparse.Namespace) -> int:
         print(f"run_id={run_id} status={step_payload.get('status')}")
         _print_envelopes(step_payload)
 
-        offset = 0
-        since_seq = 0
+        reads = _DemoReads(args, run_id, DEFAULT_RPC_TIMEOUT_S)
         started = time.time()
-        projected = False
-        while True:
-            if time.time() - started > args.max_seconds:
-                print("timed out waiting for terminal status")
-                return 3
-            read_resp = client.request(
-                "stream_read",
-                {
-                    "run_id": run_id,
-                    "mode": args.mode,
-                    "offset": offset,
-                    "since_seq": since_seq,
-                    "timeout_s": args.read_timeout_s,
-                },
-            )
-            if not read_resp.get("ok", False):
-                print(f"stream_read failed: {read_resp.get('error')}")
-                return 2
-            payload = read_resp.get("payload") or {}
-            out, projected = render_stream_read_text(payload, answer_projected=projected)
-            if out:
-                print(out, end="" if out.endswith("\n") else "\n")
-            saw_terminal_envelope = _print_envelopes(payload)
-            status = payload.get("status")
-            offset = int(payload.get("next_offset", offset))
-            since_seq = int(payload.get("next_seq", since_seq))
-            if status in {"done", "succeeded", "failed", "cancelled"}:
-                print(f"terminal_status={status}")
-                if status == "failed":
-                    print(f"error={payload.get('error') or payload.get('err', '')}")
-                return 0 if status in {"done", "succeeded"} else 4
-            if saw_terminal_envelope:
-                print("terminal_status=done")
-                return 0
+        while time.time() - started <= args.max_seconds:
+            result = reads.consume(client.request("stream_read", reads.request()))
+            if result is not None:
+                return result
             if args.mode == "poll":
                 time.sleep(args.poll_interval_s)
+        print("timed out waiting for terminal status")
+        return 3
     finally:
         try:
             if spawned_proc is not None and spawned_proc.poll() is None:
@@ -619,36 +636,16 @@ async def _run_demo_async_stdio(args: argparse.Namespace) -> int:
             )
             return await _run_subscribe_experiment(client, q, run_id=str(run_id), args=args)
 
-        offset = 0
-        since_seq = 0
+        reads = _DemoReads(args, str(run_id), args.request_timeout_s)
         started = time.time()
-        while True:
-            if time.time() - started > args.max_seconds:
-                print("timed out waiting for terminal status")
-                return 3
-            read_resp = await client.request(
-                "stream_read",
-                {
-                    "run_id": run_id,
-                    "mode": "poll",
-                    "offset": offset,
-                    "since_seq": since_seq,
-                    "timeout_s": args.read_timeout_s,
-                },
-            )
-            if not read_resp.get("ok", False):
-                print(f"stream_read failed: {read_resp.get('error')}")
-                return 2
-            payload = read_resp.get("payload") or {}
-            status = payload.get("status")
-            offset = int(payload.get("next_offset", offset))
-            since_seq = int(payload.get("next_seq", since_seq))
-            if status in {"done", "succeeded", "failed", "cancelled"}:
-                print(f"terminal_status={status}")
-                if status == "failed":
-                    print(f"error={payload.get('error') or payload.get('err', '')}")
-                return 0 if status in {"done", "succeeded"} else 4
-            await asyncio.sleep(args.poll_interval_s)
+        while time.time() - started <= args.max_seconds:
+            result = reads.consume(await client.request("stream_read", reads.request()))
+            if result is not None:
+                return result
+            if args.mode == "poll":
+                await asyncio.sleep(args.poll_interval_s)
+        print("timed out waiting for terminal status")
+        return 3
     finally:
         await client.close()
         if proc.returncode is None:

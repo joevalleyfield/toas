@@ -110,11 +110,22 @@ Verified and aligned across `src/toas/runtime/rendering_edges.py`,
 
 | Operation / Surface | Competing Layers | Authoritative Winner | Fallback / Mismatch Handling |
 | --- | --- | --- | --- |
-| `toas watch` (`cli_async_commands.py`) | `envelopes` vs `events`; `projection_delta` vs provisional deltas (`llm_reasoning`, `llm_delta`, `tool_progress`) | Normalized `envelopes` when non-empty (preserving `lane`/`phase` from envelope or payload), else `events`; per-turn `projection_delta` (`replaces_answer=True` or rendered projection) supersedes prior provisional deltas in the same turn and blocks stale `llm_answer`/`llm_reasoning` until next `llm_start` | Falls back to `events` when `envelopes` absent/empty; falls back to provisional deltas when no `projection_delta` is present in that turn; inserts `\n` before `projection_delta` in `--follow` when prior streamed text did not end in `\n` |
-| `stream_read` consumer (`cli_demo_async_client._run_demo`) | Canonical `events` (`projection_delta` vs provisional deltas) vs legacy `stream_read.out` | Canonical `events` rendered via `render_stream_read_text` (`projection_delta` precedence) whenever `events` is non-empty | Falls back to legacy `payload.get("out")` only when `events` is absent or empty |
+| `toas watch` (`cli_async_commands.py`) | `envelopes` vs `events`; `projection_delta` vs provisional deltas (`llm_reasoning`, `llm_delta`, `tool_progress`) | Normalized `envelopes` when non-empty (preserving `lane`/`phase` from envelope or payload), else `events`; per-turn `projection_delta` (`replaces_answer=True` or rendered projection) supersedes prior provisional deltas in the same turn and blocks stale `llm_answer`/`llm_reasoning` until the next `llm_start` or `tool_start` | Falls back to `events` when `envelopes` absent/empty; falls back to provisional deltas when no `projection_delta` is present in that turn; labels provisional progress and its rendered replacement on live stdout |
+| `stream_read` consumer (`cli_demo_async_client._run_demo`) | Canonical `events` (`projection_delta` vs provisional deltas) vs legacy `stream_read.out` | Canonical `events` rendered via `render_stream_read_text` (`projection_delta` precedence) whenever `events` is a list, including an empty list | Falls back to legacy `payload.get("out")` only when the event list is absent |
 | Vim `cold` collect & `ToasWatch` poll fallback (`vim/plugin/toas.vim`) | `projection_delta` vs raw `llm_reasoning` + `llm_delta` + `tool_progress` across polls | Per-turn `projection_delta` across the full accumulated event list (`s:toas_step_rpc_async_collect`) or per poll with cross-poll `answer_projected` state (`ToasWatch` poll fallback) | Falls back to provisional `llm_delta`/`tool_progress` when no `projection_delta` was emitted in that turn |
 | Vim `ToasWatch --follow` (`vim/plugin/toas.vim`) | Child `*_done` (`llm_done`, `tool_done`, `projection_done`) vs outer `run_done` / `push_complete` | Outer `run_done` (`lane='run', phase='end'`) or `push_complete` with `complete=v:true` ends the follow loop; `llm_done` records tentative `g:toas_last_run_status` only (matching `s:toas_watch_pump_frame_to_response`) | Legacy `llm_done`-only streams still terminate when `push_complete` arrives with `complete=v:true`; delayed `projection_delta` after `llm_done` is awaited across subscribe windows |
 | LSP final block (`src/toas/lsp/progress.py`) | Rendered `buf.projected` vs raw `buf.answer` on `succeeded`, `failed`, and `cancelled` runs | Non-empty `buf.projected` governs final transcript replacement regardless of terminal status (`succeeded`, `failed`, or `cancelled`) | Falls back to `buf.answer` plus `[error: ...]` / `[cancelled]` tag only when `buf.projected` is empty |
+
+## Read windows (2026-12-28)
+
+[Read cursor fidelity](../closed/261227-stream-read-cursor-fidelity.md)
+verified locked poll snapshots and follow resumption on both transports.
+The host subscription now treats an LLM end as legacy terminality only
+when the outer status is absent. Vim manual follow defers provisional
+chunks across subscription and fallback windows, then uses canonical
+transcript spacing. Explicit one-shot Vim polls can still display a live
+preview. The remaining adapter work is the vocabulary and retirement
+inventory below, including the unscoped CLI terminal fallback.
 
 ## Legacy Retirement Candidates
 
