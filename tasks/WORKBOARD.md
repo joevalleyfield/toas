@@ -194,9 +194,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261228-windows-test-determinism-and-vim-python]** Fix Windows test determinism in LSP adapter and Vim ConPTY suites
 - **[T261228-vim-syntax-results-and-exec-fences]** Align Vim Transcript Syntax With Results And Executable Fences
+- **[T261228-split-macos-ci-workflow]** Split macOS CI into a separate workflow file
 - **[T261228-retire-stream-read-aggregate]** Retire the stream_read aggregate
 - **[T261228-mark-offline-replay-subprocess-slow]** Mark fresh-process offline replay test as slow
-- **[T261228-lsp-host-owner-liveness]** Honor owner PID liveness in LSP-spawned session hosts
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

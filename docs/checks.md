@@ -9,7 +9,9 @@ Task Link: `260628-project-checks-and-ci-posture`; `261021-cross-platform-github
 This document is the canonical home for TOAS routine verification.
 
 TOAS uses both an operator-run local check spine (`scripts/check.sh`) and
-automated cross-platform GitHub Actions CI (`.github/workflows/ci.yml`). In
+automated cross-platform GitHub Actions CI (`.github/workflows/ci.yml` for
+Ubuntu/Windows and `.github/workflows/ci-macos.yml` for macOS, sharing
+`.github/workflows/_checks.yml`). In
 release-process language, "green CI" means the routine check set below has
 passed for the candidate state.
 
@@ -20,7 +22,8 @@ The current gated spine is:
 - local entrypoint: `scripts/check.sh`
 - portable runner: `uv`
 - local wrapper: `./.codex-local/bin/uvt` (developer-machine only)
-- hosted CI: `.github/workflows/ci.yml` across Ubuntu, Windows, and macOS
+- hosted CI: `.github/workflows/ci.yml` (Ubuntu and Windows) and
+  `.github/workflows/ci-macos.yml` (macOS), sharing `.github/workflows/_checks.yml`
 
 The check script uses portable `uv` directly so it can run in Codex Cloud and
 CI runners. The local wrapper remains available for contributors whose machine
@@ -96,8 +99,11 @@ scripts/ci_mimic.sh --no-tags      # simulate a shallow checkout without git tag
 
 ## Hosted CI Posture
 
-Hosted CI is implemented in `.github/workflows/ci.yml` and runs on pull requests
-and pushes to primary/working branches:
+Hosted CI is implemented via `.github/workflows/ci.yml` (Ubuntu and Windows)
+and `.github/workflows/ci-macos.yml` (macOS), both calling the shared
+`.github/workflows/_checks.yml` reusable workflow on pull requests and pushes
+to primary/working branches (isolating hosted macOS arm64 runner capacity
+timeouts from the primary Linux/Windows workflow):
 
 - **Runners**: the "big three" platforms — `ubuntu-latest`, `windows-latest`, and
   `macos-latest`.
