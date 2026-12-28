@@ -1,34 +1,13 @@
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-from pathlib import Path
+from _vim_driver import load_vim_driver
 
 
 def _run_scenario(scenario: str) -> dict[str, object]:
-    root = Path(__file__).resolve().parents[1]
-    script = root / "tests" / "vim" / "vim_plugin_real_host_time_limit.py"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(script),
-            "--vim-bin",
-            "vim",
-            "--timeout-s",
-            "25",
-            "--scenario",
-            scenario,
-        ],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
+    payload = load_vim_driver("vim_plugin_real_host_time_limit.py").run_scenario(
+        scenario, "vim", 25.0
     )
-    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
-    payload = json.loads(proc.stdout.strip())
-    assert payload["ok"] is True
+    assert payload["ok"] is True, payload
     return payload["result"]
 
 
