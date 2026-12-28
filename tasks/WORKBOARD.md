@@ -7,16 +7,20 @@
 
 ### Current focus — 2026-12-27
 
-- **Native recovery.** [Preserve the original failure](closed/261227-preserve-native-failure-on-retry.md)
-  when the model's call stays visible. The retry and its results follow in
-  transcript order. This supersedes the retry rule in
-  [native attribution](closed/261227-native-result-attribution.md).
-- **Next.** Reconcile [architecture follow-through](open/260614-architecture-follow-through-coordination.md)
-  against current operator paths. Check whether a consumer still relies on
-  legacy stream fields when terminal events and rendered results differ.
+- **Stream precedence.** [Stream projection and terminal precedence](closed/261227-stream-projection-and-terminal-precedence.md)
+  landed in `4fa77d6c`. `toas watch`, Vim `cold` collect and `ToasWatch`, LSP
+  `format_final_block`, and `cli_demo_async_client` now prefer rendered
+  `projection_delta` over provisional deltas, canonical `events` over legacy
+  `out`, and outer `run_done` over child `llm_done`. Recorded the precedence
+  matrix and legacy retirement candidates in
+  [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md).
+- **Next.** Finish the remaining `compatibility` vocabulary pass or legacy
+  retirement under [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md),
+  audit other open fronts under [architecture follow-through](open/260614-architecture-follow-through-coordination.md),
+  or burn down top design-metric debt ahead of `0.0.15.0`.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `12` closures). Debt is `243.25`
-  against the `<= 250.93` gate for `0.0.15.0`.
+  Review is below the tripwire (`1d`, `13` closures). Debt is `243.08`
+  (`6.42%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
 
 ### Queue reading
 
