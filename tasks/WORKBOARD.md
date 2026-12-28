@@ -7,19 +7,21 @@
 
 ### Current focus — 2026-12-28
 
-- **Async stream resumption.** [Aggregate retirement](closed/261228-retire-stream-read-aggregate.md)
-  landed in `1c9d31ae`. An empty daemon read after a 16,384-character
-  Unicode burst fell from 66,482 to 439 bytes. The host and daemon now
-  send events and metadata, with separate character and UTF-8 byte counts.
-  [Client migration](../docs/protocol-notes.md#read-windows-and-display)
-  explains how to resume and replace provisional progress.
+- **Vim transcript syntax.** [Results and executable fence alignment](closed/261228-vim-syntax-results-and-exec-fences.md)
+  landed in `7b3af68b` under [transcript highlighting](open/260813-transcript-highlighting-design.md).
+  `vim/syntax/toas_transcript.vim` now delegates `bash`/`sh` (`@toasSh`, scoped
+  without `g:is_bash` leak), plain/attributed `python`/`yaml exec`/`json exec`,
+  and standalone or 3+ backtick sectioned `toas-output` blocks across seven
+  languages, and extends flat `toasResultRegion` ownership to `## TOAS:CONTROL`
+  turns.
 - **Next.** [Adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  retains the vocabulary pass and two older-peer input fallbacks. Check
-  supported peers before retiring those. For operator work, revisit the
-  [Vim highlighting probe](open/260813-transcript-highlighting-design.md)
-  against actual edited transcripts with results and executable fences.
+  retains the vocabulary pass and two older-peer input fallbacks (`stream_read.out`
+  when `events` is absent and status-absent `llm_done` terminality); check
+  supported peers before retiring those. For operator work, advance the wider
+  highlighting questions in [transcript highlighting](open/260813-transcript-highlighting-design.md)
+  or inspect other open threads when a concrete operator reproduction arises.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (16 closures, 17 feat/fix). Debt is 241.47
+  Review is below the tripwire (17 closures, 18 `feat`/`fix`). Debt is 241.47
   against the 250.93 gate for 0.0.15.0.
 
 ### Queue reading
