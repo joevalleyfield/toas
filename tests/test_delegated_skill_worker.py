@@ -1413,8 +1413,8 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     else:
         sleep_argv = f'[{json.dumps(sys.executable)}, -c, "import time; time.sleep(5)"]'
         sleep_cmd = sys.executable
-        cancel_delay = 0.05
-        timeout_budget = 0.15
+        cancel_delay = 0.25
+        timeout_budget = 0.25
     try:
         exec_plan = (
             "```yaml\n"

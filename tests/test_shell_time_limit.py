@@ -370,12 +370,15 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch
 
     orig_cls = shell_time_limit.LiveShellTimeLimit
 
+    clock_scale = 2.0 if sys.platform == "win32" else 5.0
+    sleep_s = 0.6 if sys.platform == "win32" else 0.25
+
     class _FastClockLimit(orig_cls):
         def __init__(self, *, timeout_s, is_cancelled_fn=None, clock=None):
             super().__init__(
                 timeout_s=timeout_s,
                 is_cancelled_fn=is_cancelled_fn,
-                clock=clock or (lambda: time.monotonic() * 5.0),
+                clock=clock or (lambda: time.monotonic() * clock_scale),
             )
 
     monkeypatch.setattr(shell_time_limit, "LiveShellTimeLimit", _FastClockLimit)
@@ -385,9 +388,9 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch
     session = tmp_path / "session.md"
     py = sys.executable.replace("\\", "/")
 
-    # 1) USER fenced shell block with timeout_s=1 sleeping 0.25s (=1.25s on 5x clock) -> doubled via RPC survives!
+    # 1) USER fenced shell block with timeout_s=1 sleeping past 1s on accelerated clock -> doubled via RPC survives!
     session.write_text(
-        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(0.25); print(\'user-doubled-ok\')"\n```\n',
+        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep({sleep_s}); print(\'user-doubled-ok\')"\n```\n',
         encoding="utf-8",
     )
     started = runtime.handle_request(

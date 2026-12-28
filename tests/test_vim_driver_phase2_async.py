@@ -11,7 +11,8 @@ import vim_driver_phase2_async as _phase2  # noqa: E402
 
 
 def test_vim_driver_phase2_async_smoke():
-    payload = _phase2.run_phase2(vim_bin="vim", timeout_s=5.0, delay_ms=15)
+    delay_ms = 120 if sys.platform == "win32" else 15
+    payload = _phase2.run_phase2(vim_bin="vim", timeout_s=5.0, delay_ms=delay_ms)
     assert payload["ok"] is True, payload
     assert "START" in str(payload["output_text"])
     assert "ASYNC_DONE" in str(payload["output_text"])

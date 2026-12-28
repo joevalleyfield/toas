@@ -112,7 +112,7 @@ def test_step_async_threads_local_runtime_dependencies():
     assert callback_calls[3] == ("write", ("/repo", "r1", "done", "detail"))
 
 
-def test_backend_handlers_delegate_to_injected_lifecycle_functions():
+def test_backend_handlers_delegate_to_injected_lifecycle_functions(tmp_path):
     calls = []
     parts = _parts(
         managed_backend_status_fn=lambda **kwargs: (
@@ -129,15 +129,16 @@ def test_backend_handlers_delegate_to_injected_lifecycle_functions():
         ),
     )
 
+    workdir = str(tmp_path)
     assert (
-        parts["handle_backend_status_fn"]({"mode": "external", "workdir": "/tmp"})["status"]
+        parts["handle_backend_status_fn"]({"mode": "external", "workdir": workdir})["status"]
         == "external"
     )
     assert parts["handle_backend_start_fn"]({"mode": "managed-local"})["status"] == "started"
     assert parts["handle_backend_stop_fn"]({"mode": "managed-local"})["status"] == "stopped"
     assert parts["handle_backend_restart_fn"]({"mode": "managed-local"})["status"] == "restarted"
     assert calls == [
-        ("status", {"mode": "external", "workdir": "/tmp"}),
+        ("status", {"mode": "external", "workdir": workdir}),
         ("start", {"mode": "managed-local"}),
         ("stop", {"mode": "managed-local"}),
         ("restart", {"mode": "managed-local"}),

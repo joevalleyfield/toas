@@ -1449,9 +1449,10 @@ def test_handle_stream_subscribe_request_upstream_error_after_progress_completes
 # --- _host_wire_log_path env override (line 38) ---
 
 
-def test_host_wire_log_path_uses_env_override(monkeypatch):
-    monkeypatch.setenv("TOAS_HOST_STDIO_WIRE_LOG", "/tmp/custom-wire.log")
-    assert shp._host_wire_log_path() == Path("/tmp/custom-wire.log")
+def test_host_wire_log_path_uses_env_override(monkeypatch, tmp_path):
+    custom = tmp_path / "custom-wire.log"
+    monkeypatch.setenv("TOAS_HOST_STDIO_WIRE_LOG", str(custom))
+    assert shp._host_wire_log_path() == custom
 
 
 def test_host_wire_log_path_uses_default_location(monkeypatch, tmp_path):
@@ -1522,9 +1523,10 @@ def test_host_diag_log_writes_when_explicitly_enabled(monkeypatch, tmp_path):
 # --- _host_diag_log_path env override (line 62) ---
 
 
-def test_host_diag_log_path_uses_env_override(monkeypatch):
-    monkeypatch.setenv("TOAS_HOST_STDIO_DIAG_LOG", "/tmp/custom-diag.log")
-    assert shp._host_diag_log_path() == Path("/tmp/custom-diag.log")
+def test_host_diag_log_path_uses_env_override(monkeypatch, tmp_path):
+    custom = tmp_path / "custom-diag.log"
+    monkeypatch.setenv("TOAS_HOST_STDIO_DIAG_LOG", str(custom))
+    assert shp._host_diag_log_path() == custom
 
 
 # --- _subscribe_deadline_cap_s edge branches (lines 88, 90-91) ---
