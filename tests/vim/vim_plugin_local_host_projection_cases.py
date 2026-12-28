@@ -927,9 +927,19 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vim-bin", default="vim")
-    ap.add_argument("--scenario", required=True)
+    group = ap.add_mutually_exclusive_group(required=True)
+    group.add_argument("--scenario")
+    group.add_argument(
+        "--scenarios", help="Comma-separated list of scenarios to run in one process."
+    )
     ap.add_argument("--timeout-s", type=float, default=12.0)
     ns = ap.parse_args()
+    if ns.scenarios:
+        names = [s.strip() for s in ns.scenarios.split(",") if s.strip()]
+        results = {name: run(ns.vim_bin, name, ns.timeout_s) for name in names}
+        ok = all(item["ok"] for item in results.values())
+        print(json.dumps({"ok": ok, "results": results}, sort_keys=True))
+        return 0 if ok else 1
     out = run(ns.vim_bin, ns.scenario, ns.timeout_s)
     print(json.dumps(out, sort_keys=True))
     return 0 if out["ok"] else 1

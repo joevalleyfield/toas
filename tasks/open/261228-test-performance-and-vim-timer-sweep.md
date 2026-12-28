@@ -53,23 +53,25 @@ keywords: tooling, perf, active, testing, vim, timing, ci
    `journal_write_lock` on every `execute_shell_call()` test lacking
    `monkeypatch.chdir(tmp_path)`. Dropped `max_fast` under `--cov` from
    `1.44s–1.86s` down to `0.86s/1.5s`.
-6. **Slice 6 (done):** Replaced O(N²) JSON-line `_prune()` / `_expired()` in
+6. **Slice 6 (done, `1e713319`):** Replaced O(N²) JSON-line `_prune()` / `_expired()` in
    `src/toas/runtime/error_log.py` with O(1) size-based rotation (`512 KB` ×
    `3` backups via `os.replace`, rotating before append so `.toas/error.log`
    always holds the newest record).
+7. **Slice 7 (done):** Added `--scenarios` batching to
+   `tests/vim/vim_plugin_local_host_projection_cases.py` and grouped the 33
+   scenarios in `tests/test_vim_plugin_local_host_projection_cases.py` into 6
+   thematic subprocess batches (`22.30s -> 13.98s` serial, `1.59s–2.86s` per
+   batch, zero in-process `forkpty()` warnings).
 
 ## Measured Progress (2026-12-28)
 
 - `--no-cov` (12 workers): `24.98s -> 18.41s` wall (`-26.3%`), `232.30s -> 165.02s`
   cumulative CPU (`-67.3s`, `-29.0%`).
-- Full `./scripts/check.sh` (with 100% coverage, 12 workers): `27.06s -> 23.68s`
-  wall, `max_fast` `1.48s -> 0.86s` (well below `1.5s` gate), `max_slow=2.82s/5.0s`.
+- Full `./scripts/check.sh` (with 100% coverage, 12 workers): `27.06s -> 21.58s`
+  wall, `max_fast` `1.48s -> 0.85s` (well below `1.5s` gate), `max_slow=2.92s/5.0s`.
 
 ## Remaining Low-Hanging Fruit (Next Follow-Ups)
 
-1. **Batch `vim_plugin_local_host_projection_cases.py` in subprocesses**
-   (`17.84s` across 33 cases): pass `--scenarios` groups (6 subprocesses instead
-   of 33) to save ~27 Python boots without running `forkpty()` in xdist workers.
-2. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
+1. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
    Vim timer flakes and `error.log` lock contention are fixed, parallelizing CI
    runners should cut 4m–8m40s serial CI runs roughly in half.
