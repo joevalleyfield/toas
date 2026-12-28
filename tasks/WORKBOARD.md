@@ -125,7 +125,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261228-test-performance-and-vim-timer-sweep]** Harden Vim timer tests and scale down slow test bottlenecks
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -192,9 +191,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261228-windows-test-determinism-and-vim-python]** Fix Windows test determinism in LSP adapter and Vim ConPTY suites
 - **[T261228-vim-syntax-results-and-exec-fences]** Align Vim Transcript Syntax With Results And Executable Fences
+- **[T261228-test-performance-and-vim-timer-sweep]** Harden Vim timer tests and scale down slow test bottlenecks
 - **[T261228-split-macos-ci-workflow]** Split macOS CI into a separate workflow file
 - **[T261228-retire-stream-read-aggregate]** Retire the stream_read aggregate
-- **[T261228-mark-offline-replay-subprocess-slow]** Mark fresh-process offline replay test as slow
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

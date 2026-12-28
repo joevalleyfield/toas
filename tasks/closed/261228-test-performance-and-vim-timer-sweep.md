@@ -125,20 +125,19 @@ keywords: tooling, perf, active, testing, vim, timing, ci
   `-> 8.42s` (LPT + lazy imports, **`-66.3%`**, **`2.97×` faster**).
 - **Full `./scripts/check.sh` pytest (100.00% coverage):** `27.06s -> 18.00s`
   `-> 16.15s -> 13.92s` (**`-48.6%`**, `max_fast=0.98s/1.5s`, `max_slow=2.83s/5.0s`).
-- **Windows host verification:** `274 passed, 1 skipped` on native Windows Vim
-  9.2 + Win32 Python (the 1 skipped is Vader only because `tests/vendor/vader.vim`
-  isn't pre-cloned on that host; CI now fetches `vader.vim` on Windows too).
+- **Windows host & hosted CI verification (`c42e13b0`, CI run `52380372605`):**
+  - `ubuntu-latest`: unit tests (100% coverage) `2m16s`, total job `3m24s` (**PASS**).
+  - `windows-latest`: unit tests (100% coverage + all 42/42 `.vader` specs on
+    native Windows Vim) `2m28s` (down from `8m40s` serial, **3.5× faster**),
+    total job `4m17s` (**PASS**).
+  - Local Linux host (8 CPUs): `13.80s` full 100% coverage (**PASS**).
 
-## Next Wave Candidates (toward >90% / <= 23.2s CPU)
+## Closure
 
-The remaining `54.87s` is now very flat (no single file > `3.4s`):
-- Top files: `test_cli.py` (`3.39s`, 370 tests), `test_vim_vader_unit.py`
-  (`2.58s`, 42 specs in 1 boot), `test_control_plane_board.py` (`2.37s`),
-  `test_state_execution_experiment.py` (`2.35s`, real `jj` CLI),
-  `test_cli_session_commands.py` (`2.27s`, 144 tests),
-  `test_runtime_session_rotation.py` (`1.67s`, 119 tests),
-  `test_release_helpers.py` (`1.61s`, real `git`/`setuptools_scm`).
-- Getting below `23.2s` from here requires structural test-architecture shifts
-  (e.g., in-memory/tmpfs workspace fixtures or shared read-only fixtures across
-  the ~5,960 fast tests averaging ~6.7ms each, and/or moving real-PTY/real-CLI
-  integration tests into a separate boundary tier).
+Closed on 2026-12-28 (`c42e13b0`). Achieved `-76.4%` cumulative test CPU
+(`232.30s -> 54.87s`, `4.23×`), `-85.7%` Vim/Neovim CPU (`101.61s -> 14.57s`,
+`6.97×`), `-66.3%` local `--no-cov` wall time (`24.98s -> 8.42s`), full
+Windows portability for all 42 `.vader` specs, production YAML/config/parsing/
+`error_log` speedups, and lower design debt (`241.46 -> 227.36`), while
+maintaining 100.00% coverage across all platforms. Further reduction beyond
+this point would require structural test-tier separation rather than tuning.
