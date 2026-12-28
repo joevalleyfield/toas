@@ -12,7 +12,7 @@ Before:
   let g:toas_sub_window_i = 0
   let g:toas_prec_sid = ''
   for g:prec_script_line in split(execute('scriptnames'), "\n")
-    if g:prec_script_line =~# 'vim/plugin/toas\.vim$'
+    if g:prec_script_line =~# 'vim[/\\]plugin[/\\]toas\.vim$'
       let g:toas_prec_sid = '<SNR>' . matchstr(g:prec_script_line, '^\s*\zs\d\+\ze:') . '_'
     endif
   endfor

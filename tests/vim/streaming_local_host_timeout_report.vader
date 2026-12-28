@@ -8,7 +8,7 @@ Before:
   let g:toas_timeout_report_calls = 0
   let g:toas_timeout_sid = ''
   for g:timeout_script_line in split(execute('scriptnames'), "\n")
-    if g:timeout_script_line =~# 'vim/plugin/toas\.vim$'
+    if g:timeout_script_line =~# 'vim[/\\]plugin[/\\]toas\.vim$'
       let g:toas_timeout_sid = '<SNR>' . matchstr(g:timeout_script_line, '^\s*\zs\d\+\ze:') . '_'
     endif
   endfor

@@ -8,7 +8,7 @@ Before:
   let g:toas_step_nonblocking = 1
   let g:toas_notice_enabled = 0
   let g:toas_watch_max_frames_per_tick = 1
-  let g:toas_watch_render_interval_ms = 300
+  let g:toas_watch_render_interval_ms = 120
   let g:toas_watch_apply_bytes_per_tick = 128
   let g:delivery_dir = tempname()
   call mkdir(g:delivery_dir . '/.toas', 'p')

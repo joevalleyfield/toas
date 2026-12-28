@@ -7,27 +7,22 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="Bounded Vader -Es runner targets POSIX Vim; Windows Vim contracts run via vim_terminal.py",
-)
-
 _ROOT = Path(__file__).resolve().parents[1]
 _VADER_SPECS = sorted((_ROOT / "tests" / "vim").glob("*.vader"))
-_ISOLATED_SPECS = frozenset(
+_HEAVY_SPECS = frozenset(
     {"streaming_watch_delivery_health.vader", "transcript_syntax_probe.vader"}
 )
-_BATCH_COUNT = 6
 
 
 def _partition_vader_specs(specs: list[Path]) -> list[tuple[str, list[Path]]]:
-    isolated = [(p.stem, [p]) for p in specs if p.name in _ISOLATED_SPECS]
-    batched = [p for p in specs if p.name not in _ISOLATED_SPECS]
-    buckets: list[list[Path]] = [[] for _ in range(min(_BATCH_COUNT, max(1, len(batched))))]
-    for idx, spec in enumerate(batched):
-        buckets[idx % len(buckets)].append(spec)
-    chunks = [(f"batch_{i + 1}", group) for i, group in enumerate(buckets) if group]
-    return [*isolated, *chunks]
+    heavy = [p for p in specs if p.name in _HEAVY_SPECS]
+    fast = [p for p in specs if p.name not in _HEAVY_SPECS]
+    chunks: list[tuple[str, list[Path]]] = []
+    if heavy:
+        chunks.append(("heavy", heavy))
+    if fast:
+        chunks.append(("unit", fast))
+    return chunks
 
 
 _VADER_CHUNKS = _partition_vader_specs(_VADER_SPECS)
@@ -54,7 +49,7 @@ def _vader_dir(root: Path) -> Path:
     return root / "tests" / "vendor" / "vader.vim"
 
 
-@pytest.mark.timeout(30)
+@pytest.mark.timeout(45)
 @pytest.mark.parametrize(
     ("chunk_id", "specs"),
     _VADER_CHUNKS,
@@ -74,7 +69,7 @@ def test_vim_vader_unit_spec(chunk_id: str, specs: list[Path]) -> None:
         root=_ROOT,
         vader_dir=vader_dir,
         vim_bin=os.environ.get("TOAS_TEST_VIM_BIN", "vim"),
-        timeout_s=max(5.0, 2.5 * len(specs)),
+        timeout_s=max(15.0, 2.0 * len(specs)),
     )
     assert res.status == "PASS", (
         f"{res.status} ({res.elapsed_s:.2f}s, rc={res.returncode}):\n{res.output}"

@@ -7,7 +7,7 @@ Before:
   let g:toas_delayed_projection_subscribe_calls = 0
   let g:toas_sid = ''
   for g:script_line in split(execute('scriptnames'), "\n")
-    if g:script_line =~# 'vim/plugin/toas\.vim$'
+    if g:script_line =~# 'vim[/\\]plugin[/\\]toas\.vim$'
       let g:toas_sid = '<SNR>' . matchstr(g:script_line, '^\s*\zs\d\+\ze:') . '_'
     endif
   endfor

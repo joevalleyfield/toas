@@ -44,6 +44,11 @@ Execute (ToasStep should use nonblocking async lane in local_host mode):
   Assert get(g:, 'toas_last_step_transport', '') =~# '^local_host_'
   Assert get(g:, 'toas_active_run_id', '') ==# 'rlhstep123'
 
-  sleep 220m
-  let g:lh_step_text = join(getline(1, '$'), "\n")
+  for _ in range(25)
+    let g:lh_step_text = join(getline(1, '$'), "\n")
+    if g:lh_step_text =~# '## TOAS:RUN rlhstep123'
+      break
+    endif
+    sleep 10m
+  endfor
   Assert g:lh_step_text =~# '## TOAS:RUN rlhstep123'
