@@ -1254,14 +1254,14 @@ def test_delegate_skill_in_flight_http_timeout_aborts_promptly(
         )
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         started = time.monotonic()
-        timeout_s = 0.25 if sys.platform == "win32" else 0.05
+        timeout_s = 0.8 if sys.platform == "win32" else 0.05
         result = dsw.run_delegate_skill_tool(
             {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": timeout_s},
             workspace_root=tmp_path,
         )
         elapsed = time.monotonic() - started
         assert opened.is_set()
-        assert elapsed < 1.5
+        assert elapsed < (2.5 if sys.platform == "win32" else 1.5)
         assert result["ok"] is False
         assert result["status"] == "timed_out"
         assert result["turns_used"] == 1

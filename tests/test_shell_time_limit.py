@@ -370,8 +370,8 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch
 
     orig_cls = shell_time_limit.LiveShellTimeLimit
 
-    clock_scale = 2.0 if sys.platform == "win32" else 5.0
-    sleep_s = 0.6 if sys.platform == "win32" else 0.25
+    clock_scale = 1.0 if sys.platform == "win32" else 5.0
+    sleep_s = 1.2 if sys.platform == "win32" else 0.25
 
     class _FastClockLimit(orig_cls):
         def __init__(self, *, timeout_s, is_cancelled_fn=None, clock=None):

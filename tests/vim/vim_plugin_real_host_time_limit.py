@@ -91,11 +91,12 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
     py = Path(sys.executable).as_posix()
 
     if name == "double":
-        # Scenario 1: <leader>t doubles time remaining on a 1s shell run sleeping 1.2s -> survives!
+        # Scenario 1: <leader>t doubles time remaining on a shell run sleeping past timeout -> survives!
+        tl_s, sleep_s = (2, 2.1) if sys.platform == "win32" else (1, 1.05)
         res = _run_vim_script(
             prefix="toas-vim-tl-double-",
             sessions={
-                "session": f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.05); print(\'vim-doubled-ok\')"\n```\n'
+                "session": f'## TOAS:USER\n\n```sh exec timeout_s={tl_s}\n"{py}" -c "import time; time.sleep({sleep_s}); print(\'vim-doubled-ok\')"\n```\n'
             },
             host_session_key="session",
             vim_body=[
@@ -216,10 +217,11 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
     """Admit overlapping runs and check each active shell in one Vim + one host."""
     py = Path(sys.executable).as_posix()
+    tl_s, sleep_s = (2, 2.1) if sys.platform == "win32" else (1, 1.05)
     res = _run_vim_script(
         prefix="toas-vim-tl-all-",
         sessions={
-            "double": f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.05); print(\'vim-doubled-ok\')"\n```\n',
+            "double": f'## TOAS:USER\n\n```sh exec timeout_s={tl_s}\n"{py}" -c "import time; time.sleep({sleep_s}); print(\'vim-doubled-ok\')"\n```\n',
             "remove": f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(20); print(\'never\')"\n```\n',
             "timeout": f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(5)"\n```\n',
             "unlimited": f'## TOAS:USER\n\n$ "{py}" -c "import time; time.sleep(0.5); print(\'unlimited-ok\')"\n',

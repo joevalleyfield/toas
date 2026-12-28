@@ -34,7 +34,10 @@ def test_explicit_shell_runtime_requires_nonempty_argv(runtime):
 
 
 def test_user_pipeline_uses_config_from_execution_directory(tmp_path, monkeypatch):
-    (tmp_path / "toas.toml").write_text('[runtime]\nshell_runtime = ["/opt/own-sh/bin/sh", "-c"]\n')
+    custom_sh = tmp_path / "opt" / "own-sh" / "bin" / "sh"
+    (tmp_path / "toas.toml").write_text(
+        f'[runtime]\nshell_runtime = ["{custom_sh.as_posix()}", "-c"]\n'
+    )
     seen = []
 
     def run(argv, **kwargs):
@@ -45,7 +48,7 @@ def test_user_pipeline_uses_config_from_execution_directory(tmp_path, monkeypatc
     result = run_user_shell(["echo", "ok"], cwd=str(tmp_path), command="echo ok | cat")
     assert result["ok"] is True
     executable, *args = seen[0][0]
-    assert Path(executable).resolve() == Path("/opt/own-sh/bin/sh").resolve()
+    assert Path(executable).resolve() == custom_sh.resolve()
     assert args == ["-c", "echo ok | cat"]
     assert Path(seen[0][1]["cwd"]) == tmp_path
 
