@@ -535,7 +535,7 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     port = server.server_address[1]
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         monkeypatch.chdir(tmp_path)

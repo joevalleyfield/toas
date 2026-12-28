@@ -1265,7 +1265,7 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
             self.wfile.write(sse_bytes)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         port = server.server_address[1]
@@ -1527,7 +1527,7 @@ def test_responses_native_repeated_attempts_correlate_adopted_or_stay_textual(
             self.wfile.write(payload)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     try:
         port = server.server_address[1]
         (tmp_path / "sample.txt").write_text("older sample", encoding="utf-8")

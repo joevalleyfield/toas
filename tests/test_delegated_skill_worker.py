@@ -576,7 +576,9 @@ def _start_openai_capture_server(responses: list[str]):
             return
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     return server, captured
 
@@ -1230,7 +1232,9 @@ def _start_stalling_openai_server(
             return
 
     server = StallingServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     return server, opened
 
 
@@ -1369,7 +1373,7 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
 
     def _slow_runner(_m: list[dict[str, str]]) -> str:
         entered.set()
-        time.sleep(2.0)
+        time.sleep(0.5)
         return "late"
 
     def _trigger_cancel() -> None:
@@ -1486,9 +1490,9 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
 
     # 6. Timeout when custom model_runner sleeps past deadline or raises TimeoutError
     res_sleep_to = dsw.run_delegate_skill_tool(
-        {"name": "worker", "task": "Slow runner timeout", "timeout_s": 0.08},
+        {"name": "worker", "task": "Slow runner timeout", "timeout_s": 0.05},
         workspace_root=tmp_path,
-        model_runner=lambda _m: (time.sleep(0.5), "late")[1],
+        model_runner=lambda _m: (time.sleep(0.2), "late")[1],
     )
     assert res_sleep_to["status"] == "timed_out"
 

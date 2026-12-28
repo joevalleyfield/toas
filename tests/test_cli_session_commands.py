@@ -1878,7 +1878,7 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(
             self.wfile.write(payload)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     try:
         port = server.server_address[1]
         (tmp_path / "app.py").write_text(search_py, encoding="utf-8")

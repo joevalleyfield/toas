@@ -506,7 +506,7 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(
             self.wfile.write(payload)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     try:
         port = server.server_address[1]
         (tmp_path / "app.py").write_text(search_py, encoding="utf-8")

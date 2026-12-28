@@ -1525,7 +1525,7 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     try:
         base_url = f"http://127.0.0.1:{server.server_port}/v1"
         (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
