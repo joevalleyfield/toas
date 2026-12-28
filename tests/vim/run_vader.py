@@ -51,20 +51,23 @@ def _extract_vader_summary(output: str) -> str:
     return "\n".join(relevant).strip()
 
 
-def run_vader_spec(
-    spec: Path,
+def run_vader_specs(
+    specs: list[Path],
     *,
     root: Path,
     vader_dir: Path,
     vim_bin: str = "vim",
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> VaderSpecResult:
-    """Run a single .vader file in an isolated, bounded Vim -Es process."""
-    spec_resolved = spec.resolve()
-    try:
-        spec_arg = spec_resolved.relative_to(root).as_posix()
-    except ValueError:
-        spec_arg = spec_resolved.as_posix()
+    """Run one or more .vader files in a single isolated, bounded Vim -Es process."""
+    assert specs, "specs must be non-empty"
+    resolved = [s.resolve() for s in specs]
+    spec_args: list[str] = []
+    for spec_resolved in resolved:
+        try:
+            spec_args.append(spec_resolved.relative_to(root).as_posix())
+        except ValueError:
+            spec_args.append(spec_resolved.as_posix())
 
     cmd = [
         vim_bin,
@@ -83,7 +86,7 @@ def run_vader_spec(
         "-c",
         "source vim/plugin/toas.vim",
         "-c",
-        f"Vader! {spec_arg}",
+        "Vader! " + " ".join(spec_args),
     ]
     t0 = time.monotonic()
     try:
@@ -100,7 +103,7 @@ def run_vader_spec(
         elapsed_s = time.monotonic() - t0
         out = (exc.stderr or "") + ("\n" + exc.stdout if exc.stdout else "")
         return VaderSpecResult(
-            spec=spec_resolved,
+            spec=resolved[0],
             status="TIMEOUT",
             elapsed_s=elapsed_s,
             returncode=None,
@@ -113,11 +116,29 @@ def run_vader_spec(
     combined = (proc.stderr or "") + ("\n" + proc.stdout if proc.stdout else "")
     status = "PASS" if proc.returncode == 0 else "FAIL"
     return VaderSpecResult(
-        spec=spec_resolved,
+        spec=resolved[0],
         status=status,
         elapsed_s=elapsed_s,
         returncode=proc.returncode,
         output=_extract_vader_summary(combined),
+    )
+
+
+def run_vader_spec(
+    spec: Path,
+    *,
+    root: Path,
+    vader_dir: Path,
+    vim_bin: str = "vim",
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> VaderSpecResult:
+    """Run a single .vader file in an isolated, bounded Vim -Es process."""
+    return run_vader_specs(
+        [spec],
+        root=root,
+        vader_dir=vader_dir,
+        vim_bin=vim_bin,
+        timeout_s=timeout_s,
     )
 
 
