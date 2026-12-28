@@ -7,18 +7,20 @@
 
 ### Current focus — 2026-12-27
 
-- **Async results.** [Read windows and recovery](closed/261227-stream-read-cursor-fidelity.md)
-  landed in `c49a8362` after [stream precedence](closed/261227-stream-projection-and-terminal-precedence.md).
-  Poll now returns the available events, follow distinguishes progress from the
-  rendered result, and Vim manual follow saves the same shell result as recovery.
-  A two-turn daemon run resumed from `llm_done` through `run_done` and continued
-  after adoption with each shell effect recorded once.
-- **Next.** Reconcile the remaining [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  obligations against actual callers of `stream_read.out` and unscoped
-  `llm_done`. Keep explicit display adaptations where operators rely on them.
+- **Async stream terminality & callers.** [Caller reconciliation](closed/261227-reconcile-unscoped-llm-done-and-stream-read-callers.md)
+  landed in `419e8be3` after [read cursor fidelity](closed/261227-stream-read-cursor-fidelity.md)
+  (`c49a8362`). `toas watch`, `cli_demo_async_client`, and Vim's nonblocking
+  host timer pump now keep child/unscoped `llm_done` tentative while outer
+  `status == "running"` (limiting legacy `llm_done` fallback to status-absent
+  windows), `finalize_terminal_state` always emits `run_done`, and no `src/` or
+  `vim/` caller reads `stream_read.out` when `events` is present.
+- **Next.** Complete the remaining vocabulary pass and eventual legacy-field
+  retirement under [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md),
+  or pick the next concrete operator-facing slice from `tasks/open/` (e.g.,
+  check `260813-transcript-highlighting-design` or `261125-allow-temporary-cd-into-subdirectory-for-inspection`).
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `14` closures). Debt is `241.52`
-  (`7.02%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
+  Review is below the tripwire (`1d`, `15` closures). Debt is `241.50`
+  (`7.03%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
 
 ### Queue reading
 
