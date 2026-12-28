@@ -19,9 +19,7 @@ def _load_runner():
     module_name = "_toas_test_vim_unit_runner"
     existing = sys.modules.get(module_name)
     if existing is None:
-        spec = importlib.util.spec_from_file_location(
-            module_name, _VIM_DIR / "vim_unit_runner.py"
-        )
+        spec = importlib.util.spec_from_file_location(module_name, _VIM_DIR / "vim_unit_runner.py")
         assert spec is not None and spec.loader is not None
         existing = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = existing
@@ -43,13 +41,13 @@ def _finalize_success_case(name: str, streamed_text: str, lane: str) -> str:
     return "\n".join(
         [
             "let g:toas_sid = ''",
-            'for g:script_line in split(execute(\'scriptnames\'), "\\n")',
+            "for g:script_line in split(execute('scriptnames'), \"\\n\")",
             "  if g:script_line =~# 'toas\\.vim$'",
             "    let g:toas_sid = '<SNR>' . matchstr(g:script_line, '^\\s*\\zs\\d\\+\\ze:') . '_'",
             "  endif",
             "endfor",
             "let g:FinalizeFn = function(g:toas_sid . 'toas_finalize_success_text')",
-            f'let g:final_text = call(g:FinalizeFn, ["{encoded}", \'{lane}\'])',
+            f"let g:final_text = call(g:FinalizeFn, [\"{encoded}\", '{lane}'])",
             "let g:result = {'text': g:final_text}",
         ]
     )

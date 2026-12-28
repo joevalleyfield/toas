@@ -198,8 +198,12 @@ def run_vader_batch(
             elapsed_s = time.monotonic() - t0
             raw_err = exc.stderr or ""
             raw_out = exc.stdout or ""
-            err_text = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, bytes) else raw_err
-            out_text = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, bytes) else raw_out
+            err_text = (
+                raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, bytes) else raw_err
+            )
+            out_text = (
+                raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, bytes) else raw_out
+            )
             combined = (err_text + ("\n" + out_text if out_text else "")).strip()
             return [
                 VaderSpecResult(
@@ -284,8 +288,7 @@ def run_vader_specs(
         )
     status = "TIMEOUT" if any(r.status == "TIMEOUT" for r in failures) else "FAIL"
     details = "\n\n".join(
-        f"=== {r.status}: {r.spec.name} ({r.elapsed_s:.2f}s) ===\n{r.output}"
-        for r in failures
+        f"=== {r.status}: {r.spec.name} ({r.elapsed_s:.2f}s) ===\n{r.output}" for r in failures
     )
     return VaderSpecResult(
         spec=failures[0].spec,

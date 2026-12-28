@@ -9,9 +9,7 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 _VADER_SPECS = sorted((_ROOT / "tests" / "vim").glob("*.vader"))
-_HEAVY_SPECS = frozenset(
-    {"streaming_watch_delivery_health.vader", "transcript_syntax_probe.vader"}
-)
+_HEAVY_SPECS = frozenset({"streaming_watch_delivery_health.vader", "transcript_syntax_probe.vader"})
 
 
 def _partition_vader_specs(specs: list[Path]) -> list[tuple[str, list[Path]]]:

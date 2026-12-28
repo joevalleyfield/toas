@@ -18,7 +18,7 @@ TIMING_REPORT="$(mktemp "${TMPDIR:-/tmp}/toas-pytest-timing.XXXXXX")"
 trap 'rm -f "$TIMING_REPORT"' EXIT
 PYTEST_WORKERS="${TOAS_PYTEST_WORKERS:-$(uv run python -c 'import os; n = os.cpu_count() or 1; print(min(max(1, n - 2 if n > 4 else n), 12))')}"
 if [[ "$PYTEST_WORKERS" -gt 1 ]]; then
-    uv run pytest -n "$PYTEST_WORKERS" --timing-report="$TIMING_REPORT"
+    uv run pytest -n "$PYTEST_WORKERS" --dist loadscope --timing-report="$TIMING_REPORT"
 else
     uv run pytest --timing-report="$TIMING_REPORT"
 fi

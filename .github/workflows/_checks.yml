@@ -74,12 +74,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Fetch vader.vim for bounded POSIX VimScript unit specs
-        if: runner.os != 'Windows'
+      - name: Fetch vader.vim for VimScript unit specs
+        shell: bash
         run: bash scripts/fetch_vader.sh
 
       - name: Unit test suite (100% coverage gate)
-        run: uv run pytest -n auto -o timeout=60
+        env:
+          COVERAGE_CORE: sysmon
+        run: uv run pytest -n auto --dist loadscope -o timeout=60
 
       - name: Acceptance scenarios (deterministic replay)
         run: uv run pytest tests/acceptance -m acceptance --no-cov -q

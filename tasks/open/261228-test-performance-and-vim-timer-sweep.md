@@ -57,21 +57,52 @@ keywords: tooling, perf, active, testing, vim, timing, ci
    `src/toas/runtime/error_log.py` with O(1) size-based rotation (`512 KB` ×
    `3` backups via `os.replace`, rotating before append so `.toas/error.log`
    always holds the newest record).
-7. **Slice 7 (done):** Added `--scenarios` batching to
-   `tests/vim/vim_plugin_local_host_projection_cases.py` and grouped the 33
-   scenarios in `tests/test_vim_plugin_local_host_projection_cases.py` into 6
-   thematic subprocess batches (`22.30s -> 13.98s` serial, `1.59s–2.86s` per
-   batch, zero in-process `forkpty()` warnings).
+7. **Slice 7 (done, `e36b5864`, superseded by Slice 9):** Grouped the 33
+   projection scenarios into 6 subprocess batches (`22.30s -> 13.98s`).
+8. **Wave 1 — Production YAML + sysmon (`2171805d`):** Added `CSafeLoader`
+   (`src/toas/yaml_loader.py`), `lru_cache` on packaged YAML assets, and
+   `COVERAGE_CORE=sysmon` in `scripts/check.sh`.
+9. **Wave 1 — Portable `vim -es -S` unit runner (`fc4b8b9f`):** Added
+   `tests/vim/vim_unit_runner.py` and migrated all 33 projection cases + 4
+   follow edge cases to single-boot headless `vim -es -S` (`17.02s -> 1.44s`,
+   11.8× faster, Windows-safe, zero PTY/`forkpty()`).
+10. **Wave 1 — Python integration subprocess trims (`ba619f46`):** Trimmed
+    redundant subprocesses across 5 Python integration test files
+    (`20.51s -> 8.76s`, `-57.3%`).
+11. **Wave 2 — Portable headless Vader + pure VimScript consolidation
+    (`d3fa0428`):** Replaced POSIX-only `/dev/stderr` Vader runner with
+    portable headless `vim -es -S` JSON runner (8 -> 2 Vim boots, Windows skip
+    guard removed, 7 Windows backslash `:scriptnames` regexes fixed) and
+    consolidated 5 pure VimScript files into 1 `0.36s` boot (`2.53s -> 0.36s`).
+12. **Wave 2 — Real-host Vim/Neovim boundary optimization (`a03c722d`):**
+    Added warm persistent `toas.cli.main` worker for multi-invocation `.vim`
+    tests, consolidated redundant editor+host boots, and moved non-PTY drivers
+    to headless `vim -es -S` (`~44s -> 12.25s` serial).
+13. **Wave 2 — Production config caching + non-Vim suite + CI parallelism
+    (`f54da71f`):** Cached packaged `defaults.toml` & `default_operator_config()`
+    in `src/toas/config.py`, fast-pathed `conftest.py` write guard, trimmed
+    heavy non-Vim tests (`59.45s -> 41.14s` CPU), and enabled `-n auto` +
+    `--dist loadscope` + `COVERAGE_CORE=sysmon` in CI and `scripts/check.sh`.
 
 ## Measured Progress (2026-12-28)
 
-- `--no-cov` (12 workers): `24.98s -> 18.41s` wall (`-26.3%`), `232.30s -> 165.02s`
-  cumulative CPU (`-67.3s`, `-29.0%`).
-- Full `./scripts/check.sh` (with 100% coverage, 12 workers): `27.06s -> 21.58s`
-  wall, `max_fast` `1.48s -> 0.85s` (well below `1.5s` gate), `max_slow=2.92s/5.0s`.
+- **Cumulative test CPU (`--no-cov`):** `232.30s -> 116.89s` (Wave 1, `-49.7%`)
+  `-> 65.21s` (Wave 2 + `--dist loadscope`, **`-71.9%`**, **`3.56×` faster**).
+  - Vim/Neovim bucket: `101.61s -> 56.81s -> 19.26s` (**`-81.0%`**, **`5.28×` faster**).
+  - Non-Vim bucket (5,960 tests): `130.69s -> 60.08s -> 45.95s` (**`-64.8%`**, **`2.84×` faster**).
+- **Parallel wall (`-n 12 --no-cov`):** `24.98s -> 15.27s -> 14.17s` (`-43.3%`).
+- **Windows host verification:** `22 passed, 2 skipped` on native Windows Vim
+  9.2 (`tests/vendor/vader.vim` not pre-cloned on that host; CI now fetches
+  `vader.vim` on Windows too).
 
-## Remaining Low-Hanging Fruit (Next Follow-Ups)
+## Next Wave Candidates (toward >90% / <= 23.2s CPU)
 
-1. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
-   Vim timer flakes and `error.log` lock contention are fixed, parallelizing CI
-   runners should cut 4m–8m40s serial CI runs roughly in half.
+1. **Vader `vim/plugin/toas.vim` wall-clock floor (`5.27s`):** ~2.4s is
+   hardcoded `max([1000, g:toas_watch_inter_frame_timeout_ms])` and
+   `sleep 100m` in `ToasWatch(..., '--follow')`.
+2. **Remaining non-Vim long tail (`45.95s` across ~5,960 tests):**
+   `test_cli.py` (`3.38s`), `test_offline_runner.py` (`2.61s`),
+   `test_cli_session_commands.py` (`2.45s`), `test_state_execution_experiment.py`
+   (`2.21s`), `test_runtime_host_stdio_llm_standin_integration.py` (`2.18s`),
+   `test_runtime_session_rotation.py` (`1.80s`), plus per-test fixture/I/O
+   overhead across ~250 fast files.
