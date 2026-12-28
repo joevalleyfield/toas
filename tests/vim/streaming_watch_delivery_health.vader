@@ -97,8 +97,9 @@ Execute (lost host window stays lost during silence until a successful acknowled
   Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
 
 Execute (delivery timeout keeps one outstanding subscription and coalesced text drains during silence):
+  let g:toas_watch_render_interval_ms = 120
   let g:toas_watch_timeout_min_ms = 50
-  let g:toas_watch_inter_frame_timeout_ms = 80
+  let g:toas_watch_inter_frame_timeout_ms = 180
   let g:delivery_frames = [
         \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'first '}}},
         \ {'kind': 'push_event', 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': repeat('x', 512)}}},

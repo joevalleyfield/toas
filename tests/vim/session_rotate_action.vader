@@ -44,7 +44,7 @@ Execute (continue accepts stateless replay controls and opens successor):
   AssertEqual 2, len(g:toas_rotate_calls)
   AssertEqual 'session_continue', g:toas_rotate_calls[0].op
   AssertEqual 'session_continue', g:toas_rotate_calls[1].op
-  AssertEqual fnamemodify(g:toas_rotate_root . '/.toas/session.md', ':p'), g:toas_rotate_calls[0].payload.session
+  AssertEqual substitute(fnamemodify(g:toas_rotate_root . '/.toas/session.md', ':p'), '\\', '/', 'g'), substitute(g:toas_rotate_calls[0].payload.session, '\\', '/', 'g')
   AssertEqual v:true, g:toas_rotate_calls[0].payload.ignore_preceding_graph
   AssertEqual v:true, g:toas_rotate_calls[0].payload.exclude_tail
   AssertEqual v:true, g:toas_rotate_calls[1].payload.ignore_preceding_graph
