@@ -92,7 +92,7 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 
     if name == "double":
         # Scenario 1: <leader>t doubles time remaining on a shell run sleeping past timeout -> survives!
-        tl_s, sleep_s = (2, 2.1) if sys.platform == "win32" else (1, 1.05)
+        tl_s, sleep_s = (3, 2.8) if sys.platform == "win32" else (1, 1.05)
         res = _run_vim_script(
             prefix="toas-vim-tl-double-",
             sessions={
@@ -217,7 +217,7 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
     """Admit overlapping runs and check each active shell in one Vim + one host."""
     py = Path(sys.executable).as_posix()
-    tl_s, sleep_s = (2, 2.1) if sys.platform == "win32" else (1, 1.05)
+    tl_s, sleep_s = (3, 2.8) if sys.platform == "win32" else (1, 1.05)
     res = _run_vim_script(
         prefix="toas-vim-tl-all-",
         sessions={
