@@ -66,8 +66,54 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    if not hasattr(config, "workerinput") and config.getoption("--timing-report", default=None):
-        config.pluginmanager.register(_TimingCollector(config), "_toas_timing_collector")
+    if getattr(config.option, "dist", None) == "loadscope":
+        config.option.loadscopereorder = False
+    if not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_ModuleTimingCache(config), "_toas_module_timing_cache")
+        if config.getoption("--timing-report", default=None):
+            config.pluginmanager.register(_TimingCollector(config), "_toas_timing_collector")
+
+
+_MODULE_TIMING_CACHE_KEY = "toas/module_timings"
+_COLD_HEAVY_MODULES = frozenset(
+    {
+        "tests/test_cli.py",
+        "tests/test_cli_session_commands.py",
+        "tests/test_offline_runner.py",
+        "tests/test_release_helpers.py",
+        "tests/test_runtime_host_stdio_llm_standin_integration.py",
+        "tests/test_runtime_session_rotation.py",
+        "tests/test_state_execution_experiment.py",
+    }
+)
+
+
+class _ModuleTimingCache:
+    """Persist per-module total durations on the controller for LPT scheduling."""
+
+    def __init__(self, config: pytest.Config) -> None:
+        self._config = config
+        self._totals: dict[str, float] = {}
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when not in ("setup", "call", "teardown"):
+            return
+        mod = report.nodeid.split("::", 1)[0]
+        self._totals[mod] = self._totals.get(mod, 0.0) + float(report.duration)
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:  # noqa: ARG002
+        cache = getattr(self._config, "cache", None)
+        if cache is None or len(self._totals) < 20:
+            return
+        if self._config.getoption("keyword", default="") or self._config.getoption(
+            "markexpr", default=""
+        ):
+            return
+        existing = cache.get(_MODULE_TIMING_CACHE_KEY, {})
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        for mod, dur in self._totals.items():
+            merged[mod] = round(dur, 4)
+        cache.set(_MODULE_TIMING_CACHE_KEY, merged)
 
 
 class _TimingCollector:
@@ -136,14 +182,40 @@ def pytest_terminal_summary(
     terminalreporter.line(failure, red=True)
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Auto-mark real Vim / PTY test files as slow and record slow flag for timing reports."""
+def _module_lpt_weight(mod: str, cached: dict[str, float]) -> float:
+    raw = cached.get(mod)
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if mod.startswith("tests/vim/") or "/test_vim_" in mod or "/test_neovim_" in mod:
+        return 10.0
+    if mod in _COLD_HEAVY_MODULES:
+        return 5.0
+    return 0.0
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Auto-mark real Vim / PTY tests as slow and order modules slowest-first (LPT)."""
     slow = pytest.mark.slow
-    for item in items:
+    first_seen: dict[str, int] = {}
+    for idx, item in enumerate(items):
         path = Path(str(item.path))
         if path.name.startswith("test_vim_") or "vim" in path.parent.parts:
             item.add_marker(slow)
         item.user_properties.append(("toas_slow", item.get_closest_marker("slow") is not None))
+        mod = item.nodeid.split("::", 1)[0]
+        if mod not in first_seen:
+            first_seen[mod] = idx
+
+    cache = getattr(config, "cache", None)
+    raw_cached = cache.get(_MODULE_TIMING_CACHE_KEY, {}) if cache is not None else {}
+    cached: dict[str, float] = raw_cached if isinstance(raw_cached, dict) else {}
+    weights = {mod: _module_lpt_weight(mod, cached) for mod in first_seen}
+    items.sort(
+        key=lambda it: (
+            -weights[it.nodeid.split("::", 1)[0]],
+            first_seen[it.nodeid.split("::", 1)[0]],
+        )
+    )
 
 
 @pytest.fixture(scope="session", autouse=True)

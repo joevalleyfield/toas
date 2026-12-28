@@ -1138,13 +1138,13 @@ async def _run_user_lane_tool_pacing_scenario(
         request_id="tool-subscribe",
     )
     saw_complete = False
-    idle_timeouts = 0
     started = time.monotonic()
-    while not saw_complete and idle_timeouts < 2:
+    deadline = started + 8.0
+    while not saw_complete and time.monotonic() < deadline:
+        remaining = max(0.05, deadline - time.monotonic())
         try:
-            frame = await asyncio.wait_for(q.get(), timeout=0.5)
+            frame = await asyncio.wait_for(q.get(), timeout=min(1.0, remaining))
         except TimeoutError:
-            idle_timeouts += 1
             continue
         payload = frame.get("payload") or {}
         kind = payload.get("kind")

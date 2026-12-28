@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import TYPE_CHECKING
 
-import httpx
 import pytest
-from openai import OpenAI
+
+if TYPE_CHECKING:
+    import httpx
 
 from toas.backend_policy import generation_policy_from_config
 from toas.config import (
@@ -144,6 +146,9 @@ endpoint = "muted"
 
 
 def test_openai_driver_sends_configured_or_default_user_agent_on_wire():
+    import httpx
+    from openai import OpenAI
+
     captured: list[dict[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

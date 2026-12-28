@@ -6,10 +6,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
-import httpx
 import pytest
-from openai import OpenAI
+
+if TYPE_CHECKING:
+    import httpx
+    from openai import OpenAI
 
 from toas import cli, llm
 from toas.backend_policy import apply_effort_mapping, generation_policy_from_config
@@ -38,7 +41,16 @@ from toas.runtime.step_generation_cli_edges import build_step_cli_deps
 from toas.runtime.step_generation_runtime import GenerationRunner
 
 
+def _httpx_response(*args, **kwargs):
+    import httpx
+
+    return httpx.Response(*args, **kwargs)
+
+
 def _mock_responses_client(handler) -> OpenAI:
+    import httpx
+    from openai import OpenAI
+
     return OpenAI(
         base_url="http://127.0.0.1:8080/v1",
         api_key="test-key",
@@ -122,7 +134,7 @@ def test_openai_responses_driver_non_streaming_harvests_opaque_reasoning_calls_a
     def handler(req: httpx.Request) -> httpx.Response:
         assert req.url.path == "/v1/responses"
         seen.append(json.loads(req.content))
-        return httpx.Response(
+        return _httpx_response(
             200,
             json={
                 "id": "resp_1",
@@ -339,7 +351,7 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
         },
     ]
     sse_body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events_sse)
-    client = _mock_responses_client(lambda _r: httpx.Response(200, text=sse_body))
+    client = _mock_responses_client(lambda _r: _httpx_response(200, text=sse_body))
 
     deltas: list[str] = []
     reasoning_deltas: list[str] = []
@@ -420,7 +432,7 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
         },
     ]
     fb_client = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in fallback_sse),
         )
@@ -455,7 +467,7 @@ def test_openai_responses_driver_streaming_deltas_overrun_fallback_and_errors() 
         },
     ]
     done_client = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             text="".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in done_msg_sse),
         )
@@ -478,7 +490,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
 
     # 1. Refusal content works as output; empty completion raises PermanentGenerationError
     refusal_client = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             json={
                 "id": "r1",
@@ -511,7 +523,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
     )
 
     empty_client = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             json={
                 "id": "r1",
@@ -540,7 +552,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
 
     # 2. Failed response transient vs permanent + incomplete tool call + missing output
     failed_transient = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             json={
                 "id": "r1",
@@ -562,7 +574,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=failed_transient)
 
     incomplete_fc = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             json={
                 "id": "r1",
@@ -605,7 +617,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
 
     # 3. HTTP error classification + BrokenPipeError + stream error events + unknown event
     err_400_client = _mock_responses_client(
-        lambda _r: httpx.Response(400, json={"error": {"message": "bad param"}})
+        lambda _r: _httpx_response(400, json={"error": {"message": "bad param"}})
     )
     with pytest.raises(PermanentGenerationError):
         call_backend([{"role": "user", "content": "x"}], settings=settings, client=err_400_client)
@@ -625,7 +637,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
         'event: response.unknown\ndata: {"type":"response.unknown"}\n\n'
         'event: error\ndata: {"type":"error","code":"rate_limit_exceeded","message":"slow down"}\n\n'
     )
-    stream_err_client = _mock_responses_client(lambda _r: httpx.Response(200, text=stream_err_sse))
+    stream_err_client = _mock_responses_client(lambda _r: _httpx_response(200, text=stream_err_sse))
     with pytest.raises(TransientGenerationError, match="slow down"):
         call_backend(
             [{"role": "user", "content": "x"}], settings=stream_settings, client=stream_err_client
@@ -633,7 +645,7 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
 
     stream_fail_sse = 'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"id":"r1","object":"response","created_at":1,"model":"gpt-5","status":"failed","error":{"code":"invalid_prompt","message":"bad prompt"},"output":[],"parallel_tool_calls":true,"temperature":1.0,"tool_choice":"auto","tools":[],"top_p":1.0}}\n\n'
     stream_fail_client = _mock_responses_client(
-        lambda _r: httpx.Response(200, text=stream_fail_sse)
+        lambda _r: _httpx_response(200, text=stream_fail_sse)
     )
     with pytest.raises(PermanentGenerationError, match="bad prompt"):
         call_backend(
@@ -646,13 +658,13 @@ def test_openai_responses_driver_error_and_incomplete_paths() -> None:
             [{"role": "user", "content": "x"}],
             settings=stream_settings,
             client=_mock_responses_client(
-                lambda _r: httpx.Response(200, text=stream_fail_no_err_sse)
+                lambda _r: _httpx_response(200, text=stream_fail_no_err_sse)
             ),
         )
 
     # 4. Incomplete call on item status even if response status absent
     incomplete_item_client = _mock_responses_client(
-        lambda _r: httpx.Response(
+        lambda _r: _httpx_response(
             200,
             json={
                 "id": "r1",
@@ -936,7 +948,7 @@ def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(
         body = json.loads(req.content)
         seen.append((req.url.path, body))
         if req.url.path.endswith("/responses"):
-            return httpx.Response(
+            return _httpx_response(
                 200,
                 json={
                     "id": "r1",
@@ -967,7 +979,7 @@ def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(
                     "top_p": 1.0,
                 },
             )
-        return httpx.Response(
+        return _httpx_response(
             200,
             json={
                 "model": "chat-model",

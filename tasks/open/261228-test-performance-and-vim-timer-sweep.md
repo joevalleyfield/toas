@@ -100,11 +100,20 @@ keywords: tooling, perf, active, testing, vim, timing, ci
     Shared module-scoped servers and moved redundant subprocesses in-process
     across 9 heavy test files, and fixed the `watch_b` cancel-timeout race in
     `test_runtime_host_stdio_llm_standin_integration.py`.
-17. **Wave 3 — Revert `COVERAGE_CORE=sysmon`:** Under Python 3.12 + 12-worker
-    xdist + `pytest-timeout` SIGALRM, `sysmon` reproducibly hung
-    `test_runtime_host_stdio_llm_standin_integration.py`; reverting to default
-    `ctrace` passes `./scripts/check.sh` cleanly in `15.45s` (`6007 passed`,
-    100.00% coverage).
+17. **Wave 3 — Revert `COVERAGE_CORE=sysmon` & drain standin stderr (`2434519c`):**
+    Fixed undrained `stderr=asyncio.subprocess.PIPE` in
+    `test_runtime_host_stdio_llm_standin_integration.py` and reverted to
+    default `ctrace`.
+18. **Wave 3.5 — Self-updating LPT xdist scheduling & lazy test imports:**
+    Added `_ModuleTimingCache` (persisting per-module `setup+call+teardown`
+    totals to `.pytest_cache/v/toas/module_timings`) and LPT module ordering in
+    `pytest_collection_modifyitems` with `loadscopereorder = False` in
+    `tests/conftest.py` so `LoadScopeScheduling` schedules heavy modules first
+    instead of sorting by item count (11/12 workers now finish within `0.38s`
+    of each other). Lazy-imported `openai`/`httpx` in `test_openai_responses.py`
+    and `test_user_agent_transport.py` (`1.82s -> 1.49s` 12-worker boot), and
+    replaced the 1.0s idle bailout in
+    `test_host_stdio_user_lane_tool_pacing_shape` with an 8.0s deadline.
 
 ## Measured Progress (2026-12-28)
 
@@ -112,9 +121,10 @@ keywords: tooling, perf, active, testing, vim, timing, ci
   `-> 65.21s` (Wave 2, `-71.9%`) `-> 54.87s` (Wave 3, **`-76.4%`**, **`4.23×` faster**).
   - Vim/Neovim bucket: `101.61s -> 56.81s -> 19.26s -> 14.57s` (**`-85.7%`**, **`6.97×` faster**).
   - Non-Vim bucket (5,960 tests): `130.69s -> 60.08s -> 45.95s -> 40.30s` (**`-69.2%`**, **`3.24×` faster**).
-- **Parallel wall (`-n 12 --no-cov`):** `24.98s -> 15.27s -> 14.17s -> 10.56s` (**`-57.7%`**).
-- **Full `./scripts/check.sh` (with 100.00% coverage):** `27.06s -> 18.00s -> 15.45s`
-  (`max_fast=0.85s/1.5s`, `max_slow=2.62s/5.0s`).
+- **Parallel wall (`-n 12 --no-cov`):** `24.98s -> 15.27s -> 14.17s -> 10.56s`
+  `-> 8.42s` (LPT + lazy imports, **`-66.3%`**, **`2.97×` faster**).
+- **Full `./scripts/check.sh` pytest (100.00% coverage):** `27.06s -> 18.00s`
+  `-> 16.15s -> 13.92s` (**`-48.6%`**, `max_fast=0.98s/1.5s`, `max_slow=2.83s/5.0s`).
 - **Windows host verification:** `274 passed, 1 skipped` on native Windows Vim
   9.2 + Win32 Python (the 1 skipped is Vader only because `tests/vendor/vader.vim`
   isn't pre-cloned on that host; CI now fetches `vader.vim` on Windows too).
