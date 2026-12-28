@@ -112,7 +112,7 @@ If the upstream read fails before the first successful read, the host emits the
 single upstream error response frame and terminates the subscribe request
 without synthetic `push_ack`/`push_complete`.
 
-Compatibility boundary:
+Transport adapter boundary:
 - adapter-generated terminal fallback must not impersonate producer-owned
   semantic lanes
 
@@ -121,10 +121,10 @@ Ownership guardrail:
   projections of those semantics
 - `tool_done`, `projection_done`, and `llm_done` close child lanes only
 - `run_done` closes the outer runtime activity; `push_complete complete=true`
-  should follow outer run terminality, with legacy LLM-only terminality accepted
-  only as a compatibility window
-- compatibility projections exist only to bridge legacy consumers and must not
-  become the canonical source of runtime meaning
+  should follow outer run terminality. The host accepts LLM-only terminality
+  for legacy windows without outer status.
+- The host forwards new producer events by sequence. For direct `stream_read`
+  requests, see [client migration](../protocol-notes.md#read-windows-and-display).
 
 Forwarding requirement:
 - every emitted subscribe frame must be written and flushed immediately

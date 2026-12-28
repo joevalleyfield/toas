@@ -74,8 +74,8 @@ adapter-owned, and which internal events/results must remain full-fidelity.
 - `676` tracks optional stronger transport equivalence certification.
 - Backend command adapters now consume lifecycle domain results.
 - CLI rendering may prefer envelope payload status/detail in some paths.
-- Runtime streams already carry lane/phase-scoped events that are higher
-  fidelity than legacy `chunk` fields.
+- Runtime streams carry lane/phase-scoped events. The aggregate watch
+  `chunk` and stream read `out` fields are retired.
 - Stdio/Vim surfaces may need bounded or projected views, but those are edge
   limitations rather than semantic truth.
 
@@ -128,23 +128,31 @@ preview.
 
 [Reconcile unscoped llm_done and stream_read.out callers](../closed/261227-reconcile-unscoped-llm-done-and-stream-read-callers.md)
 completed the remaining caller reconciliation:
-- **`stream_read.out`**: verified no `src/` or `vim/` consumer reads `out` when canonical `events` is a list (`watch_async_step` reads `stream_view["out"]` only for `len(out)` wakeup offset; only `render_stream_read_text` retains the `events`-absent `out` fallback).
+- **`stream_read.out`**: the caller audit found watch using the aggregate for
+  length and activity health using it for UTF-8 size. [Aggregate retirement](../closed/261228-retire-stream-read-aggregate.md)
+  replaced both with producer counters and removed outgoing `out`. Only
+  `render_stream_read_text` reads legacy `out` for peers without an event list.
 - **Unscoped / child `llm_done`**: `cli_async_commands.py`, `cli_demo_async_client.py`, and Vim's timer pump (`s:toas_watch_pump_frame_to_response`) no longer finalize an active run on `llm_done` while outer `status == "running"` (limiting `llm_done` outer fallback to status-absent legacy windows), and `async_activity_store_impl.finalize_terminal_state` always emits outer `run_done` on its exception fallback path.
 
-The remaining adapter work is the vocabulary pass and eventual legacy field
-retirement below.
+The [read protocol](../../docs/protocol-notes.md#read-windows-and-display)
+distinguishes the output watermark from event replay. The host forwards events
+by sequence. Live stdout labels provisional text and its replacement. Vim
+manual follow defers provisional text to support transcript replacement.
+These display choices remain edge-owned.
 
 ## Legacy Retirement Candidates
 
 Named legacy transition surfaces retained only for remaining callers/fixtures:
 
-- **`stream_read.out`**: [Retire the stream_read aggregate](261228-retire-stream-read-aggregate.md) owns producer and wire retirement. Watch needs only the character watermark. Activity health needs the UTF-8 byte count. Older peers without events still require the demo reader's input fallback.
-- **`llm_done`-only outer terminality fallback (`docs/protocols/vim-host-stdio.md`, `vim/plugin/toas.vim`)**: compatibility fallback accepting `llm_done` + `push_complete complete=true` without `run_done` for older LLM-only test stubs. Retire once all subscribe producers/fixtures emit outer `run_done`.
-- *(Already retired)* Aggregate watch `chunk` field (`docs/protocol-notes.md`).
+- **Legacy input without events**. Retire the demo reader's `out` fallback
+  when supported older peers and fixtures all supply event lists.
+- **Legacy LLM-only terminality**. Retire the status-absent `llm_done` fallback
+  once supported peers and fixtures supply outer run status and `run_done`.
+  The [host protocol](../../docs/protocols/vim-host-stdio.md#stream_subscribe-lifecycle-frames)
+  still describes that transition.
 
 ## Status Note (2026-12-28)
 
-This task remains **open** as active design truth until the remaining repo-wide
-vocabulary pass (replacing remaining fuzzy `compatibility` phrasing with
-`legacy`, `adapter`, or `fidelity-lowering view`) and explicit legacy field
-retirement work are completed.
+This task remains **open** for the repository-wide vocabulary pass and
+retirement of the two input fallbacks above. The output-side retirement
+and the read, subscribe and health vocabulary pass are complete.

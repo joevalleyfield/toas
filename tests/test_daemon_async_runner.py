@@ -2,13 +2,14 @@ import logging
 import re
 import sys
 import threading
+from io import StringIO
 
 import pytest
 
 import toas.runtime.step_generation_runtime as sgr
 from toas.llm import PromptProgress
 from toas.runtime import async_step_runtime_worker as dar
-from toas.runtime.async_activity_store_api import AsyncRun
+from toas.runtime.async_activity_store_api import AsyncRun, stream_read_async_step
 from toas.runtime.model_invocation_contracts import GenerationCompletion
 
 
@@ -75,7 +76,7 @@ def test_raise_if_cancel_requested_raises_broken_pipe():
 def test_stream_process_output_emits_tool_events_without_raw_llm_delta():
     class _DummyStream:
         def __init__(self):
-            self.chunks = ["he", "llo\n[OK] shell: ok\n", ""]
+            self.chunks = ["hé", "llo\n[OK] shell: ok\n", ""]
 
         def readline(self):
             return self.chunks.pop(0)
@@ -92,9 +93,10 @@ def test_stream_process_output_emits_tool_events_without_raw_llm_delta():
     dar.stream_process_output(
         run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line)
     )
-    assert run.output == "hello\n[OK] shell: ok\n"
+    assert seen_lines == ["héllo\n", "[OK] shell: ok\n"]
+    assert run.output_watermark.chars == len("héllo\n[OK] shell: ok\n")
+    assert run.output_watermark.utf8_bytes == len("héllo\n[OK] shell: ok\n".encode())
     assert not any(e["type"] == "llm_delta" for e in run.events)
-    assert seen_lines
 
 
 def test_stream_process_output_emits_explicit_tool_progress_for_result_marker():
@@ -142,7 +144,7 @@ def test_stream_process_output_no_stdout_is_noop():
 
     run = AsyncRun(run_id="r1", workdir="/tmp", process=_DummyProc())  # type: ignore[arg-type]
     dar.stream_process_output(run, emit_tool_events_from_line_fn=lambda *_a, **_k: None)
-    assert run.output == ""
+    assert run.output_watermark.chars == run.output_watermark.utf8_bytes == 0
 
 
 def test_stream_process_output_emits_pending_line_without_newline():
@@ -166,6 +168,7 @@ def test_stream_process_output_emits_pending_line_without_newline():
         run, emit_tool_events_from_line_fn=lambda _run, line: seen_lines.append(line)
     )
     assert seen_lines == ["partial"]
+    assert run.output_watermark.chars == run.output_watermark.utf8_bytes == 7
 
 
 def test_stream_process_output_ignores_pending_when_terminal_already_emitted():
@@ -231,6 +234,40 @@ def test_wait_for_process_failed_emits_error_and_terminal():
         for e in run.events
     )
     assert writes
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_partial_subprocess_output_survives_terminal_reads(cancelled):
+    class Process:
+        stdout = StringIO("hé🙂")
+
+        def wait(self):
+            return 3
+
+    run = AsyncRun(run_id="partial", workdir="/tmp", process=Process())  # type: ignore[arg-type]
+    run.cancel_requested = cancelled
+    dar.stream_process_output(
+        run,
+        emit_tool_events_from_line_fn=lambda current, line: dar.emit_tool_events_from_line(
+            current,
+            line,
+            prompt_progress_line_re=re.compile("^prompt"),
+            tool_status_line_re=re.compile("^status"),
+        ),
+    )
+    dar.wait_for_process(run, write_run_event_fn=lambda *_args: None)
+    prefix = stream_read_async_step(run=run, mode="poll", since_seq=0, initial_event_seq=1)
+    assert prefix["status"] == "running" and prefix["err"] is None
+    assert prefix["events"][0]["payload"]["text"] == "hé🙂"
+    tail = stream_read_async_step(run=run, mode="follow", since_seq=prefix["next_seq"])
+    assert tail["status"] == ("cancelled" if cancelled else "failed")
+    assert tail["err"] == (None if cancelled else "step exited with code 3")
+    assert tail["events"][-1]["type"] == "run_done"
+    assert prefix["events"] + tail["events"] == run.events
+    for view in (prefix, tail):
+        assert "out" not in view
+        assert view["next_offset"] == 3
+        assert view["health"]["output_bytes"] == 7
 
 
 def test_run_in_process_worker_converts_system_exit_into_failed_terminal_run(tmp_path):
@@ -325,7 +362,7 @@ def test_run_in_process_worker_does_not_parse_stdout_as_tool_stream(tmp_path):
     )
     assert run.status == "succeeded"
     assert run.returncode == 0
-    assert run.output == ""
+    assert run.output_watermark.chars == run.output_watermark.utf8_bytes == 0
     assert seen["lines"] == []
     assert seen["writes"]
 
@@ -1504,7 +1541,8 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
     assert len(projection_events) == 1
     assert projection_events[0]["payload"]["text"] == assistant_projection
     assert projection_events[0]["payload"]["projection"]["replaces_answer"] is True
-    assert run.output == assistant_projection
+    assert run.output_watermark.chars == len(assistant_projection)
+    assert run.output_watermark.utf8_bytes == len(assistant_projection.encode())
 
 
 def test_start_async_step_asyncio_mode_when_flag_enabled(monkeypatch, tmp_path):
@@ -2079,9 +2117,9 @@ def test_integration_subprocess_path_emits_tool_progress_and_terminal_event(tmp_
     )
 
     assert run.status == "succeeded"
-    assert "line-1" in run.output
-    assert "line-2" in run.output
-    assert any(e["type"] == "tool_progress" for e in run.events)
+    progress = "".join(e["payload"]["text"] for e in run.events if e["type"] == "tool_progress")
+    assert progress.splitlines() == ["line-1", "line-2"]
+    assert run.output_watermark.chars == run.output_watermark.utf8_bytes == len(progress)
     assert any(e["type"] == "run_done" for e in run.events)
     assert writes
 
@@ -2258,7 +2296,10 @@ def test_run_in_process_worker_finalizes_when_posix_stream_reader_stays_alive(
     )
 
     assert run.status == "succeeded"
-    assert "tail-posix" in run.output
+    assert [e["payload"]["text"] for e in run.events if e["type"] == "tool_progress"] == [
+        "tail-posix"
+    ]
+    assert run.output_watermark.chars == run.output_watermark.utf8_bytes == len("tail-posix")
     assert any(e["type"] == "run_done" for e in run.events)
     assert writes
 

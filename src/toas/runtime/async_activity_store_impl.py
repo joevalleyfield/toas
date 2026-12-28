@@ -22,6 +22,18 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
+class OutputWatermark:
+    """Counts for follow and health. Update under the run lock."""
+
+    chars: int = 0
+    utf8_bytes: int = 0
+
+    def record(self, text: str) -> None:
+        self.utf8_bytes += len(text.encode("utf-8"))
+        self.chars += len(text)
+
+
+@dataclass
 class AsyncRun:
     run_id: str
     workdir: str
@@ -29,7 +41,7 @@ class AsyncRun:
     started_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     status: str = "running"
-    output: str = ""
+    output_watermark: OutputWatermark = field(default_factory=OutputWatermark)
     cancel_requested: bool = False
     cancel_requested_at: float | None = None
     returncode: int | None = None
@@ -236,7 +248,7 @@ def emit_stream_event(
                 "event_type": event_type,
                 "seq": run.event_seq,
                 "status": run.status,
-                "output_len": len(run.output),
+                "output_len": run.output_watermark.chars,
                 "payload_keys": sorted(payload.keys()),
                 "text_preview": preview,
             }
@@ -321,7 +333,7 @@ def _finalize_terminal_event_once(run: AsyncRun) -> None:
             "run_id": run.run_id,
             "status": run.status,
             "error": run.error,
-            "output_len": len(run.output),
+            "output_len": run.output_watermark.chars,
             "event_seq": run.event_seq,
         }
     )
@@ -403,7 +415,7 @@ def _follow_intervals(run: AsyncRun, *, timeout_s: float, offset: int, since_seq
     )
     while True:
         with run.lock:
-            status, output_len, seq = run.status, len(run.output), run.event_seq
+            status, output_len, seq = run.status, run.output_watermark.chars, run.event_seq
         terminal = status in _TERMINAL_RUN_STATUSES
         output_changed = output_len > offset
         events_changed = seq > since_seq
@@ -448,40 +460,6 @@ async def _follow_wait_for_change_or_terminal_async(
         run, timeout_s=timeout_s, offset=offset, since_seq=since_seq, suffix="_async"
     ):
         await asyncio.sleep(delay)
-
-
-def _capture_stream_view(
-    *,
-    run: AsyncRun,
-    since_seq: int,
-    output_upper_bound: int | None = None,
-    event_upper_seq: int | None = None,
-) -> tuple[str, str, str | None, int, list[dict], str]:
-    """
-    Canonical stream-core read primitive.
-
-    output_upper_bound/event_upper_seq allow adapters (poll/follow) to choose snapshot bounds
-    without re-implementing stream extraction semantics.
-    """
-    with run.lock:
-        out_full = run.output
-        status = run.status
-        err = run.error
-        run_mode = run.run_mode
-        out = out_full if output_upper_bound is None else out_full[:output_upper_bound]
-        if event_upper_seq is None:
-            event_upper_seq = run.event_seq
-        else:
-            event_upper_seq = min(max(since_seq, event_upper_seq), run.event_seq)
-        # A bounded prefix cannot publish the outcome of events it withheld.
-        if event_upper_seq < run.event_seq and status in _TERMINAL_RUN_STATUSES:
-            status, err = "running", None
-        seq_events = [
-            dict(event)
-            for event in run.events
-            if since_seq < int(event.get("seq", 0)) <= event_upper_seq
-        ]
-    return out, status, err, event_upper_seq, seq_events, run_mode
 
 
 def _derive_failure_error(
@@ -532,7 +510,7 @@ def _event_with_lane_phase_defaults(event: dict) -> dict:
 def watch_async_step(payload: dict) -> dict:
     request = _parse_watch_request(payload)
     run, stream_view = _read_window(request)
-    out = stream_view["out"]
+    next_offset = stream_view["next_offset"]
     status = stream_view["status"]
     err = stream_view["err"]
     next_seq = stream_view["next_seq"]
@@ -549,9 +527,9 @@ def watch_async_step(payload: dict) -> dict:
             "mode": request.mode,
             "status": status,
             "run_mode": run_mode,
-            "output_len": len(out),
-            "output_delta_len": max(0, len(out) - request.offset),
-            "next_offset": len(out),
+            "output_len": next_offset,
+            "output_delta_len": max(0, next_offset - request.offset),
+            "next_offset": next_offset,
             "next_seq": next_seq,
             "events_len": len(seq_events),
         }
@@ -560,7 +538,7 @@ def watch_async_step(payload: dict) -> dict:
         "run_id": request.run_id,
         "status": status,
         "run_mode": run_mode,
-        "next_offset": stream_view["next_offset"],
+        "next_offset": next_offset,
         "next_seq": next_seq,
         "mode": request.mode,
         "stream_policy": {
@@ -626,22 +604,31 @@ def stream_read_async_step(
     initial_output_len: int | None = None,
     initial_event_seq: int | None = None,
 ) -> dict:
-    out, status, err, next_seq, seq_events, run_mode = _capture_stream_view(
-        run=run,
-        since_seq=since_seq,
-        output_upper_bound=initial_output_len if mode == "poll" else None,
-        event_upper_seq=initial_event_seq if mode == "poll" else None,
-    )
-    result = {
-        "out": out,
-        "status": status,
-        "err": err,
-        "next_offset": len(out),
-        "next_seq": next_seq,
-        "events": seq_events,
-        "run_mode": run_mode,
-        "health": build_activity_health(run, timing_profile=run.meta.get("health_timing")),
-    }
+    """Capture an event window and its independent output watermark under one lock."""
+    with run.lock:
+        status, err = run.status, run.error
+        next_offset = run.output_watermark.chars
+        next_seq = run.event_seq
+        if mode == "poll":
+            # Preserve prefix slicing, including negative bounds, without materializing text.
+            next_offset = len(range(next_offset)[:initial_output_len])
+            if initial_event_seq is not None:
+                next_seq = min(max(since_seq, initial_event_seq), run.event_seq)
+        # A bounded prefix cannot publish the outcome of events it withheld.
+        if next_seq < run.event_seq and status in _TERMINAL_RUN_STATUSES:
+            status, err = "running", None
+        seq_events = [
+            dict(event) for event in run.events if since_seq < int(event.get("seq", 0)) <= next_seq
+        ]
+        result = {
+            "status": status,
+            "err": err,
+            "next_offset": next_offset,
+            "next_seq": next_seq,
+            "events": seq_events,
+            "run_mode": run.run_mode,
+            "health": build_activity_health(run, timing_profile=run.meta.get("health_timing")),
+        }
     _debug_log_safe(
         {
             "kind": "stream_read_return",
@@ -657,7 +644,7 @@ def stream_read_async_step(
             "returned_event_types": [
                 str(e.get("type", "")) for e in seq_events if isinstance(e, dict)
             ],
-            "returned_output_len": len(out),
+            "returned_output_len": next_offset,
         }
     )
     return result

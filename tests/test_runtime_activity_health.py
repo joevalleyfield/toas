@@ -250,7 +250,7 @@ def test_health_snapshot_counters_are_nonnegative_and_monotonic_for_same_run() -
     first = activity_health.build_activity_health(run, now=100.0)
     emit_stream_event(run, "llm_delta", {"text": "one"}, lane="llm_answer", phase="delta")
     run.event_seq = 1
-    run.output = "one"
+    run.output_watermark.record("one")
     second = activity_health.build_activity_health(run, now=100.1)
 
     for field_name in ("event_seq", "events_seen", "output_bytes", "answer_bytes"):
@@ -259,7 +259,7 @@ def test_health_snapshot_counters_are_nonnegative_and_monotonic_for_same_run() -
 
 def test_health_snapshot_reports_recent_activity_and_utf8_output() -> None:
     run = _run()
-    run.output = "hé"
+    run.output_watermark.record("hé")
     event = emit_stream_event(run, "llm_delta", {"text": "hé"}, lane="llm_answer", phase="delta")
     event["ts"] = 100.5
     run.updated_at = 100.5

@@ -45,7 +45,7 @@ queue, and transport observations.
 The producer emits `progressing` for recent activity, `idle` for a wait
 before meaningful activity or after the warning window elapses, and
 `terminal` for success, failure or cancellation. The v0 validator still
-accepts `backlogged` and `transport_lost` for compatibility. Vim reports
+accepts the legacy states `backlogged` and `transport_lost`. Vim reports
 those observations through its delivery fields.
 
 Severity is `info`, `warning`, or `critical`. A quiet run is not automatically
@@ -126,6 +126,11 @@ Ordinary, channel and state steps each use their own resolved configuration.
 It keeps that policy in memory for the run, including subsequent bounded turns.
 During initial synchronization, before branch resolution, health uses the default.
 Both `watch` and `stream_read` use the same producer snapshot builder.
+The producer counts accepted output writes in characters for `next_offset`
+and in UTF-8 bytes for `health.output_bytes`. This includes both tool progress
+and projection writes in process, or decoded stdout chunks for a subprocess.
+Poll bounds limit the returned offset and events independently. Health
+reports the full live count.
 
 The `default` and `interactive` profiles warn at 5,000 ms. The `patient`
 profile warns at 15,000 ms. An explicit `idle_warning_ms` wins over the profile.

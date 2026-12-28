@@ -207,7 +207,7 @@ def stream_process_output(run: AsyncRun, *, emit_tool_events_from_line_fn) -> No
                 if run.terminal_event_emitted:
                     # Preserve invariant: no post-terminal deltas.
                     break
-                run.output += chunk
+                run.output_watermark.record(chunk)
                 run.updated_at = time.time()
                 _debug_log(
                     {
@@ -215,7 +215,7 @@ def stream_process_output(run: AsyncRun, *, emit_tool_events_from_line_fn) -> No
                         "run_id": run.run_id,
                         "source": "process_stdout",
                         "chunk_len": len(chunk),
-                        "output_len": len(run.output),
+                        "output_len": run.output_watermark.chars,
                         "status": run.status,
                     }
                 )
@@ -303,7 +303,7 @@ def _emit_explicit_tool_stream_event(run: AsyncRun, event_type: str, payload: di
         if event_type == "tool_progress":
             text = payload.get("text")
             if isinstance(text, str) and text:
-                run.output += text
+                run.output_watermark.record(text)
         return event
 
 
@@ -409,7 +409,7 @@ def _emit_projection_delta_event(
         event = emit_stream_event(
             run, "projection_delta", payload, lane="projection", phase="delta"
         )
-        run.output += text
+        run.output_watermark.record(text)
         return event
 
 
@@ -436,7 +436,7 @@ class _RunStdoutProxy:
                     "run_id": self._run.run_id,
                     "source": "cold_write",
                     "chunk_len": len(text),
-                    "output_len": len(self._run.output),
+                    "output_len": self._run.output_watermark.chars,
                     "status": self._run.status,
                 }
             )

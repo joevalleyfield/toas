@@ -14,7 +14,7 @@ def _clear_run_store():
 def test_api_watch_async_step_returns_event_only_payload():
     run = api.AsyncRun(run_id="api-r1", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "hello"
+        run.output_watermark.record("hello")
         run.status = "running"
         api.emit_stream_event(run, "llm_delta", {"text": "hello"})
     api.register_run(run)
@@ -40,7 +40,7 @@ def test_api_cancel_async_step_delegates_to_backing_store():
 def test_api_stream_read_async_step_delegates_to_backing_store():
     run = api.AsyncRun(run_id="api-rs", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "abcdef"
+        run.output_watermark.record("abcdef")
         run.status = "running"
         api.emit_stream_event(run, "llm_delta", {"text": "ab"})
         api.emit_stream_event(run, "llm_delta", {"text": "cd"})
@@ -53,7 +53,9 @@ def test_api_stream_read_async_step_delegates_to_backing_store():
         initial_output_len=3,
         initial_event_seq=1,
     )
-    assert out["out"] == "abc"
+    assert "out" not in out
+    assert out["next_offset"] == 3
+    assert out["health"]["output_bytes"] == 6
     assert out["status"] == "running"
     assert out["next_seq"] == 1
     assert len(out["events"]) == 1
@@ -63,7 +65,7 @@ def test_api_stream_read_async_step_delegates_to_backing_store():
 def test_api_stream_read_async_step_op_delegates_to_backing_store():
     run = api.AsyncRun(run_id="api-rs-op", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "abcdef"
+        run.output_watermark.record("abcdef")
         run.status = "running"
         api.emit_stream_event(run, "llm_delta", {"text": "ab"})
         api.emit_stream_event(run, "llm_delta", {"text": "cd"})
@@ -79,7 +81,9 @@ def test_api_stream_read_async_step_op_delegates_to_backing_store():
         }
     )
 
-    assert out["out"] == "abc"
+    assert "out" not in out
+    assert out["next_offset"] == 3
+    assert out["health"]["output_bytes"] == 6
     assert out["status"] == "running"
     assert out["next_seq"] == 1
     assert len(out["events"]) == 1

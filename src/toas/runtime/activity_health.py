@@ -233,7 +233,7 @@ def build_activity_health(
         "idle_ms": idle_ms,
         "event_seq": int(getattr(run, "event_seq", 0)),
         "events_seen": len(events),
-        "output_bytes": len(str(getattr(run, "output", "")).encode("utf-8")),
+        "output_bytes": run.output_watermark.utf8_bytes,
         "answer_bytes": int(getattr(run, "llm_answer_bytes", 0)),
     }
     return validate_health_snapshot(snapshot)

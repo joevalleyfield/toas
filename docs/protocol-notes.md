@@ -107,18 +107,17 @@ internal producer streams.
 For push-capable clients, stream transport should support a single-request multi-frame lifecycle:
 
 - `push_ack`: emitted once when a subscribe request is accepted.
-- `push_event`: emitted zero or more times for incremental stream events/chunks.
+- `push_event`: emitted zero or more times for incremental stream events.
 - `push_complete`: emitted exactly once when the push stream is complete for that request
   (`done`, `failed`, `cancelled`, or explicit unsubscribe).
 
 Notes:
 - `push_complete` is the authoritative boundary that the request has been fully processed.
-- Legacy `watch` `poll`/`follow` behavior remains a transition mode layered
-  over the same full-fidelity core stream state.
+- `watch` poll and follow read the same producer events as subscriptions.
 
-### Push Frame Contract (Current Legacy/Adapter Shape)
+### Push Frame Contract
 
-For `stream_subscribe` over stdio-host legacy/adapter transport, the strict default contract is terminal-complete:
+For `stream_subscribe` over the stdio host, the default contract is terminal-complete:
 
 1. frame ordering per request:
    - exactly one `push_ack` first
@@ -159,13 +158,11 @@ Validation anchor:
 
 ### Current Shapes In Use
 
-- daemon watch payload:
-  - top-level: `status`, `next_offset`, `next_seq`, `events`, optional `error`
-  - event entries: `{type, seq, ts, payload}`
-- CLI/Vim-style consumers currently depend on:
-  - incremental `chunk` appends
-  - `status` terminal checks
-  - `next_offset` / `next_seq` cursors
+- `watch` returns `status`, `next_offset`, `next_seq`, `health`, optional
+  `error` and, for nonempty windows, `events` and `envelopes`.
+- `stream_read` returns `status`, `err`, `run_mode`, `next_offset`,
+  `next_seq`, `health` and an `events` list on every successful read.
+- Event entries carry `type`, `seq`, `ts`, `payload` and lane/phase when known.
 
 ### Stream Event Lane Contract (Current Target)
 
@@ -267,8 +264,7 @@ Current lifecycle rule:
 
 ### Legacy Retirement Window
 
-- the aggregate watch `chunk` field is retired; event entries are the sole
-  semantic stream payload.
+- The aggregate `watch.chunk` and `stream_read.out` fields are retired.
 - phase order:
   1. producer/consumer classification hardening (already in progress under `515`)
   2. introduce envelope adapter at daemon stream boundary
@@ -276,13 +272,12 @@ Current lifecycle rule:
   4. move consumers to envelope-first parsing
   5. retire legacy-only assumptions once all consumers are migrated
 
-The watch `offset` and `next_offset` fields remain as opaque output-length
-watermarks for follow/wakeup behavior. They are not render cursors and must not
-replace the semantic `since_seq` / `next_seq` replay cursor.
+The `offset` and `next_offset` fields count output characters for follow
+wakeups. Use `since_seq` and `next_seq` to resume event delivery.
 
 ### Read windows and display
 
-`watch` and `stream_read` capture status, output and events under one run lock.
+`watch` and `stream_read` capture status, output counts and events under one run lock.
 Poll reads what is available now. Follow waits for a newer sequence, output
 growth, terminal status or timeout. Resume with both returned cursors.
 `stream_read` poll accepts independent `initial_output_len` and `initial_event_seq`
@@ -290,8 +285,17 @@ upper bounds. Omission selects the current limit. Zero selects an empty prefix.
 A sequence cap hiding unread events defers terminal status until a later read.
 Health describes the live producer, including activity outside a bounded prefix.
 
-The `stream_read` event list is authoritative even when empty. Legacy `out`
-is cumulative and serves only readers of payloads without an event list.
+**Client migration.** The daemon and stdio host have removed cumulative
+`out` from `stream_read`. The daemon's single-window `stream_subscribe`
+uses the same shape. Consume each event once in sequence order and pass
+`next_seq` as `since_seq` and `next_offset` as `offset` on the next read.
+An empty list means no new events, even if the offset advanced. To support
+older peers, consult legacy `out` only when the event list is absent.
+
+For each turn, show `tool_progress` and `llm_delta` text provisionally and
+use `projection_delta` for the rendered replacement. Keep the display state
+across windows. The output watermark counts both progress and projection
+writes, so it can exceed the final transcript length.
 Live stdout labels provisional deltas with `[progress]` and the rendering
 that supersedes them with `[final transcript]`. Completed replay prints the
 projection alone. Vim manual follow holds provisional text through the last

@@ -8,7 +8,7 @@ def test_stream_read_async_step_op_delegates_to_runtime_store(monkeypatch):
     def _stream_read_async_step(*, run, mode, since_seq, initial_output_len, initial_event_seq):
         seen["args"] = (run, mode, since_seq, initial_output_len, initial_event_seq)
         return {
-            "out": "x",
+            "next_offset": 0,
             "status": "running",
             "err": None,
             "next_seq": 1,
@@ -60,7 +60,7 @@ def test_facade_async_wrappers_delegate(monkeypatch):
         f,
         "stream_read_async_step",
         lambda **kwargs: {
-            "out": "x",
+            "next_offset": 0,
             "status": "running",
             "err": None,
             "next_seq": 1,
@@ -97,7 +97,7 @@ def test_facade_async_wrappers_delegate(monkeypatch):
         initial_output_len=0,
         initial_event_seq=0,
     ) == {
-        "out": "x",
+        "next_offset": 0,
         "status": "running",
         "err": None,
         "next_seq": 1,

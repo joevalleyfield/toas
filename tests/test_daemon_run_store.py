@@ -15,7 +15,7 @@ def _clear_run_store():
 def test_watch_async_step_returns_events_without_aggregate_chunk():
     run = drs.AsyncRun(run_id="r1", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "hello"
+        run.output_watermark.record("hello")
         run.status = "running"
         drs.emit_stream_event(run, "llm_delta", {"text": "hello"})
     drs.register_run(run)
@@ -159,7 +159,7 @@ def test_finalize_terminal_state_emits_failed_terminal_on_finalize_exception(mon
 def test_watch_envelope_payload_carries_lane_phase_from_event_metadata():
     run = drs.AsyncRun(run_id="rmeta2", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "x"
+        run.output_watermark.record("x")
         run.status = "running"
         drs.emit_stream_event(run, "tool_progress", {"text": "x"}, lane="tool", phase="delta")
     drs.register_run(run)
@@ -204,7 +204,7 @@ def test_event_with_lane_phase_defaults_adds_terminal_defaults_when_missing():
 def test_watch_async_step_omits_events_when_none_and_includes_error():
     run = drs.AsyncRun(run_id="r3", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "x"
+        run.output_watermark.record("x")
         run.status = "failed"
         run.error = "boom"
     drs.register_run(run)
@@ -268,7 +268,7 @@ def test_cancel_async_step_ignores_registered_cancel_closer_errors():
 def test_watch_async_step_filters_events_by_since_seq():
     run = drs.AsyncRun(run_id="r1", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "ab"
+        run.output_watermark.record("ab")
         drs.emit_stream_event(run, "llm_delta", {"text": "a"})
         drs.emit_stream_event(run, "llm_delta", {"text": "b"})
     drs.register_run(run)
@@ -369,74 +369,16 @@ def test_follow_wait_returns_on_terminal_without_sleep(monkeypatch):
     run = drs.AsyncRun(run_id="term", workdir="/tmp", process=None)
     with run.lock:
         run.status = "succeeded"
-        run.output = ""
     slept = {"n": 0}
     monkeypatch.setattr(drs.time, "sleep", lambda _d: slept.__setitem__("n", slept["n"] + 1))
     drs._follow_wait_for_change_or_terminal(run=run, timeout_s=1.0, offset=0, since_seq=0)
     assert slept["n"] == 0
 
 
-def test_capture_watch_snapshot_poll_uses_initial_bounds():
-    run = drs.AsyncRun(run_id="snap", workdir="/tmp", process=None)
-    with run.lock:
-        run.output = "hello"
-        run.status = "running"
-        drs.emit_stream_event(run, "llm_delta", {"text": "h"})
-        drs.emit_stream_event(run, "llm_delta", {"text": "e"})
-    out, status, err, next_seq, events, run_mode = drs._capture_stream_view(
-        run=run,
-        since_seq=0,
-        output_upper_bound=3,
-        event_upper_seq=1,
-    )
-    assert out == "hel"
-    assert status == "running"
-    assert err is None
-    assert next_seq == 1
-    assert len(events) == 1
-    assert run_mode == run.run_mode
-
-
-def test_capture_stream_view_honors_optional_bounds():
-    run = drs.AsyncRun(run_id="sv", workdir="/tmp", process=None)
-    with run.lock:
-        run.output = "abcdef"
-        run.status = "running"
-        drs.emit_stream_event(run, "llm_delta", {"text": "ab"})
-        drs.emit_stream_event(run, "llm_delta", {"text": "cd"})
-
-    out_full, status_full, err_full, next_seq_full, events_full, run_mode_full = (
-        drs._capture_stream_view(
-            run=run,
-            since_seq=0,
-        )
-    )
-    assert out_full == "abcdef"
-    assert status_full == "running"
-    assert err_full is None
-    assert next_seq_full == 2
-    assert len(events_full) == 2
-    assert run_mode_full == run.run_mode
-
-    out_b, status_b, err_b, next_seq_b, events_b, run_mode_b = drs._capture_stream_view(
-        run=run,
-        since_seq=0,
-        output_upper_bound=4,
-        event_upper_seq=1,
-    )
-    assert out_b == "abcd"
-    assert status_b == "running"
-    assert err_b is None
-    assert next_seq_b == 1
-    assert len(events_b) == 1
-    assert events_b[0]["seq"] == 1
-    assert run_mode_b == run.run_mode
-
-
 def test_stream_read_async_step_matches_mode_bounds():
     run = drs.AsyncRun(run_id="srv", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "abcdef"
+        run.output_watermark.record("abcdef")
         run.status = "running"
         drs.emit_stream_event(run, "llm_delta", {"text": "ab"})
         drs.emit_stream_event(run, "llm_delta", {"text": "cd"})
@@ -448,7 +390,8 @@ def test_stream_read_async_step_matches_mode_bounds():
         initial_output_len=3,
         initial_event_seq=1,
     )
-    assert poll_view["out"] == "abc"
+    assert "out" not in poll_view
+    assert poll_view["next_offset"] == 3
     assert poll_view["status"] == "running"
     assert poll_view["err"] is None
     assert poll_view["next_seq"] == 1
@@ -461,7 +404,8 @@ def test_stream_read_async_step_matches_mode_bounds():
         initial_output_len=3,
         initial_event_seq=1,
     )
-    assert follow_view["out"] == "abcdef"
+    assert "out" not in follow_view
+    assert follow_view["next_offset"] == 6
     assert follow_view["status"] == "running"
     assert follow_view["err"] is None
     assert follow_view["next_seq"] == 2
@@ -473,12 +417,12 @@ def test_stream_read_poll_snapshots_and_resumes_without_stranding_terminal_event
     drs.register_run(run)
     request = {"run_id": "r4", "mode": "poll", "offset": 99}
     with run.lock:
-        run.output = "a"
+        run.output_watermark.record("a")
         drs.emit_stream_event(run, "llm_delta", {"text": "a"}, lane="llm_answer", phase="delta")
     first = drs.stream_read_async_step_op(request)
     assert (first["status"], first["next_offset"], first["next_seq"]) == ("running", 1, 1)
     with run.lock:
-        run.output = "ab"
+        run.output_watermark.record("b")
         drs.emit_stream_event(run, "llm_delta", {"text": "b"}, lane="llm_answer", phase="delta")
         run.status = "succeeded"
         drs.finalize_terminal_state(run, write_run_event_fn=lambda *_: None)
@@ -486,24 +430,52 @@ def test_stream_read_poll_snapshots_and_resumes_without_stranding_terminal_event
         bounded = drs.stream_read_async_step_op(
             dict(request, initial_output_len=0, initial_event_seq=limit)
         )
-        assert bounded["out"] == ""
+        assert "out" not in bounded
         assert bounded["next_offset"] == 0
         assert bounded["next_seq"] == limit
         assert bounded["status"] == "running"
         assert [e["seq"] for e in bounded["events"]] == list(range(1, limit + 1))
+    for bound, length in ((1, 1), (9, 2), (-1, 1)):
+        view = drs.stream_read_async_step_op(dict(request, initial_output_len=bound))
+        assert view["next_offset"] == length
+        assert view["health"]["output_bytes"] == 2
+        assert view["events"] == run.events
+        assert view["status"] == "succeeded"
     tail = drs.stream_read_async_step_op(dict(request, since_seq=first["next_seq"]))
     assert tail["status"] == "succeeded"
-    assert tail["out"] == "ab"
+    assert "out" not in tail
+    assert tail["next_offset"] == 2
     assert [e["type"] for e in tail["events"]] == ["llm_delta", "llm_done", "run_done"]
     assert tail["events"] == drs.watch_async_step(dict(request, since_seq=1))["events"]
     capped = drs.stream_read_async_step_op(dict(request, since_seq=2, initial_event_seq=1))
+    assert capped["next_offset"] == 2
     assert capped["events"] == []
     assert capped["next_seq"] == 2
     assert capped["status"] == "running"
     empty = drs.stream_read_async_step_op(dict(request, since_seq=tail["next_seq"]))
+    assert "out" not in empty
+    assert empty["next_offset"] == 2
     assert empty["events"] == []
     assert empty["status"] == "succeeded"
     assert empty["next_seq"] == tail["next_seq"]
+
+
+def test_stream_read_follow_wakes_for_output_without_events(monkeypatch):
+    monkeypatch.setenv("TOAS_DAEMON_ASYNCIO_WATCH", "off")
+    run = drs.AsyncRun(run_id="follow", workdir="/tmp", process=None)
+    drs.register_run(run)
+
+    def grow(_duration):
+        with run.lock:
+            run.output_watermark.record("é🙂")
+
+    monkeypatch.setattr(drs.time, "sleep", grow)
+    view = drs.stream_read_async_step_op({"run_id": run.run_id, "mode": "follow"})
+    assert "out" not in view
+    assert view["next_offset"] == 2
+    assert view["health"]["output_bytes"] == 6
+    assert view["next_seq"] == 0
+    assert view["events"] == []
 
 
 def test_stream_read_follow_waits_for_event_without_output_growth(monkeypatch):
@@ -517,6 +489,7 @@ def test_stream_read_follow_waits_for_event_without_output_growth(monkeypatch):
 
     monkeypatch.setattr(drs.time, "sleep", emit)
     view = drs.stream_read_async_step_op({"run_id": run.run_id, "mode": "follow"})
+    assert "out" not in view
     assert view["next_offset"] == 0
     assert view["next_seq"] == 1
     assert view["events"][0]["type"] == "tool_done"
@@ -526,7 +499,6 @@ def test_watch_async_step_follow_waits_for_new_output(monkeypatch):
     monkeypatch.setenv("TOAS_DAEMON_ASYNCIO_WATCH", "off")
     run = drs.AsyncRun(run_id="r5", workdir="/tmp", process=None)
     with run.lock:
-        run.output = ""
         run.status = "running"
     drs.register_run(run)
     calls = {"n": 0}
@@ -535,7 +507,7 @@ def test_watch_async_step_follow_waits_for_new_output(monkeypatch):
         calls["n"] += 1
         if calls["n"] == 1:
             with run.lock:
-                run.output = "ready"
+                run.output_watermark.record("ready")
                 drs.emit_stream_event(run, "llm_delta", {"text": "ready"})
 
     monkeypatch.setattr(drs.time, "sleep", _sleep)
@@ -579,7 +551,6 @@ def test_asyncio_runtime_flag_parsing(monkeypatch):
 def test_watch_async_step_follow_asyncio_path_uses_asyncio_run(monkeypatch):
     run = drs.AsyncRun(run_id="r5a", workdir="/tmp", process=None)
     with run.lock:
-        run.output = ""
         run.status = "running"
     drs.register_run(run)
     monkeypatch.setenv("TOAS_DAEMON_ASYNCIO_WATCH", "1")
@@ -613,7 +584,6 @@ def test_follow_wait_async_returns_on_terminal_and_timeout(monkeypatch):
     run2 = drs.AsyncRun(run_id="rb", workdir="/tmp", process=None)
     with run2.lock:
         run2.status = "running"
-        run2.output = ""
     monkeypatch.setattr(drs.time, "time", lambda: 1000.0)
     drs.asyncio.run(
         drs._follow_wait_for_change_or_terminal_async(
@@ -629,7 +599,7 @@ def test_follow_wait_async_detects_output_growth():
     run = drs.AsyncRun(run_id="rc", workdir="/tmp", process=None)
     with run.lock:
         run.status = "running"
-        run.output = "x"
+        run.output_watermark.record("x")
     drs.asyncio.run(
         drs._follow_wait_for_change_or_terminal_async(
             run=run,
@@ -644,7 +614,6 @@ def test_follow_wait_sync_returns_on_timeout_before_sleep(monkeypatch):
     run = drs.AsyncRun(run_id="r-timeout", workdir="/tmp", process=None)
     with run.lock:
         run.status = "running"
-        run.output = ""
     monkeypatch.setattr(drs.time, "time", lambda: 1000.0)
     slept = {"n": 0}
     monkeypatch.setattr(drs.time, "sleep", lambda _s: slept.__setitem__("n", slept["n"] + 1))
@@ -656,13 +625,12 @@ def test_follow_wait_async_sleep_branch_runs(monkeypatch):
     run = drs.AsyncRun(run_id="rd", workdir="/tmp", process=None)
     with run.lock:
         run.status = "running"
-        run.output = ""
     calls = {"sleep": 0}
 
     async def _sleep(_dur):
         calls["sleep"] += 1
         with run.lock:
-            run.output = "ready"
+            run.output_watermark.record("ready")
 
     monkeypatch.setattr(drs.asyncio, "sleep", _sleep)
     drs.asyncio.run(
@@ -679,7 +647,6 @@ def test_follow_wait_async_sleep_branch_runs(monkeypatch):
 def test_watch_async_step_follow_timeout_breaks_without_sleep(monkeypatch):
     run = drs.AsyncRun(run_id="rt", workdir="/tmp", process=None)
     with run.lock:
-        run.output = ""
         run.status = "running"
     drs.register_run(run)
     monkeypatch.setattr(drs.time, "time", lambda: 10_000.0)
@@ -695,7 +662,7 @@ def test_watch_async_step_poll_exposes_incremental_progress_for_user_and_callabl
     drs.register_run(run)
 
     with run.lock:
-        run.output = "tick-u-1\n"
+        run.output_watermark.record("tick-u-1\n")
         drs.emit_stream_event(run, "llm_delta", {"text": "tick-u-1\n"})
     out_user = drs.watch_async_step({"run_id": "r6", "mode": "poll", "offset": 0, "since_seq": 0})
     assert "chunk" not in out_user
@@ -703,7 +670,7 @@ def test_watch_async_step_poll_exposes_incremental_progress_for_user_and_callabl
     assert out_user["next_seq"] == 1
 
     with run.lock:
-        run.output += "tick-c-1\n"
+        run.output_watermark.record("tick-c-1\n")
         drs.emit_stream_event(run, "llm_delta", {"text": "tick-c-1\n"})
     out_callable = drs.watch_async_step(
         {
@@ -806,7 +773,7 @@ def test_watch_async_step_errors_and_offset_clamp():
 
     run = drs.AsyncRun(run_id="r1", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "abc"
+        run.output_watermark.record("abc")
         run.status = "running"
     drs.register_run(run)
     out = drs.watch_async_step({"run_id": "r1", "offset": 999})
@@ -1258,7 +1225,7 @@ def test_forced_cancel_timeout_does_not_poison_subsequent_run(monkeypatch):
     next_run = drs.AsyncRun(run_id="rc-clean-2", workdir="/tmp", process=None)
     with next_run.lock:
         next_run.status = "running"
-        next_run.output = "hello"
+        next_run.output_watermark.record("hello")
         drs.emit_stream_event(next_run, "llm_delta", {"text": "hello"})
     drs.register_run(next_run)
 
@@ -1389,7 +1356,7 @@ def test_watch_follow_protocol_shape_parity_across_watch_flag(monkeypatch, watch
     monkeypatch.setenv("TOAS_DAEMON_ASYNCIO_WATCH", watch_flag)
     run = drs.AsyncRun(run_id=f"wp-{watch_flag}", workdir="/tmp", process=None)
     with run.lock:
-        run.output = "hello"
+        run.output_watermark.record("hello")
         run.status = "succeeded"
     drs.register_run(run)
     out = drs.watch_async_step(
