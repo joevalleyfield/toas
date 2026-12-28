@@ -5,22 +5,22 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-27
+### Current focus — 2026-12-28
 
-- **Async stream terminality & callers.** [Caller reconciliation](closed/261227-reconcile-unscoped-llm-done-and-stream-read-callers.md)
-  landed in `419e8be3` after [read cursor fidelity](closed/261227-stream-read-cursor-fidelity.md)
-  (`c49a8362`). `toas watch`, `cli_demo_async_client`, and Vim's nonblocking
-  host timer pump now keep child/unscoped `llm_done` tentative while outer
-  `status == "running"` (limiting legacy `llm_done` fallback to status-absent
-  windows), `finalize_terminal_state` always emits `run_done`, and no `src/` or
-  `vim/` caller reads `stream_read.out` when `events` is present.
-- **Next.** Complete the remaining vocabulary pass and eventual legacy-field
-  retirement under [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md),
-  or pick the next concrete operator-facing slice from `tasks/open/` (e.g.,
-  check `260813-transcript-highlighting-design` or `261125-allow-temporary-cd-into-subdirectory-for-inspection`).
+- **Async stream resumption.** [Aggregate retirement](closed/261228-retire-stream-read-aggregate.md)
+  landed in `1c9d31ae`. An empty daemon read after a 16,384-character
+  Unicode burst fell from 66,482 to 439 bytes. The host and daemon now
+  send events and metadata, with separate character and UTF-8 byte counts.
+  [Client migration](../docs/protocol-notes.md#read-windows-and-display)
+  explains how to resume and replace provisional progress.
+- **Next.** [Adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
+  retains the vocabulary pass and two older-peer input fallbacks. Check
+  supported peers before retiring those. For operator work, revisit the
+  [Vim highlighting probe](open/260813-transcript-highlighting-design.md)
+  against actual edited transcripts with results and executable fences.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `15` closures). Debt is `241.50`
-  (`7.03%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
+  Review is below the tripwire (16 closures, 17 feat/fix). Debt is 241.47
+  against the 250.93 gate for 0.0.15.0.
 
 ### Queue reading
 
