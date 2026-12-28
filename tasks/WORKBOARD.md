@@ -124,6 +124,8 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261228-host-serve-eof-and-ppid-one]** Prevent stdio session hosts from surviving parent exit via EOF or PPID 1
+- **[T261228-journal-isolation-and-chdir-lock]** Fence live repo journal writes and share the async worker chdir lock
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -189,9 +191,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261228-vim-syntax-results-and-exec-fences]** Align Vim Transcript Syntax With Results And Executable Fences
 - **[T261228-retire-stream-read-aggregate]** Retire the stream_read aggregate
+- **[T261228-mark-offline-replay-subprocess-slow]** Mark fresh-process offline replay test as slow
+- **[T261228-lsp-host-owner-liveness]** Honor owner PID liveness in LSP-spawned session hosts
 - **[T261227-stream-read-cursor-fidelity]** Show each async result once across read windows
-- **[T261227-stream-projection-and-terminal-precedence]** Reconcile stream projection and terminal precedence across consumers
-- **[T261227-reconcile-unscoped-llm-done-and-stream-read-callers]** Reconcile unscoped llm_done and stream_read.out callers
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
