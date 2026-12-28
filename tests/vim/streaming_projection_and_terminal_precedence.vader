@@ -1,0 +1,153 @@
+Before:
+  set nocompatible
+  set hidden
+  source vim/plugin/toas.vim
+  let g:toas_notice_enabled = 0
+  let g:toas_step_nonblocking = 1
+  let g:toas_step_lane_order = ['cold']
+  let g:toas_transport_mode = 'rpc_local_backend'
+  let g:toas_cold_poll_i = 0
+  let g:toas_cold_mode = 'projected'
+  let g:toas_watch_poll_i = 0
+  let g:toas_sub_window_i = 0
+
+  function! g:ToasPrecedenceRpc(op, payload, timeout_s) abort
+    if a:op ==# 'step_async_cold'
+      let g:toas_cold_poll_i = 0
+      return {'ok': v:true, 'payload': {'run_id': 'rcoldprec1', 'status': 'running'}}
+    endif
+    if a:op ==# 'watch' && get(a:payload, 'run_id', '') ==# 'rcoldprec1'
+      let g:toas_cold_poll_i += 1
+      if g:toas_cold_mode ==# 'projected'
+        if g:toas_cold_poll_i == 1
+          return {'ok': v:true, 'payload': {'status': 'running', 'next_offset': 10, 'next_seq': 2, 'events': [
+                \ {'type': 'llm_reasoning', 'lane': 'llm_reasoning', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'thinking...'}},
+                \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': 'raw draft '}},
+                \ ]}}
+        endif
+        return {'ok': v:true, 'payload': {'status': 'succeeded', 'next_offset': 30, 'next_seq': 5, 'events': [
+              \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 3, 'payload': {'text': "raw stdout\n"}},
+              \ {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 4, 'payload': {'text': "## TOAS:ASSISTANT\n\nAuthoritative cold answer\n", 'projection': {'replaces_answer': v:true}}},
+              \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 5, 'payload': {'text': 'stale tail'}},
+              \ ]}}
+      elseif g:toas_cold_mode ==# 'multiturn'
+        return {'ok': v:true, 'payload': {'status': 'succeeded', 'next_offset': 40, 'next_seq': 5, 'events': [
+              \ {'type': 'llm_start', 'lane': 'llm_answer', 'phase': 'start', 'seq': 1, 'payload': {}},
+              \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': 'superseded turn1'}},
+              \ {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 3, 'payload': {'text': "## TOAS:USER\n\n## RESULT\n\n[OK] tool\n", 'projection': {'replaces_answer': v:true}}},
+              \ {'type': 'llm_start', 'lane': 'llm_answer', 'phase': 'start', 'seq': 4, 'payload': {}},
+              \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 5, 'payload': {'text': "## TOAS:ASSISTANT/2\n\nTurn2 fallback\n"}},
+              \ ]}}
+      endif
+      return {'ok': v:true, 'payload': {'status': 'succeeded', 'next_offset': 10, 'next_seq': 2, 'events': [
+            \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'provisional answer '}},
+            \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 2, 'payload': {'text': 'provisional tool'}},
+            \ ]}}
+    endif
+    if a:op ==# 'watch' && get(a:payload, 'run_id', '') ==# 'rwatchpoll1'
+      let g:toas_watch_poll_i += 1
+      if g:toas_watch_poll_i == 1
+        return {'ok': v:true, 'payload': {'status': 'running', 'next_offset': 10, 'next_seq': 3, 'events': [
+              \ {'type': 'llm_reasoning', 'lane': 'llm_reasoning', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'raw think'}},
+              \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': 'raw answer'}},
+              \ {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 3, 'payload': {'text': "## TOAS:ASSISTANT\n\nPoll authoritative\n"}},
+              \ ]}}
+      endif
+      return {'ok': v:true, 'payload': {'status': 'succeeded', 'next_offset': 12, 'next_seq': 4, 'events': [
+            \ {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 4, 'payload': {'text': 'stale poll tail'}},
+            \ ]}}
+    endif
+    if a:op ==# 'step_async'
+      return {'ok': v:true, 'payload': {'run_id': 'rsubllmdone1', 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      return {'ok': v:true, 'payload': {'status': 'running', 'next_offset': 0, 'next_seq': 0, 'events': []}}
+    endif
+    throw 'unexpected op=' . a:op
+  endfunction
+
+  function! g:ToasPrecedenceSubscribeFrames(run_id, timeout_s) abort
+    let g:toas_sub_window_i += 1
+    if g:toas_sub_window_i == 1
+      return [
+            \ {'ok': v:true, 'request_id': 'sub-prec-1', 'payload': {'kind': 'push_ack', 'run_id': a:run_id}},
+            \ {'ok': v:true, 'request_id': 'sub-prec-1', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'provisional draft'}}}},
+            \ {'ok': v:true, 'request_id': 'sub-prec-1', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'llm_done', 'lane': 'llm_answer', 'phase': 'end', 'seq': 2, 'payload': {'status': 'succeeded'}}}},
+            \ {'ok': v:true, 'request_id': 'sub-prec-1', 'payload': {'kind': 'push_complete', 'run_id': a:run_id, 'complete': v:false}},
+            \ ]
+    endif
+    return [
+          \ {'ok': v:true, 'request_id': 'sub-prec-2', 'payload': {'kind': 'push_ack', 'run_id': a:run_id}},
+          \ {'ok': v:true, 'request_id': 'sub-prec-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 3, 'payload': {'text': "## TOAS:ASSISTANT\n\nDelayed authoritative\n", 'projection': {'replaces_answer': v:true}}}}},
+          \ {'ok': v:true, 'request_id': 'sub-prec-2', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 4, 'payload': {'status': 'succeeded'}}}},
+          \ {'ok': v:true, 'request_id': 'sub-prec-2', 'payload': {'kind': 'push_complete', 'run_id': a:run_id, 'complete': v:true, 'status': 'succeeded'}},
+          \ ]
+  endfunction
+
+  let g:ToasTestRpcRequestFn = function('g:ToasPrecedenceRpc')
+  let g:ToasTestLocalHostRequestFn = function('g:ToasPrecedenceRpc')
+  let g:ToasTestLocalHostSubscribeFn = function('g:ToasPrecedenceSubscribeFrames')
+
+After:
+  unlet! g:ToasTestRpcRequestFn
+  unlet! g:ToasTestLocalHostRequestFn
+  unlet! g:ToasTestLocalHostSubscribeFn
+  unlet! g:ToasPrecedenceRpc
+  unlet! g:ToasPrecedenceSubscribeFrames
+  unlet! g:toas_cold_poll_i
+  unlet! g:toas_cold_mode
+  unlet! g:toas_watch_poll_i
+  unlet! g:toas_sub_window_i
+  unlet! g:toas_transport_mode
+  let g:toas_step_lane_order = ['default', 'warm', 'cold', 'synchronous']
+
+Execute (cold collect prefers projection_delta across polls without raw delta prefix):
+  execute 'edit ' . fnameescape(tempname() . '.md')
+  let g:toas_cold_mode = 'projected'
+  call setline(1, ['## TOAS:USER', '', 'hello'])
+  call ToasStep()
+  let g:cold_text = join(getline(1, '$'), "\n")
+  Assert g:cold_text =~# 'Authoritative cold answer'
+  Assert g:cold_text !~# 'thinking\.\.\.'
+  Assert g:cold_text !~# 'raw draft'
+  Assert g:cold_text !~# 'raw stdout'
+  Assert g:cold_text !~# 'stale tail'
+
+Execute (cold collect keeps per-turn projection and falls back when unprojected):
+  execute 'edit ' . fnameescape(tempname() . '.md')
+  let g:toas_cold_mode = 'multiturn'
+  call setline(1, ['## TOAS:USER', '', 'multiturn'])
+  call ToasStep()
+  let g:cold_mt_text = join(getline(1, '$'), "\n")
+  Assert g:cold_mt_text =~# '\[OK\] tool'
+  Assert g:cold_mt_text =~# 'Turn2 fallback'
+  Assert g:cold_mt_text !~# 'superseded turn1'
+
+  execute 'edit ' . fnameescape(tempname() . '.md')
+  let g:toas_cold_mode = 'fallback'
+  call setline(1, ['## TOAS:USER', '', 'fallback'])
+  call ToasStep()
+  let g:cold_fb_text = join(getline(1, '$'), "\n")
+  Assert g:cold_fb_text =~# 'provisional answer provisional tool'
+
+Execute (ToasWatch poll fallback prefers projection_delta and drops stale later-poll deltas):
+  execute 'edit ' . fnameescape(tempname() . '.md')
+  call setline(1, ['## TOAS:USER', '', 'watch poll'])
+  call ToasWatch('rwatchpoll1', '--follow')
+  let g:watch_poll_text = join(getline(1, '$'), "\n")
+  Assert g:watch_poll_text =~# 'Poll authoritative'
+  Assert g:watch_poll_text !~# 'raw think'
+  Assert g:watch_poll_text !~# 'raw answer'
+  Assert g:watch_poll_text !~# 'stale poll tail'
+
+Execute (ToasWatch follow waits past child llm_done for delayed projection_delta and run_done):
+  execute 'edit ' . fnameescape(tempname() . '.md')
+  let g:toas_transport_mode = 'local_host'
+  call setline(1, ['## TOAS:USER', '', 'delayed after llm_done'])
+  call ToasStepAsync()
+  call ToasWatch('rsubllmdone1', '--follow')
+  let g:sub_delayed_text = join(getline(1, '$'), "\n")
+  AssertEqual 2, g:toas_sub_window_i
+  Assert get(g:, 'toas_last_run_status', '') ==# 'succeeded'
+  Assert g:sub_delayed_text =~# 'Delayed authoritative'
+  Assert g:sub_delayed_text !~# 'provisional draft'

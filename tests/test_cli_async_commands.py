@@ -949,3 +949,209 @@ def test_stream_flag_helpers_delegate_to_policy_edges(monkeypatch):
     )
     assert thinking_stream_enabled("/tmp/think") is True
     assert prompt_progress_stream_enabled("/tmp/prompt") is True
+
+
+def test_run_watch_suppresses_superseded_provisional_deltas_in_projection_batch():
+    out = []
+
+    def _rpc(_op, _payload=None):
+        return {
+            "status": "succeeded",
+            "next_offset": 10,
+            "next_seq": 5,
+            "events": [
+                {"type": "llm_start", "lane": "llm_answer", "phase": "start", "payload": {}},
+                {
+                    "type": "llm_reasoning",
+                    "lane": "llm_reasoning",
+                    "phase": "delta",
+                    "payload": {"text": "internal thinking"},
+                },
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "draft answer"},
+                },
+                {
+                    "type": "tool_progress",
+                    "lane": "tool",
+                    "phase": "delta",
+                    "payload": {"text": "raw stdout\n"},
+                },
+                {
+                    "type": "projection_delta",
+                    "lane": "projection",
+                    "phase": "delta",
+                    "payload": {
+                        "text": "## TOAS:ASSISTANT\n\nAuthoritative\n",
+                        "projection": {"replaces_answer": True},
+                    },
+                },
+                {
+                    "type": "run_done",
+                    "lane": "run",
+                    "phase": "end",
+                    "payload": {"status": "succeeded"},
+                },
+            ],
+        }
+
+    run_watch("r1", follow=False, deps=_deps(rpc=_rpc, out=out))
+    assert out == ["## TOAS:ASSISTANT\n\nAuthoritative\n"]
+
+
+def test_run_watch_preserves_multi_turn_deltas_and_drops_same_turn_stale_tail():
+    out = []
+
+    def _rpc(_op, _payload=None):
+        return {
+            "status": "running",
+            "next_offset": 10,
+            "next_seq": 6,
+            "events": [
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "turn1-raw"},
+                },
+                {
+                    "type": "projection_delta",
+                    "lane": "projection",
+                    "phase": "delta",
+                    "payload": {"text": "## TOAS:USER\n\n### RESULT\n\n[OK] read\n"},
+                },
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "stale-same-turn"},
+                },
+                {"type": "llm_start", "lane": "llm_answer", "phase": "start", "payload": {}},
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "turn2-live"},
+                },
+            ],
+        }
+
+    run_watch("r1", follow=False, deps=_deps(rpc=_rpc, out=out))
+    assert out == [
+        "## TOAS:USER\n\n### RESULT\n\n[OK] read\n",
+        "turn2-live",
+        "[run running] offset=10 backend=rpc\n",
+    ]
+
+
+def test_run_watch_follow_inserts_newline_before_delayed_projection_delta():
+    out = []
+    sleeps = []
+    calls = [
+        {
+            "status": "running",
+            "next_offset": 3,
+            "next_seq": 1,
+            "events": [
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "Hel"},
+                }
+            ],
+        },
+        {
+            "status": "running",
+            "next_offset": 6,
+            "next_seq": 2,
+            "events": [
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "lo!"},
+                }
+            ],
+        },
+        {
+            "status": "running",
+            "next_offset": 20,
+            "next_seq": 3,
+            "events": [
+                {
+                    "type": "projection_delta",
+                    "lane": "projection",
+                    "phase": "delta",
+                    "payload": {"text": "## TOAS:ASSISTANT\n\nHello!\n"},
+                }
+            ],
+        },
+        {
+            "status": "succeeded",
+            "next_offset": 20,
+            "next_seq": 4,
+            "events": [
+                {
+                    "type": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "payload": {"text": "late-stale-tail"},
+                },
+                {
+                    "type": "run_done",
+                    "lane": "run",
+                    "phase": "end",
+                    "payload": {"status": "succeeded"},
+                },
+            ],
+        },
+    ]
+
+    def _rpc(_op, _payload=None):
+        return calls.pop(0)
+
+    run_watch("r1", follow=True, deps=_deps(rpc=_rpc, out=out, sleeps=sleeps))
+    assert "".join(out) == "Hello!\n## TOAS:ASSISTANT\n\nHello!\n"
+
+
+def test_run_watch_envelopes_preserve_top_level_lane_phase_and_projection_precedence():
+    out = []
+
+    def _rpc(_op, _payload=None):
+        return {
+            "status": "succeeded",
+            "next_offset": 5,
+            "next_seq": 2,
+            "envelopes": [
+                {
+                    "session_id": "r1",
+                    "activity_id": "r1",
+                    "event_id": 1,
+                    "kind": "llm_delta",
+                    "lane": "llm_answer",
+                    "phase": "delta",
+                    "ts": "2026-12-27T00:00:00Z",
+                    "payload": {"text": "raw"},
+                    "final": False,
+                    "cancel_of": None,
+                },
+                {
+                    "session_id": "r1",
+                    "activity_id": "r1",
+                    "event_id": 2,
+                    "kind": "projection_delta",
+                    "lane": "projection",
+                    "phase": "delta",
+                    "ts": "2026-12-27T00:00:01Z",
+                    "payload": {"text": "## TOAS:ASSISTANT\n\nrendered\n"},
+                    "final": False,
+                    "cancel_of": None,
+                },
+            ],
+        }
+
+    run_watch("r1", follow=False, deps=_deps(rpc=_rpc, out=out))
+    assert out == ["## TOAS:ASSISTANT\n\nrendered\n"]

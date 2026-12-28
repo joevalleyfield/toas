@@ -836,7 +836,8 @@ function! s:toas_step_rpc_async_collect(...) abort
   let s:toas_watch_offset[l:run_id] = 0
   let s:toas_watch_seq[l:run_id] = 0
 
-  let l:accum = ''
+  let l:all_events = []
+  let l:seen_keys = {}
   while 1
     let l:watch_payload = {
           \ 'workdir': s:toas_workdir(),
@@ -846,7 +847,22 @@ function! s:toas_step_rpc_async_collect(...) abort
           \ }
     let l:watch = s:toas_request('watch', l:watch_payload, 5.0)
     let l:data = get(l:watch, 'payload', {})
-    let l:accum .= s:toas_collect_event_text(get(l:data, 'events', []))
+    let l:batch_events = get(l:data, 'events', [])
+    if type(l:batch_events) == type([])
+      for l:ev in l:batch_events
+        if type(l:ev) != type({})
+          continue
+        endif
+        let l:ev_key = s:toas_event_identity_key(l:ev)
+        if l:ev_key !=# ''
+          if has_key(l:seen_keys, l:ev_key)
+            continue
+          endif
+          let l:seen_keys[l:ev_key] = 1
+        endif
+        call add(l:all_events, l:ev)
+      endfor
+    endif
     let s:toas_watch_offset[l:run_id] = get(l:data, 'next_offset', get(s:toas_watch_offset, l:run_id, 0))
     let s:toas_watch_seq[l:run_id] = get(l:data, 'next_seq', get(s:toas_watch_seq, l:run_id, 0))
     let l:status = get(l:data, 'status', '')
@@ -856,7 +872,7 @@ function! s:toas_step_rpc_async_collect(...) abort
     endif
     sleep 100m
   endwhile
-  return l:accum
+  return s:toas_collect_event_text(l:all_events)
 endfunction
 
 function! s:toas_run_marker_start(run_id) abort
@@ -1197,18 +1213,45 @@ function! s:toas_event_identity_key(event) abort
   return string(l:event_seq) . '|' . string(l:event_id) . '|' . string(l:event_type) . '|' . string(l:payload_event_id) . '|' . string(l:payload_ts)
 endfunction
 
-function! s:toas_collect_event_text(events) abort
+function! s:toas_collect_event_text(events, ...) abort
   if type(a:events) != type([])
     return ''
   endif
-  let l:accum = ''
+  let l:state = a:0 >= 1 && type(a:1) == type({}) ? a:1 : {'answer_projected': 0}
+  let l:committed = ''
+  let l:provisional = ''
+  let l:projected = get(l:state, 'answer_projected', 0)
   for l:event in a:events
     if type(l:event) != type({})
       continue
     endif
-    let l:accum .= s:toas_extract_text_from_event(l:event)
+    let l:type = get(l:event, 'type', '')
+    let l:lane = get(l:event, 'lane', '')
+    let l:phase = get(l:event, 'phase', '')
+    if l:type ==# 'llm_start' || (l:lane ==# 'llm_answer' && l:phase ==# 'start')
+      let l:committed .= l:provisional
+      let l:provisional = ''
+      let l:projected = 0
+      continue
+    endif
+    let l:text = s:toas_extract_text_from_event(l:event)
+    if l:text ==# ''
+      continue
+    endif
+    if l:type ==# 'projection_delta' || l:lane ==# 'projection'
+      let l:provisional = ''
+      let l:committed .= l:text
+      let l:projected = 1
+    elseif l:type ==# 'llm_delta' || l:type ==# 'llm_reasoning' || l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning'
+      if !l:projected
+        let l:provisional .= l:text
+      endif
+    else
+      let l:provisional .= l:text
+    endif
   endfor
-  return l:accum
+  let l:state.answer_projected = l:projected
+  return l:committed . l:provisional
 endfunction
 
 function! s:toas_tool_event_stream(event) abort
@@ -4607,6 +4650,7 @@ function! ToasWatch(...) abort
   let l:local_seq = l:use_local_cursor ? 0 : get(s:toas_watch_seq, l:run_id, 0)
 
   let l:provisional = []
+  let l:poll_collect_state = {'answer_projected': 0}
   while 1
     if s:toas_transport_mode() ==# 'local_host' && l:follow
       try
@@ -4702,15 +4746,14 @@ function! ToasWatch(...) abort
                 call s:toas_append_watch_lines(l:lines)
               endif
             endif
-            if get(l:event, 'lane', '') ==# 'llm_answer' && get(l:event, 'phase', '') ==# 'end'
+            let l:ev_type = get(l:event, 'type', '')
+            let l:ev_phase = get(l:event, 'phase', '')
+            if (l:lane ==# 'llm_answer' && l:ev_phase ==# 'end') || l:ev_type ==# 'llm_done'
               let l:status = s:toas_normalize_run_status(get(get(l:event, 'payload', {}), 'status', ''))
               if l:status !=# ''
                 let g:toas_last_run_status = l:status
-                if s:toas_is_terminal_status(l:status)
-                  let l:terminal_seen = 1
-                endif
               endif
-            elseif get(l:event, 'lane', '') ==# 'run' && get(l:event, 'phase', '') ==# 'end'
+            elseif (l:lane ==# 'run' && l:ev_phase ==# 'end') || l:ev_type ==# 'run_done'
               let l:status = s:toas_normalize_run_status(get(get(l:event, 'payload', {}), 'status', ''))
               if l:status !=# ''
                 let g:toas_last_run_status = l:status
@@ -4740,7 +4783,7 @@ function! ToasWatch(...) abort
           endfor
           let l:provisional = []
         endif
-        if g:toas_last_run_status ==# 'failed' || g:toas_last_run_status ==# 'cancelled'
+        if l:terminal_seen && (g:toas_last_run_status ==# 'failed' || g:toas_last_run_status ==# 'cancelled')
           let l:summary = get(s:toas_run_error_summary, l:run_id, '')
           if l:summary !=# ''
             call s:toas_append_watch_lines(split(substitute(s:toas_append_terminal_error_summary('', g:toas_last_run_status, l:summary), '\r', '', 'g'), "\n"))
@@ -4781,7 +4824,7 @@ function! ToasWatch(...) abort
       let l:resp = s:toas_request('watch', l:payload, 5.0)
       let l:data = get(l:resp, 'payload', {})
       let l:events = get(l:data, 'events', [])
-      let l:text = s:toas_collect_event_text(l:events)
+      let l:text = s:toas_collect_event_text(l:events, l:poll_collect_state)
       if l:text ==# '' && type(l:events) == type([])
         for l:event in l:events
           if type(l:event) != type({})

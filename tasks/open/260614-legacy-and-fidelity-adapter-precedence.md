@@ -100,3 +100,33 @@ Ready to leave inception when:
 - internal full-fidelity stream shape is protected until an explicit edge
   adapter lowers it for a named interface limitation
 - legacy retirement candidates are named without requiring immediate removal
+
+## Verified Per-Operation Precedence Matrix (2026-12-28)
+
+Verified and aligned across `src/toas/runtime/rendering_edges.py`,
+`src/toas/cli_async_commands.py`, `src/toas/cli_demo_async_client.py`,
+`src/toas/lsp/progress.py`, and `vim/plugin/toas.vim` under
+`261227-stream-projection-and-terminal-precedence`:
+
+| Operation / Surface | Competing Layers | Authoritative Winner | Fallback / Mismatch Handling |
+| --- | --- | --- | --- |
+| `toas watch` (`cli_async_commands.py`) | `envelopes` vs `events`; `projection_delta` vs provisional deltas (`llm_reasoning`, `llm_delta`, `tool_progress`) | Normalized `envelopes` when non-empty (preserving `lane`/`phase` from envelope or payload), else `events`; per-turn `projection_delta` (`replaces_answer=True` or rendered projection) supersedes prior provisional deltas in the same turn and blocks stale `llm_answer`/`llm_reasoning` until next `llm_start` | Falls back to `events` when `envelopes` absent/empty; falls back to provisional deltas when no `projection_delta` is present in that turn; inserts `\n` before `projection_delta` in `--follow` when prior streamed text did not end in `\n` |
+| `stream_read` consumer (`cli_demo_async_client._run_demo`) | Canonical `events` (`projection_delta` vs provisional deltas) vs legacy `stream_read.out` | Canonical `events` rendered via `render_stream_read_text` (`projection_delta` precedence) whenever `events` is non-empty | Falls back to legacy `payload.get("out")` only when `events` is absent or empty |
+| Vim `cold` collect & `ToasWatch` poll fallback (`vim/plugin/toas.vim`) | `projection_delta` vs raw `llm_reasoning` + `llm_delta` + `tool_progress` across polls | Per-turn `projection_delta` across the full accumulated event list (`s:toas_step_rpc_async_collect`) or per poll with cross-poll `answer_projected` state (`ToasWatch` poll fallback) | Falls back to provisional `llm_delta`/`tool_progress` when no `projection_delta` was emitted in that turn |
+| Vim `ToasWatch --follow` (`vim/plugin/toas.vim`) | Child `*_done` (`llm_done`, `tool_done`, `projection_done`) vs outer `run_done` / `push_complete` | Outer `run_done` (`lane='run', phase='end'`) or `push_complete` with `complete=v:true` ends the follow loop; `llm_done` records tentative `g:toas_last_run_status` only (matching `s:toas_watch_pump_frame_to_response`) | Legacy `llm_done`-only streams still terminate when `push_complete` arrives with `complete=v:true`; delayed `projection_delta` after `llm_done` is awaited across subscribe windows |
+| LSP final block (`src/toas/lsp/progress.py`) | Rendered `buf.projected` vs raw `buf.answer` on `succeeded`, `failed`, and `cancelled` runs | Non-empty `buf.projected` governs final transcript replacement regardless of terminal status (`succeeded`, `failed`, or `cancelled`) | Falls back to `buf.answer` plus `[error: ...]` / `[cancelled]` tag only when `buf.projected` is empty |
+
+## Legacy Retirement Candidates
+
+Named legacy transition surfaces retained only for remaining callers/fixtures:
+
+- **`stream_read.out` (`src/toas/runtime/async_activity_store_impl.py`)**: legacy aggregate text buffer duplicating `run.output`; superseded by canonical `events` (`projection_delta` + provisional deltas) in `cli_demo_async_client` and all primary consumers. Retire once legacy `out`-only callers and fixtures are migrated.
+- **`llm_done`-only outer terminality fallback (`docs/protocols/vim-host-stdio.md`, `vim/plugin/toas.vim`)**: compatibility fallback accepting `llm_done` + `push_complete complete=true` without `run_done` for older LLM-only test stubs. Retire once all subscribe producers/fixtures emit outer `run_done`.
+- *(Already retired)* Aggregate watch `chunk` field (`docs/protocol-notes.md`).
+
+## Status Note (2026-12-28)
+
+This task remains **open** as active design truth until the remaining repo-wide
+vocabulary pass (replacing remaining fuzzy `compatibility` phrasing with
+`legacy`, `adapter`, or `fidelity-lowering view`) and explicit legacy field
+retirement work are completed.

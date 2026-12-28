@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 from ..transcript import escape_transcript_content, render_transcript_marker
 from .result_nodes import validate_result_node
@@ -166,3 +167,72 @@ def build_projection_delta_payload(
     if session_rewritten:
         projection["session_rewritten"] = True
     return {"text": text, "projection": projection}
+
+
+def _event_kind_lane_phase(event: dict[str, Any]) -> tuple[str, str, str]:
+    payload = event.get("payload")
+    payload_dict = payload if isinstance(payload, dict) else {}
+    kind = str(event.get("type", "")).strip().lower()
+    lane = str(payload_dict.get("lane", event.get("lane", ""))).strip().lower()
+    phase = str(payload_dict.get("phase", event.get("phase", ""))).strip().lower()
+    return kind, lane, phase
+
+
+def stream_event_delta_text(event: dict[str, Any]) -> str:
+    """Extract displayable delta text from a canonical stream event dict."""
+    payload = event.get("payload")
+    if not isinstance(payload, dict):
+        return ""
+    text = payload.get("text")
+    if not isinstance(text, str) or not text:
+        return ""
+    kind, lane, phase = _event_kind_lane_phase(event)
+    if phase == "delta" or (not phase and (kind == "projection_delta" or lane == "projection")):
+        return text
+    return ""
+
+
+def collect_authoritative_stream_texts(
+    events: list[dict[str, Any]], *, answer_projected: bool = False
+) -> tuple[list[tuple[bool, str]], bool]:
+    """Select rendered projection chunks over superseded provisional deltas per turn."""
+    committed: list[tuple[bool, str]] = []
+    turn_provisional: list[str] = []
+    projected = answer_projected
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind, lane, phase = _event_kind_lane_phase(event)
+        if kind == "llm_start" or (lane == "llm_answer" and phase == "start"):
+            committed.extend((False, item) for item in turn_provisional)
+            turn_provisional.clear()
+            projected = False
+            continue
+        text = stream_event_delta_text(event)
+        if not text:
+            continue
+        if kind == "projection_delta" or lane == "projection":
+            turn_provisional.clear()
+            committed.append((True, text))
+            projected = True
+        elif kind in {"llm_delta", "llm_reasoning"} or lane in {"llm_answer", "llm_reasoning"}:
+            if not projected:
+                turn_provisional.append(text)
+        else:
+            turn_provisional.append(text)
+    committed.extend((False, item) for item in turn_provisional)
+    return committed, projected
+
+
+def render_stream_read_text(
+    payload: dict[str, Any], *, answer_projected: bool = False
+) -> tuple[str, bool]:
+    """Render display text from a stream_read payload, preferring canonical events over legacy out."""
+    events = payload.get("events")
+    if isinstance(events, list) and events:
+        chunks, projected = collect_authoritative_stream_texts(
+            events, answer_projected=answer_projected
+        )
+        return "".join(text for _is_proj, text in chunks), projected
+    out = payload.get("out")
+    return (out if isinstance(out, str) else ""), answer_projected

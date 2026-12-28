@@ -12,6 +12,7 @@ from typing import Any
 
 from toas.rpc_client import rpc_request
 from toas.runtime.pipe_reader import PipeReader
+from toas.runtime.rendering_edges import render_stream_read_text
 
 
 @dataclass
@@ -412,15 +413,14 @@ def _run_demo(args: argparse.Namespace) -> int:
     client: HostClient | DaemonRpcClient
     spawned_proc: subprocess.Popen[bytes] | None = None
     if args.transport == "stdio-host":
-        host_client = _start_host(
+        client = _start_host(
             workdir=workdir,
             host_cmd=args.host_cmd,
             host_env=host_env,
             diag_path=run_diag_path,
             request_timeout_s=args.request_timeout_s,
         )
-        client = host_client
-        spawned_proc = host_client.proc
+        spawned_proc = client.proc
     else:
         client = DaemonRpcClient()
     try:
@@ -428,8 +428,7 @@ def _run_demo(args: argparse.Namespace) -> int:
         if not probe_resp.get("ok", False):
             print(f"probe failed: {probe_resp.get('error')}")
             return 2
-        probe_payload = probe_resp.get("payload") or {}
-        print(f"probe_status={probe_payload.get('status', 'unknown')}")
+        print(f"probe_status={(probe_resp.get('payload') or {}).get('status', 'unknown')}")
 
         step_resp = client.request(
             "step_async",
@@ -452,6 +451,7 @@ def _run_demo(args: argparse.Namespace) -> int:
         offset = 0
         since_seq = 0
         started = time.time()
+        projected = False
         while True:
             if time.time() - started > args.max_seconds:
                 print("timed out waiting for terminal status")
@@ -470,7 +470,7 @@ def _run_demo(args: argparse.Namespace) -> int:
                 print(f"stream_read failed: {read_resp.get('error')}")
                 return 2
             payload = read_resp.get("payload") or {}
-            out = payload.get("out") or ""
+            out, projected = render_stream_read_text(payload, answer_projected=projected)
             if out:
                 print(out, end="" if out.endswith("\n") else "\n")
             saw_terminal_envelope = _print_envelopes(payload)

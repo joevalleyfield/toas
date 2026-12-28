@@ -126,7 +126,7 @@ class StreamBuffer:
 def format_final_block(buf: StreamBuffer) -> str:
     """Render the final transcript replacement block for a completed stream."""
     status, error = buf.terminal
-    if status == "succeeded" and buf.projected.strip():
+    if buf.projected.strip():
         return buf.projected.lstrip("\n")
     body = buf.answer.strip()
     if status == "succeeded":

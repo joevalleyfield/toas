@@ -928,6 +928,30 @@ def test_format_final_block_branches() -> None:
         _format_final_block(_StreamBuffer("r", "u", answer="", terminal=("failed", "oops")))
         == "## TOAS:ASSISTANT\n\n[error: oops]\n"
     )
+    assert (
+        _format_final_block(
+            _StreamBuffer(
+                "r",
+                "u",
+                answer='{"state_patch": broken',
+                projected="\n\n## TOAS:USER\n\n## RESULT\n\n[ERROR] invalid state-step JSON response\n",
+                terminal=("failed", "invalid state-step JSON response"),
+            )
+        )
+        == "## TOAS:USER\n\n## RESULT\n\n[ERROR] invalid state-step JSON response\n"
+    )
+    assert (
+        _format_final_block(
+            _StreamBuffer(
+                "r",
+                "u",
+                answer="partial raw",
+                projected="\n## TOAS:USER\n\n## RESULT\n\n[cancelled]\n",
+                terminal=("cancelled", ""),
+            )
+        )
+        == "## TOAS:USER\n\n## RESULT\n\n[cancelled]\n"
+    )
 
 
 def test_parse_lsp_argv_and_cli_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:

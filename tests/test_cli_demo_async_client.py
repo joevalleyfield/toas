@@ -2209,3 +2209,94 @@ def test_read_frame_timeout_within_deadline_continues_loop():
         assert mock_proc.stdout.read.call_count == 1
 
     asyncio.run(run_test())
+
+
+def test_stream_read_prefers_canonical_events_over_legacy_out(tmp_path: Path, capsys):
+    """_run_demo prefers canonical events with projection_delta precedence over legacy out."""
+    from toas.cli_demo_async_client import _run_demo
+
+    args = argparse.Namespace(
+        workdir=str(tmp_path),
+        transport="daemon-rpc",
+        backend_mode="local",
+        mode="poll",
+        read_timeout_s=1.0,
+        request_timeout_s=5.0,
+        poll_interval_s=0.1,
+        max_seconds=2.0,
+        host_cmd=["toas", "host", "serve", "--stdio-json"],
+        ignore_owner_check=False,
+    )
+    with (
+        mock.patch("toas.cli_demo_async_client.DaemonRpcClient") as MockClient,
+        mock.patch("toas.cli_demo_async_client.time.sleep", return_value=None),
+    ):
+        mock_client = MockClient.return_value
+        mock_client.request.side_effect = [
+            {"ok": True, "payload": {"status": "running"}},
+            {"ok": True, "payload": {"run_id": "r1", "status": "running"}},
+            {
+                "ok": True,
+                "payload": {
+                    "status": "running",
+                    "out": "legacy aggregate out should be ignored\n",
+                    "events": [
+                        "ignored-non-dict",
+                        {
+                            "type": "llm_reasoning",
+                            "lane": "llm_reasoning",
+                            "phase": "delta",
+                            "payload": {"text": "raw reasoning"},
+                        },
+                        {
+                            "type": "llm_delta",
+                            "lane": "llm_answer",
+                            "phase": "delta",
+                            "payload": {"text": "raw draft"},
+                        },
+                        {
+                            "type": "projection_delta",
+                            "lane": "projection",
+                            "phase": "delta",
+                            "payload": {"text": "## TOAS:ASSISTANT\n\nAuthoritative!\n"},
+                        },
+                    ],
+                    "next_offset": 10,
+                    "next_seq": 3,
+                },
+            },
+            {
+                "ok": True,
+                "payload": {
+                    "status": "done",
+                    "out": "stale legacy tail\n",
+                    "events": [
+                        {
+                            "type": "llm_delta",
+                            "lane": "llm_answer",
+                            "phase": "delta",
+                            "payload": {"text": "stale delta tail"},
+                        }
+                    ],
+                    "next_offset": 15,
+                    "next_seq": 4,
+                },
+            },
+        ]
+        result = _run_demo(args)
+
+    assert result == 0
+    out = capsys.readouterr().out
+    assert "## TOAS:ASSISTANT\n\nAuthoritative!\n" in out
+    assert "legacy aggregate out" not in out
+    assert "raw reasoning" not in out
+    assert "raw draft" not in out
+    assert "stale delta tail" not in out
+    assert "stale legacy tail" not in out
+
+
+def test_render_stream_read_text_falls_back_when_events_empty_or_absent():
+    from toas.runtime.rendering_edges import render_stream_read_text
+
+    assert render_stream_read_text({"events": [], "out": "legacy\n"}) == ("legacy\n", False)
+    assert render_stream_read_text({"out": 123}) == ("", False)

@@ -6,6 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from .runtime.event_classification import event_policy, is_terminal_event
+from .runtime.rendering_edges import (
+    collect_authoritative_stream_texts,
+)
+from .runtime.rendering_edges import (
+    stream_event_delta_text as _watch_event_text,  # noqa: F401
+)
 from .runtime.rpc_edges import require_rpc_enabled, rpc_request_or_exit
 from .runtime.session_host_state import (
     SessionHostRecord,
@@ -90,6 +96,8 @@ def run_watch(
         )
     next_offset = offset
     next_seq = 0
+    answer_projected = False
+    need_nl_before_proj = False
     while True:
         payload = {
             "run_id": run_id,
@@ -98,11 +106,12 @@ def run_watch(
             "workdir": str(deps.cwd_resolver()),
         }
         response = watch_request(payload)
-        for event in _iter_watch_events(response):
-            event_policy(str(event.get("type", "")))
-            event_text = _watch_event_text(event)
-            if event_text:
-                deps.print_fn(event_text, end="")
+        answer_projected, need_nl_before_proj = _emit_watch_batch(
+            response,
+            print_fn=deps.print_fn,
+            answer_projected=answer_projected,
+            need_nl_before_proj=need_nl_before_proj,
+        )
         next_offset = int(response.get("next_offset", next_offset))
         next_seq = int(response.get("next_seq", next_seq))
         status = str(response.get("status", "unknown"))
@@ -132,6 +141,27 @@ def _watch_response_has_terminal_event(response: dict) -> bool:
     return False
 
 
+def _emit_watch_batch(
+    response: dict,
+    *,
+    print_fn: Callable[..., None],
+    answer_projected: bool,
+    need_nl_before_proj: bool,
+) -> tuple[bool, bool]:
+    events = _iter_watch_events(response)
+    for event in events:
+        event_policy(str(event.get("type", "")))
+    chunks, answer_projected = collect_authoritative_stream_texts(
+        events, answer_projected=answer_projected
+    )
+    for is_projection, event_text in chunks:
+        if is_projection and need_nl_before_proj and not event_text.startswith("\n"):
+            event_text = "\n" + event_text
+        print_fn(event_text, end="")
+        need_nl_before_proj = not event_text.endswith("\n")
+    return answer_projected, need_nl_before_proj
+
+
 def _iter_watch_events(response: dict) -> list[dict]:
     envelopes = response.get("envelopes", [])
     if isinstance(envelopes, list) and envelopes:
@@ -140,31 +170,22 @@ def _iter_watch_events(response: dict) -> list[dict]:
             if not isinstance(envelope, dict):
                 continue
             payload = envelope.get("payload")
-            out.append(
-                {
-                    "type": str(envelope.get("kind", "")),
-                    "payload": payload if isinstance(payload, dict) else {},
-                }
-            )
+            payload_dict = payload if isinstance(payload, dict) else {}
+            item: dict[str, Any] = {
+                "type": str(envelope.get("kind", "")),
+                "payload": payload_dict,
+            }
+            for key in ("lane", "phase"):
+                val = envelope.get(key) or payload_dict.get(key)
+                if isinstance(val, str) and val:
+                    item[key] = val
+            out.append(item)
         if out:
             return out
     events = response.get("events", [])
     if isinstance(events, list):
         return [event for event in events if isinstance(event, dict)]
     return []
-
-
-def _watch_event_text(event: dict) -> str:
-    payload = event.get("payload")
-    if not isinstance(payload, dict):
-        return ""
-    text = payload.get("text")
-    if not isinstance(text, str) or not text:
-        return ""
-    phase = str(payload.get("phase", event.get("phase", ""))).strip().lower()
-    if phase != "delta":
-        return ""
-    return text
 
 
 def run_cancel(run_id: str, deps: AsyncCommandDeps) -> None:
