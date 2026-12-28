@@ -65,7 +65,10 @@ call s:check(getline(s:end_lnum) ==# '## /TOAS:RUN run_guard_1!', 'expected A to
 call cursor(s:end_lnum, 1)
 call feedkeys('xxxx', 'tx')
 call s:check(getline(s:end_lnum) !=# '## /TOAS:RUN run_guard_1', 'expected marker damaged by xxxx')
-sleep 40m
+let s:started = reltime()
+while getline(s:end_lnum) !=# '## /TOAS:RUN run_guard_1' && reltimefloat(reltime(s:started)) < 2
+  sleep 10m
+endwhile
 call s:check(getline(s:end_lnum) ==# '## /TOAS:RUN run_guard_1', 'expected marker auto-repaired by watcher tick, got: ' . getline(s:end_lnum))
 
 " 6. Deleting the closing marker completely + :ToasRecover re-inserts it

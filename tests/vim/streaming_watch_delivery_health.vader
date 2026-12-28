@@ -33,6 +33,7 @@ Before:
   let g:ToasTestLocalHostSubscribeFn = function('g:DeliverySubscribe')
 
 After:
+  call timer_stopall()
   unlet! g:ToasTestLocalHostRequestFn g:ToasTestLocalHostSubscribeFn
   unlet! g:toas_watch_max_frames_per_tick g:toas_watch_render_interval_ms g:toas_watch_apply_bytes_per_tick
   unlet! g:toas_workdir g:toas_transport_mode
@@ -71,15 +72,25 @@ Execute (lost host window stays lost during silence until a successful acknowled
         \   'observer': {'kind': 'host', 'transport': 'lost', 'complete_reason': 'upstream_error'}},
         \ ]
   ToasStep
-  sleep 100m
-  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  for _ in range(100)
+    let g:delivery_health = trim(execute('ToasWatchHealth'))
+    if g:delivery_health =~# 'transport=lost'
+      break
+    endif
+    sleep 10m
+  endfor
   Assert g:delivery_health =~# 'transport=lost', g:delivery_health
   Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=0 terminal=0', g:delivery_health
   Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
   let g:delivery_frames = [{'kind': 'push_ack'}, {'kind': 'push_complete', 'complete': v:false, 'observer': {'kind': 'host', 'transport': 'open', 'complete_reason': 'request_deadline'}}]
   ToasRecover
-  sleep 100m
-  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  for _ in range(100)
+    let g:delivery_health = trim(execute('ToasWatchHealth'))
+    if g:delivery_health =~# 'transport=open'
+      break
+    endif
+    sleep 10m
+  endfor
   Assert g:delivery_health =~# 'transport=open', g:delivery_health
   Assert g:delivery_health =~# 'transport_loss=1 transport_recovery=1 terminal=0', g:delivery_health
   Assert g:delivery_health =~# 'producer=unknown', g:delivery_health
@@ -92,17 +103,22 @@ Execute (delivery timeout keeps one outstanding subscription and coalesced text 
         \ ]
   ToasStep
   let g:delivery_seen = ''
-  for _ in range(30)
+  for _ in range(60)
     let g:delivery_seen .= trim(execute('ToasWatchHealth')) . "\n"
     if g:delivery_seen =~# 'pending_bytes=[1-9]' && g:delivery_seen =~# 'render_pending=1'
       break
     endif
-    sleep 5m
+    sleep 10m
   endfor
   Assert g:delivery_seen =~# 'pending_bytes=[1-9]'
   Assert g:delivery_seen =~# 'render_pending=1 backlogged=1'
-  sleep 1100m
-  let g:delivery_health = trim(execute('ToasWatchHealth'))
+  for _ in range(150)
+    let g:delivery_health = trim(execute('ToasWatchHealth'))
+    if g:delivery_health =~# 'timeout=1:subscribe_timeout'
+      break
+    endif
+    sleep 20m
+  endfor
   Assert g:delivery_health =~# 'transport=open pending=0 pending_bytes=0 render_pending=0 backlogged=0 timeout=1:subscribe_timeout', g:delivery_health
   AssertEqual 1, g:delivery_subscriptions
   Assert join(getline(1, '$'), "\n") =~# 'first ' . repeat('x', 512)

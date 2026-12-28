@@ -75,22 +75,29 @@ normal t
 normal +
 let s:outline_win = win_getid()
 
+function! s:wait_until(pred, timeout_s) abort
+  let l:started = reltime()
+  while !a:pred() && reltimefloat(reltime(l:started)) < a:timeout_s
+    sleep 10m
+  endwhile
+endfunction
+
 " Cursor tracking: moving cursor in transcript syncs selected row in outline after Normal-mode debounce
 call win_gotoid(s:src_win)
 call cursor(4, 1)
 doautocmd CursorMoved
-sleep 50m
+call s:wait_until({-> line('.', s:outline_win) == 2}, 2.0)
 call s:check(line('.', s:outline_win) == 2, 'expected outline row 2 for bravo line 4, got ' . line('.', s:outline_win))
 
 call cursor(11, 1)
 doautocmd CursorMoved
-sleep 50m
+call s:wait_until({-> line('.', s:outline_win) == 3}, 2.0)
 call s:check(line('.', s:outline_win) == 3, 'expected outline row 3 for charlie line 11, got ' . line('.', s:outline_win))
 
 " Real Ctrl-U scrolling up moves the outline highlight up from charlie to bravo
 call feedkeys("\<C-u>", 'tx')
 doautocmd CursorMoved
-sleep 50m
+call s:wait_until({-> line('.', s:outline_win) <= 2 && getwinvar(s:outline_win, 'toas_outline_hl_id', -1) > 0}, 2.0)
 call s:check(line('.') < 11, 'expected Ctrl-U to move source cursor up from 11, got ' . line('.'))
 call s:check(line('.', s:outline_win) <= 2, 'expected Ctrl-U to move outline highlight up to row <= 2, got ' . line('.', s:outline_win))
 call s:check(getwinvar(s:outline_win, 'toas_outline_hl_id', -1) > 0, 'expected matchaddpos highlight id in outline window')

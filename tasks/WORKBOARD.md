@@ -128,6 +128,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261228-host-serve-eof-and-ppid-one]** Prevent stdio session hosts from surviving parent exit via EOF or PPID 1
 - **[T261228-journal-isolation-and-chdir-lock]** Fence live repo journal writes and share the async worker chdir lock
+- **[T261228-test-performance-and-vim-timer-sweep]** Harden Vim timer tests and scale down slow test bottlenecks
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
