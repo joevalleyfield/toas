@@ -5,7 +5,7 @@ Legacy index:
 
 keywords: surface, explore, inception, usability, markdown, vim, transcript, syntax
 
-Related: `260803-language-exec-fenced-block-lane`; `260614-architecture-follow-through-coordination`
+Related: `260803-language-exec-fenced-block-lane`; `260614-architecture-follow-through-coordination`; `261228-vim-syntax-results-and-exec-fences`
 
 # Transcript Highlighting Design Exploration
 
