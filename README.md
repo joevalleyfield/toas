@@ -71,6 +71,9 @@ set runtimepath^=/path/to/toas/vim
   already timed out.
 - `:ToasContinue` — creates a successor transcript carrying your handoff and
   restoration reads.
+- `:ToasSyntax` — highlights transcript turns and results in Markdown. Closed
+  fences keep sample markers literal. Set `g:toas_auto_syntax = 0` to disable
+  automatic activation.
 - `:ToasChannelFolds` — highlights and folds inline transcript subchannels (`zc` / `zo` / `zx`).
 - `:ToasOutline` — toggles a live outline sidebar. Press Enter to jump to a turn,
   or `+`/`-` to change depth.

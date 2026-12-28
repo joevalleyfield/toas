@@ -793,6 +793,48 @@ Execute (toas-output standalone and sectioned fences delegate recognized languag
   Assert SyntaxAt(67, 1) =~# 'pythonStatement'
   Assert SyntaxAt(69, 4) ==# 'toasChannelEnd'
 
+Execute (closed fences own literal markers through the same-indent adaptive closer):
+  for [header, group] in [
+        \ ['python exec toolset=toas', 'toasPythonToolsetFence'],
+        \ ['yaml exec', 'toasYamlFence'],
+        \ ['json exec', 'toasJsonFence'],
+        \ ['toml', 'toasTomlFence'],
+        \ ['diff inert', 'toasDiffFence'],
+        \ ['sh exec', 'toasShFence'],
+        \ ['inert', 'toasInertFence'],
+        \ ['text inert block_id=b1', 'toasInertBlockFence'],
+        \ ['python write path=sample.py', 'toasFileVerbPythonFence'],
+        \ ['text toas-output kind=stdout', 'toasToasOutputFence'],
+        \ ['text toas-output kind=combined sections=xtrace', 'toasSectionOutput'],
+        \ ['markdown', 'toasBacktickFence'],
+        \ ]
+    call setline(1, [
+          \ '## TOAS:CONTROL',
+          \ '### RESULT',
+          \ '  ````' . header,
+          \ '## TOAS:ASSISTANT',
+          \ '  ```',
+          \ ' ````',
+          \ '## TOAS:STATE-DIFF/1',
+          \ '## TOAS:CHANNEL sample',
+          \ '## /TOAS:CHANNEL',
+          \ '## ASSISTANT',
+          \ '### RESULT',
+          \ '  `````',
+          \ 'still in the result',
+          \ '## TOAS:USER',
+          \ ])
+    setlocal syntax=markdown
+    unlet! b:current_syntax
+    execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+    for n in [4, 7, 8, 9, 10, 11]
+      Assert index(map(synstack(n, 4), 'synIDattr(v:val, "name")'), group) >= 0, header
+      Assert SyntaxAt(n, 4) !~# '^toas\%(Role\|Channel\|ResultHeading\|SubregionAssistantHeading\)', header
+    endfor
+    Assert SyntaxAt(13, 4) ==# 'toasResultRegion', header
+    Assert SyntaxAt(14, 4) ==# 'toasRoleUser', header
+  endfor
+
 Execute (control-turn RESULT and ### RESULT subregions own their bodies flatly while assistant RESULT stays excluded):
   call setline(1, [
         \ '## TOAS:CONTROL',

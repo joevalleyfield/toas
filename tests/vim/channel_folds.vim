@@ -90,6 +90,56 @@ call assert_equal('manual', &l:foldmethod)
 execute 'buffer ' . s:transcript
 call assert_equal('expr', &l:foldmethod)
 
+" Changing only a distant closer moves ownership of the earlier markers.
+" The first channel is sample data. The second is a real fold after a result.
+enew
+call setline(1, [
+      \ '## TOAS:USER',
+      \ '````bash exec',
+      \ "cat <<'DOC'",
+      \ '## TOAS:ASSISTANT',
+      \ '## TOAS:CHANNEL sample',
+      \ '## /TOAS:CHANNEL',
+      \ 'DOC',
+      \ 'echo after',
+      \ ] + repeat(['# filler'], 250) + [
+      \ '````',
+      \ '## TOAS:USER',
+      \ '### RESULT [ok]',
+      \ '```text toas-output kind=stdout',
+      \ 'after',
+      \ '```',
+      \ '## TOAS:CHANNEL helper',
+      \ '### TOAS:USER',
+      \ '## /TOAS:CHANNEL',
+      \ '## TOAS:ASSISTANT',
+      \ ])
+ToasChannelFolds
+for s:close in ['````', '```', '`````']
+  call setline(259, s:close)
+  doautocmd TextChanged
+  if strlen(s:close) < 4
+    call assert_equal('toasRoleAssistant', s:syntax_at(4))
+    call assert_equal(1, foldlevel(5))
+    continue
+  endif
+  for s:fake in [4, 5, 6]
+    call assert_match('^shHereDoc', s:syntax_at(s:fake))
+    call assert_equal(0, foldlevel(s:fake))
+  endfor
+  call assert_equal('toasFenceDelimiter', synIDattr(synID(259, 1, 1), 'name'))
+  call assert_equal('toasRoleUser', s:syntax_at(260))
+  call assert_equal('toasResultHeading', s:syntax_at(261))
+  call assert_equal('toasToasOutputFence', s:syntax_at(263))
+  call assert_equal('toasChannelStart', s:syntax_at(265))
+  call assert_equal('toasChannelEnd', s:syntax_at(267))
+  call assert_equal('toasRoleAssistant', s:syntax_at(268))
+  call cursor(266, 1)
+  normal! zc
+  call assert_equal([265, 267], [foldclosed(266), foldclosedend(266)])
+  normal! zo
+endfor
+
 if !empty(v:errors)
   for s:error in v:errors
     echomsg s:error

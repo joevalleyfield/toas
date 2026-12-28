@@ -5690,6 +5690,7 @@ endfunction
 
 function! s:toas_channel_fold(lnum) abort
   if !exists('b:toas_channel_folds') || b:toas_channel_folds.tick != b:changedtick
+    call b:toas_refresh_fences()
     let l:folds = {}
     let l:start = 0
     " Delegate marker scope to the syntax rules. Only a genuine closer

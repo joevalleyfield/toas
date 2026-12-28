@@ -56,14 +56,6 @@ endif
 unlet s:saved_fdm s:saved_sh_vars
 unlet! s:sh_var s:sh_val
 
-" Generic fences and projected thinking keep marker lookalikes literal.
-" Language-specific fences below take precedence at the same opening line.
-syn region toasBacktickFence transparent
-      \ start='^ \{0,3}\z(`\{3,}\)[^`]*$' end='^ \{0,3}\z1`*[ \t]*$'
-      \ contains=NONE
-syn region toasTildeFence transparent
-      \ start='^ \{0,3}\z(\~\{3,}\).*$' end='^ \{0,3}\z1\~*[ \t]*$'
-      \ contains=NONE
 syn region toasThinking transparent
       \ start='^## TOAS:THINKING$' end='^## /TOAS:THINKING$'
       \ contains=NONE
@@ -78,11 +70,83 @@ syn region toasTranscriptChannel transparent
       \ matchgroup=NONE end='^\ze## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\|CHANNEL\)\%([ \t/]\|$\)'
       \ contains=TOP,toasTranscriptChannel
 
-" Preserve the main-turn recovery anchor for delegated and inert fences.
-" Within a channel, only the matching closing fence delimiter can end the fence.
 let s:role_reset = '## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\)\%([ \t/]\|$\)'
-let s:closing = '^ \{0,3}\z1`*[ \t]*$'
-let s:outer_recovery = '^\ze' . s:role_reset
+let s:opening = '^ \{0,3}\%(`\{3,\}[^`]*\|\~\{3,\}.*\)$'
+let s:boundary = '^\%(' . s:role_reset . '\|## TOAS:CHANNEL[ \t]\|## /TOAS:CHANNEL[ \t]*$\)'
+let s:markers = s:opening . '\|' . s:boundary . '\|^## TOAS:THINKING$'
+
+" Walk only fence and marker lines. A role inside a closed fence is data.
+" For an unfinished draft, remember the first role outside a channel. Also
+" recover if a fresh channel fence borrowed the apparent closer, leaving an
+" orphaned channel end. Revisit that draft from its first role in this case.
+function! s:recovery_lines() abort
+  let lines = getline(1, '$')
+  let resets = []
+  let channel = 0
+  let closer = ''
+  let role = -1
+  let draft_channel = 0
+  let borrowed_close = 0
+  let pending = -1
+  let orphan = 0
+  let index = match(lines, s:markers)
+  while index >= 0
+    let line = lines[index]
+    if closer !=# ''
+      if line =~# closer
+        let orphan = 0
+        if borrowed_close
+          let pending = role
+        endif
+        let closer = ''
+        let role = -1
+        let draft_channel = 0
+        let borrowed_close = 0
+      elseif pending >= 0 && line =~# '^## /TOAS:CHANNEL'
+        let orphan = 1
+      elseif !channel && role < 0 && line =~# '^' . s:role_reset
+        let role = index
+      elseif role >= 0 && line =~# '^## TOAS:CHANNEL[ \t]'
+        let draft_channel = 1
+      elseif draft_channel && line =~# s:opening
+        let borrowed_close = 1
+      elseif line =~# '^## /TOAS:CHANNEL'
+        let draft_channel = 0
+        let borrowed_close = 0
+      endif
+    elseif line ==# '## TOAS:THINKING'
+      let index = match(lines, '^## /TOAS:THINKING$', index + 1)
+      if index < 0
+        break
+      endif
+    elseif line =~# s:opening
+      let delimiter = matchstr(line, '^ \{0,3}\%(`\{3,\}\|\~\{3,\}\)')
+      let closer = '^' . escape(delimiter, '~') . escape(delimiter[-1:], '~') . '*[ \t]*$'
+    elseif line =~# '^## TOAS:CHANNEL[ \t]'
+      let channel = 1
+      let pending = -1
+    elseif line =~# '^## /TOAS:CHANNEL'
+      if pending >= 0
+        call add(resets, pending + 1)
+        let index = pending
+        let pending = -1
+        continue
+      endif
+      let channel = 0
+    elseif line =~# '^' . s:role_reset
+      let channel = 0
+      let pending = -1
+    endif
+    let index = match(lines, s:markers, index + 1)
+  endwhile
+  if orphan
+    call add(resets, pending + 1)
+  elseif role >= 0
+    call add(resets, role + 1)
+  endif
+  return resets
+endfunction
+
 let s:exec_tail = '\%([ \t]\+\%([^`]*[ \t]\)\?\%(exec\|staged\)\%([ \t][^`]*\)\?\)\?[ \t]*$'
 let s:inert_block_tail = '[ \t]\+inert[ \t]\+[^`]*\<block_id=[^`]*$'
 let s:file_verb_tail = '[ \t]\+\%(write\|replace\)\>[ \t][^`]*$'
@@ -123,44 +187,84 @@ for [s:language, s:group, s:contents] in s:delegated_langs
   call add(s:fence_specs, [s:language . s:toas_output_tail, 'ToasOutput' . s:group, s:contents])
 endfor
 
-for [s:header, s:group, s:contents] in s:fence_specs
-  let s:opening = '^ \{0,3}\z(`\{3,}\)' . s:header
-  execute 'syn region toas' . s:group . 'Fence matchgroup=toasFenceDelimiter'
-        \ . ' start=+' . s:opening . '+ end=+' . s:closing . '\|' . s:outer_recovery . '+ keepend contains=' . s:contents
-  execute 'syn region toasChannel' . s:group . 'Fence matchgroup=toasFenceDelimiter'
-        \ . ' start=+' . s:opening . '+ end=+' . s:closing . '+ keepend contains=' . s:contents
-        \ . ' contained containedin=toasTranscriptChannel'
-endfor
-
 " Sectioned output contains inert nested file/output blocks. Defined after
 " generic toas-output rules so sections=auto|xtrace takes precedence while
 " keeping the outer fence's delimiter length, channel containment, and recovery.
 syn region toasNestedFileFence matchgroup=toasFenceDelimiter contained
-      \ start='^ \{0,3}\z(`\{3,}\)[^`[:space:]]\+[ \t]\+toas-output\%([ \t][^`]*\)\?$'
-      \ end='^ \{0,3}\z1`*[ \t]*$' keepend contains=NONE
+      \ start='^\z( \{0,3}`\{3,}\)[^`[:space:]]\+[ \t]\+toas-output\%([ \t][^`]*\)\?$'
+      \ end='^\z1`*[ \t]*$' keepend contains=NONE
 let s:nested_contains = ['toasNestedFileFence']
 for [s:language, s:group, s:contents] in s:delegated_langs
   let s:nested_name = 'toasNested' . s:group . 'Fence'
   call add(s:nested_contains, s:nested_name)
   execute 'syn region ' . s:nested_name . ' matchgroup=toasFenceDelimiter contained'
-        \ . ' start=+^ \{0,3}\z(`\{3,}\)' . s:language . '[ \t]\+toas-output[ \t]\+kind=file\>[^`]*$+'
-        \ . ' end=+^ \{0,3}\z1`*[ \t]*$+ keepend contains=' . s:contents
+        \ . ' start=+^\z( \{0,3}`\{3,}\)' . s:language . '[ \t]\+toas-output[ \t]\+kind=file\>[^`]*$+'
+        \ . ' end=+^\z1`*[ \t]*$+ keepend contains=' . s:contents
 endfor
-let s:nested_list = join(s:nested_contains, ',')
-let s:section_output_start = '^ \{0,3}\z(`\{3,}\)text[ \t]\+toas-output[^`]*[ \t]sections=\%(auto\|xtrace\)\%([ \t][^`]*\)\?$'
-execute 'syn region toasSectionOutput matchgroup=toasFenceDelimiter'
-      \ . ' start=+' . s:section_output_start . '+'
-      \ . ' end=+' . s:closing . '\|' . s:outer_recovery . '+'
-      \ . ' keepend contains=' . s:nested_list
-execute 'syn region toasChannelSectionOutput matchgroup=toasFenceDelimiter'
-      \ . ' start=+' . s:section_output_start . '+'
-      \ . ' end=+' . s:closing . '+'
-      \ . ' keepend contains=' . s:nested_list
-      \ . ' contained containedin=toasTranscriptChannel'
+call add(s:fence_specs, ['text[ \t]\+toas-output[^`]*[ \t]sections=\%(auto\|xtrace\)\%([ \t][^`]*\)\?$', 'SectionOutput', join(s:nested_contains, ',')])
 
-unlet s:delegated_langs s:fence_specs s:language s:group s:contents s:header s:opening
-unlet s:closing s:outer_recovery s:exec_tail s:inert_block_tail s:python_toolset_header
-unlet s:file_verb_tail s:toas_output_tail s:nested_contains s:nested_name s:nested_list s:section_output_start
+" Capture indentation as part of the delimiter, as in TOAS.
+let s:fence_rules = []
+for [s:header, s:group, s:contents] in s:fence_specs
+  let s:name = s:group ==# 'SectionOutput' ? s:group : s:group . 'Fence'
+  let s:pattern = ' matchgroup=toasFenceDelimiter start=+^\z( \{0,3}`\{3,}\)' . s:header . '+ end=+^\z1`*[ \t]*$'
+  let s:tail = '+ keepend contains=' . s:contents
+  call add(s:fence_rules, [s:name, s:pattern, s:tail])
+endfor
+unlet s:fence_specs s:name s:pattern s:tail s:header
+
+" Only recompile the fence rules when recovery points change. Vim handles
+" ordinary closed fences incrementally, regardless of their length.
+function! s:define_fences(resets) abort
+  let recovery = ''
+  if !empty(a:resets)
+    let positions = map(copy(a:resets), 'printf("\\%%%dl", v:val)')
+    let recovery = '\|^\ze\%(' . join(positions, '\|') . '\)' . s:role_reset
+  endif
+  for [name, pattern, tail] in s:fence_rules
+    execute 'syn region toas' . name . pattern . recovery . tail
+    execute 'syn region toasChannel' . name . pattern . tail . ' contained containedin=toasTranscriptChannel'
+  endfor
+endfunction
+
+function! s:refresh_fences() abort
+  if get(b:, 'current_syntax', '') !=# 'toas_transcript' || get(b:, 'toas_fence_tick', -1) == b:changedtick
+    return
+  endif
+  let b:toas_fence_tick = b:changedtick
+  let resets = s:recovery_lines()
+  if resets ==# b:toas_fence_resets
+    return
+  endif
+  for [name, pattern, tail] in s:fence_rules
+    execute 'syntax clear toas' . name . ' toasChannel' . name
+  endfor
+  let b:toas_fence_resets = resets
+  call s:define_fences(resets)
+  " Vim normally updates expression folds only around the edited line.
+  if &l:foldmethod ==# 'expr' && &l:foldexpr =~# 'toas_channel_fold('
+    let &l:foldexpr = &l:foldexpr
+  endif
+endfunction
+
+syn region toasBacktickFence transparent
+      \ start='^\z( \{0,3}`\{3,}\)[^`]*$' end='^\z1`*[ \t]*$'
+      \ contains=NONE
+syn region toasTildeFence transparent
+      \ start='^\z( \{0,3}\~\{3,}\).*$' end='^\z1\~*[ \t]*$'
+      \ contains=NONE
+let b:toas_fence_resets = s:recovery_lines()
+let b:toas_fence_tick = b:changedtick
+call s:define_fences(b:toas_fence_resets)
+let b:toas_refresh_fences = function('s:refresh_fences')
+augroup toas_transcript_fences
+  autocmd! * <buffer>
+  autocmd TextChanged,TextChangedI,TextChangedP <buffer> call b:toas_refresh_fences()
+augroup END
+
+unlet s:delegated_langs s:language s:group s:contents
+unlet s:exec_tail s:inert_block_tail s:file_verb_tail s:toas_output_tail s:python_toolset_header
+unlet s:nested_contains s:nested_name
 
 " Flat body-wide subregion ownership inside ## TOAS:USER and ## TOAS:CONTROL turns.
 " RESULT and nested ASSISTANT subregions own their bodies and reset flatly
@@ -187,7 +291,7 @@ execute 'syn region toasSubregionAssistantRegion contained containedin=toasUserT
       \ . ' start=+^## ASSISTANT$+'
       \ . ' matchgroup=NONE end=+' . s:subregion_end . '+'
       \ . ' contains=TOP'
-unlet s:role_reset s:subregion_end s:turn_group s:turn_role s:turn_hl
+unlet s:subregion_end s:turn_group s:turn_role s:turn_hl
 
 " Channel and fence scope can span arbitrary distances between markers.
 syn sync fromstart

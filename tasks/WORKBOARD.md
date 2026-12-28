@@ -7,19 +7,14 @@
 
 ### Current focus — 2026-12-28
 
-- **Vim transcript syntax.** [Results and executable fence alignment](closed/261228-vim-syntax-results-and-exec-fences.md)
-  landed in `7b3af68b` under [transcript highlighting](open/260813-transcript-highlighting-design.md).
-  `vim/syntax/toas_transcript.vim` now delegates `bash`/`sh` (`@toasSh`, scoped
-  without `g:is_bash` leak), plain/attributed `python`/`yaml exec`/`json exec`,
-  and standalone or 3+ backtick sectioned `toas-output` blocks across seven
-  languages, and extends flat `toasResultRegion` ownership to `## TOAS:CONTROL`
-  turns.
+- **Vim transcript syntax.** [Transcript highlighting](closed/260813-transcript-highlighting-design.md)
+  now preserves literal markers inside closed fences. An executable heredoc
+  can include sample roles and channels without hiding the next result or
+  creating a spurious fold.
 - **Next.** [Adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
   retains the vocabulary pass and two older-peer input fallbacks (`stream_read.out`
-  when `events` is absent and status-absent `llm_done` terminality); check
-  supported peers before retiring those. For operator work, advance the wider
-  highlighting questions in [transcript highlighting](open/260813-transcript-highlighting-design.md)
-  or inspect other open threads when a concrete operator reproduction arises.
+  when `events` is absent and status-absent `llm_done` terminality). Check
+  supported peers before retiring those.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
   Review is below the tripwire (17 closures, 18 `feat`/`fix`). Debt is 241.47
   against the 250.93 gate for 0.0.15.0.
@@ -126,7 +121,6 @@ Neither dated vote is a literal current queue.
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
