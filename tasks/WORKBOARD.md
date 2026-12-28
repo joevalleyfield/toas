@@ -7,17 +7,19 @@
 
 ### Current focus — 2026-12-28
 
+- **Release (`0.0.15.0`).** [0.0.15.0](../docs/releases/0.0.15.0.md) cuts the
+  next minor release inside epoch `0` (`20` `feat`/`fix` commits, `21` closed
+  tasks since `0.0.14.0`, debt `241.47` vs `250.93` gate, `7.04%` reduction;
+  see the [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)).
+- **Next.** Address the open clearing-pass follow-ons
+  ([EOF/PPID=1 host-serve liveness](open/261228-host-serve-eof-and-ppid-one.md)
+  and [journal isolation / chdir lock](open/261228-journal-isolation-and-chdir-lock.md)),
+  or finish [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
+  (`stream_read.out` and status-absent `llm_done` fallbacks once supported
+  peers are confirmed).
 - **Vim transcript syntax.** [Transcript highlighting](closed/260813-transcript-highlighting-design.md)
-  preserves literal markers inside closed fences in `cdac2e24`. An executable heredoc
-  can include sample roles and channels without hiding the next result or
-  creating a spurious fold.
-- **Next.** [Adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
-  retains the vocabulary pass and two older-peer input fallbacks (`stream_read.out`
-  when `events` is absent and status-absent `llm_done` terminality). Check
-  supported peers before retiring those.
-- **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (18 closures, 19 `feat`/`fix`). Debt is 241.47
-  against the 250.93 gate for 0.0.15.0.
+  and [results/exec fences](closed/261228-vim-syntax-results-and-exec-fences.md)
+  shipped in `0.0.15.0`, preserving literal markers inside closed fences.
 
 ### Queue reading
 
@@ -167,16 +169,17 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** The [release review](recurring/runs/2026-12-26-release-review-weekly-tagged-lane.md)
-  records 5,992 passes, nine skips, 100% statement coverage and 18 acceptance
-  passes. Real stdio trials covered simultaneous LSP requests, edited prompts
-  and continuation. Fresh CLI processes preserved parentage across commits.
-- **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
-  native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
-  all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
-  smoke passes. MSYS login-environment facsimile passes; see editor evidence
-  for the failing native-launched harness and its environment/path mismatch.
-- **Linux:** No current run recorded in this review.
+- **macOS:** The [0.0.15.0 release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
+  records `6,073` passes, `9` skips, `100.00%` coverage (`41,281` statements),
+  `18` acceptance passes (`1` skipped), timing ratchet, Ruff, Mypy, workboard
+  invariants, metrics ratchet (`241.47`), and VS Code extension tests passing.
+- **Windows:** Hosted CI (`52314765782` on `850d5a64`) passed `6,014` tests
+  (`68` skipped, `19` deselected, `100.00%` coverage), `19` acceptance scenarios,
+  the MSYS Vim acceptance smoke, Ruff, Mypy, workboard, metrics, and wheel
+  smoke. Earlier gVim real-host smoke also passed.
+- **Linux:** Hosted CI (`52314765782` on `850d5a64`) passed `6,067` tests
+  (`15` skipped, `19` deselected, `100.00%` coverage), `18` acceptance scenarios
+  (`1` skipped), Ruff, Mypy, workboard, metrics, and wheel smoke.
 - **Check policy:** `docs/checks.md` owns the gated local spine. Ruff and mypy
   are gates, not advisory. Hosted cross-platform CI is implemented; see
   `docs/checks.md` for its contract.
