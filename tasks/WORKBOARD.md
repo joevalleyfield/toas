@@ -7,20 +7,18 @@
 
 ### Current focus — 2026-12-27
 
-- **Stream precedence.** [Stream projection and terminal precedence](closed/261227-stream-projection-and-terminal-precedence.md)
-  landed in `4fa77d6c`. `toas watch`, Vim `cold` collect and `ToasWatch`, LSP
-  `format_final_block`, and `cli_demo_async_client` now prefer rendered
-  `projection_delta` over provisional deltas, canonical `events` over legacy
-  `out`, and outer `run_done` over child `llm_done`. Recorded the precedence
-  matrix and legacy retirement candidates in
-  [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md).
-- **Next.** Finish the remaining `compatibility` vocabulary pass or legacy
-  retirement under [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md),
-  audit other open fronts under [architecture follow-through](open/260614-architecture-follow-through-coordination.md),
-  or burn down top design-metric debt ahead of `0.0.15.0`.
+- **Async results.** [Read windows and recovery](closed/261227-stream-read-cursor-fidelity.md)
+  landed in `c49a8362` after [stream precedence](closed/261227-stream-projection-and-terminal-precedence.md).
+  Poll now returns the available events, follow distinguishes progress from the
+  rendered result, and Vim manual follow saves the same shell result as recovery.
+  A two-turn daemon run resumed from `llm_done` through `run_done` and continued
+  after adoption with each shell effect recorded once.
+- **Next.** Reconcile the remaining [adapter precedence](open/260614-legacy-and-fidelity-adapter-precedence.md)
+  obligations against actual callers of `stream_read.out` and unscoped
+  `llm_done`. Keep explicit display adaptations where operators rely on them.
 - **Release.** [0.0.14.0](../docs/releases/0.0.14.0.md) remains current.
-  Review is below the tripwire (`1d`, `13` closures). Debt is `243.08`
-  (`6.42%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
+  Review is below the tripwire (`1d`, `14` closures). Debt is `241.52`
+  (`7.02%` reduced) against the `<= 250.93` gate for `0.0.15.0`.
 
 ### Queue reading
 
