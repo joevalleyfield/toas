@@ -16,6 +16,7 @@ from .operator_command_parse import split_operator_command
 SHELL_DECLARATION_PREFIX = "Shell policy: "
 SHELL_GRANT_ACTIONS = {"add", "remove", "unset", "reset"}
 _SHELL_MUTATION_COMMANDS = SHELL_GRANT_ACTIONS | {"allow", "deny"}
+_DEFAULT_STREAMING_ENABLED = OperatorConfig().runtime.streaming_mode == "enabled"
 
 
 def shell_declaration_events(node: dict) -> list[dict]:
@@ -237,7 +238,7 @@ class PolicyResolver:
         config: OperatorConfig,
         environ: dict[str, str] | None = None,
     ) -> tuple[bool, bool]:
-        env_map = environ if environ is not None else dict(os.environ)
+        env_map = environ if environ is not None else os.environ
         env_thinking = env_map.get("TOAS_STREAM_THINKING", "").strip().lower()
         env_progress = env_map.get("TOAS_STREAM_PROMPT_PROGRESS", "").strip().lower()
         env_truthy = {"1", "true", "yes", "on"}
@@ -264,9 +265,9 @@ class PolicyResolver:
         environ: dict[str, str] | None = None,
         env_modifiers: dict[str, str | None] | None = None,
     ) -> tuple[bool, str]:
-        default_enabled = OperatorConfig().runtime.streaming_mode == "enabled"
+        default_enabled = _DEFAULT_STREAMING_ENABLED
         configured_enabled = config.runtime.streaming_mode == "enabled"
-        env_map = environ if environ is not None else dict(os.environ)
+        env_map = environ if environ is not None else os.environ
         env_raw = env_map.get("TOAS_STREAM_STDOUT", "").strip().lower()
         env_enabled = env_raw in {"1", "true", "yes", "on"}
         env_disabled = env_raw in {"0", "false", "no", "off"}

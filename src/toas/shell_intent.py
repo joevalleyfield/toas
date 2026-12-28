@@ -7,6 +7,8 @@ import yaml
 from .yaml_loader import safe_load_yaml
 
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
+_BACKTICK_PREFIX_RE = re.compile(r"^`+")
+_BACKTICK_ONLY_RE = re.compile(r"`+")
 _INERT_START = "[[inert]]"
 _INERT_END = "[[/inert]]"
 _INERT_FENCE_START = "```inert"
@@ -87,8 +89,24 @@ def _is_inert_fence_start(marker: str) -> bool:
     return False
 
 
+def _has_inert_markers(content: str) -> bool:
+    return "```" in content or _INERT_START in content or _INERT_END in content
+
+
+def _plain_lines_with_offsets(content: str) -> list[tuple[str, int]]:
+    retained: list[tuple[str, int]] = []
+    offset = 0
+    for raw_line in content.splitlines(keepends=True):
+        retained.append((raw_line.rstrip("\r\n"), offset))
+        offset += len(raw_line)
+    return retained
+
+
 def _retained_lines_with_offsets(content: str) -> list[tuple[str, int]]:
     """Return retained lines with offsets into the original content."""
+    if not _has_inert_markers(content):
+        return _plain_lines_with_offsets(content)
+
     depth = 0
     active_fence_ticks = 0
     nested_fence_depth = 0
@@ -98,36 +116,25 @@ def _retained_lines_with_offsets(content: str) -> list[tuple[str, int]]:
         line = raw_line.rstrip("\r\n")
         marker = line.strip()
         if active_fence_ticks > 0:
-            match = re.match(r"^`+", marker)
+            match = _BACKTICK_PREFIX_RE.match(marker)
             if match and len(match.group(0)) >= active_fence_ticks:
-                if re.fullmatch(r"`+", marker):
+                if _BACKTICK_ONLY_RE.fullmatch(marker):
                     if nested_fence_depth > 0:
                         nested_fence_depth -= 1
                     else:
                         active_fence_ticks = 0
                 else:
                     nested_fence_depth += 1
-                offset += len(raw_line)
-                continue
             offset += len(raw_line)
             continue
-        if _is_inert_fence_start(marker):
-            match = re.match(r"^`+", marker)
-            if match:
-                active_fence_ticks = len(match.group(0))
-                nested_fence_depth = 0
-                offset += len(raw_line)
-                continue
-        if marker == _INERT_START:
+        if _is_inert_fence_start(marker) and (match := _BACKTICK_PREFIX_RE.match(marker)):
+            active_fence_ticks = len(match.group(0))
+            nested_fence_depth = 0
+        elif marker == _INERT_START:
             depth += 1
-            offset += len(raw_line)
-            continue
-        if marker == _INERT_END:
-            if depth > 0:
-                depth -= 1
-            offset += len(raw_line)
-            continue
-        if depth == 0 and active_fence_ticks == 0:
+        elif marker == _INERT_END:
+            depth = max(0, depth - 1)
+        elif depth == 0:
             retained.append((line, offset))
         offset += len(raw_line)
     return retained
@@ -135,6 +142,8 @@ def _retained_lines_with_offsets(content: str) -> list[tuple[str, int]]:
 
 def strip_inert_regions(content: str) -> str:
     """Remove inert-marked regions while retaining filtered text semantics."""
+    if not _has_inert_markers(content):
+        return "\n".join(content.splitlines())
     return "\n".join(line for line, _offset in _retained_lines_with_offsets(content))
 
 

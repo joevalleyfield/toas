@@ -6,6 +6,7 @@ import shlex
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantPolicy, Matcher
 
@@ -329,17 +330,20 @@ _SHELL_GRANT_PARSER = ShellGrantParser()
 _SCRIPT_SEGMENTER = ShellScriptCommandSegmenter()
 
 
+@lru_cache(maxsize=512)
 def parse_shell_grant(raw: str) -> ShellGrant:
     return _SHELL_GRANT_PARSER(raw)
 
 
 def normalize_shell_grants(raw_grants: list[str] | tuple[str, ...] | set[str]) -> tuple[str, ...]:
     normalized: list[str] = []
+    seen: set[str] = set()
     for raw in raw_grants:
         if not isinstance(raw, str):
             continue
         grant = parse_shell_grant(raw)
-        if grant.raw not in normalized:
+        if grant.raw not in seen:
+            seen.add(grant.raw)
             normalized.append(grant.raw)
     return tuple(normalized)
 

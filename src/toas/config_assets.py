@@ -39,6 +39,24 @@ def load_default_config_nested() -> dict[str, Any]:
     return tomllib.loads(load_packaged_asset("config", "defaults", suffix=".toml").content)
 
 
+@lru_cache(maxsize=1)
+def default_asset_keys() -> frozenset[str]:
+    """Return the precomputed set of dotted keys supplied by packaged defaults.toml."""
+    keys: set[str] = set()
+
+    def _collect(node: dict[str, Any], prefix: str = "") -> None:
+        for key, value in node.items():
+            dotted = f"{prefix}.{key}" if prefix else key
+            keys.add(dotted)
+            if isinstance(value, dict):
+                _collect(value, dotted)
+
+    _collect(load_default_config_nested())
+    if "shell.allowed_commands" in keys:
+        keys.add("shell.allowed")
+    return frozenset(keys)
+
+
 def default_asset_has_key(defaults_nested: dict[str, Any], dotted_key: str) -> bool:
     """Return True when the packaged baseline asset explicitly supplies ``dotted_key``."""
     lookup = "shell.allowed_commands" if dotted_key == "shell.allowed" else dotted_key

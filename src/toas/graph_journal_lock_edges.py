@@ -55,7 +55,6 @@ def _release_process_lock(lock_file) -> None:
 def journal_write_lock(events_path: str | Path):
     """Serialize cooperating appenders and rollover for one event journal."""
     lock_path = _lock_path(events_path)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
     with _LOCKS_GUARD:
         thread_lock = _LOCKS.setdefault(lock_path, threading.RLock())
 
@@ -63,7 +62,11 @@ def journal_write_lock(events_path: str | Path):
     depths = _thread_depths()
     held = depths.get(lock_path)
     if held is None:
-        lock_file = lock_path.open("a+b")
+        try:
+            lock_file = lock_path.open("a+b")
+        except FileNotFoundError:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            lock_file = lock_path.open("a+b")
         try:
             _process_lock(lock_file)
         except Exception:

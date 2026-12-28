@@ -434,10 +434,11 @@ _VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorCon
     "llm.wire.native_lanes",
     "llm.wire.reasoning_roundtrip_destinations",
 }
+_SORTED_VALID_KEYS: tuple[str, ...] = tuple(sorted(_VALID_KEYS))
 
 
 def valid_config_keys() -> list[str]:
-    return sorted(_VALID_KEYS)
+    return list(_SORTED_VALID_KEYS)
 
 
 def parse_config_value(dotted_key: str, raw: str) -> object:
@@ -480,9 +481,7 @@ def apply_dotted_override(
     return apply_overrides(config, nested)
 
 
-# ---------------------------------------------------------------------------
 # File loading (toas.toml)
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)

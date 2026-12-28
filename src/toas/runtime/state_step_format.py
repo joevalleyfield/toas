@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from ..yaml_loader import safe_load_yaml
+from ..yaml_loader import SAFE_DUMPER, safe_load_yaml
 
 STATE_MARKER = "## TOAS:STATE/1"
 STATE_DIFF_MARKER = "## TOAS:STATE-DIFF/1"
@@ -72,13 +72,13 @@ class _LiteralString(str):
     pass
 
 
-class _StateYamlDumper(yaml.SafeDumper):
+class _StateYamlDumper(SAFE_DUMPER):
     """Keep multiline operator instructions readable as YAML block scalars."""
 
 
 _StateYamlDumper.add_representer(
     _LiteralString,
-    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|"),
+    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", str(value), style="|"),
 )
 
 

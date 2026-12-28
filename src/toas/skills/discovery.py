@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -221,6 +222,11 @@ def _scan_skill_directory(root_dir: Path, scope: str) -> list[Skill]:
     return skills
 
 
+@lru_cache(maxsize=4)
+def _scan_bundled_skill_directory(root_dir: Path) -> tuple[Skill, ...]:
+    return tuple(_scan_skill_directory(root_dir, "bundled"))
+
+
 def _bundled_skills_dir() -> Path | None:
     try:
         packaged_root = resources.files("toas").joinpath("assets", "skills")
@@ -272,13 +278,13 @@ def discover_skills(
         ]
     )
 
-    bundled_dir = _bundled_skills_dir()
-    if bundled_dir and bundled_dir.is_dir():
-        candidates.append((bundled_dir, "bundled"))
-
     discovered_skills: list[Skill] = []
     for search_dir, scope in candidates:
         discovered_skills.extend(_scan_skill_directory(search_dir, scope))
+
+    bundled_dir = _bundled_skills_dir()
+    if bundled_dir and bundled_dir.is_dir():
+        discovered_skills.extend(_scan_bundled_skill_directory(bundled_dir))
 
     # Precedence & collision resolution
     active_skills: dict[str, Skill] = {}

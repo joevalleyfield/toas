@@ -135,15 +135,28 @@ def fence_attributes(fence: MarkdownFence) -> tuple[FenceAttribute, ...] | None:
     )
 
 
+def _parse_info_tokens(info_string: str) -> tuple[str, ...]:
+    if not info_string:
+        return ()
+    if '"' not in info_string and "'" not in info_string and "\\" not in info_string:
+        return tuple(info_string.split())
+    try:
+        return tuple(shlex.split(info_string))
+    except ValueError:
+        return ()
+
+
 def scan_markdown_fences(content: str) -> list[MarkdownFence]:
     """Return closed fences; ignore unterminated openings conservatively."""
+    if "```" not in content:
+        return []
     lines = content.splitlines(keepends=True)
     fences: list[MarkdownFence] = []
     offset = 0
     index = 0
     while index < len(lines):
         raw_line = lines[index].rstrip("\r\n")
-        opening = _OPENING_RE.match(raw_line)
+        opening = _OPENING_RE.match(raw_line) if "```" in raw_line else None
         if opening is None:
             offset += len(lines[index])
             index += 1
@@ -157,7 +170,7 @@ def scan_markdown_fences(content: str) -> list[MarkdownFence]:
         cursor = body_start
         for closing_index in range(index + 1, len(lines)):
             closing_line_text = lines[closing_index].rstrip("\r\n")
-            closing = _CLOSING_RE.match(closing_line_text)
+            closing = _CLOSING_RE.match(closing_line_text) if "```" in closing_line_text else None
             if (
                 closing is not None
                 and closing.group("indent") == opening.group("indent")
@@ -174,10 +187,7 @@ def scan_markdown_fences(content: str) -> list[MarkdownFence]:
             raw_info = opening.group("info")
             leading_info = len(raw_info) - len(raw_info.lstrip())
             info_string = raw_info.strip()
-            try:
-                info_tokens = tuple(shlex.split(info_string))
-            except ValueError:
-                info_tokens = ()
+            info_tokens = _parse_info_tokens(info_string)
             fences.append(
                 MarkdownFence(
                     info_string=info_string,

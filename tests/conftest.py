@@ -152,8 +152,16 @@ def fence_live_workspace_step_calls() -> None:
     from toas import cli, cli_session_commands
 
     repo_root = Path(__file__).resolve().parents[1]
+    repo_root_str = str(repo_root)
 
     def _guard() -> None:
+        if sys.platform != "win32":
+            if os.getcwd() == repo_root_str:
+                raise AssertionError(
+                    "Refusing to run step from live repo root during tests. "
+                    "Use monkeypatch.chdir(tmp_path) before invoking run_step/run_step_local."
+                )
+            return
         cwd = Path.cwd().resolve()
         if cwd == repo_root:
             raise AssertionError(
@@ -226,10 +234,12 @@ def isolate_live_repo_error_log(tmp_path_factory: pytest.TempPathFactory) -> Non
 def fence_live_repo_file_writes() -> None:
     """Fail fast on live transcript, journal or diagnostic mutations."""
     repo_root = Path(__file__).resolve().parents[1]
+    protected_dir = str((repo_root / ".toas").resolve())
     protected = {
         name: (repo_root / ".toas" / name).resolve()
         for name in ("session.md", "events.jsonl", "error.log")
     }
+    realpath_cache: dict[str, str] = {}
     original_replace = os.replace
     original_touch = Path.touch
 
@@ -239,10 +249,19 @@ def fence_live_repo_file_writes() -> None:
     original_open = Path.open
 
     def guard(file, mode=None):
+        if mode in ("r", "rb", "rt"):
+            return
         if isinstance(file, (str, bytes, os.PathLike)):
-            name = os.path.basename(os.fsdecode(file))
+            raw = os.fsdecode(file)
+            name = os.path.basename(raw)
             if name in protected:
-                _guard_live_repo_write(file, protected=protected[name], mode=mode)
+                _guard_live_repo_write(
+                    raw,
+                    protected=protected[name],
+                    protected_dir=protected_dir,
+                    realpath_cache=realpath_cache,
+                    mode=mode,
+                )
 
     def guarded_builtin_open(file, mode: str = "r", *args, **kwargs):
         guard(file, mode)
@@ -361,14 +380,28 @@ def _guard_live_repo_write(
     *,
     protected: Path,
     mode: str | None = None,
+    protected_dir: str | None = None,
+    realpath_cache: dict[str, str] | None = None,
 ) -> None:
     if not _is_write_mode(mode):
         return
     if isinstance(file, int):
         return
     try:
-        target = _resolved_guard_target(os.fsdecode(file))
-    except (TypeError, ValueError):
+        raw = file if isinstance(file, str) else os.fsdecode(file)
+        if protected_dir is not None and realpath_cache is not None:
+            abspath = raw if os.path.isabs(raw) else os.path.join(os.getcwd(), raw)
+            parent = os.path.dirname(abspath)
+            resolved_parent = realpath_cache.get(parent)
+            if resolved_parent is None:
+                if len(realpath_cache) >= 4096:
+                    realpath_cache.clear()
+                resolved_parent = os.path.realpath(parent)
+                realpath_cache[parent] = resolved_parent
+            if resolved_parent != protected_dir and not os.path.islink(abspath):
+                return
+        target = _resolved_guard_target(raw)
+    except (TypeError, ValueError, OSError):
         return
     if target != protected:
         return
@@ -379,20 +412,16 @@ def _guard_live_repo_write(
     )
 
 
-@pytest.fixture(autouse=True)
-def isolate_toas_llm_env(monkeypatch) -> None:
-    """Isolate tests from developer's local TOAS_LLM_* environment variables."""
-    for k in list(os.environ.keys()):
-        if k.startswith("TOAS_LLM_"):
-            monkeypatch.delenv(k, raising=False)
-
-
 def _clean_isolated_user_home(home: Path) -> None:
-    for child in home.iterdir():
-        if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
+    with os.scandir(home) as entries:
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path, ignore_errors=True)
+            else:
+                try:
+                    os.unlink(entry.path)
+                except FileNotFoundError:
+                    pass
 
 
 @pytest.fixture(scope="session")
@@ -400,13 +429,46 @@ def _isolated_user_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("toas_test_home")
 
 
-@pytest.fixture(autouse=True)
-def isolate_user_config(monkeypatch: pytest.MonkeyPatch, _isolated_user_home: Path):
-    """Isolate tests from developer's global user config files (~/.config/toas/config.toml, ~/.toas.toml)."""
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_session_env(_isolated_user_home: Path):
+    """Strip developer TOAS_LLM_* vars and point user config env vars at isolated home once."""
+    monkeypatch = pytest.MonkeyPatch()
+    for k in list(os.environ):
+        if k.startswith("TOAS_LLM_"):
+            monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(_isolated_user_home / "system.toml"))
     monkeypatch.delenv("TOAS_CONFIG_OVERRIDE", raising=False)
     monkeypatch.setenv("HOME", str(_isolated_user_home))
     monkeypatch.setenv("USERPROFILE", str(_isolated_user_home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(_isolated_user_home / ".config"))
+    try:
+        yield
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.fixture(autouse=True)
+def isolate_toas_llm_env(monkeypatch) -> None:
+    """Isolate tests from any leaked TOAS_LLM_* environment variables."""
+    leaked = [k for k in os.environ if k.startswith("TOAS_LLM_")]
+    for k in leaked:
+        monkeypatch.delenv(k, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_user_config(monkeypatch: pytest.MonkeyPatch, _isolated_user_home: Path):
+    """Isolate tests from developer's global user config files (~/.config/toas/config.toml, ~/.toas.toml)."""
+    home_str = str(_isolated_user_home)
+    expected = (
+        ("TOAS_SYSTEM_CONFIG", str(_isolated_user_home / "system.toml")),
+        ("HOME", home_str),
+        ("USERPROFILE", home_str),
+        ("XDG_CONFIG_HOME", str(_isolated_user_home / ".config")),
+    )
+    for key, val in expected:
+        if os.environ.get(key) != val:
+            monkeypatch.setenv(key, val)
+    if "TOAS_CONFIG_OVERRIDE" in os.environ:
+        monkeypatch.delenv("TOAS_CONFIG_OVERRIDE", raising=False)
     yield
     _clean_isolated_user_home(_isolated_user_home)

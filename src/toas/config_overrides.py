@@ -229,14 +229,12 @@ def _validate_keyed_endpoint_edits(edits: dict) -> None:
             raise ValueError(f"endpoint {endpoint_id}: expected __op__ = replace or unset")
 
 
-def _merge_llm_catalogs(config, base: dict, nested_llm: object) -> object:
-    if not isinstance(nested_llm, dict):
-        return nested_llm
+def _merge_llm_catalogs(config, base_llm: dict, nested_llm: dict) -> dict:
     result = dict(nested_llm)
     if "targets" in result:
-        result["targets"] = _merge_named_target_maps(base["llm"]["targets"], result["targets"])
+        result["targets"] = _merge_named_target_maps(base_llm["targets"], result["targets"])
     if isinstance(result.get("endpoints"), dict):
-        base_endpoints = _target_map(base["llm"]["endpoints"])
+        base_endpoints = _target_map(base_llm["endpoints"])
         for endpoint_id, profile in config.llm.wire.endpoint_profiles.items():
             base_endpoints[endpoint_id]["profile"] = profile
         edits = result["endpoints"]
@@ -259,313 +257,313 @@ def _merge_llm_catalogs(config, base: dict, nested_llm: object) -> object:
     return result
 
 
-def apply_overrides(config, nested: dict, *, classes) -> object:
-    """Merge a nested override dict onto an existing config, returning a new instance."""
-    base = asdict(config)
-    nested = dict(nested)
-    nested_llm = nested.get("llm")
-    nested_llm = _merge_llm_catalogs(config, base, nested_llm)
-    if isinstance(nested_llm, dict):
-        nested["llm"] = nested_llm
-    nested_shell = nested.get("shell")
-    if isinstance(nested_shell, dict) and "allowed" in nested_shell:
-        nested_shell = dict(nested_shell)
-        nested_shell.setdefault("allowed_commands", nested_shell.pop("allowed"))
-        nested["shell"] = nested_shell
-    merged = deep_merge(base, nested)
-    extraction = classes["ExtractionPolicy"](**merged.get("extraction", {}))
-    generation_values = validate_generation_values(
-        merged.get("generation", {}),
-        scope="generation",
-        sparse=False,
-    )
-    generation = classes["GenerationPolicy"](**generation_values)
+# fmt: off
+_SIMPLE_SECTIONS = (
+    ("extraction", "ExtractionPolicy"), ("runtime", "RuntimePolicy"),
+    ("health_timing", "HealthTimingPolicy"), ("storage", "StoragePolicy"),
+    ("tool_writes", "ToolWritePolicy"), ("backend_startup", "BackendStartupPolicy"),
+    ("diagnostics", "DiagnosticsPolicy"),
+)
+# fmt: on
 
-    llm_values = dict(merged.get("llm", {}))
+
+def _str_tuple(raw: object, *, strip: bool = True) -> tuple[str, ...]:
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    return tuple(s for item in raw if (s := (str(item).strip() if strip else str(item))))
+
+
+def _build_endpoint_rate_limit(item: dict, *, classes) -> object:
+    rl = _as_dict(item.get("rate_limit"))
+    try:
+        min_interval_s = (
+            float(rl["min_interval_s"]) if rl.get("min_interval_s") is not None else 0.0
+        )
+    except (ValueError, TypeError):
+        min_interval_s = 0.0
+    rpm_raw, rpm = rl.get("requests_per_minute"), None
+    if rpm_raw is not None and str(rpm_raw).strip().lower() not in {"", "none", "null", "unset"}:
+        try:
+            rpm = int(rpm_raw)
+        except (ValueError, TypeError):
+            rpm = None
+    return classes["EndpointRateLimitPolicy"](
+        min_interval_s=min_interval_s, requests_per_minute=rpm
+    )
+
+
+def _build_endpoint_entry(item: object, *, classes) -> object | None:
+    if isinstance(item, classes["EndpointCatalogEntry"]):
+        return item
+    if not isinstance(item, dict):
+        return None
+    endpoint_id = str(item.get("id", "")).strip()
+    base_url = str(item.get("base_url", "")).strip()
+    if not endpoint_id or not base_url:
+        return None
+    api_key_source = str(item.get("api_key_source", "env")).strip().lower() or "env"
+    if api_key_source not in {"env", "keyring"}:
+        api_key_source = "env"
+    observations_raw = item.get("model_observations", ())
+    observations = tuple(
+        classes["EndpointModelObservation"](
+            id=obs_id, last_seen=str(obs.get("last_seen", "")).strip()
+        )
+        for obs in (observations_raw if isinstance(observations_raw, (list, tuple)) else ())
+        if isinstance(obs, dict) and (obs_id := str(obs.get("id", "")).strip())
+    )
+    gen_values = validate_generation_values(
+        item.get("generation", {}), scope=f"llm.endpoints.{endpoint_id}.generation", sparse=True
+    )
+    return classes["EndpointCatalogEntry"](
+        id=endpoint_id,
+        base_url=base_url,
+        default_model=str(item.get("default_model", item.get("model", ""))).strip(),
+        models=_str_tuple(item.get("models", ())),
+        api_key_source=api_key_source,
+        api_key_ref=str(item.get("api_key_ref", "TOAS_LLM_API_KEY")).strip() or "TOAS_LLM_API_KEY",
+        provider=str(item.get("provider", "")).strip().lower(),
+        generation=classes["TargetGenerationOverrides"](**gen_values),
+        rate_limit=_build_endpoint_rate_limit(item, classes=classes),
+        tags=_str_tuple(item.get("tags", ())),
+        notes=str(item.get("notes", "")).strip(),
+        models_last_refreshed_at=str(item.get("models_last_refreshed_at", "")).strip(),
+        model_observations=observations,
+    )
+
+
+def _build_target_entries(raw_targets: object, *, classes) -> tuple[object, ...]:
+    return tuple(
+        classes["TargetCatalogEntry"](
+            id=target_id,
+            endpoint=str(item.get("endpoint", "")).strip(),
+            model=str(item.get("model", "")).strip(),
+            generation=classes["TargetGenerationOverrides"](
+                **validate_generation_values(
+                    item.get("generation", {}),
+                    scope=f"llm.targets.{target_id}.generation",
+                    sparse=True,
+                )
+            ),
+            tags=_str_tuple(item.get("tags", ())),
+            notes=str(item.get("notes", "")).strip(),
+        )
+        for target_id, item in _target_map(raw_targets).items()
+    )
+
+
+def _build_llm_section(config, nested_llm_raw: object, *, classes) -> object:
+    base_llm = asdict(config.llm)
+    nested_llm_input = (
+        _merge_llm_catalogs(config, base_llm, nested_llm_raw)
+        if isinstance(nested_llm_raw, dict)
+        else nested_llm_raw
+    )
+    llm_values = dict(
+        deep_merge(base_llm, nested_llm_input) if isinstance(nested_llm_input, dict) else base_llm
+    )
     legacy_endpoints = llm_values.pop("backends", None)
-    nested_llm_input = nested.get("llm")
     if legacy_endpoints is not None and not (
         isinstance(nested_llm_input, dict) and "endpoints" in nested_llm_input
     ):
         llm_values["endpoints"] = legacy_endpoints
 
-    endpoint_entries: list[object] = []
-    raw_endpoints = llm_values.get("endpoints", [])
-    if isinstance(raw_endpoints, tuple):
-        raw_endpoints = list(raw_endpoints)
-    if isinstance(raw_endpoints, list):
-        for item in raw_endpoints:
-            if isinstance(item, classes["EndpointCatalogEntry"]):
-                endpoint_entries.append(item)
-                continue
-            if not isinstance(item, dict):
-                continue
-            endpoint_id = str(item.get("id", "")).strip()
-            base_url = str(item.get("base_url", "")).strip()
-            if not endpoint_id or not base_url:
-                continue
-            default_model = str(item.get("default_model", item.get("model", ""))).strip()
-            models_raw = item.get("models", ())
-            if isinstance(models_raw, (list, tuple)):
-                models = tuple(
-                    str(model_id).strip() for model_id in models_raw if str(model_id).strip()
-                )
-            else:
-                models = ()
-            api_key_source = str(item.get("api_key_source", "env")).strip().lower() or "env"
-            if api_key_source not in {"env", "keyring"}:
-                api_key_source = "env"
-            api_key_ref = (
-                str(item.get("api_key_ref", "TOAS_LLM_API_KEY")).strip() or "TOAS_LLM_API_KEY"
-            )
-            provider = str(item.get("provider", "")).strip().lower()
-            tags_raw = item.get("tags", ())
-            if isinstance(tags_raw, (list, tuple)):
-                tags = tuple(str(tag).strip() for tag in tags_raw if str(tag).strip())
-            else:
-                tags = ()
-            notes = str(item.get("notes", "")).strip()
-            models_last_refreshed_at = str(item.get("models_last_refreshed_at", "")).strip()
-            observations_raw = item.get("model_observations", ())
-            observations = []
-            if isinstance(observations_raw, (list, tuple)):
-                for observation in observations_raw:
-                    if not isinstance(observation, dict):
-                        continue
-                    observation_id = str(observation.get("id", "")).strip()
-                    if observation_id:
-                        observations.append(
-                            classes["EndpointModelObservation"](
-                                id=observation_id,
-                                last_seen=str(observation.get("last_seen", "")).strip(),
-                            )
-                        )
-            endpoint_generation_values = validate_generation_values(
-                item.get("generation", {}),
-                scope=f"llm.endpoints.{endpoint_id}.generation",
-                sparse=True,
-            )
-            endpoint_generation = classes["TargetGenerationOverrides"](**endpoint_generation_values)
+    raw_ep = llm_values.get("endpoints", ())
+    ep_iter = raw_ep if isinstance(raw_ep, (list, tuple)) else ()
+    llm_values["endpoints"] = tuple(
+        e for item in ep_iter if (e := _build_endpoint_entry(item, classes=classes)) is not None
+    )
+    llm_values["targets"] = _build_target_entries(llm_values.get("targets", {}), classes=classes)
+    return _build_llm_policy(config, llm_values, nested_llm_input, classes=classes)
 
-            rate_limit_values = item.get("rate_limit", {})
-            if not isinstance(rate_limit_values, dict):
-                rate_limit_values = {}
-            min_interval_raw = rate_limit_values.get("min_interval_s", 0.0)
-            try:
-                min_interval_s = float(min_interval_raw) if min_interval_raw is not None else 0.0
-            except (ValueError, TypeError):
-                min_interval_s = 0.0
-            rpm_raw = rate_limit_values.get("requests_per_minute")
-            rpm = None
-            if rpm_raw is not None and str(rpm_raw).strip().lower() not in {
-                "",
-                "none",
-                "null",
-                "unset",
-            }:
-                try:
-                    rpm = int(rpm_raw)
-                except (ValueError, TypeError):
-                    rpm = None
-            rate_limit = classes["EndpointRateLimitPolicy"](
-                min_interval_s=min_interval_s, requests_per_minute=rpm
-            )
 
-            endpoint_entries.append(
-                classes["EndpointCatalogEntry"](
-                    id=endpoint_id,
-                    base_url=base_url,
-                    default_model=default_model,
-                    models=models,
-                    api_key_source=api_key_source,
-                    api_key_ref=api_key_ref,
-                    provider=provider,
-                    generation=endpoint_generation,
-                    rate_limit=rate_limit,
-                    tags=tags,
-                    notes=notes,
-                    models_last_refreshed_at=models_last_refreshed_at,
-                    model_observations=tuple(observations),
+def _build_shell_environment(env_values: dict, *, classes) -> object:
+    prof_cls, bind_cls = (
+        classes.get("EnvironmentProfile", ()),
+        classes.get("RuntimeEnvironmentBinding", ()),
+    )
+    profiles = []
+    for item in raw if isinstance((raw := env_values.get("profiles", ())), (list, tuple)) else ():
+        if isinstance(item, prof_cls):
+            profiles.append(item)
+        elif isinstance(item, dict) and (name := str(item.get("name", "")).strip()):
+            rv = item.get("variables", {})
+            variables = (
+                tuple((str(k), str(v)) for k, v in rv.items())
+                if isinstance(rv, dict)
+                else tuple(
+                    (str(p[0]), str(p[1]))
+                    for p in rv
+                    if isinstance(p, (list, tuple)) and len(p) == 2
                 )
             )
-    llm_values["endpoints"] = tuple(endpoint_entries)
-
-    target_entries: list[object] = []
-    raw_targets = llm_values.get("targets", {})
-    for target_id, item in _target_map(raw_targets).items():
-        target_generation_values = validate_generation_values(
-            item.get("generation", {}),
-            scope=f"llm.targets.{target_id}.generation",
-            sparse=True,
-        )
-        target_generation = classes["TargetGenerationOverrides"](**target_generation_values)
-        tags_raw = item.get("tags", ())
-        tags = (
-            tuple(str(tag).strip() for tag in tags_raw if str(tag).strip())
-            if isinstance(tags_raw, (list, tuple))
-            else ()
-        )
-        target_entries.append(
-            classes["TargetCatalogEntry"](
-                id=target_id,
-                endpoint=str(item.get("endpoint", "")).strip(),
-                model=str(item.get("model", "")).strip(),
-                generation=target_generation,
-                tags=tags,
-                notes=str(item.get("notes", "")).strip(),
+            profiles.append(
+                classes["EnvironmentProfile"](
+                    name=name,
+                    variables=variables,
+                    path_prepend=_str_tuple(item.get("path_prepend", ()), strip=False),
+                    path_append=_str_tuple(item.get("path_append", ()), strip=False),
+                )
             )
-        )
-    llm_values["targets"] = tuple(target_entries)
-    llm = _build_llm_policy(config, llm_values, nested_llm_input, classes=classes)
-    runtime = classes["RuntimePolicy"](**merged.get("runtime", {}))
-    storage = classes["StoragePolicy"](**merged.get("storage", {}))
+    bindings = []
+    for item in raw if isinstance((raw := env_values.get("bindings", ())), (list, tuple)) else ():
+        if isinstance(item, bind_cls):
+            bindings.append(item)
+        elif (
+            isinstance(item, dict)
+            and (sel := str(item.get("selector", "")).strip())
+            and (prof := str(item.get("profile", "")).strip())
+        ):
+            bindings.append(
+                classes["RuntimeEnvironmentBinding"](
+                    selector=sel,
+                    profile=prof,
+                    mode=str(item.get("mode", "merge")).strip().lower() or "merge",
+                )
+            )
+    env_values["profiles"], env_values["bindings"] = tuple(profiles), tuple(bindings)
+    return classes["EnvironmentPolicy"](**env_values)
 
-    shell_values = dict(merged.get("shell", {}))
+
+def _build_shell_section(config_shell, nested_shell: object, edits: object, *, classes) -> object:
+    base_shell = asdict(config_shell)
+    if isinstance(nested_shell, dict):
+        if "allowed" in nested_shell:
+            nested_shell = dict(nested_shell)
+            nested_shell.setdefault("allowed_commands", nested_shell.pop("allowed"))
+        shell_values = deep_merge(base_shell, nested_shell)
+    else:
+        shell_values = base_shell
     if isinstance(shell_values.get("allowed_commands"), list):
         shell_values["allowed_commands"] = normalize_shell_grants(
-            tuple(
-                str(item).strip() for item in shell_values["allowed_commands"] if str(item).strip()
-            )
+            _str_tuple(shell_values["allowed_commands"])
         )
-    if (edits := nested.get("shell_grants")) is not None:
+    if isinstance(edits, dict):
         allowed = set(shell_values["allowed_commands"])
         allowed.difference_update(normalize_shell_grants(edits.get("remove", ())))
         allowed.update(normalize_shell_grants(edits.get("add", ())))
         shell_values["allowed_commands"] = tuple(sorted(allowed))
-    environment_values = dict(shell_values.get("environment", {}))
-    raw_profiles = environment_values.get("profiles", ())
-    profiles = []
-    for item in raw_profiles if isinstance(raw_profiles, (list, tuple)) else ():
-        if isinstance(item, classes.get("EnvironmentProfile", ())):
-            profiles.append(item)
-            continue
-        if not isinstance(item, dict) or not str(item.get("name", "")).strip():
-            continue
-        variables = item.get("variables", {})
-        if isinstance(variables, dict):
-            variables = tuple((str(k), str(v)) for k, v in variables.items())
-        else:
-            variables = tuple(
-                (str(pair[0]), str(pair[1]))
-                for pair in variables
-                if isinstance(pair, (list, tuple)) and len(pair) == 2
-            )
-        profiles.append(
-            classes["EnvironmentProfile"](
-                name=str(item["name"]).strip(),
-                variables=variables,
-                path_prepend=tuple(
-                    str(value) for value in item.get("path_prepend", ()) if str(value)
-                ),
-                path_append=tuple(
-                    str(value) for value in item.get("path_append", ()) if str(value)
-                ),
-            )
-        )
-    raw_bindings = environment_values.get("bindings", ())
-    bindings = []
-    for item in raw_bindings if isinstance(raw_bindings, (list, tuple)) else ():
-        if isinstance(item, classes.get("RuntimeEnvironmentBinding", ())):
-            bindings.append(item)
-            continue
-        if (
-            not isinstance(item, dict)
-            or not str(item.get("selector", "")).strip()
-            or not str(item.get("profile", "")).strip()
-        ):
-            continue
-        bindings.append(
-            classes["RuntimeEnvironmentBinding"](
-                selector=str(item["selector"]).strip(),
-                profile=str(item["profile"]).strip(),
-                mode=str(item.get("mode", "merge")).strip().lower() or "merge",
-            )
-        )
-    environment_values["profiles"] = tuple(profiles)
-    environment_values["bindings"] = tuple(bindings)
-    shell_values["environment"] = classes["EnvironmentPolicy"](**environment_values)
-    shell = classes["ShellPolicy"](**shell_values)
-
-    advertisement_values = dict(merged.get("capability_advertisement", {}))
-    if not isinstance(advertisement_values["native_echo"], bool):
-        raise ValueError("capability_advertisement.native_echo: expected a boolean")
-    lane = advertisement_values["lane"]
-    if lane is not None and lane not in ADVERTISEMENT_LANES:
-        raise ValueError("capability_advertisement.lane: expected text-callable, native, or none")
-    native_tools = advertisement_values["native_tools"]
-    if native_tools is not None:
-        if not isinstance(native_tools, (list, tuple)) or not all(
-            isinstance(name, str) for name in native_tools
-        ):
-            raise ValueError("capability_advertisement.native_tools: expected a list of tool names")
-        advertisement_values["native_tools"] = tuple(native_tools)
-    for key in ("skill_allowlist", "skill_denylist"):
-        values = advertisement_values[key]
-        if key == "skill_allowlist" and values is None:
-            continue
-        if not isinstance(values, (list, tuple)) or not all(
-            isinstance(name, str) for name in values
-        ):
-            raise ValueError(f"capability_advertisement.{key}: expected a list of skill names")
-        advertisement_values[key] = tuple(values)
-    capability_advertisement = classes["CapabilityAdvertisementPolicy"](**advertisement_values)
-    prompt_values = dict(merged["prompt"])
-    prompt_values["constraints"] = tuple(prompt_values["constraints"])
-    prompt = classes["PromptPolicy"](**prompt_values)
-    session_values = dict(merged.get("session", {}))
-    raw_compactors = session_values.get("restoration_compactors")
-    if isinstance(raw_compactors, dict):
-        session_values["restoration_compactors"] = {
-            str(k).strip().lstrip(".").lower(): str(v).strip()
-            for k, v in raw_compactors.items()
-            if str(k).strip().lstrip(".")
-        }
-    session = classes["SessionPolicy"](**session_values)
-    tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
-    backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))
-    backend = _build_backend_policy(dict(merged.get("backend", {})), classes=classes)
-    diagnostics = classes["DiagnosticsPolicy"](**merged.get("diagnostics", {}))
-
-    spill_values = dict(merged.get("spill", {}))
-    raw_spill_profiles = spill_values.get("profiles", {})
-    spill_profiles = {}
-    if isinstance(raw_spill_profiles, dict):
-        for name, prof in raw_spill_profiles.items():
-            if isinstance(prof, classes.get("SpillProfile", ())):
-                spill_profiles[str(name)] = prof
-            elif isinstance(prof, dict):
-                spill_profiles[str(name)] = classes["SpillProfile"](**prof)
-    if spill_profiles:
-        spill_values["profiles"] = spill_profiles
-    spill = classes["SpillPolicy"](**spill_values) if "SpillPolicy" in classes else None
-
-    workspace_values = dict(merged.get("workspace", {}))
-    if isinstance(workspace_values.get("readable_paths"), list):
-        workspace_values["readable_paths"] = tuple(
-            str(item).strip() for item in workspace_values["readable_paths"] if str(item).strip()
-        )
-    workspace = (
-        classes["WorkspacePolicy"](**workspace_values) if "WorkspacePolicy" in classes else None
+    shell_values["environment"] = _build_shell_environment(
+        dict(shell_values.get("environment", {})), classes=classes
     )
+    return classes["ShellPolicy"](**shell_values)
 
+
+def _build_capability_advertisement_section(config_adv, nested_adv: dict, *, classes) -> object:
+    adv = deep_merge(asdict(config_adv), nested_adv)
+    if not isinstance(adv["native_echo"], bool):
+        raise ValueError("capability_advertisement.native_echo: expected a boolean")
+    if adv["lane"] is not None and adv["lane"] not in ADVERTISEMENT_LANES:
+        raise ValueError("capability_advertisement.lane: expected text-callable, native, or none")
+    for key, nullable, noun in (
+        ("native_tools", True, "tool names"),
+        ("skill_allowlist", True, "skill names"),
+        ("skill_denylist", False, "skill names"),
+    ):
+        values = adv[key]
+        if nullable and values is None:
+            continue
+        if not isinstance(values, (list, tuple)) or not all(isinstance(n, str) for n in values):
+            raise ValueError(f"capability_advertisement.{key}: expected a list of {noun}")
+        adv[key] = tuple(values)
+    return classes["CapabilityAdvertisementPolicy"](**adv)
+
+
+def _build_spill_section(config_spill, nested_spill: dict, *, classes) -> object:
+    spill_values = deep_merge(asdict(config_spill), nested_spill)
+    raw = spill_values.get("profiles", {})
+    if isinstance(raw, dict):
+        profiles = {
+            str(n): p
+            if isinstance(p, classes.get("SpillProfile", ()))
+            else classes["SpillProfile"](**p)
+            for n, p in raw.items()
+            if isinstance(p, (dict, classes.get("SpillProfile", ())))
+        }
+        if profiles:
+            spill_values["profiles"] = profiles
+    return classes["SpillPolicy"](**spill_values)
+
+
+def apply_overrides(config, nested: dict, *, classes) -> object:
+    """Merge a nested override dict onto an existing config, returning a new instance."""
     kwargs: dict[str, object] = {
-        "extraction": extraction,
-        "generation": generation,
-        "llm": llm,
-        "runtime": runtime,
-        "health_timing": classes["HealthTimingPolicy"](**merged["health_timing"]),
-        "storage": storage,
-        "shell": shell,
-        "capability_advertisement": capability_advertisement,
-        "prompt": prompt,
-        "session": session,
-        "tool_writes": tool_writes,
-        "backend_startup": backend_startup,
-        "backend": backend,
-        "diagnostics": diagnostics,
+        sec: (
+            classes[cls_name](**deep_merge(asdict(getattr(config, sec)), nested[sec]))
+            if sec in nested
+            else getattr(config, sec)
+        )
+        for sec, cls_name in _SIMPLE_SECTIONS
     }
-    if spill is not None:
-        kwargs["spill"] = spill
-    if workspace is not None:
-        kwargs["workspace"] = workspace
+    if "generation" in nested:
+        gen_in = nested["generation"]
+        merged_gen = (
+            deep_merge(asdict(config.generation), gen_in) if isinstance(gen_in, dict) else gen_in
+        )
+        kwargs["generation"] = classes["GenerationPolicy"](
+            **validate_generation_values(merged_gen, scope="generation", sparse=False)
+        )
+    else:
+        kwargs["generation"] = config.generation
+    kwargs["llm"] = (
+        _build_llm_section(config, nested["llm"], classes=classes)
+        if "llm" in nested
+        else config.llm
+    )
+    kwargs["shell"] = (
+        _build_shell_section(
+            config.shell, nested.get("shell"), nested.get("shell_grants"), classes=classes
+        )
+        if ("shell" in nested or "shell_grants" in nested)
+        else config.shell
+    )
+    kwargs["capability_advertisement"] = (
+        _build_capability_advertisement_section(
+            config.capability_advertisement, nested["capability_advertisement"], classes=classes
+        )
+        if "capability_advertisement" in nested
+        else config.capability_advertisement
+    )
+    kwargs["prompt"] = (
+        classes["PromptPolicy"](
+            **{
+                **(pv := deep_merge(asdict(config.prompt), nested["prompt"])),
+                "constraints": tuple(pv["constraints"]),
+            }
+        )
+        if "prompt" in nested
+        else config.prompt
+    )
+    if "session" in nested:
+        sv = deep_merge(asdict(config.session), nested["session"])
+        if isinstance((rc := sv.get("restoration_compactors")), dict):
+            sv["restoration_compactors"] = {
+                kc: str(v).strip()
+                for k, v in rc.items()
+                if (kc := str(k).strip().lstrip(".").lower())
+            }
+        kwargs["session"] = classes["SessionPolicy"](**sv)
+    else:
+        kwargs["session"] = config.session
+    kwargs["backend"] = (
+        _build_backend_policy(
+            deep_merge(asdict(config.backend), nested["backend"]), classes=classes
+        )
+        if "backend" in nested
+        else config.backend
+    )
+    if "SpillPolicy" in classes:
+        kwargs["spill"] = (
+            _build_spill_section(config.spill, nested["spill"], classes=classes)
+            if "spill" in nested
+            else config.spill
+        )
+    if "WorkspacePolicy" in classes:
+        if "workspace" in nested:
+            ws = deep_merge(asdict(config.workspace), nested["workspace"])
+            if isinstance(ws.get("readable_paths"), list):
+                ws["readable_paths"] = _str_tuple(ws["readable_paths"])
+            kwargs["workspace"] = classes["WorkspacePolicy"](**ws)
+        else:
+            kwargs["workspace"] = config.workspace
     return classes["OperatorConfig"](**kwargs)

@@ -1,7 +1,9 @@
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +16,8 @@ from ..config import (
 from ..config_assets import (
     DEFAULT_CONFIG_ASSET_SOURCE,
     apply_provider_profile_sources,
-    default_asset_has_key,
+    default_asset_keys,
     flatten_endpoint_fields,
-    load_default_config_nested,
 )
 from ..graph import POLICY_SCOPES, active_config_overrides, read_log
 from ..llm import Settings
@@ -201,6 +202,55 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+@lru_cache(maxsize=1)
+def _base_default_sources() -> dict[str, str]:
+    default_keys = default_asset_keys()
+    return {
+        key: DEFAULT_CONFIG_ASSET_SOURCE if key in default_keys else "default"
+        for key in valid_config_keys()
+    }
+
+
+def _nested_dotted_keys(nested: dict[str, Any], prefix: str = "") -> Iterator[str]:
+    for key, value in nested.items():
+        dotted = f"{prefix}.{key}" if prefix else key
+        yield dotted
+        if isinstance(value, dict):
+            yield from _nested_dotted_keys(value, dotted)
+
+
+def _format_policy_source_entry(entry: Any) -> str:
+    scope = entry.get("scope", "session") if isinstance(entry, dict) else str(entry)
+    source_id = entry.get("source_id") if isinstance(entry, dict) else None
+    return f"{scope} ({source_id})" if source_id else scope
+
+
+def _apply_nested_source(sources: dict[str, str], nested: dict, label: str) -> None:
+    for dotted in _nested_dotted_keys(nested):
+        if dotted in sources:
+            sources[dotted] = label
+        if dotted == "shell.allowed_commands":
+            sources["shell.allowed"] = label
+
+
+def _apply_file_key_sources(sources: dict[str, str], file_key_sources: dict[str, str]) -> None:
+    for key, src in file_key_sources.items():
+        if key in sources and src:
+            sources[key] = src
+    if not file_key_sources.get("shell.allowed") and "shell.allowed_commands" in file_key_sources:
+        sources["shell.allowed"] = file_key_sources["shell.allowed_commands"]
+
+
+def _apply_policy_sources(sources: dict[str, str], policy_sources: dict[str, Any]) -> None:
+    for key, entry in policy_sources.items():
+        if key in sources:
+            sources[key] = _format_policy_source_entry(entry)
+    if "shell.allowed" not in policy_sources and "shell.allowed_commands" in policy_sources:
+        sources["shell.allowed"] = _format_policy_source_entry(
+            policy_sources["shell.allowed_commands"]
+        )
+
+
 def build_config_sources(
     *,
     file_nested: dict,
@@ -211,36 +261,24 @@ def build_config_sources(
     policy_sources: dict[str, dict[str, Any]] | None = None,
     config_diagnostics: tuple[Any, ...] | None = None,
 ) -> dict[str, str]:
-    defaults_nested = load_default_config_nested()
-    sources: dict[str, str] = {}
-    for key in dict.fromkeys([*valid_config_keys(), *flatten_endpoint_fields(operator_config)]):
-        lookup_key = (
-            "shell.allowed_commands"
-            if (
-                key == "shell.allowed"
-                and (not policy_sources or "shell.allowed" not in policy_sources)
+    sources = dict(_base_default_sources())
+    if operator_config.llm.endpoints:
+        default_keys = default_asset_keys()
+        for key in flatten_endpoint_fields(operator_config):
+            sources.setdefault(
+                key, DEFAULT_CONFIG_ASSET_SOURCE if key in default_keys else "default"
             )
-            else key
-        )
-        if policy_sources and lookup_key in policy_sources:
-            entry = policy_sources[lookup_key]
-            scope = entry.get("scope", "session") if isinstance(entry, dict) else str(entry)
-            source_id = entry.get("source_id") if isinstance(entry, dict) else None
-            sources[key] = f"{scope} ({source_id})" if source_id else scope
-        elif has_nested_key(session_overrides, lookup_key) or has_nested_key(
-            session_overrides, key
-        ):
-            sources[key] = "session_override"
-        elif file_key_sources and (key in file_key_sources or lookup_key in file_key_sources):
-            sources[key] = file_key_sources.get(key) or file_key_sources[lookup_key]
-        elif has_nested_key(file_nested, lookup_key) or has_nested_key(file_nested, key):
-            sources[key] = "config_file"
-        elif (env_var := _ENV_SOURCE_VARS.get(key)) and os.environ.get(env_var, "").strip():
+    for key, env_var in _ENV_SOURCE_VARS.items():
+        if os.environ.get(env_var, "").strip():
             sources[key] = "env"
-        elif default_asset_has_key(defaults_nested, key):
-            sources[key] = DEFAULT_CONFIG_ASSET_SOURCE
-        else:
-            sources[key] = "default"
+    if file_nested:
+        _apply_nested_source(sources, file_nested, "config_file")
+    if file_key_sources:
+        _apply_file_key_sources(sources, file_key_sources)
+    if session_overrides:
+        _apply_nested_source(sources, session_overrides, "session_override")
+    if policy_sources:
+        _apply_policy_sources(sources, policy_sources)
     apply_provider_profile_sources(
         sources,
         operator_config=operator_config,

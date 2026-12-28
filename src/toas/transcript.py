@@ -31,6 +31,8 @@ STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 def match_code_fence_open(line: str) -> tuple[str, str] | None:
     """Return `(indent, fence)` when `line` opens a fenced code block."""
+    if not line or ("```" not in line and "~~~" not in line):
+        return None
     match = _CODE_FENCE_OPEN_RE.fullmatch(line)
     if not match:
         return None
@@ -42,6 +44,8 @@ def match_code_fence_open(line: str) -> tuple[str, str] | None:
 
 def is_code_fence_close(line: str, active_fence: tuple[str, str]) -> bool:
     """Return True when `line` closes `active_fence`."""
+    if active_fence[1] not in line:
+        return False
     match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
     if not match:
         return False
@@ -314,82 +318,88 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         else:
             inner.finish(channel.turns)
 
+    def append_body_line(line_number: int, line: str, current: _TurnBuffer) -> None:
+        if channel is None:
+            frontier_source_lines.append(line_number - 1)
+        if current.role is not None or channel is not None:
+            current.lines.append(line)
+
     for line_number, line in enumerate(text.splitlines(), start=1):
         current = inner if channel is not None else main
         if active_fence is not None:
             if is_code_fence_close(line, active_fence):
                 active_fence = None
-            if channel is None:
-                frontier_source_lines.append(line_number - 1)
-            if current.role is not None or channel is not None:
-                current.lines.append(line)
+            append_body_line(line_number, line, current)
             continue
 
         if in_projection_thinking:
             if line == _THINKING_END_MARKER:
                 in_projection_thinking = False
             continue
-        if line == _THINKING_START_MARKER:
-            in_projection_thinking = True
-            continue
-        outer_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
-        channel_start = _CHANNEL_START_RE.fullmatch(line)
-        if channel is not None and (outer_match or channel_start):
-            raise TranscriptChannelError(
-                f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}"
-            )
-        if outer_match:
-            main.finish(messages)
-            role_name, _, stamp = outer_match.groups()
-            role = role_name.lower()
-            if role == "system":
-                if seen_system or messages:
-                    raise ValueError("SYSTEM block must appear only once at the top of transcript")
-                seen_system = True
-            canonical = render_transcript_marker(role)
-            main = _TurnBuffer(role, line if line != canonical else None, stamp)
-            frontier_source_lines = [line_number - 1]
-            continue
-        if channel_start:
-            channel = _open_channel(
-                line, line_number, len(messages) if main.role else None, len(main.lines)
-            )
-            channel_start_line = line_number
-            channels.append(channel)
-            if main.role:
-                main.channels.append(channel)
-            inner = _TurnBuffer()
-            continue
-        if _CHANNEL_END_RE.fullmatch(line):
-            if channel is None or line.rstrip() != _CHANNEL_END:
+        if line.startswith("##"):
+            if line == _THINKING_START_MARKER:
+                in_projection_thinking = True
+                continue
+            outer_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
+            channel_start = _CHANNEL_START_RE.fullmatch(line)
+            if channel is not None and (outer_match or channel_start):
                 raise TranscriptChannelError(
-                    f"invalid channel closer at line {line_number}: {line!r}"
+                    f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}"
                 )
-            finish_inner()
-            channel.closed = True
-            channel = None
-            continue
-        if line.startswith(_INNER_MARKER_PREFIX):
-            inner_match = _INNER_ROLE_MARKER_RE.fullmatch(line)
-            if channel is None or inner_match is None:
-                raise TranscriptChannelError(
-                    f"invalid channel turn at line {line_number}: {line!r}"
+            if outer_match:
+                main.finish(messages)
+                role_name, _, stamp = outer_match.groups()
+                role = role_name.lower()
+                if role == "system":
+                    if seen_system or messages:
+                        raise ValueError(
+                            "SYSTEM block must appear only once at the top of transcript"
+                        )
+                    seen_system = True
+                main = _TurnBuffer(
+                    role, line if line != render_transcript_marker(role) else None, stamp
                 )
-            finish_inner()
-            role_name, stamp = inner_match.groups()
-            canonical = f"{_INNER_MARKER_PREFIX}{role_name}"
-            inner = _TurnBuffer(role_name.lower(), line if line != canonical else None, stamp)
-            continue
-        if line.startswith(_MARKER_PREFIX):
-            error = TranscriptChannelError if channel is not None else ValueError
-            raise error(f"invalid transcript marker at line {line_number}: {line!r}")
+                frontier_source_lines = [line_number - 1]
+                continue
+            if channel_start:
+                channel = _open_channel(
+                    line, line_number, len(messages) if main.role else None, len(main.lines)
+                )
+                channel_start_line = line_number
+                channels.append(channel)
+                if main.role:
+                    main.channels.append(channel)
+                inner = _TurnBuffer()
+                continue
+            if _CHANNEL_END_RE.fullmatch(line):
+                if channel is None or line.rstrip() != _CHANNEL_END:
+                    raise TranscriptChannelError(
+                        f"invalid channel closer at line {line_number}: {line!r}"
+                    )
+                finish_inner()
+                channel.closed = True
+                channel = None
+                continue
+            if line.startswith(_INNER_MARKER_PREFIX):
+                inner_match = _INNER_ROLE_MARKER_RE.fullmatch(line)
+                if channel is None or inner_match is None:
+                    raise TranscriptChannelError(
+                        f"invalid channel turn at line {line_number}: {line!r}"
+                    )
+                finish_inner()
+                role_name, stamp = inner_match.groups()
+                inner = _TurnBuffer(
+                    role_name.lower(),
+                    line if line != f"{_INNER_MARKER_PREFIX}{role_name}" else None,
+                    stamp,
+                )
+                continue
+            if line.startswith(_MARKER_PREFIX):
+                error = TranscriptChannelError if channel is not None else ValueError
+                raise error(f"invalid transcript marker at line {line_number}: {line!r}")
 
         active_fence = match_code_fence_open(line)
-
-        if channel is None:
-            frontier_source_lines.append(line_number - 1)
-        if current.role is not None or channel is not None:
-            current.lines.append(line)
+        append_body_line(line_number, line, current)
 
     if channel is not None:
         finish_inner()

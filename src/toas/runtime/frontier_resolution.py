@@ -12,7 +12,7 @@ from ..shell_intent import (
     strip_inert_regions,
 )
 from ..tools import validate_call
-from ..yaml_loader import safe_load_yaml
+from ..yaml_loader import safe_dump_yaml, safe_load_yaml
 from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
 from .fence_activation import classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences, scan_visible_staged_fences
@@ -219,7 +219,7 @@ def extract_staged_plan(content: str) -> list[dict]:
 
 
 def _render_plan_yaml(plan: list[dict], source: str | None = None, *, staged: bool = False) -> str:
-    body = (source if source is not None else yaml.safe_dump(plan, sort_keys=False)).strip()
+    body = (source if source is not None else safe_dump_yaml(plan, sort_keys=False)).strip()
     if staged and body.startswith("```"):
         return body
     header = "yaml staged" if staged else "yaml"
