@@ -138,7 +138,7 @@ retirement below.
 
 Named legacy transition surfaces retained only for remaining callers/fixtures:
 
-- **`stream_read.out` (`src/toas/runtime/async_activity_store_impl.py`)**: legacy aggregate text buffer duplicating `run.output`; superseded by canonical `events` (`projection_delta` + provisional deltas) in `cli_demo_async_client` and all primary consumers. Retire once legacy `out`-only callers and fixtures are migrated.
+- **`stream_read.out`**: [Retire the stream_read aggregate](261228-retire-stream-read-aggregate.md) owns producer and wire retirement. Watch needs only the character watermark. Activity health needs the UTF-8 byte count. Older peers without events still require the demo reader's input fallback.
 - **`llm_done`-only outer terminality fallback (`docs/protocols/vim-host-stdio.md`, `vim/plugin/toas.vim`)**: compatibility fallback accepting `llm_done` + `push_complete complete=true` without `run_done` for older LLM-only test stubs. Retire once all subscribe producers/fixtures emit outer `run_done`.
 - *(Already retired)* Aggregate watch `chunk` field (`docs/protocol-notes.md`).
 
