@@ -89,7 +89,6 @@ class SubprocessHostBridge:
                 entry.client = None
             env = dict(os.environ)
             env["TOAS_HOST_STDIO_JSON"] = "1"
-            env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
             env["TOAS_RPC_MODE"] = "off"
             cmd = [
                 sys.executable,

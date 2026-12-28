@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -215,6 +216,8 @@ def test_resolve_workdir_and_subprocess_host_bridge(
             )
 
         spawn_count = 0
+        spawn_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        monkeypatch.delenv("TOAS_HOST_IGNORE_OWNER_CHECK", raising=False)
 
         class _FakeProc:
             returncode: int | None = None
@@ -254,9 +257,10 @@ def test_resolve_workdir_and_subprocess_host_bridge(
 
         fake_proc = _FakeProc()
 
-        async def _fake_exec(*_args: Any, **_kwargs: Any) -> _FakeProc:
+        async def _fake_exec(*args: Any, **kwargs: Any) -> _FakeProc:
             nonlocal spawn_count
             spawn_count += 1
+            spawn_calls.append((args, kwargs))
             return fake_proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
@@ -277,6 +281,13 @@ def test_resolve_workdir_and_subprocess_host_bridge(
         )
         assert cont_suggest["ok"] is True and cont_commit["ok"] is True
         assert spawn_count == 1
+        spawn_args, spawn_kwargs = spawn_calls[0]
+        owner_idx = spawn_args.index("--owner-pid")
+        assert spawn_args[owner_idx + 1] == str(os.getpid())
+        spawn_env = spawn_kwargs["env"]
+        assert "TOAS_HOST_IGNORE_OWNER_CHECK" not in spawn_env
+        assert spawn_env["TOAS_HOST_STDIO_JSON"] == "1"
+        assert spawn_env["TOAS_RPC_MODE"] == "off"
 
         # The host client keys outstanding replies by request ID. Two requests
         # of the same kind can share a wall-clock tick in the same workspace.
