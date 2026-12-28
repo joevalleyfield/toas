@@ -28,15 +28,47 @@ keywords: tooling, perf, active, testing, vim, timing, ci
 
 ## Slices
 
-1. **Slice 1 (macOS Vim timer hardening):** Replace blind short sleeps in
+1. **Slice 1 (done, `7580ca5f`):** Replaced blind short sleeps in
    `outline_vsplit.vim`, `run_marker_recovery.vim`, and
-   `streaming_watch_delivery_health.vader` with bounded polls, and stop leaked
-   timers in `streaming_watch_delivery_health.vader`'s `After:` block.
-2. **Slice 2 (In-process Vim projection driver):** Import and call
-   `vim_plugin_local_host_projection_cases.run()` in-process (plus check sibling
-   Vim Python test wrappers) instead of spawning `sys.executable` per case.
-3. **Slice 3 (Batch Vader specs):** Group the `42` `.vader` specs into parallel
-   chunks so xdist pays ~8 Vim boots instead of `42`.
-4. **Slice 4 (Scale down real-time test timeouts/sleeps):** Trim production-sized
-   waits in `test_shell_time_limit.py`, `vim_plugin_real_host_time_limit.py`,
-   and `test_delegated_skill_worker.py`.
+   `streaming_watch_delivery_health.vader` with bounded polls, and added
+   `timer_stopall()` in `streaming_watch_delivery_health.vader`'s `After:` block
+   to fix the leaked-timer duplicate subscription failure on `macos-latest`.
+2. **Slice 2 (tested & reverted):** Calling `pexpect.spawn()` (`os.forkpty()`)
+   in-process inside multi-threaded xdist+coverage workers saved ~8s `--no-cov`
+   but caused macOS kernel fork-lock contention under `--cov` (`28.0s` wall,
+   41 extra `forkpty()` warnings). Reverted in favor of keeping `forkpty()` out
+   of xdist workers; future batching should pass `--scenarios` to a small number
+   of child processes instead.
+3. **Slice 3 (done, `aca543e7`):** Added `run_vader_specs()` in
+   `tests/vim/run_vader.py` and batched the `42` `.vader` specs into `8`
+   parallel chunks in `tests/test_vim_vader_unit.py` (`26.54s -> 6.68s` serial,
+   `-19.9s`).
+4. **Slice 4 (done, `ae01e766`):** Set `poll_interval=0.01` on all `13`
+   remaining loopback `HTTPServer.serve_forever()` call sites across `11` test
+   files (eliminating `0.5s` default `shutdown()` idle waits) and trimmed two
+   oversized sleeps in `test_delegated_skill_worker.py`.
+5. **Slice 5 (done):** Added `isolate_live_repo_error_log` in `tests/conftest.py`
+   after `cProfile` revealed that live repo `.toas/error.log` (`9.3 MB`,
+   `30,901` lines) was triggering `_prune()` + `30,901 × json.loads()` under
+   `journal_write_lock` on every `execute_shell_call()` test lacking
+   `monkeypatch.chdir(tmp_path)`. Dropped `max_fast` under `--cov` from
+   `1.44s–1.86s` down to `0.86s/1.5s`.
+
+## Measured Progress (2026-12-28)
+
+- `--no-cov` (12 workers): `24.98s -> 18.41s` wall (`-26.3%`), `232.30s -> 165.02s`
+  cumulative CPU (`-67.3s`, `-29.0%`).
+- Full `./scripts/check.sh` (with 100% coverage, 12 workers): `27.06s -> 23.68s`
+  wall, `max_fast` `1.48s -> 0.86s` (well below `1.5s` gate), `max_slow=2.82s/5.0s`.
+
+## Remaining Low-Hanging Fruit (Next Follow-Ups)
+
+1. **Batch `vim_plugin_local_host_projection_cases.py` in subprocesses**
+   (`17.84s` across 33 cases): pass `--scenarios` groups (6 subprocesses instead
+   of 33) to save ~27 Python boots without running `forkpty()` in xdist workers.
+2. **Production O(N²) `_prune()` in `src/toas/runtime/error_log.py`**: once
+   `.toas/error.log` exceeds 512 KB of `<14d` records, every append re-reads and
+   re-parses the entire file. Needs a size cap or prune-cooldown/watermark.
+3. **Hosted CI `-n auto` in `.github/workflows/_checks.yml`**: now that the
+   Vim timer flakes and `error.log` lock contention are fixed, parallelizing CI
+   runners should cut 4m–8m40s serial CI runs roughly in half.

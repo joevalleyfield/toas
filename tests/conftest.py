@@ -181,6 +181,48 @@ def fence_live_workspace_step_calls() -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
+def isolate_live_repo_error_log(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Redirect test error_log() writes targeting live repo `.toas/error.log` to a temp dir."""
+    from toas.runtime import (
+        async_activity_store_api,
+        async_activity_store_impl,
+        async_step_runtime_worker,
+    )
+    from toas.runtime import error_log as error_log_mod
+    from toas.tools_cluster import shell_ops
+
+    repo_root = Path(__file__).resolve().parents[1]
+    isolated_dir = tmp_path_factory.mktemp("toas_error_log")
+    (isolated_dir / ".toas").mkdir(exist_ok=True)
+    original = error_log_mod.error_log
+
+    def _isolated_error_log(payload: dict, *, workdir: str | None = None) -> None:
+        base = (
+            Path(workdir).resolve()
+            if isinstance(workdir, str) and workdir.strip()
+            else Path.cwd().resolve()
+        )
+        if base == repo_root:
+            original(payload, workdir=str(isolated_dir))
+            return
+        original(payload, workdir=workdir)
+
+    monkeypatch = pytest.MonkeyPatch()
+    for mod in (
+        error_log_mod,
+        async_activity_store_impl,
+        async_activity_store_api,
+        async_step_runtime_worker,
+        shell_ops,
+    ):
+        monkeypatch.setattr(mod, "error_log", _isolated_error_log)
+    try:
+        yield
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.fixture(scope="session", autouse=True)
 def fence_live_repo_session_file_writes() -> None:
     """Fail fast if a test attempts to write live repo `.toas/session.md`."""
     repo_root = Path(__file__).resolve().parents[1]

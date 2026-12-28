@@ -1,15 +1,36 @@
 from __future__ import annotations
 
-import pytest
+import json
+import subprocess
+import sys
+from pathlib import Path
 
-from _vim_driver import load_vim_driver
+import pytest
 
 
 def _run(scenario: str) -> dict:
-    payload = load_vim_driver("vim_plugin_local_host_projection_cases.py").run(
-        "vim", scenario, 12.0
+    root = Path(__file__).resolve().parents[1]
+    script = root / "tests" / "vim" / "vim_plugin_local_host_projection_cases.py"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--vim-bin",
+            "vim",
+            "--scenario",
+            scenario,
+            "--timeout-s",
+            "12",
+        ],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
     )
-    assert payload["ok"] is True, payload
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    payload = json.loads(proc.stdout.strip())
+    assert payload["ok"] is True
     return payload["result"]
 
 

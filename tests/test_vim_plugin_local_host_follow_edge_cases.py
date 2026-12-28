@@ -1,11 +1,25 @@
 from __future__ import annotations
 
-from _vim_driver import load_vim_driver
+import json
+import subprocess
+import sys
+from pathlib import Path
 
 
 def _run(script_name: str) -> dict:
-    payload = load_vim_driver(script_name).run("vim", 12.0)
-    assert payload["ok"] is True, payload
+    root = Path(__file__).resolve().parents[1]
+    script = root / "tests" / "vim" / script_name
+    proc = subprocess.run(
+        [sys.executable, str(script), "--vim-bin", "vim", "--timeout-s", "12"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    payload = json.loads(proc.stdout.strip())
+    assert payload["ok"] is True
     return payload["result"]
 
 
