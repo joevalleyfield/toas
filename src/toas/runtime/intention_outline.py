@@ -8,16 +8,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..transcript import (
-    _CHANNEL_END_RE,
-    _CHANNEL_START_RE,
-    _CODE_FENCE_CLOSE_RE,
-    _CODE_FENCE_OPEN_RE,
-    _THINKING_END_MARKER,
-    _THINKING_START_MARKER,
-    _TRANSCRIPT_ROLE_MARKER_RE,
-    parse_transcript_document,
-)
+from ..transcript import parse_transcript_document
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 from .request_ops import resolve_session_path
 
@@ -96,46 +87,6 @@ class _OutlineNode:
     status: str
     span: _TurnSpan
     children: list[_OutlineNode] = field(default_factory=list)
-
-
-def _scan_turn_header_lines(text: str) -> list[int]:
-    """Return 1-based header line numbers for each main turn in transcript text."""
-    header_lines: list[int] = []
-    in_channel = False
-    in_thinking = False
-    active_fence: tuple[str, str] | None = None
-
-    for line_number, line in enumerate(text.splitlines(), start=1):
-        if active_fence is not None:
-            close_match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if (
-                close_match
-                and close_match["indent"] == active_fence[0]
-                and close_match["fence"][0] == active_fence[1][0]
-                and len(close_match["fence"]) >= len(active_fence[1])
-            ):
-                active_fence = None
-            continue
-        if in_thinking:
-            if line == _THINKING_END_MARKER:
-                in_thinking = False
-            continue
-        if line == _THINKING_START_MARKER:
-            in_thinking = True
-            continue
-        if _CHANNEL_START_RE.fullmatch(line):
-            in_channel = True
-            continue
-        if _CHANNEL_END_RE.fullmatch(line):
-            in_channel = False
-            continue
-        if not in_channel and _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line):
-            header_lines.append(line_number)
-            continue
-        fence_match = _CODE_FENCE_OPEN_RE.fullmatch(line)
-        if fence_match and (fence_match["fence"][0] != "`" or "`" not in fence_match["info"]):
-            active_fence = (fence_match["indent"], fence_match["fence"])
-    return header_lines
 
 
 def _parse_bullet_tree(lines: list[str]) -> tuple[TailNode, ...] | None:
@@ -411,9 +362,10 @@ def build_transcript_outline(
     turns_mode: bool = False,
 ) -> dict[str, object]:
     """Build a focus-trace outline (with fallback) from transcript text."""
-    turns = parse_transcript_document(text).main_turns
+    document = parse_transcript_document(text)
+    turns = document.main_turns
     total_lines = max(1, len(text.splitlines()))
-    header_lines = _scan_turn_header_lines(text)
+    header_lines = [source[0] + 1 for source in document.main_source_lines]
 
     if turns_mode:
         items = _build_fallback_items(turns, header_lines, total_lines)

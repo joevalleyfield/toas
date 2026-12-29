@@ -15,6 +15,7 @@ function! s:check(cond, msg) abort
 endfunction
 
 edit .toas/session.md
+normal! G
 let s:original_lines = copy(getline(1, '$'))
 
 " 1. No-arg cycle from json (original) -> python
@@ -45,6 +46,19 @@ ToasFlipView diff
 ToasFlipView original
 call s:check(get(g:, 'toas_last_flip_view', '') ==# 'original', 'expected original view, got ' . get(g:, 'toas_last_flip_view', ''))
 call s:check(getline(1, '$') ==# s:original_lines, 'expected exact original buffer lines after :ToasFlipView original')
+
+" A cursor inside a channel must never redirect an edit to the preceding main turn.
+let s:channel = ['## TOAS:CHANNEL help', '### TOAS:USER', 'Side note', '## /TOAS:CHANNEL']
+call append('$', ['','## TOAS:USER', '/run p1 --bounded', ''] + s:channel)
+let s:before = getline(1, '$')
+normal! G
+silent! ToasFlipView yaml
+call s:check(getline(1, '$') ==# s:before, 'channel cursor changed the transcript')
+call s:check(g:toas_last_error =~# 'outside a main turn', 'expected channel refusal')
+call search('^/run p1', 'bw')
+ToasFlipView yaml
+call s:check(getline(line('$') - 3, '$') ==# s:channel, 'flip deleted channel text')
+call s:check(join(getline(1, '$'), "\n") =~# 'Editing /run p1 --bounded (yaml)', 'lost authority')
 
 call writefile(s:errors, 'flip-view-errors.txt')
 if empty(s:errors)

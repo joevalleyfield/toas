@@ -3,7 +3,7 @@ FKA:
 AKA: preserve flip target and authority
 Legacy index:
 
-keywords: active, implementation, surface, correctness, transcript, vim, policy
+keywords: historical, implementation, surface, correctness, transcript, vim, policy
 
 Related: `261228-named-turn-run-stage-and-view-cycling`
 
@@ -65,3 +65,37 @@ See [named turns](../../docs/capabilities.md).
   through edits, snap-back and retries. Deliberate authority changes stay
   available. Verify bounded refusal after cycling and explicit direct
   execution in scratch. Exercise CLI, Vim and LSP and document the workflow.
+
+## Completion evidence
+
+The parser now supplies the same main-turn source lines to the CLI, LSP,
+outline and inspection. A cursor inside a channel, preamble or other
+nonflippable region cannot select a different turn. Body replacement stops
+before a trailing channel and refuses an interleaved channel or thinking
+block. Existing no-cursor navigation remains available.
+
+An isolated structured retry cycles through JSON, Python and YAML with its
+authored heading and pending suffix intact. A repeated failure can reissue
+the retry without its heading. Both the referenced tail and edited inert
+tail survived another flip in that form. Ambiguous retries refuse conversion.
+Automatic review keeps the selected authority through the final view. An
+operator can still choose `run` or `bounded` explicitly.
+
+Verified with fresh local CLI processes, Vim and stdio LSP. After the edited
+read retry, the order file held `a` until the promoted tail was stepped, then
+`ac`. The direct retry executed the narrow `bravo.p1.o3 --bounded` suffix
+and produced `ab`. The original assistant stayed intact, the changed retry
+branched from its aligned prefix, and journal prefixes and submitted bytes
+were preserved. A channel cursor refused in Vim and offered no LSP edit.
+Changing the adjoining plan preserved the side conversation verbatim.
+
+After bounded diff and next, step refused `cwd=..` and produced no parent
+file. Only an explicit `run` allowed the scratch write. The full macOS
+`./scripts/check.sh` passed with 100% statement coverage, acceptance,
+timing, Ruff, formatting, mypy, workboard and design metrics.
+
+## Release Note
+
+Flip a plan or a single editable retry under the cursor without changing
+the pending work or adjacent channel. Cycling a `/run` reference keeps its
+authority until you explicitly choose `run` or `bounded`.

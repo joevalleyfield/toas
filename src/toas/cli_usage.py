@@ -227,7 +227,8 @@ OUTLINE_USAGE = (
 FLIP_VIEW_USAGE = (
     "usage: toas flip-view [run|bounded|json|python|mixed|yaml|diff|original|next] "
     "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]\n"
-    "flip a staged tool-call assistant turn between views or restore its durable original view\n"
+    "flip the plan on line N, or use the frontier or latest assistant when no line is given\n"
+    "cycle /run views with the same authority; choose run or bounded explicitly to change it\n"
     "after a shell denial, cycle run, grant-session, grant-workspace, edit or choose bounded\n"
     "edit exposes the first selected operation and preserves --bounded on remaining references"
 )

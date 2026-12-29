@@ -191,7 +191,6 @@
     "src/toas/runtime/frontier_resolution.py:render_plan_recovery:R0913": 7,
     "src/toas/runtime/intent_arbitration_edges.py:select_user_intent_candidates:R0913": 9,
     "src/toas/runtime/intent_arbitration_edges.py:select_user_intent_candidates:R0914": 24,
-    "src/toas/runtime/intention_outline.py:<module>:C0302": 508,
     "src/toas/runtime/markdown_fence.py:MarkdownFence:R0902": 11,
     "src/toas/runtime/markdown_fence.py:scan_markdown_fences:R0914": 21,
     "src/toas/runtime/model_invocation_contracts.py:<module>:C0302": 537,

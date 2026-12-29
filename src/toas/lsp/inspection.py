@@ -11,7 +11,6 @@ from ..graph import format_short_message_id
 from ..graph_hot_log import HotLogReader
 from ..graph_message_edges import message_event_map
 from ..runtime.control_plane import normalize_surface_path
-from ..runtime.intention_outline import _scan_turn_header_lines
 from ..runtime.lineage_alignment import PrefixIndex, path_evidence
 from ..runtime.markdown_fence import sized_backtick_fence
 from ..runtime.recorded_reasoning import calls_by_message, recorded_model, retained_reasoning
@@ -179,8 +178,9 @@ def _layer_pending(
 ) -> list[Turn]:
     if pending is None or not pending.markers:
         return durable
-    turns = parse_transcript_document(text).main_turns
-    headers = [line - 1 for line in _scan_turn_header_lines(text)]
+    document = parse_transcript_document(text)
+    turns = document.main_turns
+    headers = [source[0] for source in document.main_source_lines]
     ends = [*headers[1:], len(text.splitlines())]
     n = len(durable) - sum(bool(turn.run_ids) for turn in durable)
     return [*durable, *_pending_turns(turns[n:], headers[n:], ends[n:], pending)]
@@ -202,10 +202,11 @@ def _inspection_turns(
         cached = _TURNS_CACHE.get(session_path)
         if cached is not None and cached.inspection.events is events and cached.full_text == text:
             return _layer_pending(text, cached.durable_turns, pending)
-        turns = parse_transcript_document(text).main_turns
+        document = parse_transcript_document(text)
     except (ValueError, OSError):
         return []
-    headers = [line - 1 for line in _scan_turn_header_lines(text)]
+    turns = document.main_turns
+    headers = [source[0] for source in document.main_source_lines]
     ends = [*headers[1:], len(text.splitlines())]
     if cached is not None and cached.inspection.events is events:
         inspection = cached.inspection

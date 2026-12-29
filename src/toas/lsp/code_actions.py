@@ -7,12 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from ..graph import read_log
-from ..runtime.intention_outline import _scan_turn_header_lines
 from ..runtime.policy_edges import load_operator_config_for_workdir
 from ..runtime.session_handoff import find_handoff, recorded_predecessor
 from ..runtime.session_rotation import continuation_blocker
 from ..runtime.staged_call_views import (
-    _turn_body_line_range,
     flip_turn_at_index,
     flip_views_for_turn,
 )
@@ -27,16 +25,6 @@ class _DocContext:
     uri: str
     version: int
     lines: list[str]
-
-
-def _turn_index_at_line(
-    header_lines: list[int], total_lines: int, cursor_line_1: int
-) -> int | None:
-    for idx, start in enumerate(header_lines):
-        end = header_lines[idx + 1] - 1 if idx + 1 < len(header_lines) else total_lines
-        if start <= cursor_line_1 <= end:
-            return idx
-    return None
 
 
 def _is_at_tail(lines: list[str], cursor_line_0: int) -> bool:
@@ -54,7 +42,7 @@ def _make_flip_action(
     new_content: str,
 ) -> dict[str, Any]:
     body_start, body_end = body_range
-    end_idx = min(len(doc.lines) - 1, body_end - 1)
+    end_idx = body_end - 1
     return {
         "title": title,
         "kind": "refactor.rewrite",
@@ -65,10 +53,10 @@ def _make_flip_action(
                     "edits": [
                         {
                             "range": {
-                                "start": {"line": max(0, body_start - 1), "character": 0},
+                                "start": {"line": body_start - 1, "character": 0},
                                 "end": {
-                                    "line": max(0, end_idx),
-                                    "character": len(doc.lines[end_idx]) if doc.lines else 0,
+                                    "line": end_idx,
+                                    "character": len(doc.lines[end_idx].encode("utf-16-le")) // 2,
                                 },
                             },
                             "newText": new_content.rstrip("\n"),
@@ -113,11 +101,10 @@ def _flip_actions_for_turn(
     doc: _DocContext,
     *,
     turns: list[dict[str, Any]],
-    header_lines: list[int],
+    body_range: tuple[int, int],
     turn_idx: int,
     events_path: Path | None,
 ) -> list[dict[str, Any]]:
-    body_range = _turn_body_line_range(doc.lines, header_lines, turn_idx)
     raw = str(turns[turn_idx]["content"])
     views = flip_views_for_turn(turns, turn_idx)
     if not views:
@@ -191,22 +178,24 @@ def build_code_actions(
     )
     step = _command_action("TOAS: Step", "toas.step", [uri])
     try:
-        turns = parse_transcript_document(text).main_turns
+        document = parse_transcript_document(text)
     except ValueError:
         return [step_here, step]
-    header_lines = _scan_turn_header_lines(text)
-    turn_idx = _turn_index_at_line(header_lines, len(lines), clamped_line_0 + 1)
-    flip_actions = (
-        _flip_actions_for_turn(
-            _DocContext(uri=uri, version=version, lines=lines),
-            turns=turns,
-            header_lines=header_lines,
-            turn_idx=turn_idx,
-            events_path=events_path,
-        )
-        if (turn_idx is not None and turn_idx < len(turns))
-        else []
-    )
+    turns = document.main_turns
+    turn_idx = document.main_turn_at(clamped_line_0)
+    flip_actions = []
+    if turn_idx is not None:
+        try:
+            flip_actions = _flip_actions_for_turn(
+                _DocContext(uri=uri, version=version, lines=lines),
+                turns=turns,
+                body_range=document.editable_body_range(lines, turn_idx),
+                turn_idx=turn_idx,
+                events_path=events_path,
+            )
+        except ValueError:
+            # Keep step actions available when this turn cannot be safely rewritten.
+            flip_actions = []
     if _is_at_tail(lines, clamped_line_0):
         ordered = [
             *_rollover_action_if_compacted(uri, events_path, turns),

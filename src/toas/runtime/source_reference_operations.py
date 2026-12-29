@@ -8,12 +8,14 @@ from typing import cast
 from ..tools import REGISTRY
 from .executable_grants import ExecutableGrantPolicy
 from .fence_activation import classify_fence_activation
+from .frontier_resolution import RETRY_HEADING, STAGED_HEADING
 from .markdown_fence import scan_markdown_fences
 from .operator_command_context import OperatorCommandContext
 from .plan_recovery_projection import (
     RecoveryRenderOptions,
     RemainderSegment,
     authored_fence_with_context,
+    pending_retry,
     resolve_failed_candidate_retry,
 )
 from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
@@ -31,6 +33,31 @@ from .toolset_fence_lanes import (
     materialize_python_toolset_timeout,
 )
 from .turn_telemetry import format_result_hierarchical_id
+
+REFERENCE_REMAINDER_HEADING = "Remaining referenced assistant source"
+
+
+def retry_for_review(content: str) -> tuple[str, str, str] | None:
+    """Isolate the active fence even when a repeated failure drops the retry heading."""
+    headed = content.startswith(RETRY_HEADING)
+    if not headed and not content.startswith("```"):
+        return None
+    fences = scan_markdown_fences(content)
+    if not fences or content[: fences[0].opening_offset].strip() not in {"", RETRY_HEADING}:
+        if headed:
+            raise ValueError("cannot isolate the active retry for view conversion")
+        return None
+    first = fences[0]
+    start, end = first.opening_offset, first.closing_line_end
+    active = content[start:end].rstrip("\n")
+    suffix = content[start + len(active) :]
+    if (
+        headed
+        or suffix.lstrip().startswith((REFERENCE_REMAINDER_HEADING, STAGED_HEADING))
+        or pending_retry(content)
+    ):
+        return content[:start], active, suffix
+    return None
 
 
 def _reference_content(selections: list[SourceSelection]) -> str:
@@ -278,7 +305,7 @@ def _tail_reference(
         return None
     authority = "bounded" if bounded else "user shell authority"
     commands = render_run_commands(selectors, bounded=bounded)
-    return f"Remaining referenced assistant source ({authority}):\n\n{commands}"
+    return f"{REFERENCE_REMAINDER_HEADING} ({authority}):\n\n{commands}"
 
 
 def tail_selectors(*, selections: list[SourceSelection], failed_index: int) -> list[str]:

@@ -22,11 +22,10 @@ from .disallow_frontier_views import (
     resolve_disallow_context,
 )
 from .fence_activation import classify_fence_activation
-from .intention_outline import _scan_turn_header_lines
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 from .policy_edges import load_operator_config_for_workdir
 from .request_ops import resolve_events_path, resolve_session_path
-from .source_reference_operations import render_run_commands
+from .source_reference_operations import render_run_commands, retry_for_review
 from .source_selection import (
     assistant_candidates,
     materialized_reference,
@@ -44,6 +43,7 @@ from .staged_plan_rendering import (
 
 STAGED_CALL_VIEWS: tuple[str, ...] = (*ACTIVE_PLAN_VIEWS, "original")
 RUN_VIEWS: tuple[str, ...] = ("run", "bounded", *ACTIVE_PLAN_VIEWS)
+RETRY_VIEWS = ("json", "python", "yaml")
 _CYCLE_ORDER: tuple[str, ...] = ("python", "mixed", "diff", "json", "original")
 _SHORT_ID_RE = re.compile(r"\b(m_[0-9a-z]+\*[0-9a-z]+)\b")
 
@@ -111,11 +111,11 @@ def flip_views_for_turn(turns: list[dict], index: int) -> tuple[str, ...]:
         return DISALLOW_VIEWS
     if parse_run_line(content) or materialized_reference(content):
         return RUN_VIEWS
-    if content.startswith(("```", "~~~")) and detect_staged_turn_view(content):
-        # An operator may replace the whole body. Without a visible source
-        # reference, only the authored plan can participate in the cycle.
-        return ACTIVE_PLAN_VIEWS
-    return ()
+    if retry_for_review(content) is not None:
+        return RETRY_VIEWS
+    # A replacement without a visible source can only cycle the authored plan.
+    standalone = content.startswith(("```", "~~~")) and detect_staged_turn_view(content)
+    return ACTIVE_PLAN_VIEWS if standalone else ()
 
 
 def _materialized_view(content: str, hint: str) -> str:
@@ -139,20 +139,21 @@ def _run_proposal(content: str, prefix: list[dict], session: SessionPolicy):
     previous = (
         _materialized_view(content, hint) if materialized else ("bounded" if bounded else "run")
     )
-    cycle = RUN_VIEWS if same_plan(plan, original) else ACTIVE_PLAN_VIEWS
-    return selector, bounded, previous, plan, cycle
+    return selector, bounded, previous, plan, same_plan(plan, original)
 
 
 def _flip_run_turn(
     content: str, *, prefix: list[dict], session: SessionPolicy, target_view: str | None
 ) -> FlipViewResult:
-    selector, bounded, previous, plan, cycle = _run_proposal(content, prefix, session)
+    selector, bounded, previous, plan, unchanged = _run_proposal(content, prefix, session)
+    reference = "bounded" if bounded else "run"
     requested = (target_view or "next").strip().lower()
     if requested in {"", "next"}:
+        cycle = (reference, *ACTIVE_PLAN_VIEWS) if unchanged else ACTIVE_PLAN_VIEWS
         requested = cycle[(cycle.index(previous) + 1) % len(cycle)]
     if requested == "original":
-        requested = "bounded" if bounded else "run"
-    if requested not in cycle:
+        requested = reference
+    if requested not in (RUN_VIEWS if unchanged else ACTIVE_PLAN_VIEWS):
         raise ValueError(f"unsupported view for staged /run: {requested}")
     if requested in {"run", "bounded"}:
         command = render_run_commands([selector], bounded=requested == "bounded")
@@ -332,46 +333,13 @@ def flip_staged_turn_content(
     )
 
 
-def _select_target_turn_index(
-    turns: list[dict[str, Any]],
-    header_lines: list[int],
-    total_lines: int,
-    *,
-    cursor_line: int | None,
-) -> int:
-    if cursor_line is not None:
-        for idx in range(len(turns)):
-            start = header_lines[idx]
-            end = header_lines[idx + 1] - 1 if idx + 1 < len(header_lines) else total_lines
-            if start <= cursor_line <= end:
-                if flip_views_for_turn(turns, idx):
-                    return idx
+def _default_turn_index(turns: list[dict]) -> int:
     if turns and flip_views_for_turn(turns, len(turns) - 1):
         return len(turns) - 1
     for idx in range(len(turns) - 1, -1, -1):
         if turns[idx].get("role") == "assistant":
             return idx
     raise ValueError("no assistant turn found in transcript")
-
-
-def _turn_body_line_range(
-    lines: list[str], header_lines: list[int], turn_idx: int
-) -> tuple[int, int]:
-    header_line = header_lines[turn_idx]
-    next_header_line = (
-        header_lines[turn_idx + 1] if turn_idx + 1 < len(header_lines) else len(lines) + 1
-    )
-    body_start = header_line + 1
-    body_end = next_header_line - 1
-    while body_start <= body_end and not lines[body_start - 1].strip():
-        body_start += 1
-    if body_start <= body_end and lines[body_start - 1].strip().startswith("<!-- toas:"):
-        body_start += 1
-        while body_start <= body_end and not lines[body_start - 1].strip():
-            body_start += 1
-    while body_end >= body_start and not lines[body_end - 1].strip():
-        body_end -= 1
-    return body_start, max(body_start, body_end)
 
 
 def _parse_positive_line(raw: str) -> int:
@@ -425,6 +393,25 @@ def _load_flip_transcript(opts: _FlipViewCliOptions, stdin_text: str | None) -> 
     return target.read_text(encoding="utf-8", errors="replace")
 
 
+def _flip_user_plan(content: str, target_view: str | None) -> FlipViewResult:
+    retry = retry_for_review(content)
+    prefix, active, suffix = retry or ("", content, "")
+    views = RETRY_VIEWS if retry else ACTIVE_PLAN_VIEWS
+    previous = detect_staged_turn_view(active)
+    if previous not in views:
+        raise ValueError("cannot safely convert the active retry")
+    requested = (target_view or "next").strip().lower()
+    if requested in {"", "next"}:
+        requested = views[(views.index(previous) + 1) % len(views)]
+    if retry and requested not in views:
+        raise ValueError("retry views are json, python and yaml")
+    plan = _extract_turn_plan(active)
+    rendered = render_plan_view(plan, view=requested)
+    if retry and (len(plan) != 1 or not same_plan(plan, _extract_turn_plan(rendered.text))):
+        raise ValueError("retry conversion would change the active operation")
+    return FlipViewResult(requested, previous, prefix + rendered.text + suffix, rendered.warnings)
+
+
 def flip_turn_at_index(
     turns: list[dict[str, Any]],
     turn_idx: int,
@@ -437,7 +424,7 @@ def flip_turn_at_index(
     disallow_ctx = resolve_disallow_context(turns, turn_idx)
     if disallow_ctx is not None:
         chosen, prev, content = flip_disallow_turn_content(
-            str(turns[turn_idx]["content"]), target_view=target_view, context=disallow_ctx
+            content, target_view=target_view, context=disallow_ctx
         )
         return FlipViewResult(view=chosen, previous_view=prev, content=content)
     if turns[turn_idx].get("role") == "user":
@@ -445,17 +432,9 @@ def flip_turn_at_index(
             return _flip_run_turn(
                 content, prefix=turns[:turn_idx], session=session, target_view=target_view
             )
-        previous = detect_staged_turn_view(content)
-        assert previous is not None
-        requested = (target_view or "next").strip().lower()
-        if requested in {"", "next"}:
-            requested = ACTIVE_PLAN_VIEWS[
-                (ACTIVE_PLAN_VIEWS.index(previous) + 1) % len(ACTIVE_PLAN_VIEWS)
-            ]
-        rendered = render_plan_view(_extract_turn_plan(content), view=requested)
-        return FlipViewResult(requested, previous, rendered.text, rendered.warnings)
+        return _flip_user_plan(content, target_view)
     return flip_staged_turn_content(
-        str(turns[turn_idx]["content"]),
+        content,
         target_view=target_view,
         working=turns,
         events=events,
@@ -469,13 +448,18 @@ def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
     text = _load_flip_transcript(opts, stdin_text)
     events_file = Path(opts.events_path) if opts.events_path is not None else resolve_events_path()
     events = read_log(str(events_file)) if events_file.exists() else []
-    turns = parse_transcript_document(text).main_turns
-    lines = text.splitlines()
-    header_lines = _scan_turn_header_lines(text)
-    turn_idx = _select_target_turn_index(
-        turns, header_lines, max(1, len(lines)), cursor_line=opts.cursor_line
+    document = parse_transcript_document(text)
+    turns = document.main_turns
+    turn_idx = (
+        _default_turn_index(turns)
+        if opts.cursor_line is None
+        else document.main_turn_at(opts.cursor_line - 1)
     )
-    body_start, body_end = _turn_body_line_range(lines, header_lines, turn_idx)
+    if turn_idx is None:
+        raise ValueError(f"line {opts.cursor_line} is outside a main turn")
+    if opts.cursor_line is not None and not flip_views_for_turn(turns, turn_idx):
+        raise ValueError(f"no flippable plan on the turn at line {opts.cursor_line}")
+    body_start, body_end = document.editable_body_range(text.splitlines(), turn_idx)
     config = load_operator_config_for_workdir(Path.cwd(), events=events)
     result = flip_turn_at_index(
         turns, turn_idx, target_view=opts.view, events=events, session=config.session

@@ -132,6 +132,24 @@ class TranscriptDocument:
     title: str | None
     # Zero-based source lines, including the frontier marker when there is one.
     frontier_source_lines: list[int] = field(default_factory=list, compare=False, repr=False)
+    main_source_lines: list[list[int]] = field(default_factory=list, compare=False, repr=False)
+
+    def main_turn_at(self, line: int) -> int | None:
+        """Resolve a zero-based editor line, excluding channels and thinking blocks."""
+        return next((i for i, source in enumerate(self.main_source_lines) if line in source), None)
+
+    def editable_body_range(self, lines: list[str], index: int) -> tuple[int, int]:
+        """Return the inclusive one-based edit range, preserving marker and telemetry."""
+        source = self.main_source_lines[index]
+        body = [i for i in source[1:] if lines[i].strip()]
+        if self.main_turns[index].get("telemetry_comment"):
+            body = body[1:]
+        if not body:
+            raise ValueError("turn has no editable body")
+        start, end = body[0], body[-1]
+        if source.index(end) - source.index(start) != end - start:
+            raise ValueError("cannot flip a turn split by a channel or thinking block")
+        return start + 1, end + 1
 
     def require_closed_channels(self) -> None:
         if self.active_channel is not None:
@@ -309,7 +327,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
     seen_system = False
     in_projection_thinking = False
     active_fence: tuple[str, str] | None = None
-    frontier_source_lines: list[int] = []
+    source_lines: list[list[int]] = [[]]
 
     def finish_inner() -> None:
         assert channel is not None
@@ -320,7 +338,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
 
     def append_body_line(line_number: int, line: str, current: _TurnBuffer) -> None:
         if channel is None:
-            frontier_source_lines.append(line_number - 1)
+            source_lines[-1].append(line_number - 1)
         if current.role is not None or channel is not None:
             current.lines.append(line)
 
@@ -359,7 +377,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
                 main = _TurnBuffer(
                     role, line if line != render_transcript_marker(role) else None, stamp
                 )
-                frontier_source_lines = [line_number - 1]
+                source_lines.append([line_number - 1])
                 continue
             if channel_start:
                 channel = _open_channel(
@@ -405,7 +423,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         finish_inner()
     main.finish(messages)
     return TranscriptDocument(
-        messages, channels, extract_transcript_title(text), frontier_source_lines
+        messages, channels, extract_transcript_title(text), source_lines[-1], source_lines[1:]
     )
 
 

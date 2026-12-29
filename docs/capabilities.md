@@ -139,7 +139,12 @@ Session command surfaces include:
   `original` restores the exact durable pre-conversion staged assistant turn
   from `events.jsonl`. `toas flip-view [view]` and Vim `:ToasFlipView [view]`
   expose the same view-flipping seam in-place (cycling views when called with
-  no arguments). After a shell allowlist denial, the user turn (including an
+  no arguments). With `--line N`, Vim's cursor or an LSP code action, the edit
+  targets only that main turn. A channel or a turn split by a channel cannot
+  be rewritten there. Without `--line` the CLI uses the flippable frontier or
+  the latest assistant turn. A single editable retry can switch between
+  JSON, Python and YAML while keeping its pending work intact.
+  After a shell allowlist denial, the user turn (including an
   unchanged auto-staged command or YAML block) cycles through `run`,
   `grant-session`, `grant-workspace`, and `edit`; `.toas/policy.py` executable
   grant denials cycle through `run`, `bounded`, and `edit`. Choose `bounded`
@@ -166,8 +171,9 @@ Session command surfaces include:
   timeout limits. The editable retry is user-authored. Each remaining
   reference retains `--bounded` when selected, including after another failure.
 - On a user `/run` turn, use `toas flip-view`, Vim `:ToasFlipView` or the LSP
-  code actions to cycle through `run`, `bounded`, `json`, `python`, `mixed`,
-  `yaml` and `diff`. The visible `Editing /run ... (view)` heading retains
+  code actions to cycle through `json`, `python`, `mixed`, `yaml`, `diff` and
+  the original reference. Choose `run` or `bounded` explicitly to change
+  authority. The visible `Editing /run ... (view)` heading retains
   the selector and authority. Keep it with the edited plan when stepping.
   Edits cycle through the materialized views. Returning to a reference is
   available while the plan matches the source. Replace the whole body with

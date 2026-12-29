@@ -1271,9 +1271,39 @@ def test_code_actions_preserve_unsaved_named_run_edits(tmp_path: Path) -> None:
     body = choices["yaml"]["newText"]
     assert "before.txt" in body and "WRONG" not in body
     assert actions(body)["bounded"]["newText"] == "/run a1.p1 --bounded"
+    diff = actions(body)["diff"]["newText"]
+    assert actions(diff)["bounded"]["newText"] == "/run a1.p1 --bounded"
+    assert actions(diff)["run"]["newText"] == "/run a1.p1"
     edited = actions(body.replace("before.txt", "after.txt"))
     assert set(edited) == {"json", "mixed", "python", "diff"}
     assert "after.txt" in edited["python"]["newText"]
+
+
+def test_code_actions_preserve_channels_and_recovery_suffix(tmp_path: Path) -> None:
+    from toas.lsp.code_actions import build_code_actions
+
+    uri = (tmp_path / ".toas" / "session.md").as_uri()
+    prefix = "## TOAS:ASSISTANT [bravo]\n```bash exec\nprintf hello\n```\n## TOAS:USER\n"
+    channel = "## TOAS:CHANNEL help\n### TOAS:USER\nSide note\n## /TOAS:CHANNEL\n"
+    retry = (
+        "Retry failed operation (edit directly, then step):\n\n"
+        "```yaml\n- tool_name: read_file\n  args: {path: note.txt}\n```\n\n"
+        "Remaining referenced assistant source (bounded):\n\n/run bravo.p1 --bounded\n"
+    )
+
+    def edits(text, cursor):
+        actions = build_code_actions(uri=uri, text=text, version=1, cursor_line_0=cursor)
+        return [a["edit"]["documentChanges"][0]["edits"][0] for a in actions if "edit" in a]
+
+    text = prefix + retry + channel
+    assert not edits(text, len(text.splitlines()) - 2)
+    edit = edits(text, 7)[0]
+    flipped = apply_incremental_change(text, {"range": edit["range"], "text": edit["newText"]})
+    assert flipped.startswith(prefix + "Retry failed operation")
+    assert "json exec" in flipped
+    assert flipped.endswith(retry[retry.index("Remaining") :] + channel)
+    assert not edits(prefix + retry + channel + "more text\n", 7)
+    assert not edits(prefix + channel, 4)
 
 
 def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
