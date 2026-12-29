@@ -7,15 +7,15 @@
 
 ### Current focus — 2026-12-29
 
-- **Named turns.** [Run and edit a prior plan](closed/261228-named-turn-run-stage-and-view-cycling.md)
-  and [preserve the selection across flips](closed/261229-preserve-flip-target-and-authority.md)
-  are on main. A fresh read after an intervening turn reaches the model
-  alongside the original observation.
-- **Next.** [Distinguish unselected native calls from failures](open/261229-distinguish-unselected-native-calls-from-failures.md).
-  Selecting only the second call currently tells the model the first was
-  skipped after a failure. The operator chose the second call directly.
+- **Native calls.** [Selected runs preserve the original call IDs](closed/261229-distinguish-unselected-native-calls-from-failures.md)
+  across mixed plans and initial grants. The model can distinguish omissions,
+  missing results and a stopped tail. Later reads remain visible in order.
+- **Next.** Reconcile [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
+  with the shipped waiting-run board and editor recovery. Check whether an
+  operator can identify the waiting transcript, cancel it and continue the
+  other transcript without confusing their results.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. 13 of 20 closures since the tag. Debt is 222.13 against
+  Review is not due. 14 of 20 closures since the tag. Debt is 222.13 against
   a target of 233.26.
 
 ### Queue reading
