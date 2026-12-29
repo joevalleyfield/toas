@@ -7,22 +7,17 @@
 
 ### Current focus — 2026-12-28
 
-- **History reuse.** [Replay executed status and dry-run preview](closed/261228-replay-executed-status-and-dry-run-preview.md)
-  now derives `already_executed_indices` from durable `tool_request` records
-  (including `bind_index > 0` rotations and sealed segments), attaches replayed
-  records via `target_message_id`, and previews concrete YAML operations and
-  `--force` requirements in `/replay --dry-run`. Cross-lane evaluation in
-  [history reuse](open/260627-history-affordances-semantic-restaging.md) shows
-  `/replay` skips modern fences (`json exec`, `bash exec`, `write`/`replace`),
-  `/extract` stops at the latest assistant turn, and `TOAS:CONTROL` reruns stay
-  hidden from `toas llm-input`.
-- **Next.** Implement [named-turn `/run`, `/stage`, and view cycling](open/261228-named-turn-run-stage-and-view-cycling.md)
-  (transcript `gosub` over existing turn handles like `bravo.p1` with `<space>a`
-  and `:ToasFlipView` support on `## TOAS:USER` `/run` turns), then
-  [retire interactive `/replay` and `/queue`](open/261228-retire-interactive-replay-and-queue.md).
-- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
-  records the platform checks and debt reduction.
+- **History reuse.** [Named-turn `/run`, `/stage`, and view cycling](closed/261228-named-turn-run-stage-and-view-cycling.md)
+  shipped transcript `gosub` over turn handles like `bravo.p1` (with `<space>a`
+  and `:ToasFlipView` cycling on `## TOAS:USER` `/run` turns), and
+  [retiring interactive `/replay` and `/queue`](closed/261228-retire-interactive-replay-and-queue.md)
+  deleted `/replay` and `/queue` while preserving `toas replay-script`,
+  `/extract`, `/heal`, and read-only historical `execution_queue` logs.
+- **Next.** Confirm the named-turn `gosub` workflow to close
+  [history affordances and semantic restaging](open/260627-history-affordances-semantic-restaging.md),
+  and select the next ready operator-facing slice from the open queue.
+- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline
+  (release review not due; design-metric debt is `222.74` vs `<= 233.26` target).
 
 ### Queue reading
 
