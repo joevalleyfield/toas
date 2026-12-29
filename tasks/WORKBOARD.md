@@ -7,15 +7,17 @@
 
 ### Current focus — 2026-12-29
 
-- **Plan review (closed).** [Preserve flip target and authority](closed/261229-preserve-flip-target-and-authority.md)
-  now keeps a bounded reference bounded through automatic review. CLI, Vim
-  and LSP handle the selected retry without rewriting earlier turns or
-  adjacent channels. A second failure preserves the remaining operations.
-- **Next.** Reconcile [transport equivalence](open/260602-transport-equivalence-certification.md)
-  with the shipped stream adapters. Check whether a background step resumed
-  after a dropped subscription reaches the same visible result and next
-  action over stdio and daemon watch. Use the existing recovery evidence to
-  decide whether the parked follow-up still has a concrete obligation.
+- **Transport equivalence (closed).** [Transport equivalence certification](closed/260602-transport-equivalence-certification.md)
+  fixed `stream_subscribe` terminal error forwarding (`err` payloads and
+  `run_done.error`) to match daemon `watch` on resumed failures and forced
+  cancellations, and certified dropped-subscription resume, `toas recover`, and
+  next-step parity across stdio host, LSP, and daemon watch.
+- **Next.** Audit `tasks/in/` and open coordination/parked fronts
+  ([architecture follow-through](open/260614-architecture-follow-through-coordination.md),
+  [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md),
+  or a concrete operator reproduction) before promoting new implementation
+  work, and watch the `0.0.16.0` tripwire (`11/20` closed tasks since
+  `0.0.15.0`).
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   Review is not due. Debt is 222.72 against a target of 233.26.
 
