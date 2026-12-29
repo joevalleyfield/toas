@@ -61,25 +61,15 @@ let g:toas_transport_mode = 'rpc_local_backend'
 let s:midrun_edit = 0
 let s:live_run_idx = 0
 let s:live_run_ids = ['run_abridge_2', 'run_abridge_3']
-for s:rid in s:live_run_ids
-  call writefile([json_encode({
-        \ 'kind': 'run',
-        \ 'payload': {
-        \   'run_id': s:rid,
-        \   'status': 'succeeded',
-        \   'recovery': {
-        \     'session_path': '.toas/session.md',
-        \     'submitted': s:submitted,
-        \     'rewritten': s:rewritten,
-        \     'transcript': s:full,
-        \   },
-        \ },
-        \ })], '.toas/events.jsonl', 'a')
-endfor
 function! s:abridge_rpc(op, payload, timeout_s) abort
+  if a:op ==# 'recovery_state'
+    throw 'rpc error: unknown op: recovery_state'
+  endif
   if a:op ==# 'step_async'
     let l:rid = s:live_run_ids[s:live_run_idx]
     let s:live_run_idx += 1
+    let s:record.payload.run_id = l:rid
+    call writefile([json_encode(s:record)], '.toas/events.jsonl')
     return {'payload': {'run_id': l:rid, 'status': 'running', 'stream_policy': {}}}
   endif
   if a:op ==# 'watch'
@@ -105,7 +95,7 @@ let g:ToasTestRpcRequestFn = function('s:abridge_rpc')
 
 call writefile(split(s:submitted, "\n", 1)[0:-2], '.toas/session.md')
 edit! .toas/session.md
-let b:toas_check_recovery = 0
+call writefile([], ".toas/events.jsonl")
 call ToasStep()
 let s:started = reltime()
 while index(getline(1, '$'), 'abridge: collapsed 1 RESULT block(s) above threshold=0') < 0 && reltimefloat(reltime(s:started)) < 2
@@ -119,7 +109,7 @@ call s:check(index(getline(1, '$'), 'abridge: collapsed 1 RESULT block(s) above 
 let s:midrun_edit = 1
 call writefile(split(s:submitted, "\n", 1)[0:-2], '.toas/session.md')
 edit! .toas/session.md
-let b:toas_check_recovery = 0
+call writefile([], ".toas/events.jsonl")
 call ToasStep()
 let s:started = reltime()
 while match(getline(1, '$'), '^## /TOAS:RUN') >= 0 && reltimefloat(reltime(s:started)) < 2

@@ -35,6 +35,10 @@ call setline(1, [
       \ '  - Second sub-goal',
       \ ])
 let s:src_win = win_getid()
+let s:cmd = g:toas_cmd
+" A CLI read would fail once the host has been started.
+ToasHostStart
+let g:toas_cmd = ['missing-toas-command']
 
 " Open vsplit outline (default depth=2 -> 3 lines)
 ToasOutline
@@ -145,6 +149,27 @@ call s:check(expand('%:t') ==# 'demo_target.txt', 'expected Ctrl-] to open demo_
 call s:check(line('.') == 3, 'expected Ctrl-] to jump to line 3, got ' . line('.'))
 call s:check(bufwinid(s:outline_buf) != -1, 'expected outline window to remain open after Ctrl-]')
 close
+
+let g:toas_cmd = s:cmd
+" Older daemons return unknown op. Preserve live text through the CLI fallback.
+function! s:old_daemon(op, payload, timeout) abort
+  throw 'rpc error: unknown op: ' . a:op
+endfunction
+let g:toas_transport_mode = 'rpc_local_backend'
+let g:ToasTestRpcRequestFn = function('s:old_daemon')
+call win_gotoid(s:src_win)
+call setline(8, '  - Revised')
+ToasOutline 2
+call s:check(getbufline(s:outline_buf, 2)[0] =~# 'Revised', 'CLI fallback lost unsaved text')
+" A delayed job for the previous depth must not replace a manual refresh.
+let g:toas_outline_debounce_ms = 1
+call setline(8, '  - Latest')
+doautocmd InsertLeave
+sleep 10m
+ToasOutline 1
+sleep 300m
+call s:check(len(getbufline(s:outline_buf, 1, '$')) == 1, 'delayed refresh replaced latest depth')
+unlet g:ToasTestRpcRequestFn
 
 " Toggle close from source window via :ToasOutline
 call win_gotoid(s:src_win)

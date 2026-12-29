@@ -143,8 +143,42 @@ call cursor(s:a_row, 1)
 call s:assert(toas#board#jump() == 0, 'jump on un-adopted ready A should guard against immediate step')
 call s:assert(fnamemodify(expand('%:p'), ':t') ==# 'a.md', 'expected jump to reopen a.md')
 call s:assert(ToasRecoveryState().state ==# 'ready', 'expected ready recovery on reopened a.md')
-call ToasStep()
-call s:assert(join(getline(1, '$'), "\n") !~# 'Reply A done', 'ToasStep overwrote un-adopted A')
+let s:before = getline(1, '$')
+let s:journal = readfile('.toas/events.jsonl', 'b')
+let s:disk = readfile(s:a_path, 'b')
+call setline(3, 'unsaved edit')
+call s:assert(ToasRecoveryState().state ==# 'diverged', 'unsaved edits should diverge')
+call setline(3, s:before[2])
+call cursor(3, 1)
+for s:cmd in ['ToasStep', 'ToasStepAsync', 'ToasStepHere']
+  execute s:cmd
+  call s:assert(getline(1, '$') ==# s:before && &modified, s:cmd . ' changed ready input')
+  call s:assert(readfile(s:a_path, 'b') ==# s:disk, s:cmd . ' wrote ready input')
+  call s:assert(readfile('.toas/events.jsonl', 'b') ==# s:journal, s:cmd . ' submitted ready input')
+endfor
+let s:tail = ['', '## TOAS:USER', 'later']
+call append('$', s:tail)
+call cursor(3, 1)
+ToasStepHere
+call s:assert(getline(1, '$') ==# s:before + s:tail, 'step-here truncated stale input with draft')
+call s:assert(readfile(s:a_path, 'b') ==# s:disk, 'step-here saved stale input with draft')
+call s:assert(readfile('.toas/events.jsonl', 'b') ==# s:journal, 'step-here replayed stale prefix')
+execute '4,$delete _'
+call s:assert(ToasRecoveryState(s:run_b).state ==# 'none', 'selected a sibling run')
+let s:buf_a = bufnr('%')
+execute 'buffer ' . s:buf_b
+call s:assert(ToasRecoveryState(s:run_a, join(s:before, "\n"), s:buf_a).state ==# 'ready', 'wrong buffer used for comparison')
+execute 'buffer ' . s:buf_a
+function! s:recovery_error(op, payload, timeout) abort
+  throw 'local_host error: invalid journal record'
+endfunction
+let g:ToasTestLocalHostRequestFn = function('s:recovery_error')
+call setline(3, 'modified')
+call s:assert(ToasRecoveryState().state ==# 'error', 'semantic failure fell back to CLI')
+ToasStepHere
+call s:assert(readfile(s:a_path, 'b') ==# s:disk && &modified, 'step wrote despite failed comparison')
+unlet g:ToasTestLocalHostRequestFn
+call setline(3, s:before[2])
 ToasRecover
 let s:a_recovered = join(getline(1, '$'), "\n")
 call writefile(getline(1, '$'), s:workdir_posix . '/a-recovered.txt')

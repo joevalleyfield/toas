@@ -191,3 +191,15 @@ def find_recovery(
             recovery.get("rewritten"),
         )
     return None
+
+
+def recovery_state(match: RunRecovery | None, text: str | None) -> dict:
+    if match is None:
+        return {"state": "none"}
+    return {
+        "session_path": match.session_path,
+        "run_id": match.run_id,
+        "state": match.state(text) if text is not None else "available",
+        "submitted": match.submitted,
+        "transcript": match.transcript,
+    }

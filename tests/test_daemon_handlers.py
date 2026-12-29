@@ -114,6 +114,8 @@ def test_build_op_handlers_contains_expected_keys():
         "status",
         "control_plane_snapshot",
         "flip_view",
+        "outline",
+        "recovery_state",
         "step_async",
         "step_async_cold",
         "watch",
@@ -184,3 +186,34 @@ def test_daemon_handle_request_flip_view_and_validation(tmp_path):
     assert outside["ok"] is False
     assert outside["error"]["code"] == "op_error"
     assert "no flippable plan" in outside["error"]["message"]
+
+
+def test_editor_reads_validate_live_text_and_options(tmp_path):
+    from toas import daemon
+
+    def request(op, payload):
+        return daemon.handle_request(
+            {"protocol_version": 1, "request_id": "editor", "op": op, "payload": payload}
+        )
+
+    text = "## TOAS:USER\n\nunsaved\n"
+    result = request("outline", {"text": text, "depth": "all", "turns": True})
+    assert result["payload"]["mode"] == "turns"
+    assert result["payload"]["depth"] is None
+    assert "unsaved" in result["payload"]["items"][0]["display_line"]
+    base = {"workdir": str(tmp_path), "session_path": "a.md", "text": text}
+    assert request("recovery_state", base)["payload"] == {"state": "none"}
+    for op, payload in [
+        ("outline", {"text": text, "depth": "0"}),
+        ("outline", {"text": text, "turns": 1}),
+        ("recovery_state", {**base, "text": None}),
+        ("recovery_state", {**base, "session_path": ""}),
+        ("recovery_state", {**base, "run_id": ""}),
+    ]:
+        assert request(op, payload)["error"]["code"] == "op_error"
+    journal = tmp_path / "events.jsonl"
+    journal.write_text(
+        '{"kind":"run","payload":{"status":"succeeded","recovery":{"session_path":"a.md"}}}\n',
+        encoding="utf-8",
+    )
+    assert request("recovery_state", base)["error"]["code"] == "op_error"

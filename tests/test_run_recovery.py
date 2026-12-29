@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toas import cli
+from toas import cli, daemon
 from toas.graph import (
     read_log,
     write_config_override_record,
@@ -401,7 +401,22 @@ def test_recover_unsaved_model_and_saved_markers(tmp_path, monkeypatch, capsys):
     ]:
         monkeypatch.setattr(sys, "stdin", io.StringIO(text.replace("\n", "\r\n")))
         recover(monkeypatch, "--session", str(path), "--json", "--stdin")
-        assert json.loads(capsys.readouterr().out)["state"] == state
+        data = json.loads(capsys.readouterr().out)
+        assert data["state"] == state
+        response = daemon.handle_request(
+            {
+                "protocol_version": 1,
+                "request_id": "live",
+                "op": "recovery_state",
+                "payload": {
+                    "workdir": str(tmp_path),
+                    "session_path": str(path),
+                    "run_id": run_id,
+                    "text": text.replace("\n", "\r\n"),
+                },
+            }
+        )
+        assert response["payload"] == data
 
 
 def test_legacy_cancelled_and_secret_recovery(tmp_path, monkeypatch, capsys):

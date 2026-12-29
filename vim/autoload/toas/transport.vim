@@ -314,18 +314,23 @@ function! s:nvim_rpc_on_data(ch, data, event) abort
   endif
 endfunction
 
-function! toas#transport#rpc_open(addr) abort
+function! toas#transport#rpc_open(addr, ...) abort
   if has('nvim')
     let l:mode = a:addr =~# '^unix:' ? 'pipe' : 'tcp'
     let l:target = l:mode ==# 'pipe' ? a:addr[5:] : a:addr
-    let l:ch = sockconnect(l:mode, l:target, {'on_data': function('s:nvim_rpc_on_data')})
+    let l:Callback = a:0 ? {ch, data, ev -> call(a:1, [join(data, "\n")])} : function('s:nvim_rpc_on_data')
+    let l:ch = sockconnect(l:mode, l:target, {'on_data': l:Callback})
     if l:ch <= 0
       return v:null
     endif
     let s:nvim_rpc_rx[l:ch] = ''
     return l:ch
   endif
-  return ch_open(a:addr, {'mode': 'raw'})
+  let l:options = {'mode': 'raw'}
+  if a:0
+    let l:options.callback = {ch, msg -> call(a:1, [msg])}
+  endif
+  return ch_open(a:addr, l:options)
 endfunction
 
 function! toas#transport#rpc_close(ch) abort

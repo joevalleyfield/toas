@@ -395,7 +395,7 @@ def build_transcript_outline(
     }
 
 
-def _parse_depth_value(raw: str) -> int | None:
+def parse_depth_value(raw: str) -> int | None:
     if raw.lower() == "all":
         return None
     try:
@@ -431,7 +431,7 @@ def parse_outline_argv(args: list[str]) -> tuple[str | None, bool, int | None, b
                     "usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]"
                 )
             i += 1
-            max_depth = _parse_depth_value(args[i])
+            max_depth = parse_depth_value(args[i])
         elif tok.startswith("-"):
             raise ValueError(f"unknown outline option: {tok}")
         else:

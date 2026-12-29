@@ -152,6 +152,9 @@ call assert_equal(['sync reply', ''], getline(line('$') - 1, '$'))
 
 " Case 6: Synchronous ToasStepHere preserves tail with one blank line after output
 function! s:rpc_case6(op, payload, timeout_s) abort
+  if a:op ==# 'recovery_state'
+    return {'payload': extend(copy(s:recovery), {'state': 'adopted', 'run_id': 'branch'})}
+  endif
   if a:op ==# 'step'
     return {'payload': {'stdout': "## TOAS:ASSISTANT\n\nhere reply"}}
   endif
@@ -163,6 +166,22 @@ call s:reset_buffer(['## TOAS:USER', '', 'before', '', 'tail-line'])
 call cursor(4, 1)
 call ToasStepHere()
 call assert_equal(['## TOAS:USER', '', 'before', '', '## TOAS:ASSISTANT', '', 'here reply', '', 'tail-line'], getline(1, '$'))
+
+" An adopted result authorizes an intentional branch from the original input.
+let g:toas_workdir = getcwd()
+let s:submitted = "## TOAS:USER\n\nbefore\n"
+let s:completed = s:submitted . "\n## TOAS:ASSISTANT\n\nprevious reply\n"
+let s:recovery = {'session_path': substitute(expand('%:p'), '\\', '/', 'g'),
+      \ 'submitted': s:submitted, 'transcript': s:completed}
+call writefile([json_encode({'kind': 'run', 'payload': {'status': 'succeeded',
+      \ 'run_id': 'branch', 'recovery': s:recovery}})], 'events.jsonl')
+let s:tail = ['', '## TOAS:ASSISTANT', '', 'previous reply', '', '## TOAS:USER', '', 'draft']
+call setline(1, ['## TOAS:USER', '', 'before'] + s:tail)
+call assert_equal('adopted', ToasRecoveryState().state)
+call cursor(4, 1)
+call ToasStepHere()
+call assert_equal(['## TOAS:USER', '', 'before', '', '## TOAS:ASSISTANT', '', 'here reply'] + s:tail, getline(1, '$'))
+call delete('events.jsonl')
 
 " Case 7: Invoking ToasStep from an earlier line does not jump cursor to /TOAS:RUN
 let g:toas_step_nonblocking = 1

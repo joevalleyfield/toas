@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from toas import cli, cli_commands, operator_api, rpc_client
-from toas.graph import read_log
+from toas.graph import read_log, write_run_record
 from toas.rpc_protocol import encode_message, make_request
 from toas.runtime import async_activity_store_impl as store
 from toas.runtime.request_handler_assembly import build_request_handler_runtime
@@ -38,6 +38,15 @@ def test_host_isolates_competing_requests(tmp_path, monkeypatch, asyncio_mode):
             f"## TOAS:USER\n\n$ echo marker-{name}\n", encoding="utf-8"
         )
     request("step")
+    journal = tmp_path / "d/.toas/events.jsonl"
+    submitted = "## TOAS:USER\n\nunsaved\n"
+    write_run_record(
+        str(journal),
+        run_id="done",
+        status="succeeded",
+        recovery={"session_path": ".toas/session.md", "submitted": submitted, "suffix": "result"},
+    )
+    before = journal.read_bytes()
     entered = threading.Event()
     release = threading.Event()
     executed = []
@@ -60,6 +69,17 @@ def test_host_isolates_competing_requests(tmp_path, monkeypatch, asyncio_mode):
         assert entered.wait(3)
         assert request("control_plane_snapshot")["workdir"] == str(tmp_path)
         assert request("control_plane_snapshot", workdir="b")["workdir"] == str(tmp_path / "b")
+        assert request("outline", text=submitted)["turn_count"] == 1
+        recovery = request(
+            "recovery_state",
+            workdir="d",
+            session_path=".toas/session.md",
+            run_id="done",
+            text=submitted,
+        )
+        assert recovery["state"] == "ready"
+        assert recovery["transcript"] == submitted + "result"
+        assert journal.read_bytes() == before
         second = request("step_async_cold", workdir="b")["run_id"]
         runs.append(second)
         queued = request("step_async", workdir="c")["run_id"]
@@ -90,7 +110,7 @@ def test_host_isolates_competing_requests(tmp_path, monkeypatch, asyncio_mode):
         assert request("watch", run_id=queued)["status"] == "cancelled"
         assert executed == [tmp_path / "a"]
         assert not emitted.is_set()
-        assert not (tmp_path / "d/.toas/events.jsonl").exists()
+        assert journal.read_bytes() == before
     finally:
         release.set()
         for run_id in runs:

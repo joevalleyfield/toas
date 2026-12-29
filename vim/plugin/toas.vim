@@ -613,7 +613,7 @@ function! s:toas_normalize_workdir_root(path) abort
   return l:path
 endfunction
 
-function! s:toas_workdir() abort
+function! s:toas_workdir(...) abort
   if exists('g:toas_workdir') && type(g:toas_workdir) == type('') && g:toas_workdir !=# ''
     let l:raw = g:toas_workdir
     let l:resolved = s:toas_normalize_workdir_root(l:raw)
@@ -628,7 +628,7 @@ function! s:toas_workdir() abort
     return l:resolved
   endif
 
-  let l:start = expand('%:p:h')
+  let l:start = a:0 ? fnamemodify(bufname(a:1), ':p:h') : expand('%:p:h')
   if l:start ==# ''
     let l:start = getcwd()
   endif
@@ -764,6 +764,23 @@ function! s:toas_cancel_terminal_response(request_id, payload) abort
         \ }
 endfunction
 
+function! s:toas_rpc_address() abort
+  if has('win32') || has('win64') || has('win32unix')
+    let l:port_file = s:toas_vim_port_path()
+    if !filereadable(l:port_file)
+      return ''
+    endif
+    let l:port = trim(readfile(l:port_file)[0])
+    if l:port ==# ''
+      return ''
+    endif
+    let l:addr = '127.0.0.1:' . l:port
+  else
+    let l:addr = 'unix:' . s:toas_socket_path()
+  endif
+  return l:addr
+endfunction
+
 function! s:toas_channel_open() abort
   if !toas#transport#has_rpc()
     return 0
@@ -777,18 +794,9 @@ function! s:toas_channel_open() abort
     let s:toas_channel = v:null
   endtry
 
-  if has('win32') || has('win64') || has('win32unix')
-    let l:port_file = s:toas_vim_port_path()
-    if !filereadable(l:port_file)
-      return 0
-    endif
-    let l:port = trim(readfile(l:port_file)[0])
-    if l:port ==# ''
-      return 0
-    endif
-    let l:addr = '127.0.0.1:' . l:port
-  else
-    let l:addr = 'unix:' . s:toas_socket_path()
+  let l:addr = s:toas_rpc_address()
+  if l:addr ==# ''
+    return 0
   endif
   let g:toas_last_addr = l:addr
 
@@ -2442,7 +2450,6 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
         if l:rw_match.state ==# 'ready'
           let l:rw_final = split(substitute(l:rw_match.transcript, "\n$", '', ''), "\n", 1)
           call s:toas_replace_buffer_region(l:rw_bufnr, 1, len(l:rw_lines), l:rw_final, 0)
-          call setbufvar(l:rw_bufnr, 'toas_check_recovery', 0)
           let s:toas_run_finalized[a:run_id] = 1
           call s:toas_stop_run_watcher(a:run_id)
           if !s:toas_buffer_has_active_watcher(l:rw_bufnr)
@@ -3834,7 +3841,7 @@ function! s:toas_rpc_request(op, payload, timeout_s) abort
   let g:toas_last_rpc_raw_len = strlen(l:raw)
   let l:line = split(l:raw, "\n", 1)[0]
   let l:resp = json_decode(l:line)
-  if type(l:resp) != type({})
+  if type(l:resp) != type({}) || get(l:resp, 'request_id', '') !=# l:req.request_id
     throw 'invalid rpc response'
   endif
   if get(l:resp, 'ok', v:false) != v:true
@@ -3911,15 +3918,16 @@ function! s:toas_request_payload(op, payload) abort
   return l:out
 endfunction
 
+let s:toas_editor_reads = ['flip_view', 'outline', 'recovery_state']
+let s:toas_local_ops = ['step_async', 'step_async_warm', 'step_async_cold', 'watch',
+      \ 'cancel', 'time_limit', 'session_continue', 'control_plane_snapshot'] + s:toas_editor_reads
+
 function! s:toas_request(op, payload, timeout_s) abort
-  " Routing contract: async lifecycle ops (`step_async*`, `watch`, `cancel`, `time_limit`)
-  " are primary-routed through local host when selected; other ops keep RPC path.
-  if s:toas_transport_mode() ==# 'local_host'
-    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue' || a:op ==# 'control_plane_snapshot' || a:op ==# 'flip_view'
-      return s:toas_local_host_request(a:op, s:toas_request_payload(a:op, a:payload), a:timeout_s)
-    endif
+  let l:payload = s:toas_request_payload(a:op, a:payload)
+  if s:toas_transport_mode() ==# 'local_host' && index(s:toas_local_ops, a:op) >= 0
+    return s:toas_local_host_request(a:op, l:payload, a:timeout_s)
   endif
-  return s:toas_rpc_request(a:op, s:toas_request_payload(a:op, a:payload), a:timeout_s)
+  return s:toas_rpc_request(a:op, l:payload, a:timeout_s)
 endfunction
 
 function! s:toas_local_host_request(op, payload, timeout_s) abort
@@ -3996,7 +4004,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
         if get(g:, 'toas_cancel_race_diag', 0) && a:op ==# 'cancel'
           call s:toas_wire_log('CANCEL_REQUEST_DIRECT_READ request_id=' . l:expect_id . ' bytes=' . strlen(l:direct_chunk))
         endif
-        let s:toas_host_rx_buffer .= l:direct_chunk
+        call s:toas_host_ingress(l:direct_chunk)
       endif
 
       let l:norm = substitute(s:toas_host_rx_buffer, "\%x00", '', 'g')
@@ -4111,7 +4119,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
               \ )
       endif
     endif
-  elseif l:resp is v:null && type(l:last_parsed) == type({})
+  elseif l:resp is v:null && type(l:last_parsed) == type({}) && index(s:toas_editor_reads, a:op) < 0
     call s:toas_wire_log('FALLBACK request_id=' . string(get(l:last_parsed, 'request_id', '')))
     let l:resp = l:last_parsed
   endif
@@ -4408,7 +4416,7 @@ endfunction
 function! ToasStep(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
   " A reopened transcript may still contain the command that just ran.
-  if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
+  if s:toas_step_blocked(0)
     return
   endif
   call s:toas_strip_inactive_run_regions(bufnr('%'))
@@ -4502,7 +4510,7 @@ nnoremap <silent> <leader>s :<C-U>call ToasStep(v:count)<CR>
 
 function! ToasStepAsync(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
-  if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
+  if s:toas_step_blocked(0)
     return
   endif
   call s:toas_strip_inactive_run_regions(bufnr('%'))
@@ -5100,6 +5108,9 @@ endfunction
 
 function! ToasStepHere(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
+  if s:toas_step_blocked(1)
+    return
+  endif
   call s:toas_strip_inactive_run_regions(bufnr('%'))
   if &modified
     write
@@ -5177,6 +5188,8 @@ endfunction
 function! s:toas_reset_runtime_state() abort
   call s:toas_host_reset('reset')
   call toas#transport#rpc_close(s:toas_channel)
+  call toas#transport#rpc_close(s:toas_outline_channel)
+  let s:toas_outline_channel = v:null
   let s:toas_channel = v:null
   let s:toas_host_start_cmd = []
   let s:toas_host_last_exit = v:null
@@ -5243,6 +5256,24 @@ function! s:toas_host_on_stderr(lines) abort
   endif
 endfunction
 
+function! s:toas_host_ingress(msg) abort
+  let s:toas_host_rx_buffer .= a:msg
+  " Keep stream frames and synchronous responses in their existing queue.
+  if stridx(s:toas_host_rx_buffer, 'outline-') < 0 || stridx(s:toas_host_rx_buffer, "\n") < 0
+    return
+  endif
+  let l:lines = split(s:toas_host_rx_buffer, "\n", 1)
+  let l:tail = remove(l:lines, -1)
+  let l:keep = []
+  for l:line in l:lines
+    if l:line =~# '"request_id":\s*"outline-' && s:toas_outline_receive(l:line)
+      continue
+    endif
+    call add(l:keep, l:line)
+  endfor
+  let s:toas_host_rx_buffer = join(l:keep + [l:tail], "\n")
+endfunction
+
 function! s:toas_host_on_stdout(msg) abort
   if type(a:msg) != type('') || a:msg ==# ''
     return
@@ -5250,7 +5281,7 @@ function! s:toas_host_on_stdout(msg) abort
   if get(g:, 'toas_cancel_race_diag', 0)
     call s:toas_wire_log('CHANNEL_CALLBACK bytes=' . strlen(a:msg))
   endif
-  let s:toas_host_rx_buffer .= a:msg
+  call s:toas_host_ingress(a:msg)
   " Channel-read-driven scheduling: wake active local_host watchers immediately.
   for l:run_id in keys(s:toas_watch_pump)
     let l:pump = s:toas_watch_pump[l:run_id]
@@ -5299,10 +5330,10 @@ function! s:toas_system_in_workdir(cmd) abort
   return {'stdout': l:out, 'exit_code': l:code}
 endfunction
 
-function! s:toas_system_with_input(cmd, stdin_text) abort
+function! s:toas_system_with_input(cmd, stdin_text, ...) abort
   let l:cwd_save = getcwd()
   try
-    silent! execute 'lcd! ' . fnameescape(s:toas_workdir())
+    execute 'lcd! ' . fnameescape(a:0 ? a:1 : s:toas_workdir())
     let l:out = system(a:cmd, a:stdin_text)
     let l:code = v:shell_error
   finally
@@ -5442,6 +5473,7 @@ function! ToasHostStart() abort
 endfunction
 
 function! s:toas_host_stop_on_exit() abort
+  call toas#transport#rpc_close(s:toas_outline_channel)
   if s:toas_host_job_handle_valid()
     call s:toas_host_reset('exit')
   endif
@@ -5896,30 +5928,78 @@ function! s:toas_detect_run_id_in_buffer(bufnr) abort
   return ''
 endfunction
 
+function! s:toas_editor_read(op, payload, args, required) abort
+  let l:mode = s:toas_transport_mode()
+  try
+    let l:resp = s:toas_request(a:op, a:payload, 5.0)
+    let l:result = get(l:resp, 'payload', {})
+    if type(l:result) == type({}) && has_key(l:result, a:required)
+      return {'ok': 1, 'payload': l:result, 'transport': l:mode}
+    endif
+  catch
+    let l:message = substitute(v:exception, '^\%(local_host\|rpc\) error: ', '', '')
+    if l:message !=# v:exception && l:message !=# 'unknown op: ' . a:op
+      return {'ok': 0, 'error': l:message, 'transport': l:mode}
+    endif
+  endtry
+  try
+    let l:res = s:toas_system_with_input(s:toas_shell_cmd(a:args), a:payload.text, a:payload.workdir)
+    if l:res.exit_code != 0
+      return {'ok': 0, 'error': trim(l:res.stdout), 'transport': 'cli'}
+    endif
+    let l:result = json_decode(l:res.stdout)
+    if type(l:result) != type({}) || !has_key(l:result, a:required)
+      throw 'invalid ' . a:op . ' response'
+    endif
+    return {'ok': 1, 'payload': l:result, 'transport': 'cli'}
+  catch
+    return {'ok': 0, 'error': v:exception, 'transport': 'cli'}
+  endtry
+endfunction
+
+function! s:toas_step_blocked(here) abort
+  " A previous comparison can predate an edit, undo or background completion.
+  let l:buf = bufnr('%')
+  let l:tick = b:changedtick
+  let l:cursor = line('.')
+  let l:match = ToasRecoveryState()
+  " A draft below the cursor can hide a ready submission. An adopted
+  " document already contains the result and may branch deliberately.
+  if a:here && l:match.state ==# 'diverged' && l:cursor < line('$')
+    let l:match = ToasRecoveryState(l:match.run_id, join(getline(1, l:cursor), "\n"), l:buf)
+  endif
+  if bufnr('%') != l:buf || b:changedtick != l:tick || (a:here && line('.') != l:cursor)
+    echomsg 'TOAS: buffer changed during recovery check. Retry the step'
+    return 1
+  endif
+  return index(['ready', 'error'], l:match.state) >= 0
+endfunction
+
 function! ToasRecoveryState(...) abort
   let l:bufnr = a:0 >= 3 && a:3 != -1 ? a:3 : bufnr('%')
   let l:session = s:toas_buffer_session_path(l:bufnr)
-  let l:root = s:toas_workdir()
-  if l:session ==# '' || (!filereadable(l:root . '/.toas/events.jsonl') && !filereadable(l:root . '/events.jsonl'))
+  let l:root = s:toas_workdir(l:bufnr)
+  if l:session ==# '' || (getftype(l:root . '/.toas/events.jsonl') ==# '' && getftype(l:root . '/events.jsonl') ==# '')
     return {'state': 'none'}
   endif
-  call setbufvar(l:bufnr, 'toas_check_recovery', 1)
+  let l:payload = {'workdir': l:root, 'session_path': l:session,
+        \ 'text': a:0 >= 2 ? a:2 : join(getbufline(l:bufnr, 1, '$'), "\n")}
   let l:args = ['recover', '--json', '--stdin', '--session', l:session]
   if a:0 && a:1 !=# ''
+    let l:payload.run_id = a:1
     call add(l:args, a:1)
   endif
-  let l:input_text = a:0 >= 2 ? a:2 : join(getbufline(l:bufnr, 1, '$'), "\n")
-  let l:reply = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:input_text)
-  try
-    let l:match = json_decode(l:reply.stdout)
-    if l:reply.exit_code != 0 || !has_key(l:match, 'state')
-      throw 'invalid response'
-    endif
-  catch
-    echomsg 'TOAS: could not check recovery. Inspect with toas history'
+  let l:result = s:toas_editor_read('recovery_state', l:payload, l:args, 'state')
+  let l:match = get(l:result, 'payload', {})
+  if !l:result.ok || index(['ready', 'adopted', 'diverged', 'none'], l:match.state) < 0
+    echomsg 'TOAS: could not check recovery. Inspect with toas history. ' . get(l:result, 'error', 'invalid state')
     return {'state': 'error'}
-  endtry
-  call setbufvar(l:bufnr, 'toas_check_recovery', l:match.state ==# 'ready' || l:match.state ==# 'none')
+  endif
+  if l:match.state !=# 'none' && (empty(get(l:match, 'run_id', '')) || !has_key(l:match, 'transcript')
+        \ || (has_key(l:payload, 'run_id') && l:match.run_id !=# l:payload.run_id))
+    echomsg 'TOAS: invalid recovery response. Inspect with toas history'
+    return {'state': 'error'}
+  endif
   if l:match.state ==# 'ready'
     echomsg 'TOAS: completed step ' . l:match.run_id . ' available. Use :ToasRecover'
   elseif l:match.state ==# 'diverged'
@@ -5941,11 +6021,9 @@ function! ToasRecover(...) abort
     let s:toas_run_finalized[l:run_id] = 1
     let l:lines = split(substitute(l:match.transcript, "\n$", '', ''), "\n", 1)
     call s:toas_replace_buffer_region(l:bufnr, 1, line('$'), l:lines)
-    let b:toas_check_recovery = 0
     echomsg 'TOAS: recovered ' . l:run_id . ' in buffer'
     return
   elseif l:match.state ==# 'adopted'
-    let b:toas_check_recovery = 0
     echomsg 'TOAS: completed step already present'
     return
   elseif l:match.state !=# 'none'
@@ -6016,93 +6094,175 @@ function! s:toas_outline_depth_str(val) abort
   return type(a:val) == type('') ? a:val : string(a:val)
 endfunction
 
-if !exists('s:toas_outline_jobs')
-  let s:toas_outline_jobs = {}
-endif
+let s:toas_outline_channel = v:null
+let s:toas_outline_address = ''
+let s:toas_outline_rx = ''
+let s:toas_outline_pending = {}
 
-function! s:toas_outline_apply_stdout(outline_buf, stdout, depth, quiet) abort
-  if !bufexists(a:outline_buf)
+function! s:toas_outline_apply(request, payload) abort
+  let l:payload = a:payload
+  let l:depth = a:request.payload.depth
+  let l:outline_buf = a:request.buf
+  if !s:toas_outline_current(a:request)
     return
   endif
-  try
-    let l:payload = json_decode(a:stdout)
-  catch
-    if !a:quiet
-      let g:toas_last_error = 'invalid outline JSON: ' . v:exception
-      echoerr 'ToasOutline failed: ' . g:toas_last_error
-    endif
-    return
-  endtry
   let l:items = get(l:payload, 'items', [])
   let l:lines = empty(l:items) ? ['(no outline entries)'] : map(copy(l:items), 'v:val.display_line')
   let l:mode = get(l:payload, 'mode', 'focus')
-  if getbufline(a:outline_buf, 1, '$') !=# l:lines
-    call setbufvar(a:outline_buf, '&modifiable', 1)
-    silent! call deletebufline(a:outline_buf, 1, '$')
-    silent! call setbufline(a:outline_buf, 1, l:lines)
-    call setbufvar(a:outline_buf, '&modifiable', 0)
+  if getbufline(l:outline_buf, 1, '$') !=# l:lines
+    call setbufvar(l:outline_buf, '&modifiable', 1)
+    silent! call deletebufline(l:outline_buf, 1, '$')
+    silent! call setbufline(l:outline_buf, 1, l:lines)
+    call setbufvar(l:outline_buf, '&modifiable', 0)
   endif
-  call setbufvar(a:outline_buf, 'toas_outline_items', l:items)
-  let l:outline_win = bufwinid(a:outline_buf)
+  call setbufvar(l:outline_buf, 'toas_outline_items', l:items)
+  let l:outline_win = bufwinid(l:outline_buf)
   if l:outline_win != -1
-    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . a:depth . ']')
+    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . l:depth . ']')
   endif
-  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  let l:src_buf = getbufvar(l:outline_buf, 'toas_outline_src_buf', -1)
   if bufexists(l:src_buf) && mode() ==# 'n'
     call s:toas_outline_sync_cursor(l:src_buf)
   endif
 endfunction
 
-function! s:toas_outline_refresh(outline_buf, ...) abort
-  let l:async = a:0 >= 1 ? a:1 : 0
-  if !bufexists(a:outline_buf)
+function! s:toas_outline_current(request) abort
+  let l:buf = a:request.buf
+  let l:src = a:request.src
+  return bufloaded(l:buf) && bufloaded(l:src)
+        \ && getbufvar(l:buf, 'toas_outline_request', '') ==# a:request.id
+        \ && getbufvar(l:buf, 'toas_outline_src_buf', -1) == l:src
+        \ && getbufvar(l:src, 'changedtick') == a:request.tick
+endfunction
+
+function! s:toas_outline_job_done(request, stdout) abort
+  if s:toas_outline_current(a:request) && a:stdout !=# ''
+    try
+      call s:toas_outline_apply(a:request, json_decode(a:stdout))
+    catch
+      echomsg 'ToasOutline failed: ' . v:exception
+    endtry
+  endif
+endfunction
+
+function! s:toas_outline_finish(request, response) abort
+  if !s:toas_outline_current(a:request)
     return
   endif
-  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
-  if !bufexists(l:src_buf)
+  let l:payload = get(a:response, 'payload', {})
+  let l:error = get(get(a:response, 'error', {}), 'message', '')
+  if get(a:response, 'ok', v:false) && has_key(l:payload, 'items')
+    call s:toas_outline_apply(a:request, l:payload)
+  elseif l:error !=# '' && l:error !=# 'unknown op: outline'
+    echomsg 'ToasOutline failed: ' . l:error
+  else
+    let l:job = toas#transport#outline_job_start(
+          \ s:toas_cmd() + a:request.args, a:request.payload.workdir, a:request.payload.text,
+          \ function('s:toas_outline_job_done', [a:request]))
+    call setbufvar(a:request.buf, 'toas_outline_job', l:job)
+  endif
+endfunction
+
+function! s:toas_outline_timeout(id, timer) abort
+  if has_key(s:toas_outline_pending, a:id)
+    call s:toas_outline_finish(remove(s:toas_outline_pending, a:id), {})
+  endif
+endfunction
+
+function! s:toas_outline_receive(line) abort
+  try
+    let l:response = json_decode(a:line)
+    let l:id = get(l:response, 'request_id', '')
+    if l:id !~# '^outline-'
+      return 0
+    endif
+    if has_key(s:toas_outline_pending, l:id)
+      let l:request = remove(s:toas_outline_pending, l:id)
+      call timer_stop(l:request.timer)
+      call s:toas_outline_finish(l:request, l:response)
+    endif
+    return 1
+  catch
+    return 0
+  endtry
+endfunction
+
+function! s:toas_outline_rpc_data(msg) abort
+  let l:lines = split(s:toas_outline_rx . a:msg, "\n", 1)
+  let s:toas_outline_rx = remove(l:lines, -1)
+  for l:line in l:lines
+    call s:toas_outline_receive(l:line)
+  endfor
+endfunction
+
+function! s:toas_outline_send(request) abort
+  try
+    if s:toas_transport_mode() ==# 'local_host'
+      if !s:toas_host_ensure_started()
+        throw 'host unavailable'
+      endif
+      let l:channel = s:toas_host_channel
+    else
+      " Give automatic reads their own connection to the same persistent daemon.
+      let l:addr = s:toas_rpc_address()
+      if l:addr ==# '' || !toas#transport#has_rpc()
+        throw 'daemon unavailable'
+      endif
+      if l:addr !=# s:toas_outline_address || !toas#transport#channel_open(s:toas_outline_channel)
+        call toas#transport#rpc_close(s:toas_outline_channel)
+        let s:toas_outline_rx = ''
+        let s:toas_outline_channel = toas#transport#rpc_open(l:addr, function('s:toas_outline_rpc_data'))
+        let s:toas_outline_address = l:addr
+      endif
+      let l:channel = s:toas_outline_channel
+    endif
+    if !toas#transport#channel_open(l:channel)
+      throw 'channel unavailable'
+    endif
+    let l:req = {'protocol_version': 1, 'op': 'outline', 'request_id': a:request.id,
+          \ 'payload': s:toas_request_payload('outline', a:request.payload)}
+    let a:request.timer = timer_start(5000, function('s:toas_outline_timeout', [a:request.id]))
+    let s:toas_outline_pending[a:request.id] = a:request
+    call toas#transport#channel_send(l:channel, json_encode(l:req) . "\n")
+  catch
+    call s:toas_outline_timeout(a:request.id, 0)
+    if !has_key(a:request, 'timer')
+      call s:toas_outline_finish(a:request, {})
+    endif
+  endtry
+endfunction
+
+function! s:toas_outline_refresh(outline_buf, ...) abort
+  let l:src = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  if !bufloaded(a:outline_buf) || !bufloaded(l:src)
     return
   endif
   let l:depth = s:toas_outline_depth_str(getbufvar(a:outline_buf, 'toas_outline_depth', get(g:, 'toas_outline_depth', 2)))
   let l:turns = getbufvar(a:outline_buf, 'toas_outline_turns', 0)
+  let l:payload = {'workdir': s:toas_workdir(l:src), 'depth': l:depth, 'turns': l:turns ? v:true : v:false,
+        \ 'text': join(getbufline(l:src, 1, '$'), "\n") . "\n"}
   let l:args = ['outline', '--stdin', '--json', '--depth', l:depth]
   if l:turns
     call add(l:args, '--turns')
   endif
-  let l:text = join(getbufline(l:src_buf, 1, '$'), "\n") . "\n"
-  if l:async && toas#transport#has_jobs()
-    if has_key(s:toas_outline_jobs, a:outline_buf)
-      if toas#transport#job_status(s:toas_outline_jobs[a:outline_buf]) ==# 'run'
-        call toas#transport#job_stop(s:toas_outline_jobs[a:outline_buf])
-      endif
-    endif
-    let l:job = toas#transport#outline_job_start(
-          \ s:toas_cmd() + l:args,
-          \ s:toas_workdir(),
-          \ l:text,
-          \ {stdout -> s:toas_outline_job_done(a:outline_buf, l:depth, stdout)},
-          \ )
-    let s:toas_outline_jobs[a:outline_buf] = l:job
+  let l:request = {'id': 'outline-' . s:toas_request_id(), 'buf': a:outline_buf, 'src': l:src,
+        \ 'tick': getbufvar(l:src, 'changedtick'), 'payload': l:payload, 'args': l:args}
+  call setbufvar(a:outline_buf, 'toas_outline_request', l:request.id)
+  let l:job = getbufvar(a:outline_buf, 'toas_outline_job', v:null)
+  if toas#transport#job_status(l:job) ==# 'run'
+    call toas#transport#job_stop(l:job)
+  endif
+  if a:0 && a:1 && toas#transport#has_jobs()
+    call s:toas_outline_send(l:request)
     return
   endif
-  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
-  if l:res.exit_code != 0
-    let g:toas_last_error = trim(l:res.stdout)
-    echoerr 'ToasOutline failed: ' . g:toas_last_error
+  let l:result = s:toas_editor_read('outline', l:payload, l:args, 'items')
+  if !l:result.ok
+    let g:toas_last_error = l:result.error
+    echoerr 'ToasOutline failed: ' . l:result.error
     return
   endif
-  call s:toas_outline_apply_stdout(a:outline_buf, l:res.stdout, l:depth, 0)
-endfunction
-
-function! s:toas_outline_job_done(buf, depth, stdout) abort
-  if has_key(s:toas_outline_jobs, a:buf)
-    call remove(s:toas_outline_jobs, a:buf)
-  endif
-  if !bufexists(a:buf)
-    return
-  endif
-  if a:stdout !=# ''
-    call s:toas_outline_apply_stdout(a:buf, a:stdout, a:depth, 1)
-  endif
+  call s:toas_outline_apply(l:request, l:result.payload)
 endfunction
 
 if !exists('s:toas_outline_refresh_timers')
@@ -6151,7 +6311,7 @@ function! s:toas_outline_sync_cursor(src_buf) abort
   let l:outline_winid = win_getid(l:outline_win)
   silent! call win_execute(l:outline_winid,
         \ 'call cursor(' . l:target_row . ', 1)'
-        \ . ' | silent! call matchdelete(get(w:, "toas_outline_hl_id", -1))'
+        \ . ' | if get(w:, "toas_outline_hl_id", -1) > 0 | silent! call matchdelete(w:toas_outline_hl_id) | endif'
         \ . ' | let w:toas_outline_hl_id = matchaddpos("CursorLine", [' . l:target_row . '])')
 endfunction
 
@@ -6363,54 +6523,20 @@ function! ToasOutline(...) abort
   nnoremap <buffer> <silent> t :call <SID>toas_outline_toggle_turns()<CR>
   nnoremap <buffer> <silent> r :call <SID>toas_outline_refresh(bufnr('%'))<CR>
   nnoremap <buffer> <silent> q :close<CR>
-  autocmd WinEnter <buffer> silent! call matchdelete(get(w:, 'toas_outline_hl_id', -1)) | unlet! w:toas_outline_hl_id
+  autocmd WinEnter <buffer> if get(w:, 'toas_outline_hl_id', -1) > 0 | silent! call matchdelete(w:toas_outline_hl_id) | unlet! w:toas_outline_hl_id | endif
   call s:toas_outline_refresh(bufnr('%'))
 endfunction
 
 function! s:toas_flip_view_request(view_arg, line_nr, text) abort
-  let l:mode = s:toas_transport_mode()
-  let l:rpc_payload = {
-        \ 'workdir': s:toas_normalize_workdir_root(s:toas_workdir()),
-        \ 'text': a:text,
-        \ 'line': a:line_nr,
-        \ }
-  if a:view_arg !=# ''
-    let l:rpc_payload.view = a:view_arg
-  endif
-  try
-    if l:mode ==# 'local_host'
-      call s:toas_host_ensure_started()
-    endif
-    let l:resp = s:toas_request('flip_view', l:rpc_payload, 5.0)
-    let l:candidate = get(l:resp, 'payload', {})
-    if type(l:candidate) == type({}) && has_key(l:candidate, 'body_start_line')
-      let g:toas_last_flip_transport = l:mode
-      return {'ok': 1, 'payload': l:candidate}
-    endif
-  catch
-    if v:exception =~# '^\%(local_host\|rpc\) error: ' && v:exception !~# 'unknown op: flip_view'
-      let g:toas_last_flip_transport = l:mode
-      return {
-            \ 'ok': 0,
-            \ 'error': substitute(v:exception, '^\%(local_host\|rpc\) error: ', '', ''),
-            \ }
-    endif
-  endtry
-
+  let l:payload = {'workdir': s:toas_workdir(), 'text': a:text, 'line': a:line_nr}
   let l:args = ['flip-view', '--stdin', '--json', '--line', string(a:line_nr)]
   if a:view_arg !=# ''
+    let l:payload.view = a:view_arg
     call insert(l:args, a:view_arg, 1)
   endif
-  let g:toas_last_flip_transport = 'cli'
-  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), a:text)
-  if l:res.exit_code != 0
-    return {'ok': 0, 'error': trim(l:res.stdout)}
-  endif
-  try
-    return {'ok': 1, 'payload': json_decode(l:res.stdout)}
-  catch
-    return {'ok': 0, 'error': 'invalid flip-view JSON: ' . v:exception}
-  endtry
+  let l:result = s:toas_editor_read('flip_view', l:payload, l:args, 'body_start_line')
+  let g:toas_last_flip_transport = l:result.transport
+  return l:result
 endfunction
 
 function! ToasFlipView(...) abort

@@ -119,8 +119,6 @@ Neither dated vote is a literal current queue.
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T261229-route-toasoutline-over-warm-host-daemon-rpc]** Route ToasOutline over warm host/daemon RPC
-- **[T261229-route-toasrecoverystate-over-warm-host-daemon-rpc]** Route ToasRecoveryState over warm host/daemon RPC
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -188,8 +186,8 @@ should return only with a current timing reproduction.
 - **[T261229-waiting-run-board-visibility]** Distinguish waiting runs from stalled runs on the control-plane board
 - **[T261229-waiting-run-board-cancel-and-recovery]** Identify, cancel, and recover around a waiting transcript
 - **[T261229-skip-restaging-run-on-non-zero-exit]** Skip restaging /run on non-zero exit
-- **[T261229-route-toasflipview-over-warm-host-daemon-rpc-and-add-keybinding]** Route ToasFlipView over warm host/daemon RPC and add keybinding
-- **[T261229-preserve-flip-target-and-authority]** Preserve flip target and authority
+- **[T261229-route-toasrecoverystate-over-warm-host-daemon-rpc]** Route ToasRecoveryState over warm host/daemon RPC
+- **[T261229-route-toasoutline-over-warm-host-daemon-rpc]** Route ToasOutline over warm host/daemon RPC
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

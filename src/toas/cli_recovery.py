@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from .runtime.run_recovery import find_recovery
+from .runtime.run_recovery import find_recovery, recovery_state
 
 
 def run_recover_cli(argv: list[str]) -> None:
@@ -19,19 +19,10 @@ def run_recover_cli(argv: list[str]) -> None:
         parser.error("supply a run ID or --session PATH, and use --json with --stdin")
     match = find_recovery(Path.cwd(), args.session, args.run_id, archived=not args.stdin)
     if args.json:
-        result = {"state": "none"}
-        if match:
-            text = sys.stdin.read() if args.stdin else None
-            if text is None and args.session and Path(args.session).is_file():
-                text = Path(args.session).read_text(encoding="utf-8")
-            result = {
-                "session_path": match.session_path,
-                "run_id": match.run_id,
-                "state": match.state(text) if text is not None else "available",
-                "submitted": match.submitted,
-                "transcript": match.transcript,
-            }
-        print(json.dumps(result))
+        text = sys.stdin.read() if args.stdin else None
+        if match and text is None and args.session and Path(args.session).is_file():
+            text = Path(args.session).read_text(encoding="utf-8")
+        print(json.dumps(recovery_state(match, text)))
     elif match:
         sys.stdout.write(match.transcript)
     else:

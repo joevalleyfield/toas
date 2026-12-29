@@ -123,11 +123,32 @@ def validate_control_plane_snapshot_payload(payload: object) -> dict:
     return out
 
 
-def validate_flip_view_payload(payload: object) -> dict:
+def _validate_editor_text(payload: object) -> dict:
     out = validate_payload_object(payload)
     if not isinstance(out.get("text"), str):
         raise RuntimeError("text must be string")
     _validate_optional_nonempty_str(out, "workdir")
+    return out
+
+
+def validate_outline_payload(payload: object) -> dict:
+    out = _validate_editor_text(payload)
+    _validate_optional_nonempty_str(out, "depth")
+    if not isinstance(out.get("turns", False), bool):
+        raise RuntimeError("turns must be bool")
+    return out
+
+
+def validate_recovery_payload(payload: object) -> dict:
+    out = _validate_editor_text(payload)
+    _validate_nonempty_str(out, "workdir")
+    _validate_nonempty_str(out, "session_path")
+    _validate_optional_nonempty_str(out, "run_id")
+    return out
+
+
+def validate_flip_view_payload(payload: object) -> dict:
+    out = _validate_editor_text(payload)
     _validate_optional_nonempty_str(out, "view")
     _validate_optional_nonempty_str(out, "events_path")
     _validate_optional_positive_int(out, "line")
@@ -168,6 +189,8 @@ def payload_validators(
         "status": validate_status,
         "control_plane_snapshot": validate_control_plane_snapshot_payload,
         "flip_view": validate_flip_view_payload,
+        "outline": validate_outline_payload,
+        "recovery_state": validate_recovery_payload,
         "step": validate_step_payload,
         "step_async": validate_step_async,
         "step_async_cold": validate_step_async,
