@@ -12,7 +12,7 @@ Related: `261204-skill-delegated-isolated-inference`; `561`; `260509-multi-opera
 
 ## Current Reality
 
-TOAS supports bounded-N concurrent working transcripts (2–6 lanes) over one
+TOAS supports concurrent working transcripts (target use case of 2–6 lanes) over one
 workspace `toas host` (plus `toas lsp` / VS Code and Vim `:ToasBoard`) without
 introducing hidden loops or separate packet/claim storage:
 
@@ -40,30 +40,38 @@ introducing hidden loops or separate packet/claim storage:
     `waiting <dur>  waiting for <target>` disambiguation without false `idle`
     stall warnings
 
-## Reconciliation & Active Gap (2026-12-29)
+## Interactive coordination complete — 2026-12-29
 
-Cross-checking the shipped waiting-run board against Vim/LSP cancellation and
-editor recovery turned up concrete gaps in the "identify waiting transcript,
-cancel it, and continue/recover the other transcript" workflow:
+Each transcript has an independent submission, run identity and recovery
+target. The board projects live slot ownership and waiting state. One host
+serializes execution while admitting multiple runs. The journal records
+each run's lifecycle and completed transcript. Watcher state and board rows
+are views of those facts.
 
-- Opened `261229-waiting-run-board-cancel-and-recovery` to fix Vim hidden/closed
-  buffer cancellation and board refresh, `b:toas_board_workdir` /
-  `g:toas_active_run_id` handling on board cancel, and LSP `controlPlaneChanged`
-  notifications on `waiting`/`syncing` transitions, with end-to-end Vim and LSP
-  verification.
+The [waiting and cancellation follow-on](261229-waiting-run-board-cancel-and-recovery.md)
+closed in ccffbc9a. On the integrated checkout, Vim showed A holding the
+slot and B waiting for A. Cancelling hidden B left A running and made B
+cancelled. Reopened A recovered its reply and continued. B's edited retry
+ran independently. The journal recorded both waiting cancellations, no
+completion for either cancelled run, and separate successful retries.
+The LSP test covered the same workflow, including detached cancellation.
 
-## Remaining Prospective Scope (Conditional)
+[Warm editor reads](261229-route-toasrecoverystate-over-warm-host-daemon-rpc.md)
+in c7a2ef67 closed a remaining way to repeat the command at the cursor.
+Vim and Neovim refused the ready input even with a later draft, read A
+while B was executing, and recovered A explicitly. Three shell results
+matched three effects across the two transcripts. Deliberate branching
+from an adopted result preserved the tail.
 
-Big-N uniform scripted passes (cohort/barrier/exception-lane projections,
-scouting-to-procedure bridges, and durable packet/claim records) remain parked
-until an operator workflow demands them beyond interactive 2–6 lane coordination
-and existing `coordination_state` / `delegate_skill` surfaces. See
-`docs/notes/2026-07-05-transcript-parallel-capability-seams.md`.
+## Parked research
 
-## Exit Criteria
+Revisit cohort, barrier and exception views, scouting-to-procedure bridges
+and durable packet or claim records when a scripted batch needs coordination
+beyond the board, coordination_state and delegate_skill. The
+[design notes](../../docs/notes/2026-07-05-transcript-parallel-capability-seams.md)
+retain the options. The operator accepted shared-journal capacity for this
+workload. Separate journal merging needs a distinct import or contention case.
 
-Keep this parent light as the coordination reference for parallel transcript
-surfaces. Close it once interactive multi-transcript board, cancel, and recovery
-semantics are reconciled (after `261229-waiting-run-board-cancel-and-recovery`)
-and any remaining big-N cohort/packet ideas either have a concrete consumer or
-are explicitly parked.
+## Release Note
+
+none

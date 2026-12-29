@@ -7,18 +7,19 @@
 
 ### Current focus — 2026-12-29
 
-- **Parallel board & recovery.** [Waiting transcripts](closed/261229-waiting-run-board-cancel-and-recovery.md)
-  can be cancelled from `:ToasBoard` or LSP whether open, hidden, or closed—updating
-  hidden `## TOAS:RUN` markers, preserving the active slot holder, refreshing board
-  views across `waiting`/`syncing`/`cancelling` transitions, and recovering/continuing
-  the other transcript without confusion.
-- **Next.** Audit [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
-  exit criteria and the remaining open backlog (`260428-cross-repo-intent-routing`,
-  `260614-architecture-follow-through-coordination`, and stale exploration tasks)
-  to close or park resolved coordination fronts.
+- **Vim recovery and outline.** [Recovery](closed/261229-route-toasrecoverystate-over-warm-host-daemon-rpc.md)
+  and [outline](closed/261229-route-toasoutline-over-warm-host-daemon-rpc.md)
+  use the persistent host or daemon. A reopened command with a completed
+  result is guarded even when a draft below the cursor hides the match.
+  [Interactive parallelism](closed/260626-transcript-parallelism-design-pressures.md)
+  is complete through independent cancellation, recovery and continuation.
+- **Next.** Review the release candidate before selecting work. Then reconcile
+  the [architecture ledger](open/260614-architecture-follow-through-coordination.md)
+  with current ownership and retire the coordination task once each question
+  has a durable home.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. 16 of 20 closures since the tag. Debt is 222.13 against
-  a target of 233.26.
+  The twentieth closure triggers review. Debt is 222.13 against 233.26.
+  The candidate needs Linux, macOS and Windows verification including MSYS Vim.
 
 ### Queue reading
 
@@ -58,7 +59,7 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-4. **Keep larger capability research conditional.** Transcript parallelism,
+4. **Keep larger capability research conditional.** Scripted cohorts,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.
@@ -74,9 +75,8 @@ Neither dated vote is a literal current queue.
 - Direct user execution and assistant capability policy remain distinct.
 - Branch-local policy and append-only history remain authoritative; transport
   and editor adapters preserve their meaning.
-- Parallelism research remains open, but session/surface identity is already
-  implemented and its duplicate task is closed. It is not the next missing
-  prerequisite.
+- Interactive transcript coordination has shipped. Revisit scripted cohorts
+  when an operator needs batch coordination beyond the current board.
 - Use `260614-architecture-follow-through-coordination` as the architecture
   reference, `260920-branch-projected-policy-program` for policy decomposition,
   and `260926-state-step-requirements` for state-mode requirements. Their
@@ -99,7 +99,6 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
-  - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`, `261229-waiting-run-board-cancel-and-recovery`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -115,7 +114,6 @@ Neither dated vote is a literal current queue.
 - **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
-- **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale

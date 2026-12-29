@@ -7,22 +7,16 @@ keywords: docs, governance, active, architecture, coordination, boundaries, runt
 
 # Architecture Follow-Through Coordination
 
-## Current coordination read — 2026-10-20
+## Current coordination read — 2026-12-29
 
-Runtime ownership remains the architecture constraint; it does not make this
-umbrella an always-first implementation program. The open-set review in
-`261020-open-set-workboard-review` found that the board over-weighted completed
-storage proof and old parallelism sequencing. State-model reliability,
-branch-policy inspection, and concrete execution/editor evidence now explain
-the live operator-facing fronts more accurately.
-
-Effective policy resolution, backend lifecycle slices, segmented storage,
-source-selection parity, and fatal-integrity refusal have completion evidence.
-The open architecture children are the conservative transcript-parallelism,
-journal-multiplicity, history-affordance, adapter-precedence, and activity-health
-investigations. These do not establish that a scheduler, merged journal, or
-new recovery product is required. Dated findings below retain their original
-context and should not override current child dispositions.
+The last open child, transcript parallelism, closed after interactive
+board, cancellation and recovery verification. Journal capacity, history
+affordances, adapter precedence and activity health have closed records.
+The scope of the next review is to reconcile the decision ledger against
+the ownership and direction documents, particularly host supervision and
+activity terminality, then retire this coordination record if every
+remaining question has a home. The dated material below records the
+original review and its historical candidate list.
 
 ## Current Reality
 
@@ -265,22 +259,16 @@ Evidence this umbrella is working:
 - Do not treat this task as permission for broad unbounded refactoring; focused
   subtasks should still carry concrete scope and evidence obligations.
 
-## Open Fronts
+## Remaining obligation
 
-- Architecture document reconciliation after backend lifecycle landed.
-- Effective Policy And Authority resolver shape and ownership.
-- Activity Lifecycle vs Session Host Supervision restart/reconnect/failure
-  boundaries.
-- Transcript Reconciliation to Operator Semantics handoff shape.
-- Transcript parallelism and queue-shaped projection semantics.
-- Events-journal multiplicity, LCP primacy, and merge provenance.
-- Runtime package growth pressure and package/module placement guidance.
-- Broad force-structure alignment survey across code, docs, names, adapters,
-  and task claims.
+Reconcile the masterplan's proposed decisions with the accepted ownership
+map. Follow the latest host lifecycle and transcript reconciliation
+evidence through the documents. Retain conditional research in its existing
+homes and surface an implementation task only for a concrete mismatch.
 
 ## Candidate Child Tasks
 
-This list records which children have been split and which remain candidates.
+Historical child list with updated dispositions.
 
 | Child or candidate | Status | Possible exit evidence |
 | --- | --- | --- |
@@ -291,8 +279,8 @@ This list records which children have been split and which remain candidates.
 | `260614-model-backend-failure-handoff` | closed; see completion record | explicit query/escalation contract and tests proving provider failure does not mutate lifecycle state by accident |
 | `260614-activity-live-durable-boundary` | closed; see completion record | live/durable/replayable state table documented; crash-surviving activity replay parked until product need |
 | `260614-transcript-reconciliation-handoff` | closed; see completion record | named handoff shape and branch-or-refuse invariants |
-| `260626-transcript-parallelism-design-pressures` | opened inception-only | one ownership seam split into a focused design or implementation child with durable-vs-projection truth rules named explicitly |
-| `260626-events-jsonl-multiplicity-and-merge-provenance` | opened inception-only | conservative provenance design or explicit non-adoption decision that preserves LCP-first reconciliation and append-only mergeability |
+| `260626-transcript-parallelism-design-pressures` | closed | per-surface board, cancellation, recovery and independent continuation verified. Cohort work parked pending a consumer |
+| `260626-events-jsonl-multiplicity-and-merge-provenance` | closed | operator accepted shared-journal capacity. Merge work parked pending an import or contention case |
 | `260710-step-generation-domain-boundary-contract` | closed; see completion record | explicit generation intent, resolved invocation, and generation outcome handoffs; first implementation slice opened |
 | `260710-model-invocation-contract-extraction` | closed; see completion record | extract the Effective Policy to Model Invocation contract and retire generation internals from `StepCliDeps` |
 | `260627-segmented-event-journal-storage-contract` | closed; see completion record | first segmented-storage contract fixes hot `.toas/events.jsonl`, ordered sealed segments, gzip archival semantics, and invalid-layout rules |
@@ -308,11 +296,8 @@ This list records which children have been split and which remain candidates.
 | `260614-retire-local-suffix-naming-inversion` | closed; see completion record | primary/default path naming no longer carries stale daemon-era `_local` suffix |
 
 
-## Next Actions
+## Next Action
 
-1. Use current workboard triage and evidence from open children to choose one
-   bounded investigation; do not reopen completed backend/storage work.
-2. When a concrete slice exposes architecture drift, update the owning
-   direction/ownership document and the task together.
-3. Keep inception children light until a consumer, ownership seam, and exit
-   artifact are identified. Historical candidate rows above are not a queue.
+Check the masterplan ledger against the current ownership and direction
+documents, record any live discrepancy and close the coordination task
+once accepted guidance and parked questions have durable destinations.
