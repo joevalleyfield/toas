@@ -4759,3 +4759,87 @@ def test_extract_replay_additional_coverage(monkeypatch):
         step_mod=step_mod, context=_ctx(working=working_shlex)
     )
     assert candidates_shlex == []
+
+
+def test_replay_dry_run_renders_operations_and_allows_executed_preview():
+    import toas.step as step_mod
+
+    working = [
+        {
+            "id": "m1",
+            "role": "assistant",
+            "content": (
+                "```yaml\n"
+                "- tool_name: read_file\n"
+                "  args: {path: a.txt}\n"
+                "- tool_name: exec\n"
+                "  args: {argv: [git, status, --short, --branch]}\n"
+                "- tool_name: search_files\n"
+                "  args: {pattern: needle}\n"
+                "- tool_name: echo_block\n"
+                "  args: {content: hi}\n"
+                "```"
+            ),
+        },
+        {
+            "id": "m2",
+            "role": "assistant",
+            "content": "```yaml\n- tool_name: echo\n  args: {}\n```",
+        },
+        {"role": "user", "content": "/replay"},
+    ]
+    events = [{"kind": "tool_request", "related_to": "m1", "payload": []}]
+
+    # All-candidates dry-run derives executed status from events and shows concrete operations.
+    out_all = handle_extract_replay_commands(
+        "replay",
+        ["--dry-run"],
+        step_mod=step_mod,
+        context=_ctx(working=working, events=events, already_executed_indices=None),
+    )
+    text_all = out_all[0]["content"]
+    assert "replay dry-run: 2 candidate(s) (no execution)" in text_all
+    assert (
+        "4 ops: read_file(a.txt), exec(git status --short ...), search_files(needle), +1 more"
+        in text_all
+    )
+    assert "[already executed; rerun requires --force]" in text_all
+    assert "echo" in text_all
+    assert "[not executed]" in text_all
+    assert "confirm with: /replay --index <n|rN> [--force]" in text_all
+
+    # Indexed dry-run on already-executed candidate succeeds without --force.
+    out_one = handle_extract_replay_commands(
+        "replay",
+        ["--index", "#r1", "--dry-run"],
+        step_mod=step_mod,
+        context=_ctx(working=working, events=events, already_executed_indices=None),
+    )
+    text_one = out_one[0]["content"]
+    assert "execution status: already executed (rerun requires --force)" in text_one
+    assert "tool_name: read_file" in text_one
+    assert "confirm with: /replay --index #r1 --force" in text_one
+
+    # Single-candidate dry-run when already executed includes --force in confirmation hint.
+    out_single_dry = handle_extract_replay_commands(
+        "replay",
+        ["--dry-run"],
+        step_mod=step_mod,
+        context=_ctx(
+            working=[working[0], working[2]], events=events, already_executed_indices=None
+        ),
+    )
+    assert "confirm with: /replay --index #r1 --force" in out_single_dry[0]["content"]
+
+    # Empty plan candidate renders without failure.
+    out_empty_plan = handle_extract_replay_commands(
+        "replay",
+        [],
+        step_mod=step_mod,
+        context=_ctx(
+            working=[{"role": "assistant", "content": "```yaml\n[]\n```"}, working[2]],
+            events=[],
+            already_executed_indices=None,
+        ),
+    )
+    assert "1. message #1 assistant: tool plan [#r1]" in out_empty_plan[0]["content"]

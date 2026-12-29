@@ -51,22 +51,15 @@ def render_extract_coalescible_sources(sources: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def render_replay_candidates_list(items: list[tuple[int, str, str, str]]) -> str:
-    """Render multiple replay candidates with header and usage footer."""
-    return "\n".join(
-        [
-            "replay candidates:",
-            *[
-                f"{n}. {preview} [#{intent_id}] [{status}]"
-                for n, preview, intent_id, status in items
-            ],
-            "execute with: /replay --index <n|rN>",
-        ]
-    )
-
-
 from .replay_queue_edges import (
     TERMINAL_QUEUE_STATUSES as _TERMINAL_QUEUE_STATUSES,
+)
+from .replay_queue_edges import (
+    derive_already_executed_indices,
+    format_replay_candidates_view,
+    render_replay_candidates_list,  # noqa: F401
+    render_replay_operations,
+    summarize_replay_plan,
 )
 from .replay_queue_edges import (
     entry_for_call as _entry_for_call,
@@ -267,10 +260,6 @@ def _coalescible_yaml_sources(content: str) -> list[dict]:
 def _render_coalesced_plan(plan: list[dict]) -> str:
     dumped = yaml.safe_dump(plan, sort_keys=False).strip()
     return f"```yaml\n{dumped}\n```"
-
-
-def _format_replay_intent_id(index: int) -> str:
-    return f"r{index}"
 
 
 def _parse_replay_index_token(token: str) -> int:
@@ -678,16 +667,24 @@ def _run_queue_until_boundary(
 def _collect_replay_candidates(*, step_mod: Any, context: OperatorCommandContext) -> list[dict]:
     replay_candidates: list[dict] = []
     for idx, message in enumerate(context.working[:-1], start=1):
+        msg_id = message.get("id") if isinstance(message.get("id"), str) else None
         plan, ambiguous = step_mod.extract_plan_with_status(message["content"], yaml_position="any")
         if ambiguous:
             continue
         if plan is not None:
+            summary = summarize_replay_plan(plan)
+            preview = (
+                f"message #{idx} {message['role']}: tool plan ({summary})"
+                if summary
+                else f"message #{idx} {message['role']}: tool plan"
+            )
             replay_candidates.append(
                 {
                     "index": idx,
                     "kind": "tool_plan",
-                    "preview": f"message #{idx} {message['role']}: tool plan",
+                    "preview": preview,
                     "plan": plan,
+                    **({"message_id": msg_id} if msg_id else {}),
                 }
             )
             continue
@@ -705,15 +702,16 @@ def _collect_replay_candidates(*, step_mod: Any, context: OperatorCommandContext
                             "kind": "assistant_loose_command",
                             "preview": f"message #{idx} assistant loose command: $ {loose_command}",
                             "plan": [{"tool_name": "exec", "args": {"argv": argv}}],
+                            **({"message_id": msg_id} if msg_id else {}),
                         }
                     )
     return replay_candidates
 
 
-def _candidate_execution_status(index: int, *, context: OperatorCommandContext) -> str:
-    if context.already_executed_indices and index in context.already_executed_indices:
-        return "already executed"
-    return "not executed"
+def _effective_executed_indices(context: OperatorCommandContext) -> set[int]:
+    if context.already_executed_indices is not None:
+        return context.already_executed_indices
+    return derive_already_executed_indices(working=context.working, events=context.events)
 
 
 def _render_queue_boundary_message(*, queue: dict, plan: list, call: dict, next_index: int) -> str:
@@ -734,41 +732,37 @@ def _render_replay_candidates(
     step_mod: Any = None,
     context: OperatorCommandContext,
 ) -> list[dict]:
-    if len(replay_candidates) == 1 and not dry_run:
-        only = replay_candidates[0]
-        status = _candidate_execution_status(only["index"], context=context)
-        content = render_template(
-            "replay",
-            "replay_candidate_single",
-            preview=only["preview"],
-            intent_id=_format_replay_intent_id(1),
-            status=status,
-        )
-        return [_result_node(content, context=context)]
-
-    items = [
-        (
-            n,
-            replay_candidate["preview"],
-            _format_replay_intent_id(n),
-            _candidate_execution_status(replay_candidate["index"], context=context),
-        )
-        for n, replay_candidate in enumerate(replay_candidates, start=1)
-    ]
-    content = render_replay_candidates_list(items)
+    del step_mod
+    content = format_replay_candidates_view(
+        replay_candidates,
+        dry_run=dry_run,
+        executed_indices=_effective_executed_indices(context),
+        render_template_fn=render_template,
+    )
     return [_result_node(content, context=context)]
 
 
 def _execute_replay_choice(
-    chosen: dict, *, dry_run: bool, step_mod: Any, context: OperatorCommandContext
+    chosen: dict,
+    *,
+    dry_run: bool,
+    step_mod: Any,
+    context: OperatorCommandContext,
+    already_executed: bool = False,
 ) -> list[dict]:
     if dry_run:
+        status_detail = (
+            "already executed (rerun requires --force)" if already_executed else "not executed"
+        )
         content = render_template(
             "replay",
             "replay_dry_run",
             choice_index=chosen["choice_index"],
             preview=chosen["preview"],
             index=chosen["index"],
+            status_detail=status_detail,
+            operations=render_replay_operations(chosen["plan"]),
+            confirm_flags=" --force" if already_executed else "",
         )
         return [_result_node(content, context=context)]
 
@@ -787,11 +781,13 @@ def _execute_replay_choice(
     else:
         execute = cast(Callable[[list[dict], list[dict]], object], context.execute)
         executed_nodes = step_mod._as_nodes(execute(context.working, chosen["plan"]))
+    replay_exec = {
+        "target_message_index": chosen["index"],
+        "request_plan": chosen["plan"],
+        **({"target_message_id": chosen["message_id"]} if chosen.get("message_id") else {}),
+    }
     for node in executed_nodes:
-        node["replay_execution"] = {
-            "target_message_index": chosen["index"],
-            "request_plan": chosen["plan"],
-        }
+        node["replay_execution"] = dict(replay_exec)
     return executed_nodes
 
 
@@ -893,13 +889,16 @@ def handle_replay_command(
         raise ValueError(f"index out of range: {replay_selection}")
     chosen = dict(replay_candidates[replay_selection - 1])
     chosen["choice_index"] = replay_selection
-    if (
-        context.already_executed_indices
-        and chosen["index"] in context.already_executed_indices
-        and not force
-    ):
+    already_executed = chosen["index"] in _effective_executed_indices(context)
+    if already_executed and not force and not dry_run:
         raise ValueError("target already has tool_request records; rerun with --force")
-    return _execute_replay_choice(chosen, dry_run=dry_run, step_mod=step_mod, context=context)
+    return _execute_replay_choice(
+        chosen,
+        dry_run=dry_run,
+        step_mod=step_mod,
+        context=context,
+        already_executed=already_executed,
+    )
 
 
 def _parse_heal_args(args: list[str]) -> list[tuple[int | None, int]]:

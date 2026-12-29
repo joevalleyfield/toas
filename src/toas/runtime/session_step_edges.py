@@ -29,6 +29,7 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
+from .replay_queue_edges import resolve_replay_target_id
 from .tool_plan_normalization import (
     extract_plan,
     extract_user_shell_plan,
@@ -178,13 +179,10 @@ def _write_command_records(
         execution = node.get("extract_execution") or node.get("replay_execution")
         if not isinstance(execution, dict):
             continue
-        target_index = execution.get("target_message_index")
-        request_plan = execution.get("request_plan")
-        if not isinstance(target_index, int) or not isinstance(request_plan, list):
+        target_id = resolve_replay_target_id(execution, lineage)
+        if target_id is None:
             continue
-        if target_index < 1 or target_index > len(lineage):
-            continue
-        target_id = lineage[target_index - 1]["id"]
+        request_plan = execution["request_plan"]
         if target_id not in tool_requests_written:
             write_tool_request_record(str(events_path), message_id=target_id, plan=request_plan)
             tool_requests_written.add(target_id)

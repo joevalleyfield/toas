@@ -6,9 +6,13 @@ queue_blocked: |-
 replay_candidate_single: |-
   replay candidate: 1 found ({status})
   1. {preview} [#{intent_id}]
-  confirm with: /replay --index #r1
+  confirm with: /replay --index #r1{confirm_flags}
 replay_dry_run: |-
   replay dry-run: would execute candidate {choice_index}
   {preview}
   target message index: {index}
+  execution status: {status_detail}
   execution context: current command cwd/workspace (not historical)
+  operations:
+  {operations}
+  confirm with: /replay --index #r{choice_index}{confirm_flags}

@@ -6,6 +6,7 @@ from ..config import OperatorConfig
 from ..skills import handle_skills_commands
 from .operator_command_context import OperatorCommandContext
 from .operator_command_registry import get_default_operator_command_registry
+from .replay_queue_edges import derive_already_executed_indices
 
 
 def execute_operator_command(
@@ -28,6 +29,8 @@ def execute_operator_command(
     # Transitional boundary: keep helper references in legacy step module while
     # operator command dispatch ownership lives in runtime.
     step_mod = importlib.import_module("toas.step")
+    if already_executed_indices is None:
+        already_executed_indices = derive_already_executed_indices(working=working, events=events)
     context = OperatorCommandContext(
         execute=execute,
         generate=generate,
