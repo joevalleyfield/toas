@@ -3184,6 +3184,64 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(
 
 
 @pytest.mark.parametrize(
+    ("role", "operation", "argv"),
+    [
+        ("ASSISTANT", "exec", '[cd, nested, "&&", cat, label]'),
+        ("ASSISTANT", "shell", "[cd, nested]"),
+        ("USER", "exec", '[cd, nested, "&&", cat, label]'),
+    ],
+)
+def test_step_rejects_cd_as_direct_executable(role, operation, argv, capsys):
+    Path(".toas/config.toml").write_text('[shell]\nallowed_commands = ["cd", "cat"]\n')
+    Path("nested").mkdir()
+    Path("nested/label").write_text("nested contents")
+    session = Path(".toas/session.md")
+    source = (
+        f"## TOAS:{role}\n\n```yaml\n- operation: {operation}\n  arguments: {{argv: {argv}}}\n```\n"
+    )
+    session.write_text(source)
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "[ERROR] exec:" in rendered and "cwd" in rendered and "shell_script" in rendered
+    assert "nested contents" not in rendered
+    assert session.read_text() == source
+    results = [
+        record["payload"]
+        for record in _events_without_message_timestamps(Path(".toas/events.jsonl"))
+        if record.get("kind") == "tool_result"
+    ]
+    assert len(results) == 1
+    assert results[0]["ok"] is False and results[0]["failure_kind"] == "validation"
+    if role == "ASSISTANT":
+        assert "Retry failed operation" in rendered
+
+
+@pytest.mark.parametrize("role", ["USER", "ASSISTANT"])
+def test_step_exec_preserves_literal_arguments_in_nested_directory(role, capsys):
+    program = sys.executable.replace("\\", "/")
+    Path(".toas/config.toml").write_text(
+        f'[shell]\nallowed_commands = ["glob:{program}"]\n', encoding="utf-8"
+    )
+    Path("nested").mkdir()
+    Path("nested/label").write_text("nested contents", encoding="utf-8")
+    argv = [program, "-c", "import sys; print(open('label').read(), sys.argv[1])", "&&"]
+    Path(".toas/session.md").write_text(
+        f"## TOAS:{role}\n\n```yaml\n- operation: exec\n"
+        f"  arguments: {{argv: {json.dumps(argv)}, cwd: nested}}\n```\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    assert "nested contents &&" in capsys.readouterr().out
+    result = next(
+        record["payload"]
+        for record in _events_without_message_timestamps(Path(".toas/events.jsonl"))
+        if record.get("kind") == "tool_result"
+    )
+    assert result["argv"] == argv
+    assert Path(result["cwd"]) == Path("nested").resolve()
+
+
+@pytest.mark.parametrize(
     ("role", "tool_name", "options", "threshold", "spills"),
     [
         ("USER", None, "", 160, False),

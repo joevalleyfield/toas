@@ -22,7 +22,6 @@ from toas.tools_cluster.shell_ops import (
     PreparedLaunch,
     _append_shell_diag,
     _normalize_windows_shell_env,
-    _probe_process_snapshot,
     _resolve_user_argv,
     _resolve_user_cwd,
     _resolve_user_shell_execution,
@@ -694,14 +693,11 @@ def test_execute_shell_call_assistant_writes_jsonl_diagnostics_to_error_log(tmp_
 def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatch, tmp_path):
     seen: dict[str, object] = {}
 
-    def _fake_run_user_shell(
-        argv, *, cwd=".", timeout_s=None, command=None, env_overrides=None, input=None
-    ):  # type: ignore[no-untyped-def]
+    def launch(argv, **kwargs):
         seen["argv"] = argv
-        seen["command"] = command
-        return {"ok": True, "summary": "exit=0", "argv": argv, "cwd": cwd}
+        return {"ok": True, "summary": "exit=0", "argv": argv}
 
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_user_shell", _fake_run_user_shell)
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_subprocess", launch)
     out = execute_shell_call(
         {"argv": ["echo", "hello"], "command": "   "},
         context="user",
@@ -710,7 +706,7 @@ def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatc
         base_cwd=str(tmp_path),
     )
     assert out["ok"] is True
-    assert seen["command"] is None
+    assert seen["argv"] == ["echo", "hello"]
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -777,24 +773,6 @@ def test_run_subprocess_environment_overrides_preserve_inherited_path(monkeypatc
 
     assert result["ok"] is True
     assert seen["env"]["PATH"] == inherited_path
-
-
-def test_probe_process_snapshot_returns_process_output(monkeypatch):
-    monkeypatch.setattr(
-        "toas.tools_cluster.shell_ops.subprocess.run",
-        lambda *a, **k: subprocess.CompletedProcess(
-            ["ps"], 0, stdout=" PID CMD\n 1 init\n", stderr=""
-        ),
-    )
-    assert _probe_process_snapshot(1) == "PID CMD\n 1 init"
-
-
-def test_probe_process_snapshot_reports_probe_failure(monkeypatch):
-    monkeypatch.setattr(
-        "toas.tools_cluster.shell_ops.subprocess.run",
-        lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")),
-    )
-    assert _probe_process_snapshot(1) == "ps probe failed: OSError('no ps')"
 
 
 def test_build_env_with_overrides_removes_none():
@@ -970,13 +948,11 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
 def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):
     seen: list[dict[str, str | None] | None] = []
 
-    def fake_run_user_shell(
-        argv, *, cwd, timeout_s=None, command=None, env_overrides=None, input=None
-    ):
-        seen.append(env_overrides)
-        return {"tool_name": "shell", "ok": True, "argv": argv, "cwd": cwd, "summary": "exit=0"}
+    def launch(argv, *, env, **kwargs):
+        seen.append(env)
+        return {"tool_name": "exec", "ok": True, "argv": argv, "summary": "exit=0"}
 
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_user_shell", fake_run_user_shell)
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_subprocess", launch)
 
     out = execute_shell_call(
         {"command": "env", "env": {"FOO": "from_arg", "BAR": "2"}},

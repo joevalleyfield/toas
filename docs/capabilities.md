@@ -374,6 +374,10 @@ replacement projections cleanly.
 
 Built-in tool layer includes bounded model-addressable capabilities such as:
 - shell execution (`exec` direct-argv with unadvertised `shell` alias, plus `shell_script`, bounded by grants/policy)
+  - Use `argv: [git, log, --oneline, "-10"]` with `cwd: nested-repo` for a
+    single inspection. A leading `cd` in `argv` fails validation. For a command
+    chain, use `shell_script` with an authorized script. A retry adopted into
+    a USER turn runs with direct user authority.
 - file and search/edit helpers (`read_file`, `search`, `find`, `replace_block`, `apply_patch`, `write_file`, `replace_range`)
 - structure and echo helpers (`get_structure`, `code_survey`, `echo_block`)
 - capability introspection (`capability_help`) for compact topic/tool detail during active runs

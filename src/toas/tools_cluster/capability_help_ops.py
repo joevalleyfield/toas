@@ -284,7 +284,8 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         if name == "exec":
             lines.append(
                 "  callable shape: use `arguments.argv` as list[str] (direct subprocess without shell interpretation; "
-                "use `shell_script` for operators like `&&` and `|`)"
+                "use `shell_script` for operators like `&&` and `|`). "
+                "To run a program in a subdirectory, set `cwd` instead of starting `argv` with `cd`."
             )
             limit = "allowed commands (shell.allowed_commands)"
         else:

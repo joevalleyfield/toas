@@ -710,24 +710,10 @@ def _execute_plan_user_context(
                     )
                 )
             else:
-                shell_args = dict(args)
-                shell_script = call.get("tool_name") == "shell_script"
-                if not shell_script:
-                    command = args.get("command")
-                    if not isinstance(command, str) or not command.strip():
-                        argv = args.get("argv")
-                        if (
-                            isinstance(argv, list)
-                            and argv
-                            and all(isinstance(part, str) and part for part in argv)
-                        ):
-                            command = shlex.join(argv)
-                    if isinstance(command, str) and command.strip():
-                        shell_args["command"] = command
                 nodes.extend(
                     _execute_user_shell(
-                        shell_args,
-                        shell_script=shell_script,
+                        args,
+                        shell_script=call.get("tool_name") == "shell_script",
                         origin_role=origin_role,
                         base_cwd=command_cwd,
                         env_modifiers=env_modifiers,

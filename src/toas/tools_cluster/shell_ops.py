@@ -143,6 +143,15 @@ def _validate_workspace_exec_args(
     return cwd, timeout_s, env
 
 
+def _validate_direct_executable(argv: list[str]) -> None:
+    if argv[0] == "cd":
+        raise RuntimeError(
+            "invalid arguments for tool exec: cd cannot set another command's directory. "
+            "Put the program in argv and set cwd to a workspace-relative directory, "
+            "or use shell_script for a chain. A USER retry runs with direct user authority."
+        )
+
+
 def validate_shell_args(
     args: dict,
     *,
@@ -150,6 +159,7 @@ def validate_shell_args(
     effective_shell_allowed,
 ) -> tuple[list[str], Path, int, dict[str, str] | None]:
     argv = normalize_shell_argv(args.get("argv"), tool_name="exec")
+    _validate_direct_executable(argv)
     if (
         effective_shell_allowed is not None
         and not shell_command_decision(argv[0], effective_shell_allowed).allowed
@@ -416,20 +426,6 @@ def _run_subprocess_with_timeout_diagnostics(
         raise
 
 
-def _probe_process_snapshot(pid: int) -> str:
-    try:
-        completed = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "pid,ppid,state,etime,command"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-        return (completed.stdout or completed.stderr or "").strip()
-    except Exception as exc:
-        return f"ps probe failed: {exc!r}"
-
-
 def needs_shell(command: str) -> bool:
     return any(token in command for token in ("|", "||", "&&", ";", ">", "<", "*", "?", "[", "]"))
 
@@ -531,24 +527,38 @@ def run_user_shell(
     argv = normalize_shell_argv(argv, error_prefix="invalid user shell command")
     if not isinstance(cwd, str):
         raise RuntimeError("invalid user shell command: cwd must be a string")
-    if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
-        raise RuntimeError("invalid user shell command: timeout_s must be a positive int")
-    if input is not None and not isinstance(input, str):
-        raise RuntimeError("invalid user shell command: input must be a string")
     resolved_cwd = Path(cwd).expanduser().resolve()
-    if not resolved_cwd.is_dir():
-        raise RuntimeError("user shell command requires cwd to be a directory")
     shell_argv, shell_hint = _resolve_user_shell_execution(
         argv=argv, command=command, workdir=resolved_cwd
     )
     if shell_hint is not None:
         return _needs_shell_result(argv=argv, cwd=resolved_cwd, hint=shell_hint)
     assert shell_argv is not None
+    return _run_user_launch(
+        shell_argv, cwd=resolved_cwd, timeout_s=timeout_s, env=env_overrides, input=input
+    )
+
+
+def _run_user_launch(
+    argv: list[str],
+    *,
+    cwd: Path,
+    timeout_s: int | None,
+    env: Mapping[str, str | None] | None,
+    input: str | None,
+) -> dict:
+    _validate_direct_executable(argv)
+    if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
+        raise RuntimeError("invalid user shell command: timeout_s must be a positive int")
+    if input is not None and not isinstance(input, str):
+        raise RuntimeError("invalid user shell command: input must be a string")
+    if not cwd.is_dir():
+        raise RuntimeError("user shell command requires cwd to be a directory")
     return run_subprocess(
-        shell_argv,
-        cwd=resolved_cwd,
+        argv,
+        cwd=cwd,
         timeout_s=timeout_s,
-        env=env_overrides or None,
+        env=env or None,
         stream_stdout_override=SHELL_LANE_POLICIES["user"].stream_stdout_override,
         input=input,
     )
@@ -643,15 +653,7 @@ def execute_shell_call(
     elif context == "user":
         command = args.get("command")
         argv = _resolve_user_argv(args=args, command=command)
-        user_timeout_s: int | None = args.get("timeout_s")
-        if user_timeout_s is not None and (
-            not isinstance(user_timeout_s, int) or user_timeout_s <= 0
-        ):
-            raise RuntimeError(
-                "invalid arguments for user shell command: timeout_s must be a positive int"
-            )
-
-        resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
+        resolved_cwd = Path(_resolve_user_cwd(args=args, base_cwd=base_cwd))
 
         user_env_map = _validate_env_mapping(
             args.get("env"), error_prefix="invalid arguments for user shell command"
@@ -664,12 +666,13 @@ def execute_shell_call(
         plan_script = args.get("script")
         spill_script = command or (plan_script if isinstance(plan_script, str) else None)
 
-        result = run_user_shell(
+        if command is not None and needs_shell(command):
+            argv = shell_launcher_argv(command, workdir=resolved_cwd)
+        result = _run_user_launch(
             argv,
             cwd=resolved_cwd,
-            timeout_s=user_timeout_s,
-            command=command,
-            env_overrides=effective_env_overrides,
+            timeout_s=args.get("timeout_s"),
+            env=effective_env_overrides,
             input=args.get("input"),
         )
     else:
@@ -939,8 +942,5 @@ def _resolve_user_cwd(*, args: dict, base_cwd: str | None) -> str:
         cwd_arg = base_cwd if isinstance(base_cwd, str) and base_cwd else "."
     if not isinstance(cwd_arg, str):
         raise RuntimeError("invalid arguments for user shell command: cwd must be a string")
-    if base_cwd is not None:
-        base = Path(base_cwd).expanduser().resolve()
-        candidate = Path(cwd_arg).expanduser()
-        return str(candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve())
-    return str(Path(cwd_arg).expanduser().resolve())
+    base = Path(base_cwd or ".").expanduser().resolve()
+    return str((base / Path(cwd_arg).expanduser()).resolve())
