@@ -6,7 +6,7 @@ Legacy index:
 keywords: docs, exploration, inception, research, transcript, projection, history, naming
 
 Parent: `260614-architecture-follow-through-coordination`
-Related: `260626-transcript-parallelism-design-pressures`; `260524-exploratory-work-representation-model`; `261228-replay-executed-status-and-dry-run-preview`
+Related: `260626-transcript-parallelism-design-pressures`; `260524-exploratory-work-representation-model`; `261228-replay-executed-status-and-dry-run-preview`; `261228-named-turn-run-stage-and-view-cycling`; `261228-retire-interactive-replay-and-queue`
 
 # History Affordances And Semantic Restaging
 
@@ -66,29 +66,33 @@ TOAS should distinguish substrate mechanics from operator-facing history jobs:
 - **Prior observation vs refreshed observation** with explicit control over
   whether a refreshed control-lane observation is promoted into model context.
 
-## Bounded Follow-On Design Proposals (Operator Decisions Needed)
+## Operator Decision (2026-12-28)
 
-1. **Restaging historical intent across intervening turns:**
-   - *Option A:* Add `/replay --index #rN --restage` (or `--stage`) to emit an
-     editable `## TOAS:USER` callable block instead of executing immediately,
-     preserving `/replay`'s cross-turn indexing.
-   - *Option B:* Widen `/extract` with an optional message index/range selector
-     while keeping `/replay` strictly for immediate execution.
-2. **Modern callable-lane parity in `/replay`:**
-   - Expand `_collect_replay_candidates` beyond YAML + loose commands to reuse
-     candidate extraction for `json exec`, `bash exec`, `python exec`, and
-     `write`/`replace` fences (deciding whether `write`/`replace` remain
-     force-gated just like YAML plans).
-3. **Model-context visibility for `TOAS:CONTROL` refreshed observations:**
-   - Keep `TOAS:CONTROL` hidden from `llm-input` by default, and decide whether
-     control-lane `/replay` (or a restage flow) needs an explicit projection
-     flag (e.g., emitting a `## TOAS:USER` observation or restaged turn) when the
-     operator wants the model to see refreshed state.
+The operator rejected `/replay` as an interactive verb ("not legacy or compat;
+send it to the landfill") and selected **transcript `gosub` over named turns**
+using the existing `/run`, `/stage`, and view-cycling surfaces:
+
+1. **Named-turn `/run` and `/stage` + view-cycling**
+   ([261228-named-turn-run-stage-and-view-cycling](261228-named-turn-run-stage-and-view-cycling.md)):
+   extend `/run` and `/stage` selectors with an optional turn handle prefix
+   (e.g. `/run bravo.p1`, `/run bravo.p1.o2 --bounded`, `/stage bravo.p1`, or
+   bare `/run bravo`), matching the `bravo.p1.o1` addresses already stamped on
+   `### RESULT` headers. Extend `<space>a` (LSP) and `:ToasFlipView` (Vim) to
+   cycle views on a `## TOAS:USER` `/run` turn (mirroring the existing
+   `resolve_disallow_context` precedent) so an operator can flip between `/run`,
+   `--bounded`, and materialized editable views (`mixed`, `yaml`, `json`,
+   `python`, `diff`) before stepping.
+2. **Retire interactive `/replay` and `/queue`**
+   ([261228-retire-interactive-replay-and-queue](261228-retire-interactive-replay-and-queue.md)):
+   delete interactive `/replay` and replay `/queue` once named-turn `/run` and
+   `/stage` land, keeping `toas replay-script` (harness playback) and `/heal`
+   intact.
 
 ## Exit Evidence
 
-- Verified cross-lane comparison recorded above; immediate `/replay`
-  `already_executed_indices` and `--dry-run` inspection defects closed under
-  `261228-replay-executed-status-and-dry-run-preview`.
-- Remaining exit criterion: operator decision on Proposals 1–3 above to promote
-  concrete implementation follow-ons.
+- Verified cross-lane comparison and operator decision recorded above.
+- Implementation follow-ons opened:
+  - `261228-named-turn-run-stage-and-view-cycling`
+  - `261228-retire-interactive-replay-and-queue`
+- Close this parent once both follow-ons land and the operator confirms the
+  named-turn `gosub` workflow.

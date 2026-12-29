@@ -16,11 +16,10 @@
   `/replay` skips modern fences (`json exec`, `bash exec`, `write`/`replace`),
   `/extract` stops at the latest assistant turn, and `TOAS:CONTROL` reruns stay
   hidden from `toas llm-input`.
-- **Next.** Decide the three operator design choices in
-  [history reuse](open/260627-history-affordances-semantic-restaging.md)
-  (cross-turn restaging via `/replay --restage` vs widened `/extract`, modern
-  callable-lane parity in `/replay`, and explicit model-context promotion for
-  `TOAS:CONTROL` observations) before opening implementation follow-ons.
+- **Next.** Implement [named-turn `/run`, `/stage`, and view cycling](open/261228-named-turn-run-stage-and-view-cycling.md)
+  (transcript `gosub` over existing turn handles like `bravo.p1` with `<space>a`
+  and `:ToasFlipView` support on `## TOAS:USER` `/run` turns), then
+  [retire interactive `/replay` and `/queue`](open/261228-retire-interactive-replay-and-queue.md).
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
   records the platform checks and debt reduction.
@@ -105,7 +104,9 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
-  - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`, `261228-replay-executed-status-and-dry-run-preview`)
+  - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`, `261228-replay-executed-status-and-dry-run-preview`, `261228-named-turn-run-stage-and-view-cycling`, `261228-retire-interactive-replay-and-queue`)
+    - 261228-named-turn-run-stage-and-view-cycling Named-Turn `/run`, `/stage`, And View Cycling (blocks `261228-retire-interactive-replay-and-queue`)
+    - 261228-retire-interactive-replay-and-queue Retire Interactive `/replay` And `/queue` (blocked by `261228-named-turn-run-stage-and-view-cycling`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -123,11 +124,13 @@ Neither dated vote is a literal current queue.
 - **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
-- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
+- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261228-named-turn-run-stage-and-view-cycling]** Named-Turn `/run`, `/stage`, And View Cycling
+- **[T261228-retire-interactive-replay-and-queue]** Retire Interactive `/replay` And `/queue`
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
