@@ -107,7 +107,9 @@ def _fold_journal_runs(
     return folded
 
 
-def _project_entry(entry: dict[str, Any], *, now: float) -> dict[str, Any] | None:
+def _project_entry(
+    entry: dict[str, Any], *, now: float, pid_active_count: int = 1
+) -> dict[str, Any] | None:
     status = entry["status"]
     pid = entry["host_pid"]
     started_at = entry["started_at"] or now
@@ -115,7 +117,12 @@ def _project_entry(entry: dict[str, Any], *, now: float) -> dict[str, Any] | Non
     if status in _JOURNAL_ACTIVE_STATUSES:
         if pid is not None and is_pid_running(pid):
             board_status = "running"
-            phase = entry["detail"] or f"running (pid={pid}, journal)"
+            default_phase = (
+                f"pid={pid}, journal ({pid_active_count} serialized in host; attach host for live slot)"
+                if pid_active_count > 1
+                else f"running (pid={pid}, journal)"
+            )
+            phase = entry["detail"] or default_phase
             error = None
         else:
             board_status = "orphaned"
@@ -259,11 +266,19 @@ def project_journal_runs(
     normalize_path_fn: Callable[[str | Path, str | Path], str],
 ) -> list[dict[str, Any]]:
     """Return projected cross-process run rows from hot events.jsonl excluding live_ids."""
+    entries = [
+        entry
+        for run_id, entry in _fold_journal_runs(workdir, events, normalize_path_fn).items()
+        if run_id not in live_ids and entry["session_path"]
+    ]
+    pid_counts: dict[int, int] = {}
+    for entry in entries:
+        pid = entry["host_pid"]
+        if entry["status"] in _JOURNAL_ACTIVE_STATUSES and pid is not None and is_pid_running(pid):
+            pid_counts[pid] = pid_counts.get(pid, 0) + 1
     projected: list[dict[str, Any]] = []
-    for run_id, entry in _fold_journal_runs(workdir, events, normalize_path_fn).items():
-        if run_id in live_ids or not entry["session_path"]:
-            continue
-        row = _project_entry(entry, now=now)
+    for entry in entries:
+        row = _project_entry(entry, now=now, pid_active_count=pid_counts.get(entry["host_pid"], 1))
         if row is not None:
             projected.append(row)
     return projected

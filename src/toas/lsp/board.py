@@ -54,12 +54,22 @@ def _annotate_row(row: dict[str, Any], workdir: str) -> dict[str, Any]:
     return annotated
 
 
-def _row_sort_key(row: dict[str, Any]) -> tuple[int, float, str, str]:
+def _active_sort_rank(row: dict[str, Any]) -> int:
+    run = row.get("run")
+    if not isinstance(run, dict) or row.get("tier") != "active":
+        return 0
+    if run.get("holding_host_slot"):
+        return 0
+    return 2 if run.get("execution_state") == "waiting" else 1
+
+
+def _row_sort_key(row: dict[str, Any]) -> tuple[int, int, float, str, str]:
     tier = str(row.get("tier") or "idle")
     run = row.get("run")
     updated_at = float(run.get("updated_at") or 0.0) if isinstance(run, dict) else 0.0
     return (
         _TIER_ORDER.get(tier, 3),
+        _active_sort_rank(row),
         -updated_at,
         str(row.get("workdir") or ""),
         str(row.get("session_path") or ""),

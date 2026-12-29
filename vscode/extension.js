@@ -61,7 +61,10 @@ function stateLabel(row) {
   if (!run) {
     return "idle";
   }
-  const status = run.status === "succeeded" ? "ready" : String(run.status || "");
+  let status = run.status === "succeeded" ? "ready" : String(run.status || "");
+  if (status === "running" && run.execution_state === "waiting") {
+    status = "waiting";
+  }
   return `${status} ${formatDuration(run.elapsed_s)}`;
 }
 
@@ -76,13 +79,16 @@ function contextValueForRow(row) {
   return `toasSurface:${tier}`;
 }
 
-function iconForTier(tier, seen) {
+function iconForTier(tier, seen, run) {
   if (tier === "attention") {
     return seen
       ? new vscode.ThemeIcon("warning")
       : new vscode.ThemeIcon("warning", new vscode.ThemeColor("list.errorForeground"));
   }
   if (tier === "active") {
+    if (run && run.execution_state === "waiting") {
+      return new vscode.ThemeIcon("clock");
+    }
     return new vscode.ThemeIcon("sync~spin");
   }
   if (tier === "ready") {
@@ -193,7 +199,7 @@ class ControlPlaneTreeProvider {
 
     const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
     item.description = detail ? `${state} · ${detail}` : state;
-    item.iconPath = iconForTier(row.tier, seen);
+    item.iconPath = iconForTier(row.tier, seen, row.run);
     item.contextValue = contextValueForRow(row);
     item.tooltip = [
       element.workdir ? `Workspace: ${element.workdir}` : "",

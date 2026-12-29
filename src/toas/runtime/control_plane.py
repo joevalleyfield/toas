@@ -14,9 +14,23 @@ from . import async_activity_store_impl as _store
 from .activity_health import build_activity_health
 from .async_start_adapter import normalize_workdir
 from .control_plane_journal import project_journal_runs, turn_limit_detail
-from .request_ops import resolve_events_path
+from .control_plane_render import (
+    ACTIVE_RUN_STATUSES as _ACTIVE_RUN_STATUSES,
+)
+from .control_plane_render import (
+    ATTENTION_COORD_STATUSES as _ATTENTION_COORD_STATUSES,
+)
+from .control_plane_render import (
+    OBSERVER_SPEC as _OBSERVER_SPEC,
+)
+from .control_plane_render import (
+    render_control_plane_snapshot as render_control_plane_snapshot,
+)
+from .control_plane_render import (
+    row_detail,
+)
+from .request_ops import current_process_slot_holder, resolve_events_path
 
-_ACTIVE_RUN_STATUSES = {"running", "cancelling"}
 _ATTENTION_RUN_STATUSES = {
     "failed",
     "cancelled",
@@ -25,27 +39,8 @@ _ATTENTION_RUN_STATUSES = {
     "turn_limit",
     "interrupted",
 }
-_ATTENTION_COORD_STATUSES = {"blocked", "off_track", "reached_barrier"}
 _TIER_RANK = {"attention": 0, "active": 1, "ready": 2, "idle": 3}
-_TIER_GLYPH = {"attention": "!", "active": "▸", "ready": " ", "idle": " "}
 _SURFACE_REGISTER_LOCK = threading.Lock()
-_OBSERVER_SPEC: dict[str, tuple[str, str, str]] = {
-    "local_process": (
-        "self_process",
-        "local CLI + journal",
-        "cross-process runs are projected from events.jsonl with PID liveness checks.",
-    ),
-    "daemon_rpc": (
-        "daemon",
-        "daemon RPC + journal",
-        "live runs from this daemon plus cross-process runs from events.jsonl.",
-    ),
-    "session_host": (
-        "session_host",
-        "session host + journal",
-        "live runs from this host plus cross-process runs from events.jsonl.",
-    ),
-}
 
 
 def build_observer_info(
@@ -130,6 +125,7 @@ def create_and_register_surface_run(options: Any, *, create_run_fn: Any) -> _sto
 
 def snapshot_runs(*, workdir: str | None = None, now: float | None = None) -> list[dict[str, Any]]:
     """Return a point-in-time snapshot of live runs in the activity store."""
+    holder = current_process_slot_holder()
     with _store._RUNS_LOCK:
         runs = list(_store._RUNS.values())
     rows: list[dict[str, Any]] = []
@@ -137,6 +133,7 @@ def snapshot_runs(*, workdir: str | None = None, now: float | None = None) -> li
         with run.lock:
             if workdir is not None and run.workdir != workdir:
                 continue
+            waiting_on = run.meta.get("waiting_on")
             rows.append(
                 {
                     "run_id": run.run_id,
@@ -147,6 +144,12 @@ def snapshot_runs(*, workdir: str | None = None, now: float | None = None) -> li
                     "started_at": run.started_at,
                     "updated_at": run.updated_at,
                     "phase": str(run.meta.get("phase") or ""),
+                    "waiting_on": dict(waiting_on) if isinstance(waiting_on, dict) else None,
+                    "holding_host_slot": (
+                        holder is not None
+                        and holder.run_id == run.run_id
+                        and run.status in _ACTIVE_RUN_STATUSES
+                    ),
                     "health": build_activity_health(
                         run, now=now, timing_profile=run.meta.get("health_timing")
                     ),
@@ -155,15 +158,6 @@ def snapshot_runs(*, workdir: str | None = None, now: float | None = None) -> li
                 }
             )
     return rows
-
-
-def _format_duration(seconds: float) -> str:
-    whole = max(0, int(seconds))
-    if whole < 60:
-        return f"{whole}s"
-    if whole < 3600:
-        return f"{whole // 60}m"
-    return f"{whole // 3600}h"
 
 
 def _surface_aliases_by_path(workdir: str, events: list[dict[str, Any]]) -> dict[str, str]:
@@ -250,53 +244,6 @@ def _classify_tier(run: dict[str, Any] | None, coord: dict[str, Any] | None) -> 
     return "idle"
 
 
-def _coord_attention_detail(coord: dict[str, Any]) -> str:
-    for key, label in (("needs", "needs"), ("blocked_by", "blocked by")):
-        values = coord.get(key)
-        if isinstance(values, list) and values:
-            return f"{label}: {values[0]}"
-    reason = coord.get("exception_reason")
-    if isinstance(reason, str) and reason.strip():
-        return f"exception: {reason.strip()}"
-    return str(coord["summary"])
-
-
-def _active_run_detail(run: dict[str, Any]) -> str:
-    health = run.get("health")
-    stage = str(run.get("phase") or run["status"])
-    if not isinstance(health, dict):
-        return stage
-    health_phase = str(health.get("phase") or "unknown")
-    base_phase = health_phase if health_phase != "unknown" else stage
-    state = health.get("state")
-    if state == "progressing":
-        return f"{base_phase} (progressing)"
-    if state == "idle" and health.get("severity") == "warning":
-        idle_s = max(0.0, float(health.get("idle_ms", 0)) / 1000.0)
-        return f"{base_phase} (idle {_format_duration(idle_s)})"
-    return base_phase
-
-
-def _row_detail(run: dict[str, Any] | None, coord: dict[str, Any] | None, *, now: float) -> str:
-    if run is not None and run["status"] in {"failed", "orphaned"}:
-        error_text = str(run.get("error") or "").strip()
-        return error_text.splitlines()[0] if error_text else str(run["status"])
-    if coord is not None and coord["status"] in _ATTENTION_COORD_STATUSES:
-        return _coord_attention_detail(coord)
-    if run is None:
-        return str(coord["summary"]) if coord is not None else ""
-    status = run["status"]
-    if status in _ACTIVE_RUN_STATUSES:
-        return _active_run_detail(run)
-    if status in {"blocked", "turn_limit", "interrupted"}:
-        return str(run.get("phase") or status)
-    return (
-        "cancelled"
-        if status == "cancelled"
-        else f"updated {_format_duration(now - float(run['updated_at']))} ago"
-    )
-
-
 def _build_run_view(run: dict[str, Any], *, now: float) -> dict[str, Any]:
     elapsed_ref = now if run["status"] in _ACTIVE_RUN_STATUSES else float(run["updated_at"])
     view = {
@@ -310,6 +257,14 @@ def _build_run_view(run: dict[str, Any], *, now: float) -> dict[str, Any]:
         "source": run.get("source", "live"),
         "host_pid": run.get("host_pid"),
     }
+    if run["status"] in _ACTIVE_RUN_STATUSES:
+        if run.get("phase") == "waiting" or isinstance(run.get("waiting_on"), dict):
+            view["execution_state"] = "waiting"
+            if isinstance(run.get("waiting_on"), dict):
+                view["waiting_on"] = dict(run["waiting_on"])
+        elif run.get("holding_host_slot"):
+            view["execution_state"] = "executing"
+            view["holding_host_slot"] = True
     if isinstance(run.get("health"), dict):
         view["health"] = run["health"]
     return view
@@ -321,20 +276,67 @@ def _build_surface_row(
     surface_id: str | None,
     run: dict[str, Any] | None,
     coord: dict[str, Any] | None,
+    detail: str,
     now: float,
 ) -> dict[str, Any]:
     # The worker delivered the transcript successfully, but the operator must
     # decide whether to continue. Apply this to both live and journal rows.
     if run is not None and run["status"] == "succeeded" and run.get("turn_limit"):
         run = {**run, "status": "turn_limit", "phase": turn_limit_detail(run["turn_limit"])}
+        detail = (
+            str(run["phase"])
+            if coord is None or coord["status"] not in _ATTENTION_COORD_STATUSES
+            else detail
+        )
     return {
         "session_path": session_path,
         "surface_id": surface_id,
         "tier": _classify_tier(run, coord),
         "run": _build_run_view(run, now=now) if run is not None else None,
         "coordination": coord,
-        "detail": _row_detail(run, coord, now=now),
+        "detail": detail,
     }
+
+
+def _active_sort_rank(row: dict[str, Any]) -> int:
+    run = row.get("run")
+    if not isinstance(run, dict) or row.get("tier") != "active":
+        return 0
+    if run.get("holding_host_slot"):
+        return 0
+    return 2 if run.get("execution_state") == "waiting" else 1
+
+
+def _build_snapshot_rows(
+    resolved_workdir: str, events: list[dict[str, Any]], ts: float
+) -> list[dict[str, Any]]:
+    aliases = _surface_aliases_by_path(resolved_workdir, events)
+    coords = _coordination_by_surface(events)
+    runs = _runs_by_surface(resolved_workdir, events, now=ts)
+    rows = []
+    for session_path in set(runs) | set(aliases):
+        surface_id = aliases.get(session_path)
+        run = runs.get(session_path)
+        coord = coords.get(surface_id) if surface_id is not None else None
+        rows.append(
+            _build_surface_row(
+                session_path,
+                surface_id=surface_id,
+                run=run,
+                coord=coord,
+                detail=row_detail(run, coord, now=ts, aliases=aliases, workdir=resolved_workdir),
+                now=ts,
+            )
+        )
+    rows.sort(
+        key=lambda row: (
+            _TIER_RANK[row["tier"]],
+            _active_sort_rank(row),
+            -(float(row["run"]["updated_at"]) if row["run"] is not None else 0.0),
+            row["session_path"],
+        )
+    )
+    return rows
 
 
 def build_control_plane_snapshot(
@@ -348,28 +350,7 @@ def build_control_plane_snapshot(
     ts = time.time() if now is None else float(now)
     events_path = resolve_events_path(Path(resolved_workdir))
     events = read_log(str(events_path)) if events_path.exists() else []
-
-    aliases = _surface_aliases_by_path(resolved_workdir, events)
-    coords = _coordination_by_surface(events)
-    runs = _runs_by_surface(resolved_workdir, events, now=ts)
-
-    rows = [
-        _build_surface_row(
-            session_path,
-            surface_id=aliases.get(session_path),
-            run=runs.get(session_path),
-            coord=coords.get(aliases[session_path]) if session_path in aliases else None,
-            now=ts,
-        )
-        for session_path in (set(runs) | set(aliases))
-    ]
-    rows.sort(
-        key=lambda row: (
-            _TIER_RANK[row["tier"]],
-            -(float(row["run"]["updated_at"]) if row["run"] is not None else 0.0),
-            row["session_path"],
-        )
-    )
+    rows = _build_snapshot_rows(resolved_workdir, events, ts)
     counts = {tier: sum(1 for row in rows if row["tier"] == tier) for tier in _TIER_RANK}
     return {
         "workdir": resolved_workdir,
@@ -380,84 +361,3 @@ def build_control_plane_snapshot(
         if observer is not None
         else build_observer_info(scope="local_process", attached=False),
     }
-
-
-def _display_endpoint(workdir: object, endpoint: object) -> str:
-    if not isinstance(endpoint, str) or not endpoint:
-        return ""
-    if workdir and not endpoint.startswith(r"\\"):
-        try:
-            return Path(endpoint).resolve().relative_to(Path(str(workdir)).resolve()).as_posix()
-        except ValueError:
-            pass
-    return endpoint
-
-
-def _render_observer_line(snapshot: dict[str, Any]) -> str | None:
-    observer = snapshot.get("observer")
-    if not isinstance(observer, dict):
-        return None
-    scope = str(observer.get("scope") or "local_process")
-    pid = observer.get("pid")
-    pid_part = f"pid={pid}" if isinstance(pid, int) else "pid=?"
-    endpoint_part = _display_endpoint(snapshot.get("workdir"), observer.get("endpoint"))
-    fallback = str(observer.get("rpc_fallback_reason") or "").strip()
-    if scope == "daemon_rpc":
-        target = f"{pid_part}, endpoint={endpoint_part}" if endpoint_part else pid_part
-        return f"Scope: daemon RPC + journal ({target}) — {_OBSERVER_SPEC['daemon_rpc'][2]}"
-    if scope == "session_host":
-        return f"Scope: session host + journal ({pid_part}) — {_OBSERVER_SPEC['session_host'][2]}"
-    extra = f"; daemon RPC failed: {fallback}" if fallback else ""
-    return (
-        f"Scope: local CLI + journal ({pid_part}, unattached{extra}) — "
-        f"{_OBSERVER_SPEC['local_process'][2]}"
-    )
-
-
-def _state_label(row: dict[str, Any]) -> str:
-    run = row["run"]
-    if run is None:
-        return "idle"
-    status = "ready" if run["status"] == "succeeded" else str(run["status"])
-    return f"{status} {_format_duration(float(run['elapsed_s']))}"
-
-
-def _surface_label(row: dict[str, Any]) -> str:
-    if row.get("surface_id"):
-        return f"{row['session_path']} ({row['surface_id']})"
-    return str(row["session_path"])
-
-
-def _render_header_lines(snapshot: dict[str, Any]) -> list[str]:
-    workspace_name = Path(str(snapshot.get("workdir") or ".")).name or "."
-    counts = snapshot["counts"]
-    lines = [
-        f"TOAS Control Plane ({workspace_name})  "
-        f"[{counts['active']} active | {counts['attention']} attn | {counts['ready']} ready]"
-    ]
-    scope_line = _render_observer_line(snapshot)
-    if scope_line is not None:
-        lines.append(scope_line)
-    return lines
-
-
-def render_control_plane_snapshot(snapshot: dict[str, Any]) -> str:
-    """Render a control-plane snapshot into a compact plain-text board."""
-    lines = _render_header_lines(snapshot)
-    surfaces = snapshot["surfaces"]
-    if not surfaces:
-        return "\n".join([*lines, "", "(no active or bound surfaces)"])
-
-    rendered_rows = [(_surface_label(row), _state_label(row), row) for row in surfaces]
-    name_width = max(len(label) for label, _, _ in rendered_rows)
-    state_width = max(len(state) for _, state, _ in rendered_rows)
-
-    lines.append("")
-    for label, state, row in rendered_rows:
-        coord = row.get("coordination")
-        tag = f"[{coord['status']}] " if coord is not None else ""
-        detail = f"{tag}{row['detail']}".strip() or "-"
-        lines.append(
-            f"{_TIER_GLYPH[row['tier']]} {label:<{name_width}}  {state:<{state_width}}  {detail}"
-        )
-    return "\n".join(lines)

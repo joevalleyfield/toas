@@ -190,7 +190,27 @@ async function runTests() {
 
   assert.strictEqual(items[1].label, ".toas/billing.md");
   assert.strictEqual(items[1].contextValue, "toasSurface:active");
+  assert.strictEqual(items[1].iconPath.id, "sync~spin");
   assert.ok(items[1].description.includes("running 1m"));
+
+  const waitingItem = provider.getTreeItem({
+    ...children[1],
+    row: {
+      ...children[1].row,
+      session_path: ".toas/queued.md",
+      run: {
+        run_id: "r_wait",
+        status: "running",
+        execution_state: "waiting",
+        elapsed_s: 7,
+      },
+      detail: "waiting for .toas/billing.md [r_live]",
+    },
+  });
+  assert.strictEqual(waitingItem.contextValue, "toasSurface:active");
+  assert.strictEqual(waitingItem.iconPath.id, "clock");
+  assert.ok(waitingItem.description.includes("waiting 7s"));
+  assert.ok(waitingItem.description.includes("waiting for .toas/billing.md [r_live]"));
 
   assert.strictEqual(items[2].contextValue, "toasSurface:ready:terminal");
   assert.ok(items[2].description.includes("ready 4s"));

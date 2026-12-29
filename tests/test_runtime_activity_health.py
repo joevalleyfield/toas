@@ -306,3 +306,30 @@ def test_health_snapshot_maps_terminal_statuses() -> None:
         assert snapshot["state"] == "terminal"
         assert snapshot["severity"] == severity
         assert snapshot["reason"] == reason
+
+
+def test_health_snapshot_does_not_warn_while_waiting_and_resets_idle_clock_on_execution() -> None:
+    run = _run()
+    run.meta["phase"] = "waiting"
+    run.meta["waiting_on"] = {"run_id": "holder-1", "session_path": ".toas/a.md"}
+
+    waiting_snap = activity_health.build_activity_health(run, now=160.0, idle_warning_ms=0)
+    assert waiting_snap["state"] == "idle"
+    assert waiting_snap["severity"] == "info"
+    assert waiting_snap["phase"] == "waiting"
+    assert waiting_snap["reason"] == "waiting_for_host"
+
+    run.meta.pop("waiting_on", None)
+    run.meta["phase"] = "syncing"
+    run.meta["execution_started_at"] = 160.0
+
+    early_exec = activity_health.build_activity_health(run, now=161.0)
+    assert early_exec["state"] == "idle"
+    assert early_exec["severity"] == "info"
+    assert early_exec["reason"] == "no_progress"
+    assert early_exec["idle_ms"] == 1000
+
+    late_exec = activity_health.build_activity_health(run, now=166.0)
+    assert late_exec["state"] == "idle"
+    assert late_exec["severity"] == "warning"
+    assert late_exec["reason"] == "no_progress"

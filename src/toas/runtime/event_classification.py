@@ -46,6 +46,9 @@ _EVENT_POLICIES: dict[str, EventPolicy] = {
         "capability", durable=False, projected=False, ephemeral=True, terminal=False
     ),
     # Shared runtime streaming event kinds.
+    "waiting": EventPolicy(
+        "waiting", durable=False, projected=False, ephemeral=True, terminal=False
+    ),
     "syncing": EventPolicy(
         "syncing", durable=False, projected=False, ephemeral=True, terminal=False
     ),
@@ -110,6 +113,7 @@ EVENT_META_FLAGS: dict[str, tuple[str, ...]] = {
 
 LOGGED_STREAM_EVENT_TYPES: frozenset[str] = frozenset(
     {
+        "waiting",
         "syncing",
         "llm_request_sending",
         "prompt_progress",

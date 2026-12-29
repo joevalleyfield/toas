@@ -6,6 +6,7 @@ import sys
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager, redirect_stdout
+from dataclasses import dataclass
 from os import environ as _ENVIRON
 from pathlib import Path
 from typing import Any
@@ -163,10 +164,35 @@ class ProcessBusyError(RuntimeError):
     """A synchronous mutation cannot safely wait beyond its client's deadline."""
 
 
+@dataclass(frozen=True)
+class ProcessSlotHolder:
+    """Identifies the active holder of the process-wide execution scope."""
+
+    run_id: str | None = None
+    session_path: str | None = None
+    workdir: str | None = None
+    op: str | None = None
+
+    def waiting_info(
+        self, normalize_path: Callable[[str | Path, str | Path], str], fallback_workdir: str
+    ) -> dict[str, str]:
+        info = {
+            k: v
+            for k, v in (("run_id", self.run_id), ("op", self.op), ("workdir", self.workdir))
+            if v
+        }
+        if self.session_path:
+            info["session_path"] = normalize_path(
+                self.workdir or fallback_workdir, self.session_path
+            )
+        return info
+
+
 # Process cwd, RPC mode and redirected streams belong to one execution at a time.
 # Admission and control traffic need the host directory even while cwd is borrowed.
 _PROCESS_STATE = threading.Condition()
 _host_directory: Path | None = None
+_slot_holder: ProcessSlotHolder | None = None
 
 
 def host_directory() -> Path:
@@ -174,21 +200,49 @@ def host_directory() -> Path:
         return _host_directory or Path.cwd().resolve()
 
 
+def current_process_slot_holder() -> ProcessSlotHolder | None:
+    """Return the active holder of the process-wide execution scope, if any."""
+    with _PROCESS_STATE:
+        return _slot_holder
+
+
 def wake_process_waiters() -> None:
     with _PROCESS_STATE:
         _PROCESS_STATE.notify_all()
 
 
-@contextmanager
-def request_workdir(
-    payload: dict, *, check_cancel: Callable[[], None] | None = None, wait: bool = True
-):
-    global _host_directory
-    workdir = payload.get("workdir")
-    if not isinstance(workdir, str) or not workdir:
-        workdir = "."
-    workdir = normalize_workdir(workdir)
+def _holder_from_payload(
+    payload: dict, *, target: Path | None = None, op: str | None = None
+) -> ProcessSlotHolder:
+    raw_session = (
+        payload.get("session_path") or payload.get("session") or payload.get("host_session_path")
+    )
+    session_path = (
+        raw_session.strip() if isinstance(raw_session, str) and raw_session.strip() else None
+    )
+    raw_workdir = payload.get("workdir")
+    workdir = (
+        str(target)
+        if target is not None
+        else (raw_workdir.strip() if isinstance(raw_workdir, str) and raw_workdir.strip() else None)
+    )
+    return ProcessSlotHolder(session_path=session_path, workdir=workdir, op=op)
+
+
+def _acquire_process_slot(
+    payload: dict,
+    *,
+    check_cancel: Callable[[], None] | None,
+    wait: bool,
+    on_wait: Callable[[ProcessSlotHolder | None], None] | None,
+    owner: ProcessSlotHolder | None,
+) -> tuple[Path, str | None]:
+    global _host_directory, _slot_holder
+    raw_wd = payload.get("workdir")
+    workdir = normalize_workdir(raw_wd if isinstance(raw_wd, str) and raw_wd else ".")
     with _PROCESS_STATE:
+        last_holder: ProcessSlotHolder | None = None
+        waited = False
         while True:
             if check_cancel is not None:
                 check_cancel()
@@ -196,6 +250,10 @@ def request_workdir(
                 break
             if not wait:
                 raise ProcessBusyError("another request is executing. Retry after it finishes")
+            if on_wait is not None and (not waited or _slot_holder != last_holder):
+                last_holder = _slot_holder
+                waited = True
+                on_wait(_slot_holder)
             _PROCESS_STATE.wait()
         original = Path.cwd().resolve()
         target = (original / Path(workdir).expanduser()).resolve()
@@ -204,7 +262,24 @@ def request_workdir(
         previous_rpc_mode = _ENVIRON.get("TOAS_RPC_MODE")
         os.chdir(target)
         _host_directory = original
+        _slot_holder = owner or _holder_from_payload(payload, target=target)
         _ENVIRON["TOAS_RPC_MODE"] = "off"
+        return original, previous_rpc_mode
+
+
+@contextmanager
+def request_workdir(
+    payload: dict,
+    *,
+    check_cancel: Callable[[], None] | None = None,
+    wait: bool = True,
+    on_wait: Callable[[ProcessSlotHolder | None], None] | None = None,
+    owner: ProcessSlotHolder | None = None,
+):
+    global _host_directory, _slot_holder
+    original, previous_rpc_mode = _acquire_process_slot(
+        payload, check_cancel=check_cancel, wait=wait, on_wait=on_wait, owner=owner
+    )
     try:
         yield
     finally:
@@ -217,6 +292,7 @@ def request_workdir(
                 os.chdir(original)
             finally:
                 _host_directory = None
+                _slot_holder = None
                 _PROCESS_STATE.notify_all()
 
 
@@ -230,7 +306,7 @@ def handle_default_op(
     mutation = op in {"step", "session_continue"} or (
         op in {"transcript", "transcript_attempt"} and payload.get("record")
     )
-    with request_workdir(payload, wait=not mutation):
+    with request_workdir(payload, wait=not mutation, owner=_holder_from_payload(payload, op=op)):
         stdout = run_op_capture_stdout_fn(op, payload)
     logger.debug("out op=%s stdout_len=%d", op, len(stdout))
     return {"stdout": stdout}

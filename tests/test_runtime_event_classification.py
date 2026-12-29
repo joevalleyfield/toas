@@ -56,6 +56,10 @@ def test_projection_events_classified_as_projected_nonterminal_events():
 
 
 def test_runtime_stream_event_kinds_are_classified():
+    assert is_ephemeral_event("waiting") is True
+    assert should_persist_event("waiting") is False
+    assert should_project_event("waiting") is False
+    assert is_terminal_event("waiting") is False
     assert is_ephemeral_event("syncing") is True
     assert should_persist_event("syncing") is False
     assert should_project_event("syncing") is False

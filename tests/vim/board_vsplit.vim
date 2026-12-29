@@ -121,7 +121,22 @@ call setline(3, 'divergent')
 ToasRecover
 call s:assert(getline(3) ==# 'divergent', 'changed prompt overwritten')
 
-" 5. Toggle :ToasBoard closes the split cleanly.
+" 5. Toggle :ToasBoard closes the split cleanly; verify waiting row state rendering.
+let s:wait_render = toas#board#render_snapshot({
+      \ 'workdir': s:workdir,
+      \ 'counts': {'active': 2, 'attention': 0, 'ready': 0, 'idle': 0},
+      \ 'surfaces': [
+      \   {'session_path': '.toas/a.md', 'surface_id': 'alpha', 'tier': 'active',
+      \    'run': {'run_id': 'r-a', 'status': 'running', 'execution_state': 'executing', 'holding_host_slot': v:true, 'elapsed_s': 12.0},
+      \    'coordination': v:null, 'detail': '[host slot] llm_answer (progressing)'},
+      \   {'session_path': '.toas/b.md', 'surface_id': 'beta', 'tier': 'active',
+      \    'run': {'run_id': 'r-b', 'status': 'running', 'execution_state': 'waiting', 'elapsed_s': 7.0},
+      \    'coordination': v:null, 'detail': 'waiting for .toas/a.md (alpha) [r-a]'},
+      \ ],
+      \ })
+call s:assert(s:wait_render.lines[2] =~# 'running 12s  \[host slot\]', 'expected slot holder row: ' . s:wait_render.lines[2])
+call s:assert(s:wait_render.lines[3] =~# 'waiting 7s.*waiting for \.toas/a\.md (alpha) \[r-a\]', 'expected waiting row: ' . s:wait_render.lines[3])
+
 ToasBoard
 call s:assert(bufwinid(s:board_buf) == -1, 'expected second :ToasBoard to close board split')
 

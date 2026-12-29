@@ -238,3 +238,59 @@ def test_handle_default_op_logs_stdout_len(caplog):
         )
     assert out == {"stdout": "abc"}
     assert any("step" in r.message and "3" in r.message for r in caplog.records)
+
+
+def test_request_workdir_tracks_holder_and_notifies_waiters(tmp_path):
+    import threading
+
+    from toas.runtime.request_ops import ProcessSlotHolder, current_process_slot_holder
+
+    assert current_process_slot_holder() is None
+    entered = threading.Event()
+    release = threading.Event()
+    waited_on: list[ProcessSlotHolder | None] = []
+
+    def _holder():
+        with request_workdir(
+            {"workdir": str(tmp_path)},
+            owner=ProcessSlotHolder(
+                run_id="r-hold", session_path=".toas/a.md", workdir=str(tmp_path), op="step_async"
+            ),
+        ):
+            assert current_process_slot_holder() is not None
+            assert current_process_slot_holder().run_id == "r-hold"
+            entered.set()
+            assert release.wait(3.0)
+
+    t = threading.Thread(target=_holder)
+    t.start()
+    try:
+        assert entered.wait(3.0)
+
+        def _waiter():
+            with request_workdir(
+                {"workdir": str(tmp_path)},
+                on_wait=lambda h: waited_on.append(h),
+                owner=ProcessSlotHolder(
+                    run_id="r-wait",
+                    session_path=".toas/b.md",
+                    workdir=str(tmp_path),
+                    op="step_async",
+                ),
+            ):
+                pass
+
+        wt = threading.Thread(target=_waiter)
+        wt.start()
+        import time
+
+        deadline = time.monotonic() + 3.0
+        while not waited_on and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert len(waited_on) == 1
+        assert waited_on[0] is not None and waited_on[0].run_id == "r-hold"
+    finally:
+        release.set()
+        t.join(3.0)
+    wt.join(3.0)
+    assert current_process_slot_holder() is None

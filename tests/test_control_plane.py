@@ -112,6 +112,7 @@ def test_control_plane_snapshot_empty_workspace(tmp_path: Path):
     assert f"TOAS Control Plane ({tmp_path.name})" in rendered
     assert "[0 active | 0 attn | 0 ready]" in rendered
     assert "(no active or bound surfaces)" in rendered
+    assert "Scope:" not in render_control_plane_snapshot({**snap, "observer": None})
 
 
 def test_control_plane_snapshot_joins_runs_bindings_and_coordination_tiers(tmp_path: Path):
@@ -1183,3 +1184,248 @@ def test_control_plane_snapshot_projects_active_health_for_delayed_token_and_sta
     rendered = render_control_plane_snapshot(snap_late)
     assert "llm_request_sending (idle 6s)" in rendered
     assert "llm_answer (idle 6s)" in rendered
+
+
+def test_waiting_runs_visibility_holder_disambiguation_and_cancellations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import time
+
+    import toas.operator_api as operator_api
+
+    workdir = (tmp_path / "repo").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    journal = str(workdir / ".toas" / "events.jsonl")
+    for sid, fname in (("alpha", "a.md"), ("beta", "b.md"), ("gamma", "c.md")):
+        (workdir / ".toas" / fname).write_text(f"## TOAS:USER\n\nhi {sid}\n", encoding="utf-8")
+        write_surface_bind_record(journal, surface_id=sid, transcript_path=f".toas/{fname}")
+
+    a_entered = threading.Event()
+    b_entered = threading.Event()
+    b_release = threading.Event()
+    executed: list[str] = []
+
+    def _fake_step_bounded(*, options, is_cancelled):
+        path = options.target.session_path
+        executed.append(path)
+        if path == ".toas/a.md":
+            a_entered.set()
+            while not is_cancelled():
+                time.sleep(0.01)
+            from toas.operator_api import StepOutcome
+
+            return StepOutcome(completed=False, quiescent=False, stop_reason="cancelled")
+        if path == ".toas/b.md":
+            b_entered.set()
+            assert b_release.wait(timeout=5.0)
+        return None
+
+    monkeypatch.setattr(operator_api, "step_bounded", _fake_step_bounded)
+    runtime = build_request_handler_runtime(cli_module=cli_commands)
+
+    def _start(path: str) -> str:
+        resp = runtime.handle_request(
+            {
+                "protocol_version": 1,
+                "request_id": f"start-{path}",
+                "op": "step_async",
+                "payload": {"workdir": str(workdir), "session_path": path},
+            }
+        )
+        assert resp["ok"] is True
+        return resp["payload"]["run_id"]
+
+    run_a = _start(".toas/a.md")
+    assert a_entered.wait(timeout=3.0)
+    run_b = _start(".toas/b.md")
+    run_c = _start(".toas/c.md")
+
+    # Wait until both B and C reach request_workdir wait state.
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        snap = build_control_plane_snapshot(workdir=workdir, now=time.time() + 12.0)
+        by_path = {row["session_path"]: row for row in snap["surfaces"]}
+        if (
+            by_path[".toas/b.md"]["run"].get("execution_state") == "waiting"
+            and by_path[".toas/c.md"]["run"].get("execution_state") == "waiting"
+        ):
+            break
+        time.sleep(0.005)
+    else:
+        pytest.fail("waiting runs did not enter waiting state")
+
+    assert snap["surfaces"][0]["session_path"] == ".toas/a.md"
+    row_a = by_path[".toas/a.md"]
+    row_b = by_path[".toas/b.md"]
+    row_c = by_path[".toas/c.md"]
+
+    assert row_a["run"]["holding_host_slot"] is True
+    assert row_a["run"]["execution_state"] == "executing"
+    assert row_a["detail"].startswith("[host slot] ")
+
+    for waiter_row in (row_b, row_c):
+        assert waiter_row["tier"] == "active"
+        assert waiter_row["run"]["status"] == "running"
+        assert waiter_row["run"]["execution_state"] == "waiting"
+        assert waiter_row["run"]["waiting_on"] == {
+            "run_id": run_a,
+            "op": "step_async",
+            "workdir": str(workdir),
+            "session_path": ".toas/a.md",
+        }
+        assert waiter_row["run"]["health"]["state"] == "idle"
+        assert waiter_row["run"]["health"]["severity"] == "info"
+        assert waiter_row["run"]["health"]["phase"] == "waiting"
+        assert waiter_row["run"]["health"]["reason"] == "waiting_for_host"
+        assert waiter_row["detail"] == f"waiting for .toas/a.md (alpha) [{run_a}]"
+
+    rendered = render_control_plane_snapshot(snap)
+    assert "[host slot]" in rendered
+    assert f"waiting for .toas/a.md (alpha) [{run_a}]" in rendered
+    assert "waiting 12s" in rendered
+    # Waiting rows must never show a false (idle Ns) stall warning.
+    for line in rendered.splitlines():
+        if ".toas/b.md" in line or ".toas/c.md" in line:
+            assert "(idle " not in line
+
+    # Cancel waiting run C before it ever executes transcript/tool work.
+    cancel_c = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "cancel-c",
+            "op": "cancel",
+            "payload": {"run_id": run_c},
+        }
+    )
+    assert cancel_c["ok"] is True
+    store._RUNS[run_c].reader_thread.join(timeout=3.0)
+    assert store._RUNS[run_c].status == "cancelled"
+    assert executed == [".toas/a.md"]
+
+    # Cancel holding run A -> waiting run B acquires the slot and runs.
+    cancel_a = runtime.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "cancel-a",
+            "op": "cancel",
+            "payload": {"run_id": run_a},
+        }
+    )
+    assert cancel_a["ok"] is True
+    store._RUNS[run_a].reader_thread.join(timeout=3.0)
+    assert store._RUNS[run_a].status == "cancelled"
+    assert b_entered.wait(timeout=3.0)
+
+    snap_b = build_control_plane_snapshot(workdir=workdir)
+    by_path_b = {row["session_path"]: row for row in snap_b["surfaces"]}
+    assert by_path_b[".toas/b.md"]["run"]["holding_host_slot"] is True
+    assert by_path_b[".toas/b.md"]["run"]["execution_state"] == "executing"
+    assert "waiting_on" not in by_path_b[".toas/b.md"]["run"]
+    assert by_path_b[".toas/b.md"]["detail"].startswith("[host slot] ")
+
+    b_release.set()
+    store._RUNS[run_b].reader_thread.join(timeout=3.0)
+    assert store._RUNS[run_b].status == "succeeded"
+    assert executed == [".toas/a.md", ".toas/b.md"]
+
+
+def test_waiting_target_variants_and_cross_process_journal_serialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from toas.graph_record_writers import RunRecordSpec, write_run_spec
+    from toas.runtime import control_plane_journal
+
+    workdir = (tmp_path / "repo").resolve()
+    other_workdir = (tmp_path / "other").resolve()
+    (workdir / ".toas").mkdir(parents=True)
+    events_path = workdir / ".toas" / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    write_surface_bind_record(str(events_path), surface_id="alpha", transcript_path=".toas/a.md")
+    w = str(workdir)
+
+    variants = [
+        ("r-empty", ".toas/w1.md", None, "waiting for host execution slot"),
+        (
+            "r-other-sess",
+            ".toas/w2.md",
+            {"run_id": "r-ext", "workdir": str(other_workdir), "session_path": ".toas/x.md"},
+            "waiting for other/.toas/x.md [r-ext]",
+        ),
+        (
+            "r-sync-sess",
+            ".toas/w3.md",
+            {"op": "step", "workdir": w, "session_path": ".toas/a.md"},
+            "waiting for step on .toas/a.md (alpha)",
+        ),
+        (
+            "r-sync-bare",
+            ".toas/w4.md",
+            {"op": "step", "workdir": w, "session_path": ".toas/unbound.md"},
+            "waiting for step on .toas/unbound.md",
+        ),
+        (
+            "r-op-local",
+            ".toas/w5.md",
+            {"op": "history", "workdir": w},
+            "waiting for host (history)",
+        ),
+        (
+            "r-op-other",
+            ".toas/w6.md",
+            {"op": "history", "workdir": str(other_workdir)},
+            "waiting for history in other",
+        ),
+        ("r-run-only", ".toas/w7.md", {"run_id": "r-solo"}, "waiting for run r-solo"),
+        (
+            "r-sess-only",
+            ".toas/w8.md",
+            {"session_path": ".toas/a.md"},
+            "waiting for .toas/a.md (alpha)",
+        ),
+    ]
+    for run_id, sess, waiting_on, _expected in variants:
+        meta: dict[str, object] = {"session_path": sess, "phase": "waiting"}
+        if waiting_on is not None:
+            meta["waiting_on"] = waiting_on
+        store.register_run(
+            store.AsyncRun(
+                run_id=run_id,
+                workdir=w,
+                process=None,
+                status="running",
+                started_at=1000.0,
+                updated_at=1000.0,
+                meta=meta,
+            )
+        )
+
+    # Journal runs from an external PID with 2 concurrent active runs on pid=4242.
+    monkeypatch.setattr(control_plane_journal, "is_pid_running", lambda pid: pid == 4242)
+    for j_id, j_sess in (("j-1", ".toas/j1.md"), ("j-2", ".toas/j2.md")):
+        write_run_spec(
+            str(events_path),
+            RunRecordSpec(
+                run_id=j_id,
+                status="started",
+                workdir=w,
+                session_path=j_sess,
+                host_pid=4242,
+                timestamp=995.0,
+            ),
+        )
+
+    snap = build_control_plane_snapshot(workdir=workdir, now=1020.0)
+    by_path = {row["session_path"]: row for row in snap["surfaces"]}
+    for _run_id, sess, _waiting_on, expected in variants:
+        assert by_path[sess]["detail"] == expected
+        assert by_path[sess]["run"]["health"]["severity"] == "info"
+        assert by_path[sess]["run"]["execution_state"] == "waiting"
+
+    assert (
+        by_path[".toas/j1.md"]["detail"]
+        == "pid=4242, journal (2 serialized in host; attach host for live slot)"
+    )
+    assert (
+        by_path[".toas/j2.md"]["detail"]
+        == "pid=4242, journal (2 serialized in host; attach host for live slot)"
+    )

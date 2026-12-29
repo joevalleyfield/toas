@@ -107,7 +107,7 @@ Primary CLI surfaces include:
   `:ToasContinue [--handoff <message_id>]`. See the
   [continuation guide](compaction-projections.md#continue-from-a-recorded-handoff).
 - session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
-- parallel control plane: `toas board [--json] [--workdir <path>] [--local]` shows attention, active, ready and idle surfaces alongside an explicit `Scope:` line (`observer` object in `--json`) naming which process supplied live runs (`local CLI + journal`, `daemon RPC + journal`, or `session host + journal`). It joins hot journal `surface_bind` aliases, optional `coordination_state` records, and durable `run` lifecycle records (checking `host_pid` liveness to distinguish live cross-process runs from orphaned starts after an unexpected exit) with the observed process's in-memory run table. When a `toas daemon` endpoint is active and neither `--local` nor `TOAS_RPC_MODE=off` is set, `toas board` queries the daemon's run table; otherwise it runs locally. Async editor hosts (`toas lsp`, Vim), `toas offline run`, and multi-turn CLI `toas step N` runs record `session_path` and `host_pid` in `events.jsonl` so any terminal or editor board on the workspace can observe them. Each host permits one active run per normalized `session_path`.
+- parallel control plane: `toas board [--json] [--workdir <path>] [--local]` shows attention, active, ready and idle surfaces alongside an explicit `Scope:` line (`observer` object in `--json`) naming which process supplied live runs (`local CLI + journal`, `daemon RPC + journal`, or `session host + journal`). It joins hot journal `surface_bind` aliases, optional `coordination_state` records, and durable `run` lifecycle records (checking `host_pid` liveness to distinguish live cross-process runs from orphaned starts after an unexpected exit) with the observed process's in-memory run table. When attached to the owning host or daemon, the active slot holder carries `[host slot]` (`holding_host_slot=true`) while queued runs render as `waiting <duration>` (`execution_state="waiting"`) naming what they are waiting for without triggering false `idle` stall warnings; when projecting unattached journal runs from `events.jsonl` across multiple active surfaces on the same live `host_pid`, the board flags that those runs are serialized in that host and require attaching to the host for live slot ownership. When a `toas daemon` endpoint is active and neither `--local` nor `TOAS_RPC_MODE=off` is set, `toas board` queries the daemon's run table; otherwise it runs locally. Async editor hosts (`toas lsp`, Vim), `toas offline run`, and multi-turn CLI `toas step N` runs record `session_path` and `host_pid` in `events.jsonl` so any terminal or editor board on the workspace can observe them. Each host permits one active run per normalized `session_path`.
 - daemon RPC transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
 
@@ -197,12 +197,15 @@ content for the chosen path. A channel command that writes to the transcript,
 such as `/abridge`, writes to the transcript being stepped.
 
 A host or daemon accepts concurrent runs on distinct surfaces and executes one
-step at a time per process. A waiting run appears as running on the board.
-Watch, stream and cancel remain available. Cancelling a waiting run records
-cancellation before any transcript or tool work starts. Synchronous reads
-can wait for the active step. A competing synchronous step or session continuation
-returns a busy error before execution. Retry after the active step finishes.
-Relative or omitted workdirs use the host's starting directory.
+step at a time per process. On the live control-plane board, the run holding the
+host execution slot renders as `running` with `[host slot]`, while queued runs
+render as `waiting` naming the blocking surface/run or request without emitting
+false `idle` stall warnings. Watch, stream and cancel remain available.
+Cancelling a waiting run records cancellation before any transcript or tool work
+starts, while cancelling the slot holder lets a waiting run proceed. Synchronous
+reads can wait for the active step. A competing synchronous step or session
+continuation returns a busy error before execution. Retry after the active step
+finishes. Relative or omitted workdirs use the host's starting directory.
 
 With `toas step --async N` or Vim `:ToasStep N` for N greater than one,
 exhausting the budget with work pending puts the surface under attention

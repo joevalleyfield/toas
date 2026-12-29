@@ -68,6 +68,7 @@ HEALTH_REASONS = frozenset(
     {
         "recent_activity",
         "no_progress",
+        "waiting_for_host",
         "consumer_backlog",
         "subscribe_timeout",
         "host_unavailable",
@@ -175,6 +176,16 @@ def validate_transition_summary(summary: Any) -> dict[str, Any]:
     return summary
 
 
+def _activity_basis(run: Any, last_activity_ts: float | None, observed_at: float) -> float:
+    if last_activity_ts is not None:
+        return last_activity_ts
+    meta = getattr(run, "meta", None)
+    exec_started_at = meta.get("execution_started_at") if isinstance(meta, dict) else None
+    if isinstance(exec_started_at, (int, float)):
+        return float(exec_started_at)
+    return float(getattr(run, "started_at", observed_at))
+
+
 def build_activity_health(
     run: Any,
     *,
@@ -183,25 +194,27 @@ def build_activity_health(
     timing_profile: HealthTimingProfile | None = None,
 ) -> dict[str, Any]:
     """Build a bounded producer-owned health snapshot without mutating ``run``."""
-    profile = timing_profile or HEALTH_TIMING_PROFILES["default"]
     warning_threshold_ms = (
-        profile.idle_warning_ms if idle_warning_ms is None else max(0, int(idle_warning_ms))
+        (timing_profile or HEALTH_TIMING_PROFILES["default"]).idle_warning_ms
+        if idle_warning_ms is None
+        else max(0, int(idle_warning_ms))
     )
     observed_at = _now(run, now)
     status = str(getattr(run, "status", "unknown"))
     events = list(getattr(run, "events", []))
     activity = _latest_activity(events)
-    terminal = status in {"succeeded", "failed", "cancelled"}
-
     last_activity_ts = _event_timestamp(activity)
-    basis = (
-        last_activity_ts
-        if last_activity_ts is not None
-        else float(getattr(run, "started_at", observed_at))
+    idle_ms = max(
+        0, int((observed_at - _activity_basis(run, last_activity_ts, observed_at)) * 1000)
     )
-    idle_ms = max(0, int((observed_at - basis) * 1000))
+    meta = getattr(run, "meta", None)
+    is_waiting = (
+        status not in {"succeeded", "failed", "cancelled"}
+        and isinstance(meta, dict)
+        and meta.get("phase") == "waiting"
+    )
 
-    if terminal:
+    if status in {"succeeded", "failed", "cancelled"}:
         state = "terminal"
         severity = "critical" if status == "failed" else "info"
         reason = {
@@ -209,24 +222,22 @@ def build_activity_health(
             "failed": "terminal_failure",
             "cancelled": "cancelled",
         }[status]
-    elif activity is None:
-        state = "idle"
-        severity = "warning" if idle_ms >= warning_threshold_ms else "info"
-        reason = "no_progress"
-    elif idle_ms >= warning_threshold_ms:
-        state = "idle"
-        severity = "warning"
-        reason = "no_progress"
+    elif is_waiting:
+        state, severity, reason = "idle", "info", "waiting_for_host"
+    elif activity is None or idle_ms >= warning_threshold_ms:
+        state, severity, reason = (
+            "idle",
+            "warning" if idle_ms >= warning_threshold_ms else "info",
+            "no_progress",
+        )
     else:
-        state = "progressing" if activity is not None else "idle"
-        severity = "info"
-        reason = "recent_activity"
+        state, severity, reason = "progressing", "info", "recent_activity"
 
     snapshot = {
         "schema": "activity_health.v0",
         "state": state,
         "severity": severity,
-        "phase": normalize_health_phase(_event_phase(activity)),
+        "phase": "waiting" if is_waiting else normalize_health_phase(_event_phase(activity)),
         "reason": normalize_health_reason(reason),
         "observed_at": _isoformat(observed_at),
         "last_activity_at": _isoformat(last_activity_ts) if last_activity_ts is not None else None,

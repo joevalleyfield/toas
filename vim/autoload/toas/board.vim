@@ -34,6 +34,8 @@ function! s:state_label(row) abort
   let l:status = get(l:run, 'status', '')
   if l:status ==# 'succeeded'
     let l:status = 'ready'
+  elseif l:status ==# 'running' && get(l:run, 'execution_state', '') ==# 'waiting'
+    let l:status = 'waiting'
   endif
   return l:status . ' ' . s:format_duration(get(l:run, 'elapsed_s', 0))
 endfunction

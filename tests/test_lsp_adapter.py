@@ -1032,6 +1032,9 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
     assert tracker.tick_ttft(10.5) is None
     assert tracker.tick_ttft(12.2) == ("awaiting first token (2s)", None)
     assert tracker.tick_ttft(12.8) is None
+    assert tracker.on_event(
+        {"type": "waiting", "payload": {"session_path": ".toas/a.md"}}, answer_chars=0, now=12.9
+    ) == ("waiting for .toas/a.md...", None)
     assert tracker.on_event({"type": "syncing"}, answer_chars=0, now=13.0) == ("syncing...", None)
     assert tracker.tick_ttft(20.0) is None
     assert tracker.on_event({"type": "llm_start"}, answer_chars=0, now=20.0)
@@ -2385,8 +2388,22 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
             "status": "ok",
             "workdir": str(ws1),
             "generated_at": 2000.0,
-            "counts": {"attention": 1, "active": 1, "ready": 0, "idle": 0},
+            "counts": {"attention": 1, "active": 2, "ready": 0, "idle": 0},
             "surfaces": [
+                {
+                    "session_path": ".toas/w.md",
+                    "surface_id": "waiter",
+                    "tier": "active",
+                    "run": {
+                        "run_id": "r_w",
+                        "status": "running",
+                        "execution_state": "waiting",
+                        "elapsed_s": 1.0,
+                        "updated_at": 200.0,
+                    },
+                    "coordination": None,
+                    "detail": "waiting for .toas/a.md (alpha) [r_a]",
+                },
                 {
                     "session_path": ".toas/a.md",
                     "surface_id": "alpha",
@@ -2394,11 +2411,13 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
                     "run": {
                         "run_id": "r_a",
                         "status": "running",
+                        "execution_state": "executing",
+                        "holding_host_slot": True,
                         "elapsed_s": 5.0,
                         "updated_at": 100.0,
                     },
                     "coordination": None,
-                    "detail": "streaming",
+                    "detail": "[host slot] streaming",
                 },
                 {
                     "session_path": str(abs_outside),
@@ -2479,10 +2498,11 @@ def test_lsp_control_plane_snapshot_and_board_command(tmp_path: Path) -> None:
             {"workspaceFolders": [{"uri": ws1.as_uri()}, {"uri": ws2.as_uri()}]},
         )
         agg = (await req(5, "toas/controlPlaneSnapshot", {}))["result"]
-        assert agg["counts"] == {"attention": 1, "active": 1, "ready": 1, "idle": 0}
-        assert [s["tier"] for s in agg["surfaces"]] == ["attention", "active", "ready"]
+        assert agg["counts"] == {"attention": 1, "active": 2, "ready": 1, "idle": 0}
+        assert [s["tier"] for s in agg["surfaces"]] == ["attention", "active", "active", "ready"]
         assert agg["surfaces"][0]["uri"] == abs_outside.as_uri()
         assert agg["surfaces"][1]["uri"] == (ws1 / ".toas" / "a.md").resolve().as_uri()
+        assert agg["surfaces"][2]["uri"] == (ws1 / ".toas" / "w.md").resolve().as_uri()
 
         # 3) Explicit workdir and uri targeting
         only_ws2 = (await req(6, "toas/controlPlaneSnapshot", {"workdir": str(ws2)}))["result"]

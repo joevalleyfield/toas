@@ -307,13 +307,7 @@ def _finalize_terminal_event_once(run: AsyncRun) -> None:
         run.status = "failed"
         if not run.error:
             run.error = "stream invariant violated: missing llm_answer payload before completion"
-        emit_stream_event(
-            run,
-            "error",
-            {"message": run.error},
-            lane="llm_answer",
-            phase="end",
-        )
+        emit_stream_event(run, "error", {"message": run.error}, lane="llm_answer", phase="end")
     terminal_payload: dict = {"status": run.status}
     if run.error:
         terminal_payload["error"] = run.error
@@ -483,6 +477,7 @@ def _derive_failure_error(
 
 
 _DEFAULT_EVENT_LANE_PHASE: dict[str, tuple[str, str]] = {
+    "waiting": ("run", "delta"),
     "syncing": ("run", "delta"),
     "llm_request_sending": ("run", "delta"),
     "llm_delta": ("llm_answer", "delta"),

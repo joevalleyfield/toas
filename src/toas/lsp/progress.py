@@ -68,10 +68,16 @@ class ProgressTracker:
         ev_type = str(event.get("type") or "")
         payload = event.get("payload") or {}
         result: tuple[str, int | None] | None = None
-        if ev_type in {"syncing", "llm_request_sending"}:
+        if ev_type in {"waiting", "syncing", "llm_request_sending"}:
             self.awaiting_first_token_since = None
             self.reasoning_chars = 0
-            message = "syncing..." if ev_type == "syncing" else _sending_message(payload)
+            if ev_type == "waiting":
+                target = str(payload.get("session_path") or payload.get("op") or "host")
+                message = f"waiting for {target}..."
+            elif ev_type == "syncing":
+                message = "syncing..."
+            else:
+                message = _sending_message(payload)
             result = (message, None)
         elif ev_type == "llm_start":
             self.awaiting_first_token_since = now

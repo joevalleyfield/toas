@@ -27,7 +27,7 @@ from .async_activity_store_api import (
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
 from .rendering_edges import build_projection_delta_payload, extract_rewritten_transcript
-from .request_ops import host_directory, request_workdir, step_request_kwargs
+from .request_ops import ProcessSlotHolder, host_directory, request_workdir, step_request_kwargs
 from .shell_time_limit import ShellRunCancelled, active_shell_run
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 from .tool_stream_context import tool_stream_emitter
@@ -35,9 +35,20 @@ from .tool_stream_context import tool_stream_emitter
 logger = logging.getLogger(__name__)
 
 
-def _debug_log(payload: dict) -> None:
+def _debug_log(payload: dict | None = None, **fields: Any) -> None:
     if logger.isEnabledFor(logging.DEBUG):
-        logger.debug("%s", json.dumps(payload, default=str))
+        logger.debug("%s", json.dumps(payload if payload is not None else fields, default=str))
+
+
+def _log_output_append(run: AsyncRun, source: str, chunk_len: int) -> None:
+    _debug_log(
+        kind="output_append",
+        run_id=run.run_id,
+        source=source,
+        chunk_len=chunk_len,
+        output_len=run.output_watermark.chars,
+        status=run.status,
+    )
 
 
 class _RunCancelledBrokenPipe(BrokenPipeError):
@@ -97,15 +108,13 @@ def emit_tool_events_from_line(
             run.meta["prompt_progress_first"] = dict(payload)
         run.meta["prompt_progress_last"] = dict(payload)
         _debug_log(
-            {
-                "kind": "prompt_progress_emit",
-                "run_id": run.run_id,
-                "count": run.meta["prompt_progress_count"],
-                "processed": payload.get("processed"),
-                "total": payload.get("total"),
-                "cache": payload.get("cache"),
-                "time_ms": payload.get("time_ms"),
-            }
+            kind="prompt_progress_emit",
+            run_id=run.run_id,
+            count=run.meta["prompt_progress_count"],
+            processed=payload.get("processed"),
+            total=payload.get("total"),
+            cache=payload.get("cache"),
+            time_ms=payload.get("time_ms"),
         )
         return
     if stripped in {"## RESULT", "### RESULT"} or stripped.startswith(
@@ -144,26 +153,20 @@ def emit_tool_events_from_line(
 _LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")
 
 
-def _tool_flush_bytes() -> int:
-    raw = os.environ.get("TOAS_TOOL_STREAM_FLUSH_BYTES", "").strip()
-    if not raw:
-        return 64 * 1024
+def _bounded_env_number(name: str, default: float, lo: float, hi: float) -> float:
+    raw = os.environ.get(name, "").strip()
     try:
-        value = int(raw)
+        return max(lo, min(hi, float(raw))) if raw else default
     except (TypeError, ValueError):
-        return 64 * 1024
-    return max(256, min(1024 * 1024, value))
+        return default
+
+
+def _tool_flush_bytes() -> int:
+    return int(_bounded_env_number("TOAS_TOOL_STREAM_FLUSH_BYTES", 64 * 1024, 256, 1024 * 1024))
 
 
 def _tool_flush_ms() -> float:
-    raw = os.environ.get("TOAS_TOOL_STREAM_FLUSH_MS", "").strip()
-    if not raw:
-        return 42.0
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return 42.0
-    return max(1.0, min(250.0, value))
+    return _bounded_env_number("TOAS_TOOL_STREAM_FLUSH_MS", 42.0, 1.0, 250.0)
 
 
 def _env_flag_enabled(name: str) -> bool:
@@ -196,29 +199,14 @@ def stream_process_output(run: AsyncRun, *, emit_tool_events_from_line_fn) -> No
     pending = ""
     try:
         for chunk in iter(stream.readline, ""):
-            _debug_log(
-                {
-                    "kind": "cold_read",
-                    "run_id": run.run_id,
-                    "chunk_len": len(chunk),
-                }
-            )
+            _debug_log({"kind": "cold_read", "run_id": run.run_id, "chunk_len": len(chunk)})
             with run.lock:
                 if run.terminal_event_emitted:
                     # Preserve invariant: no post-terminal deltas.
                     break
                 run.output_watermark.record(chunk)
                 run.updated_at = time.time()
-                _debug_log(
-                    {
-                        "kind": "output_append",
-                        "run_id": run.run_id,
-                        "source": "process_stdout",
-                        "chunk_len": len(chunk),
-                        "output_len": run.output_watermark.chars,
-                        "status": run.status,
-                    }
-                )
+                _log_output_append(run, "process_stdout", len(chunk))
                 text = pending + chunk
                 lines, pending = _split_control_lines(text)
                 for line in lines:
@@ -241,11 +229,7 @@ def wait_for_process(run: AsyncRun, *, write_run_event_fn) -> None:
     try:
         code = process.wait()
     except (_RunCancelledBrokenPipe, ShellRunCancelled):
-        with run.lock:
-            run.returncode = 130
-            run.status = "cancelled"
-            run.updated_at = time.time()
-            finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
+        _finalize_cancelled_run(run, write_run_event_fn=write_run_event_fn)
         return
     except Exception as exc:
         with run.lock:
@@ -278,9 +262,14 @@ def wait_for_process(run: AsyncRun, *, write_run_event_fn) -> None:
 
 
 def _terminal_error_lane(run: AsyncRun) -> str:
-    if bool(run.meta.get("llm_activity_seen")):
-        return "llm_answer"
-    return "run"
+    return "llm_answer" if run.meta.get("llm_activity_seen") else "run"
+
+
+def _finalize_cancelled_run(run: AsyncRun, *, write_run_event_fn) -> None:
+    with run.lock:
+        run.meta.pop("waiting_on", None)
+        run.returncode, run.status, run.updated_at = 130, "cancelled", time.time()
+        finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
 
 
 def _emit_explicit_tool_stream_event(run: AsyncRun, event_type: str, payload: dict) -> dict | None:
@@ -430,20 +419,18 @@ class _RunStdoutProxy:
             if self._run.terminal_event_emitted:
                 return len(text)
             self._run.updated_at = time.time()
-            _debug_log(
-                {
-                    "kind": "output_append",
-                    "run_id": self._run.run_id,
-                    "source": "cold_write",
-                    "chunk_len": len(text),
-                    "output_len": self._run.output_watermark.chars,
-                    "status": self._run.status,
-                }
-            )
+            _log_output_append(self._run, "cold_write", len(text))
         return len(text)
 
     def flush(self) -> None:
         return None
+
+
+def _set_waiting_stage(run: AsyncRun, holder: ProcessSlotHolder | None) -> None:
+    from .control_plane import normalize_surface_path
+
+    info = holder.waiting_info(normalize_surface_path, run.workdir) if holder else {}
+    _emit_run_stage(run, "waiting", {"waiting_on": info, "event": {"stage": "waiting", **info}})
 
 
 def _run_in_process_worker(
@@ -458,38 +445,40 @@ def _run_in_process_worker(
     def _emit_tool_stream(et: str, pl: dict) -> None:
         _emit_explicit_tool_stream_event(run, et, pl)
 
+    owner = ProcessSlotHolder(run.run_id, run.meta.get("session_path"), run.workdir, "step_async")
     try:
-        _emit_run_stage(run, "syncing", {"stage": "syncing"})
         with request_workdir(
-            {"workdir": run.workdir}, check_cancel=lambda: _raise_if_cancel_requested(run)
+            {"workdir": run.workdir},
+            check_cancel=lambda: _raise_if_cancel_requested(run),
+            on_wait=lambda holder: _set_waiting_stage(run, holder),
+            owner=owner,
         ):
-            with tool_stream_emitter(_emit_tool_stream), active_shell_run(run):
-                with redirect_stdout(proxy), redirect_stderr(proxy):
-                    outcome = runtime_step_fn()
+            _emit_run_stage(run, "syncing", {"stage": "syncing"})
+            with (
+                tool_stream_emitter(_emit_tool_stream),
+                active_shell_run(run),
+                redirect_stdout(proxy),
+                redirect_stderr(proxy),
+            ):
+                outcome = runtime_step_fn()
         with run.lock:
-            run.updated_at = time.time()
-            run.returncode = 0
+            run.updated_at, run.returncode = time.time(), 0
             run.status = "cancelled" if run.cancel_requested else "succeeded"
             _debug_log(
-                {
-                    "kind": "prompt_progress_summary",
-                    "run_id": run.run_id,
-                    "count": run.meta.get("prompt_progress_count", 0),
-                    "first": run.meta.get("prompt_progress_first"),
-                    "last": run.meta.get("prompt_progress_last"),
-                }
+                kind="prompt_progress_summary",
+                run_id=run.run_id,
+                count=run.meta.get("prompt_progress_count", 0),
+                first=run.meta.get("prompt_progress_first"),
+                last=run.meta.get("prompt_progress_last"),
             )
             if outcome:
                 write_run_event_fn = partial(write_run_event_fn, recovery=outcome)
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
     except (_RunCancelledBrokenPipe, ShellRunCancelled):
-        with run.lock:
-            run.returncode = 130
-            run.status = "cancelled"
-            run.updated_at = time.time()
-            finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
+        _finalize_cancelled_run(run, write_run_event_fn=write_run_event_fn)
     except BaseException as exc:
         with run.lock:
+            run.meta.pop("waiting_on", None)
             if run.terminal_event_emitted:
                 # Cancellation can publish before the worker records the outcome.
                 finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
@@ -529,8 +518,13 @@ def _emit_run_stage(run: AsyncRun, event_type: str, payload: dict[str, Any]) -> 
     with run.lock:
         if run.terminal_event_emitted:
             return
+        if event_type == "syncing":
+            run.meta.pop("waiting_on", None)
+            run.meta["execution_started_at"] = time.time()
+        elif event_type == "waiting":
+            run.meta["waiting_on"] = payload.get("waiting_on", {})
         run.meta["phase"] = event_type
-        emit_stream_event(run, event_type, payload, lane="run", phase="delta")
+        emit_stream_event(run, event_type, payload.get("event", payload), lane="run", phase="delta")
 
 
 class _AsyncRunStreamAdapter:
@@ -767,15 +761,13 @@ def _resolve_shell_stream_policy(workdir: str) -> tuple[bool, str, str | None]:
 
 def _log_async_step_start(options: AsyncStepStartOptions) -> None:
     _debug_log(
-        {
-            "kind": "step_async_start",
-            "run_id": options.run_id,
-            "run_mode": "cold",
-            "shell_stream_enabled": options.stream_enabled,
-            "shell_stream_source": options.stream_source,
-            "runtime_streaming_mode": options.runtime_streaming_mode,
-            "env_toas_stream_stdout": os.environ.get("TOAS_STREAM_STDOUT"),
-        }
+        kind="step_async_start",
+        run_id=options.run_id,
+        run_mode="cold",
+        shell_stream_enabled=options.stream_enabled,
+        shell_stream_source=options.stream_source,
+        runtime_streaming_mode=options.runtime_streaming_mode,
+        env_toas_stream_stdout=os.environ.get("TOAS_STREAM_STDOUT"),
     )
 
 
