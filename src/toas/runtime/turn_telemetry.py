@@ -37,6 +37,7 @@ _RESULT_HEADER_RE = re.compile(r"^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$")
 _RESULT_STATUS_RE = re.compile(r"^\[(OK|ERROR|FAIL|CANCELLED|BLOCKED)\](?:\s+.*)?$")
 _RESULT_HARNESS_RES = (
     _RESULT_STATUS_RE,
+    re.compile(r'^Script path \((?:scratch artifact|existing file|retained|temporary)\): ".*"$'),
     re.compile(r"^Output exceeded threshold(?:\s+.*)?$"),
     re.compile(r"^(?:stdout|stderr|preview|partial matches):\s*$"),
     re.compile(r"^\[(?:\d+\s+lines\s+remaining\.|Output\s+truncated|Exit\s+code:).*\]$"),

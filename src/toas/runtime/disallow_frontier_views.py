@@ -9,14 +9,16 @@ from typing import Any
 
 from .frontier_resolution import RETRY_HEADING, render_plan_recovery
 from .plan_recovery_projection import RemainderSegment, resolve_remainder_source
-from .source_reference_operations import (
+from .source_reference_operations import operation_source, render_run_commands, tail_selectors
+from .source_selection import (
     SourceSelection,
     assistant_candidates,
-    operation_source,
-    render_run_commands,
+    materialized_reference,
     select_source_operations,
-    split_run_flags,
-    tail_selectors,
+    split_turn_selector,
+)
+from .source_selection import (
+    parse_run_line as _parse_run_line,
 )
 
 DISALLOW_CYCLE: tuple[str, ...] = ("run", "grant-session", "grant-workspace", "edit")
@@ -41,19 +43,6 @@ class DisallowFrontierContext:
     default: str
     selections: list[SourceSelection]
     grant_source: str = "shell_allowlist"
-
-
-def _parse_run_line(line: str) -> tuple[str, bool] | None:
-    parts = line.split()
-    if not parts or parts[0] != "/run":
-        return None
-    try:
-        args, bounded = split_run_flags(parts[1:], command="run")
-    except ValueError:
-        return None
-    if len(args) > 1:
-        return None
-    return (args[0] if args else ""), bounded
 
 
 def _turn_selection(content: str) -> tuple[str, tuple[str, bool] | None]:
@@ -231,6 +220,10 @@ def resolve_disallow_context(
     default = _default_selector(found[2], candidates)
     content = str(turns[turn_idx].get("content", "")).strip()
     view, parsed = _turn_selection(content)
+    if materialized_reference(content) or (
+        parsed and parsed[0] and split_turn_selector([parsed[0]])[0]
+    ):
+        return None
     if content.startswith(RETRY_HEADING):
         selector, bounded = _legacy_selector(content, assistant_content, candidates), False
     else:

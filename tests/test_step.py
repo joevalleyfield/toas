@@ -4630,6 +4630,12 @@ def test_slash_help_models_renders_plain_facet_and_config_cross_link():
     assert "llm.model =" not in content
 
 
+@pytest.mark.parametrize("command", ["run", "stage"])
+def test_slash_help_named_turn_usage(command):
+    _, out = step(f"## TOAS:USER\n/help {command}\n", [])
+    assert f"/{command} [turn|" in out[0]["content"]
+
+
 def test_slash_help_generation_renders_plain_facet_and_config_cross_link():
     transcript = "## TOAS:USER\n/help generation\n"
     _, out = step(transcript, [])

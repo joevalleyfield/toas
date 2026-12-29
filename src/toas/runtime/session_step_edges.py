@@ -30,6 +30,7 @@ from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
 from .replay_queue_edges import resolve_replay_target_id
+from .source_selection import link_source_references
 from .tool_plan_normalization import (
     extract_plan,
     extract_user_shell_plan,
@@ -58,7 +59,7 @@ def redact_secret_lines(text: str) -> str:
 
 def _selected_plan_payload(
     *, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig
-) -> list[dict] | dict | None:
+) -> tuple[list[dict] | dict, str | None] | None:
     candidates = select_user_intent_candidates(
         content=content,
         plan=fallback_plan,
@@ -66,34 +67,16 @@ def _selected_plan_payload(
         shell_command=None,
         shell_argv=None,
         yaml_position=operator_config.extraction.yaml_position,
-        include_plan_candidates=True,
         include_shell_candidates=False,
     )
     plans = [candidate["value"] for candidate in candidates if candidate.get("kind") == "plan"]
     if not plans:
         return None
-    if len(plans) == 1:
-        return plans[0]
-    return {"plans": [{"requests": plan} for plan in plans]}
-
-
-def _selected_plan_toolset(
-    *, content: str, fallback_plan: list[dict] | None, operator_config: OperatorConfig
-) -> str | None:
-    candidates = select_user_intent_candidates(
-        content=content,
-        plan=fallback_plan,
-        operator_command=None,
-        shell_command=None,
-        shell_argv=None,
-        yaml_position=operator_config.extraction.yaml_position,
-        include_plan_candidates=True,
-        include_shell_candidates=False,
-    )
+    payload = plans[0] if len(plans) == 1 else {"plans": [{"requests": plan} for plan in plans]}
     toolsets = {
         candidate.get("toolset") for candidate in candidates if candidate.get("kind") == "plan"
     }
-    return next(iter(toolsets)) if len(toolsets) == 1 else None
+    return payload, next(iter(toolsets)) if len(toolsets) == 1 else None
 
 
 def extract_operator_command_tail(content: str) -> tuple[str, list[str]] | None:
@@ -156,13 +139,16 @@ def _write_command_records(
 ) -> None:
     if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
         args = [*args[:3], "[REDACTED]"]
+    details = {"policy_overlay": True} if policy_overlay else {}
+    if "source_reference" in result_nodes[0]:
+        details["source_reference"] = result_nodes[0]["source_reference"]
     request = write_command_request_record(
         str(events_path),
         command=command,
         args=args,
         related_to=source_message_id,
         target_head_id=head_id,
-        policy_overlay=policy_overlay,
+        details=details,
     )
     tool_requests_written: set[str] = set()
     for node in result_nodes:
@@ -244,6 +230,52 @@ def _write_ordered_intent_records(
             )
 
 
+def _write_plan_records(
+    events_path: Path,
+    frontier: dict,
+    result_nodes: list[dict],
+    selection: tuple[list[dict] | dict, str | None],
+) -> None:
+    persisted_plan, toolset = selection
+    metadata = {"toolset": toolset} if toolset is not None else {}
+    if reference := result_nodes[0].get("source_reference"):
+        metadata["source_reference"] = reference
+    execution_id = None
+    if frontier.get("metadata", {}).get("native_tool_round_trip") or any(
+        "grant_denial" in (node.get("payload") or {}) for node in result_nodes
+    ):
+        execution_id = uuid4().hex
+        metadata["execution_id"] = execution_id
+    write_tool_request_record(
+        str(events_path),
+        message_id=frontier["id"],
+        plan=persisted_plan,
+        metadata=metadata or None,
+    )
+    for operation_index, node in enumerate(result_nodes):
+        occurrence = {}
+        if execution_id is not None:
+            occurrence = {
+                "execution_id": execution_id,
+                "operation_index": operation_index,
+                "transcript_digest": rendered_result_digest(node),
+            }
+        # Keep the block on the denial record so a process cannot leave a
+        # persisted denial without its decision identity.
+        payload = node.get("payload", {"content": node["content"]})
+        operation = recorded_command_decision(persisted_plan, payload.get("grant_denial"))
+        if operation is not None:
+            occurrence["command_decision"] = operation
+            node["_command_decision_id"] = execution_id
+        write_tool_result_record(
+            str(events_path),
+            message_id=frontier["id"],
+            payload=payload,
+            spill_telemetry=node.get("_spill_telemetry"),
+            **({"metadata": occurrence} if occurrence else {}),
+        )
+
+
 def stitch_frontier_records(
     *,
     events_path: Path,
@@ -256,10 +288,10 @@ def stitch_frontier_records(
     extract_operator_command_tail,
 ) -> list[dict]:
     synthetic_stdout_prefix: list[dict] = []
-    if frontier is None:
-        if not materialized:
-            return synthetic_stdout_prefix
-        frontier = materialized[-1]
+    if frontier is None and not materialized:
+        return synthetic_stdout_prefix
+    frontier = frontier or materialized[-1]
+    link_source_references(materialized, frontier, result_nodes)
     if any("_executed_intent" in node for node in result_nodes):
         _write_ordered_intent_records(
             events_path=events_path,
@@ -291,59 +323,11 @@ def stitch_frontier_records(
         yaml_position=operator_config.extraction.yaml_position,
     ) or extract_user_shell_plan(frontier["content"])
     operator = extract_operator_command_tail(frontier["content"])
-    if (
-        result_nodes
-        and (
-            persisted_plan := _selected_plan_payload(
-                content=frontier["content"],
-                fallback_plan=plan,
-                operator_config=operator_config,
-            )
-            or plan
-        )
-        is not None
-    ):
-        toolset = _selected_plan_toolset(
-            content=frontier["content"],
-            fallback_plan=plan,
-            operator_config=operator_config,
-        )
-        metadata = {"toolset": toolset} if toolset is not None else {}
-        execution_id = None
-        if frontier.get("metadata", {}).get("native_tool_round_trip") or any(
-            "grant_denial" in (node.get("payload") or {}) for node in result_nodes
-        ):
-            execution_id = uuid4().hex
-            metadata["execution_id"] = execution_id
-        write_tool_request_record(
-            str(events_path),
-            message_id=frontier["id"],
-            plan=persisted_plan,
-            metadata=metadata or None,
-        )
-        for operation_index, node in enumerate(result_nodes):
-            occurrence = {}
-            if execution_id is not None:
-                occurrence = {
-                    "execution_id": execution_id,
-                    "operation_index": operation_index,
-                    "transcript_digest": rendered_result_digest(node),
-                }
-            # Keep the block on the denial record so a process cannot leave a
-            # persisted denial without its decision identity.
-            payload = node.get("payload", {"content": node["content"]})
-            if (
-                operation := recorded_command_decision(persisted_plan, payload.get("grant_denial"))
-            ) is not None:
-                occurrence["command_decision"] = operation
-                node["_command_decision_id"] = execution_id
-            write_tool_result_record(
-                str(events_path),
-                message_id=frontier["id"],
-                payload=payload,
-                spill_telemetry=node.get("_spill_telemetry"),
-                **({"metadata": occurrence} if occurrence else {}),
-            )
+    selected = _selected_plan_payload(
+        content=frontier["content"], fallback_plan=plan, operator_config=operator_config
+    )
+    if result_nodes and (selected is not None or plan is not None):
+        _write_plan_records(events_path, frontier, result_nodes, selected or (plan or [], None))
         return synthetic_stdout_prefix
     if frontier["role"] not in {"user", "control"} or operator is None or not result_nodes:
         return synthetic_stdout_prefix

@@ -1,17 +1,19 @@
 """Project native tool results from the working transcript at the model boundary."""
 
 import hashlib
-import json
 import re
 from collections.abc import Callable
 
+from ..config import SessionPolicy
 from ..transcript import parse_transcript
 from .native_tool_ingress import normalize_native_tool_calls
 from .operator_command_parse import split_operator_command
 from .rendering_edges import render_transcript_blocks
-from .source_reference_operations import (
+from .source_selection import (
     assistant_candidates,
-    select_source_operations,
+    materialized_reference,
+    resolve_reference,
+    same_plan,
     split_run_flags,
 )
 
@@ -120,24 +122,30 @@ def _parse_result_turn(content: str) -> tuple[int | None, str] | None:
     return op_index, (after_blank if has_blank else rest)
 
 
-def _same_plan(left: list[dict], right: list[dict]) -> bool:
-    # JSON values distinguish booleans from numbers, unlike Python equality.
-    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
-
-
-def _run_slots(source: str, plan: list[dict], args: list[str]) -> range:
-    candidates = assistant_candidates(source)
-    if not _same_plan([call for candidate in candidates for call in candidate["value"]], plan):
-        raise ValueError("assistant plan differs from the native batch")
+def _run_slots(
+    prefix: list[dict],
+    plan: list[dict],
+    args: list[str],
+    session: SessionPolicy,
+    *,
+    source_index: int,
+) -> range:
     selector, _ = split_run_flags(args, command="run")
-    selections = select_source_operations(source, candidates, selector)
+    selections, reference = resolve_reference(prefix, selector, session=session)
+    if reference["message_index"] != source_index:
+        raise ValueError("run targets a different turn")
+    candidates = assistant_candidates(prefix[source_index]["content"])
+    if not same_plan([call for candidate in candidates for call in candidate["value"]], plan):
+        raise ValueError("assistant plan differs from the native batch")
     first = selections[0]
     start = sum(len(c["value"]) for c in candidates[: first.source_plan_start - 1])
     start += first.source_operation_start - 1
     return range(start, start + sum(len(selection.plan) for selection in selections))
 
 
-def _initial_run(working: list[dict], start_idx: int, plan: list[dict]) -> tuple[range, int]:
+def _initial_run(
+    working: list[dict], start_idx: int, plan: list[dict], session: SessionPolicy
+) -> tuple[range, int]:
     """Resolve a source reference that starts the attempt, before any results."""
     index = start_idx
     grant = False
@@ -153,20 +161,32 @@ def _initial_run(working: list[dict], start_idx: int, plan: list[dict]) -> tuple
             if not lines:
                 index += 1
                 continue
+        materialized = materialized_reference(working[index]["content"])
+        if materialized:
+            lines = [materialized[0]]
         if len(lines) != 1 or lines[0].split()[:1] != ["/run"]:
             break
         args = split_operator_command(lines[0][1:])[1:]
-        return _run_slots(working[start_idx - 1]["content"], plan, args), index + 1
+        slots = _run_slots(working[:index], plan, args, session, source_index=start_idx - 1)
+        if materialized:
+            edited = [
+                call
+                for candidate in assistant_candidates(working[index]["content"])
+                for call in candidate["value"]
+            ]
+            if not same_plan(edited, plan[slots.start : slots.stop]):
+                raise ValueError("edited run differs from native batch")
+        return slots, index + 1
     return range(len(plan)), start_idx
 
 
 def _collect_batch_outputs(
-    working: list[dict], *, start_idx: int, plan: list[dict]
+    working: list[dict], *, start_idx: int, plan: list[dict], session: SessionPolicy
 ) -> tuple[list[str], int] | None:
     # The provider envelope retains the original calls. Only their first
     # attempt belongs under those IDs. Leave later actions and results in
     # transcript order for ordinary projection, even for identical retries.
-    active, first_result = _initial_run(working, start_idx, plan)
+    active, first_result = _initial_run(working, start_idx, plan, session)
     outputs: dict[int, str] = {}
     next_slot = active.start
     tag_offset: int | None = 0 if first_result == start_idx else None
@@ -199,6 +219,7 @@ def _project_batch(
     response: dict,
     advertised_names: set[str],
     provider: str,
+    session: SessionPolicy,
 ) -> tuple[list[dict], int] | None:
     calls = response["tool_calls"]
     validated = _validated_batch(calls=calls, advertised_names=advertised_names)
@@ -206,7 +227,7 @@ def _project_batch(
         return None
     ids, plan = validated
     try:
-        collected = _collect_batch_outputs(working, start_idx=index + 1, plan=plan)
+        collected = _collect_batch_outputs(working, start_idx=index + 1, plan=plan, session=session)
     except ValueError:
         return None
     if collected is None:
@@ -231,6 +252,7 @@ def project_native_tool_results(
     advertised_names: set[str],
     project_text: Callable[[list[dict]], list[dict]],
     provider: str = "openai",
+    session: SessionPolicy | None = None,
 ) -> list[dict]:
     native_sources = {
         message["id"]
@@ -257,6 +279,7 @@ def project_native_tool_results(
                 response=response,
                 advertised_names=advertised_names,
                 provider=provider,
+                session=session or SessionPolicy(),
             )
             if response is not None
             else None

@@ -1595,6 +1595,53 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
     ]
     project_text = lambda msgs: [{"role": m["role"], "content": m["content"]} for m in msgs]
 
+    # First attempt selects just one operation. Later references remain user text.
+    materialized = (
+        "Editing /run bravo.p1.o2 (yaml)\n\n```yaml\n- tool_name: echo\n  args: {text: t2}\n```"
+    )
+    for reference in ("/run bravo.p1.o2 --bounded", materialized):
+        selected = project_native_tool_results(
+            [
+                *base_working,
+                {"role": "user", "content": reference},
+                {"role": "user", "content": "### RESULT\n\nold"},
+                {"role": "user", "content": "/run bravo.p1.o2"},
+                {"role": "user", "content": "### RESULT\n\nfresh"},
+            ],
+            events=events,
+            advertised_names={"echo"},
+            project_text=project_text,
+        )
+        assert selected[2]["content"] == UNRUN_NATIVE_TOOL_RESULT
+        assert selected[3]["content"] == "old"
+        assert selected[-1] == {"role": "user", "content": "### RESULT\n\nfresh"}
+    for reference in ("/run alpha.p1", materialized.replace("t2", "edited")):
+        ordinary = project_native_tool_results(
+            [
+                *base_working,
+                {"role": "user", "content": reference},
+                {"role": "user", "content": "### RESULT\n\nother"},
+            ],
+            events=events,
+            advertised_names={"echo"},
+            project_text=project_text,
+        )
+        assert ordinary[-1] == {"role": "user", "content": "### RESULT\n\nother"}
+        assert all(row["role"] != "tool" for row in ordinary)
+    earlier = {"role": "assistant", "content": base_working[1]["content"], "turn_id": "earlier"}
+    unrelated = project_native_tool_results(
+        [
+            earlier,
+            *base_working,
+            {"role": "user", "content": "/run earlier.p1.o2"},
+            {"role": "user", "content": "### RESULT\n\nother"},
+        ],
+        events=events,
+        advertised_names={"echo"},
+        project_text=project_text,
+    )
+    assert all(row["role"] != "tool" for row in unrelated)
+
     # 1. Mid-batch grant denial -> /shell add + /run p1.o2.. -> o2 ok, o3 ok, o4 error -> unrecovered tail o5..o6.
     mid_batch = project_native_tool_results(
         [

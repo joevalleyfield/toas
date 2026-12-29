@@ -372,6 +372,7 @@ def test_extract_human_user_content():
     harness_result = (
         "### RESULT [bravo.p1.o1 ERROR shell 12ms]\n"
         "[ERROR] Command failed\n"
+        'Script path (scratch artifact): "script.sh"\n'
         "Output exceeded threshold\n"
         "stdout:\n"
         "```text\n"

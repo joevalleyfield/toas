@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
+from dataclasses import replace
 from typing import cast
 
 from ..tools import REGISTRY
 from .executable_grants import ExecutableGrantPolicy
 from .fence_activation import classify_fence_activation
-from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_context import OperatorCommandContext
 from .plan_recovery_projection import (
@@ -19,169 +17,20 @@ from .plan_recovery_projection import (
     resolve_failed_candidate_retry,
 )
 from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
+from .source_selection import (
+    SourceSelection,
+    parse_run_line,
+    referenced_plan,
+    resolve_reference,
+    resolve_source_selections,
+    same_plan,
+    split_run_flags,
+)
 from .toolset_fence_lanes import (
     is_toolset_fence,
     materialize_python_toolset_timeout,
 )
-from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
-
-_SELECTOR_RE = re.compile(
-    r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$"
-)
-RUN_USAGE = "/run [pN|pN..|pN.oM|pN.oM..|oM|oM..] [--bounded]"
-STAGE_USAGE = "/stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
-_USAGE = f"usage: {RUN_USAGE} | {STAGE_USAGE}"
-_OPERATION_SELECTOR_RE = re.compile(r"^o(?P<operation>-?[1-9][0-9]*)(?P<tail>\.\.)?$")
-
-
-@dataclass(frozen=True)
-class SourceSelection:
-    """A resolved, source-ordered selection from one assistant turn."""
-
-    plan: list[dict]
-    selector: str
-    source_plan_start: int
-    source_operation_start: int
-    source_operation_end: int
-    source_content: str
-    candidate: dict
-    continue_on_error: bool = False
-
-
-def _latest_assistant_message(working: list[dict]) -> tuple[dict, int]:
-    # The trailing frontier is the current command. Results and intervening
-    # user turns do not change the lexical source root.
-    for index in range(len(working) - 2, -1, -1):
-        message = working[index]
-        if message.get("role") in {"assistant", "state", "state-diff"}:
-            return message, index
-    raise ValueError("no prior assistant message available for source reference")
-
-
-def _parse_selector(args: list[str]) -> tuple[int | None, int | None, bool]:
-    if len(args) > 1:
-        raise ValueError(_USAGE)
-    if not args:
-        return None, None, True
-    operation_match = _OPERATION_SELECTOR_RE.fullmatch(args[0])
-    if operation_match is not None:
-        return 1, int(operation_match["operation"]), bool(operation_match["tail"])
-    match = _SELECTOR_RE.fullmatch(args[0])
-    if match is None:
-        raise ValueError(_USAGE)
-    plan = int(match["plan"])
-    operation = int(match["operation"]) if match["operation"] else None
-    return plan, operation, bool(match["tail"])
-
-
-def _resolve_index(value: int, size: int, *, label: str) -> int:
-    resolved = value if value > 0 else size + value + 1
-    if resolved < 1 or resolved > size:
-        raise ValueError(f"{label} index out of range: {value}")
-    return resolved
-
-
-def assistant_candidates(content: str, *, step_mod=None) -> list[dict]:
-    selector = getattr(step_mod, "_select_assistant_plan_candidates", None)
-    if callable(selector):
-        candidates = selector(
-            content=content,
-            plan=None,
-            yaml_position="any",
-        )
-    else:
-        candidates = select_user_intent_candidates(
-            content=content,
-            plan=None,
-            operator_command=None,
-            shell_command=None,
-            shell_argv=None,
-            yaml_position="any",
-            include_plan_candidates=True,
-            include_shell_candidates=False,
-        )
-    return [candidate for candidate in candidates if candidate.get("kind") == "plan"]
-
-
-def _no_addressable_plans_error(source_content: str) -> ValueError:
-    if extract_malformed_xml_fence_repairs(source_content):
-        return ValueError(
-            "latest assistant message has no addressable executable plans; "
-            "run `/extract` to normalize malformed XML <tool_call> fence-verb blocks"
-        )
-    return ValueError("latest assistant message has no addressable executable plans")
-
-
-def resolve_source_selections(
-    *, step_mod, context: OperatorCommandContext, args: list[str], command: str
-) -> tuple[list[SourceSelection], dict]:
-    source, source_index = _latest_assistant_message(context.working)
-    source_content = str(source.get("content", ""))
-    source_continue_on_error = False
-    if source.get("role") in {"state", "state-diff"}:
-        from .state_step import parse_state_turn
-
-        source_continue_on_error = bool(parse_state_turn(source).get("continue_on_error", False))
-    candidates = assistant_candidates(source_content, step_mod=step_mod)
-    selections = select_source_operations(
-        source_content, candidates, args, continue_on_error=source_continue_on_error
-    )
-    return selections, {
-        "message_index": source_index,
-        "message_id": source.get("id"),
-        "candidate_count": len(candidates),
-    }
-
-
-def select_source_operations(
-    source_content: str,
-    candidates: list[dict],
-    args: list[str],
-    *,
-    continue_on_error: bool = False,
-) -> list[SourceSelection]:
-    plan_index, operation_index, tail = _parse_selector(args)
-    if not candidates:
-        raise _no_addressable_plans_error(source_content)
-
-    plan_start = _resolve_index(plan_index or 1, len(candidates), label="plan")
-    selections: list[SourceSelection] = []
-    for candidate_number in range(plan_start, (len(candidates) if tail else plan_start) + 1):
-        candidate = candidates[candidate_number - 1]
-        plan = candidate["value"]
-        if not plan:
-            continue
-        # An operation tail continues through complete later plans.
-        selected_operation = operation_index if candidate_number == plan_start else None
-        operation_start = (
-            _resolve_index(selected_operation, len(plan), label="operation")
-            if selected_operation
-            else 1
-        )
-        operation_end = len(plan) if tail or selected_operation is None else operation_start
-        selections.append(
-            SourceSelection(
-                plan=plan[operation_start - 1 : operation_end],
-                selector=(
-                    f"p{candidate_number}"
-                    + (f".o{operation_start}" if selected_operation is not None else "")
-                    + (
-                        ".."
-                        if tail and (operation_index is None or selected_operation is not None)
-                        else ""
-                    )
-                ),
-                source_plan_start=candidate_number,
-                source_operation_start=operation_start,
-                source_operation_end=operation_end,
-                source_content=source_content,
-                candidate=candidate,
-                continue_on_error=continue_on_error,
-            )
-        )
-    if not selections:
-        raise ValueError("source selection contains no executable operations")
-    return selections
+from .turn_telemetry import format_result_hierarchical_id
 
 
 def _reference_content(selections: list[SourceSelection]) -> str:
@@ -191,8 +40,8 @@ def _reference_content(selections: list[SourceSelection]) -> str:
     return "/run " + first.selector
 
 
-def _stage(selections: list[SourceSelection], provenance: dict) -> list[dict]:
-    content = _reference_content(selections)
+def _stage(selections: list[SourceSelection], provenance: dict, args: list[str]) -> list[dict]:
+    content = f"/run {args[0]}" if selections[0].turn else _reference_content(selections)
     return [
         {
             "role": "user",
@@ -263,21 +112,20 @@ def _materialize_operation(
     return None, patched.content or fence_text, patched.reason
 
 
-def _run(
+def execute_reference_plan(
     *,
-    selections: list[SourceSelection],
-    provenance: dict,
+    plan: list[dict],
     step_mod,
-    context: OperatorCommandContext,
-    bounded: bool = False,
+    context,
+    bounded: bool,
+    batch_continue_on_error: bool,
 ) -> list[dict]:
-    plan = [call for selection in selections for call in selection.plan]
-    batch_continue_on_error = any(selection.continue_on_error for selection in selections)
+    workspace = getattr(context, "workspace", context)
     env_modifiers = step_mod.resolve_effective_env_modifiers(context.working)
     run_context = {
-        "command_cwd": context.command_cwd,
-        "workspace_mode": context.workspace_mode,
-        "workspace_roots": context.workspace_roots,
+        "command_cwd": workspace.command_cwd,
+        "workspace_mode": workspace.workspace_mode,
+        "workspace_roots": workspace.workspace_roots,
         "env_modifiers": env_modifiers,
         "stream_stdout_enabled": step_mod.resolve_effective_shell_stream_stdout(
             context.config, env_modifiers
@@ -303,43 +151,123 @@ def _run(
         )
 
     if bounded:
-        nodes = execute_bounded(plan, allow_all_commands=True)
-    elif context.frontier_role in {"user", "control"} and any(
+        return execute_bounded(plan, allow_all_commands=True)
+    if context.working[-1]["role"] in {"user", "control"} and any(
         call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan
     ):
-        nodes = step_mod._execute_plan_user_context(
+        return step_mod._execute_plan_user_context(
             plan,
             origin_role="user",
             execute_non_shell=execute_bounded,
             continue_on_error=batch_continue_on_error,
             **run_context,
         )
-    else:
-        nodes = execute_bounded(plan)
-    for node in nodes:
-        if isinstance(node, dict):
-            node["source_reference"] = provenance
-    from .frontier_plan_execution import build_plan_recovery_consequence
+    return execute_bounded(plan)
+
+
+def _recovery_options(
+    selections: list[SourceSelection],
+    context,
+    *,
+    bounded: bool,
+    edited: list[dict] | None,
+    attempted: int,
+) -> RecoveryRenderOptions:
+    if edited is not None:
+        from .plan_recovery_projection import stage_pending_retry
+        from .staged_plan_rendering import render_plan_view
+
+        if attempted >= len(edited):
+            return RecoveryRenderOptions()
+        heading = context.working[-1]["content"].partition("\n")[0]
+        body = render_plan_view(edited[attempted:], view="yaml").text
+        return RecoveryRenderOptions(
+            remainder_reference=stage_pending_retry(f"{heading}\n\n{body}")
+        )
 
     operations = [
         (selection, offset) for selection in selections for offset in range(len(selection.plan))
     ]
+    return RecoveryRenderOptions(
+        materialize=lambda index: _materialize_operation(
+            *operations[index], context.config.shell.assistant_timeout_s
+        ),
+        remainder_reference=_tail_reference(selections, attempted, bounded=bounded),
+    )
+
+
+def _run(
+    *,
+    selections: list[SourceSelection],
+    provenance: dict,
+    step_mod,
+    context,
+    bounded: bool = False,
+    edited: list[dict] | None = None,
+) -> list[dict]:
+    plan = edited if edited is not None else referenced_plan(selections)
+    batch_continue_on_error = any(selection.continue_on_error for selection in selections)
+    nodes = execute_reference_plan(
+        plan=plan,
+        step_mod=step_mod,
+        context=context,
+        bounded=bounded,
+        batch_continue_on_error=batch_continue_on_error,
+    )
+    source_ids = (
+        format_result_hierarchical_id(
+            selection.turn, plan_index=selection.source_plan_start, op_index=operation
+        )
+        for selection in selections
+        for operation in range(selection.source_operation_start, selection.source_operation_end + 1)
+    )
+    for node in nodes:
+        if isinstance(node, dict):
+            node["source_reference"] = provenance
+            if selections[0].turn and edited is None:
+                node["_source_turn_id"] = next(source_ids)
+            if provenance["message_id"] is None:
+                node["_source_distance"] = len(context.working) - 1 - provenance["message_index"]
+    from .frontier_plan_execution import build_plan_recovery_consequence
+
+    options = _recovery_options(
+        selections, context, bounded=bounded, edited=edited, attempted=len(nodes)
+    )
     recovery_node = build_plan_recovery_consequence(
         plan=plan,
         results=nodes,
         frontier_content="",
         allow_failure_recovery=not batch_continue_on_error,
-        recovery=RecoveryRenderOptions(
-            materialize=lambda i: _materialize_operation(
-                *operations[i], context.config.shell.assistant_timeout_s
-            ),
-            remainder_reference=_tail_reference(selections, len(nodes), bounded=bounded),
-            recovery_provenance={"source_reference": provenance},
-        ),
+        recovery=replace(options, recovery_provenance={"source_reference": provenance}),
     )
     if recovery_node is not None:
         nodes.append(recovery_node)
     return nodes
+
+
+def run_materialized_reference(env, line: str, candidates: list[dict]) -> list[dict]:
+    """Execute only the visible edited proposal, retaining the reference's authority."""
+    parsed = parse_run_line(line)
+    if parsed is None or not candidates or any(c["kind"] != "plan" for c in candidates):
+        raise ValueError("expected a staged /run reference and callable plan")
+    selector, bounded = parsed
+    selections, provenance = resolve_reference(
+        env.working[:-1], [selector] if selector else [], session=env.config.session
+    )
+    plan = [call for candidate in candidates for call in candidate["value"]]
+    unchanged = same_plan(plan, referenced_plan(selections))
+    return _run(
+        selections=selections,
+        provenance={
+            **provenance,
+            "operation": "run",
+            "selectors": [s.selector for s in selections],
+        },
+        step_mod=env.step_mod,
+        context=env,
+        bounded=bounded,
+        edited=None if unchanged else plan,
+    )
 
 
 def _tail_reference(
@@ -358,18 +286,19 @@ def tail_selectors(*, selections: list[SourceSelection], failed_index: int) -> l
     for selection_index, selection in enumerate(selections):
         selection_end = position + len(selection.plan)
         if failed_index < selection_end:
+            prefix = f"{selection.turn}." if selection.turn else ""
             offset = failed_index - position
             next_operation = selection.source_operation_start + offset + 1
             if next_operation <= selection.source_operation_end:
                 if not selection.selector.endswith("..") and len(selections) == 1:
                     return [
-                        f"p{selection.source_plan_start}.o{operation}"
+                        f"{prefix}p{selection.source_plan_start}.o{operation}"
                         for operation in range(next_operation, selection.source_operation_end + 1)
                     ]
-                return [f"p{selection.source_plan_start}.o{next_operation}.."]
+                return [f"{prefix}p{selection.source_plan_start}.o{next_operation}.."]
             next_selection = selections[selection_index + 1 :]
             if next_selection:
-                return [f"p{next_selection[0].source_plan_start}.."]
+                return [f"{prefix}p{next_selection[0].source_plan_start}.."]
             return []
         position = selection_end
     return []
@@ -378,19 +307,6 @@ def tail_selectors(*, selections: list[SourceSelection], failed_index: int) -> l
 def render_run_commands(selectors: list[str], *, bounded: bool) -> str:
     flag = " --bounded" if bounded else ""
     return "\n".join(f"/run {selector}".strip() + flag for selector in selectors)
-
-
-def split_run_flags(args: list[str], *, command: str) -> tuple[list[str], bool]:
-    bounded = False
-    selector_args: list[str] = []
-    for arg in args:
-        if arg == "--bounded":
-            if command != "run" or bounded:
-                raise ValueError(_USAGE)
-            bounded = True
-        else:
-            selector_args.append(arg)
-    return selector_args, bounded
 
 
 def handle_source_reference_commands(
@@ -415,7 +331,7 @@ def handle_source_reference_commands(
         "selectors": [selection.selector for selection in selections],
     }
     if command == "stage":
-        return _stage(selections, provenance)
+        return _stage(selections, provenance, selector_args)
     return _run(
         selections=selections,
         provenance=provenance,

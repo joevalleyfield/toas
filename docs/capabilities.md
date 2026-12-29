@@ -149,15 +149,30 @@ Session command surfaces include:
   within the selected range. Flipping an unchanged edit back to `run` or
   `bounded` restores the full selection. Changes to the edit require a
   new step or manual revision.
-- `/stage pN` emits a user `/run pN` reference for later submission. `/run pN`
-  executes only that assistant plan, with direct user authority for shell
-  calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of
-  the assistant proposal, including later plans. A failed selection produces
+- `/stage bravo.p1` emits a user `/run bravo.p1` reference. Run it to execute
+  that plan against the current workspace. A control run projects its results
+  under `## TOAS:USER` so the model can see the refreshed observation.
+  Use the turn handle from the assistant heading or the prefix of a result
+  such as `bravo.p1.o1`. Unstamped turns use the configured namespace and
+  count substantive turns, skipping results and controls. Duplicate handles
+  require a unique stamp. A bare `/run bravo` selects all plans in the turn.
+  Omitting the handle keeps the latest prior assistant as the source.
+  `pN` selects one plan, `pN.oM` selects one operation and `oM` abbreviates
+  `p1.oM`. Negative indices count from the end. Adding `..` selects the rest
+  of the assistant proposal, including later plans. A failed selection produces
   one editable operation, including in a multi-operation `json exec` fence.
   Remaining references cover only the unexecuted part of the selection.
-  Use `/run pN --bounded` to authorize commands for this run while keeping
-  assistant workspace and timeout limits. The editable retry is user-authored. Each remaining
+  Shell calls use direct user authority. Use `/run bravo.p1 --bounded` to
+  authorize commands for this run while keeping assistant workspace and
+  timeout limits. The editable retry is user-authored. Each remaining
   reference retains `--bounded` when selected, including after another failure.
+- On a user `/run` turn, use `toas flip-view`, Vim `:ToasFlipView` or the LSP
+  code actions to cycle through `run`, `bounded`, `json`, `python`, `mixed`,
+  `yaml` and `diff`. The visible `Editing /run ... (view)` heading retains
+  the selector and authority. Keep it with the edited plan when stepping.
+  Edits cycle through the materialized views. Returning to a reference is
+  available while the plan matches the source. Replace the whole body with
+  the desired `/run` command to discard edits and start over.
 - `/replay [--dry-run] [--index <n>] [--force]`
 - `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation
 

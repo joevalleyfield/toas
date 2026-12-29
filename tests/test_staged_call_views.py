@@ -771,6 +771,77 @@ def test_flip_view_cycles_user_disallow_frontier_and_preserves_assistant_turns()
         run_flip_view_cli(["bogus", "--stdin"], stdin_text=t_run)
 
 
+@pytest.mark.parametrize(
+    "reference", ["/run", "/run p1", "/run earlier.p1.o2", "/run earlier.o2.."]
+)
+def test_flip_user_run_cycles_and_recovers_exact_reference(reference, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    prefix = (
+        "## TOAS:ASSISTANT [earlier]\n\n"
+        "```yaml\n- tool_name: echo\n  args: {text: SKIP}\n"
+        "- tool_name: read_file\n  args: {path: original.txt}\n```\n\n"
+        "## TOAS:ASSISTANT\n\n```bash exec\ncat latest.txt\n```\n\n"
+        "## TOAS:USER\n\n"
+    )
+    body = reference
+    for view in ("bounded", "json", "python", "mixed", "yaml", "diff", "run"):
+        result = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=prefix + body))
+        assert result["turn_index"] == 3 and result["view"] == view
+        body = result["content"]
+        if view in {"json", "python", "mixed", "yaml", "diff"}:
+            assert ("original.txt" if "earlier" in reference else "latest.txt") in body
+            assert "SKIP" not in body
+    assert body == reference
+    bounded = run_flip_view_cli(["yaml", "--stdin"], stdin_text=prefix + reference + " --bounded")
+    assert (
+        run_flip_view_cli(["original", "--stdin"], stdin_text=prefix + bounded)
+        == reference + " --bounded"
+    )
+    with pytest.raises(ValueError, match="invalid staged"):
+        run_flip_view_cli(
+            ["--stdin"], stdin_text=prefix + bounded.replace("--bounded", "--invalid")
+        )
+    edited = run_flip_view_cli(["yaml", "--stdin"], stdin_text=prefix + body)
+    edited = edited.replace("original.txt", "edited.txt").replace("latest.txt", "edited.txt")
+    for view in ("diff", "json", "python", "mixed", "yaml"):
+        result = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=prefix + edited))
+        assert result["view"] == view and "edited.txt" in result["content"]
+        edited = result["content"]
+    with pytest.raises(ValueError, match="unsupported view"):
+        run_flip_view_cli(["run", "--stdin"], stdin_text=prefix + edited)
+    assert "edited.txt" not in run_flip_view_cli(["yaml", "--stdin"], stdin_text=prefix + reference)
+
+
+def test_user_replacement_without_reference_cycles_only_the_visible_plan():
+    doc = (
+        "## TOAS:ASSISTANT\n\n```bash exec\nprintf WRONG\n```\n\n"
+        "## TOAS:USER\n\n```yaml\n- tool_name: echo\n  args: {text: changed}\n```"
+    )
+    diff = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=doc))
+    assert diff["view"] == "diff" and diff["turn_index"] == 2
+    assert "changed" in diff["content"] and "WRONG" not in diff["content"]
+    with pytest.raises(ValueError, match="unsupported staged-call view"):
+        run_flip_view_cli(["--stdin", "run"], stdin_text=doc)
+    control = doc.replace("## TOAS:USER", "## TOAS:CONTROL")
+    assert (
+        json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=control))["turn_index"] == 1
+    )
+
+
+def test_flip_user_reference_in_middle_preserves_telemetry_and_ignores_future_stamps():
+    doc = (
+        "## TOAS:ASSISTANT\n<!-- toas: id=older -->\n\n```bash exec\nprintf chosen\n```\n\n"
+        "## TOAS:USER\n<!-- toas: id=operator -->\n\n/run older.p1\n\n"
+        "## TOAS:ASSISTANT [older]\n\n```bash exec\nprintf WRONG\n```\n"
+    )
+    line = doc.splitlines().index("/run older.p1") + 1
+    result = json.loads(
+        run_flip_view_cli(["--stdin", "--json", "--line", str(line), "yaml"], stdin_text=doc)
+    )
+    assert result["body_start_line"] == result["body_end_line"] == line
+    assert "chosen" in result["content"] and "WRONG" not in result["content"]
+
+
 def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
     # Multi-plan with following plans (p2.. -> edit includes /run p3..).
     multi = (
@@ -798,6 +869,8 @@ def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
         ["edit", "--stdin"], stdin_text=multi.rsplit("Retry", 1)[0] + "/run p2..\n"
     )
     assert as_edit == "```bash exec\nchezmoi status\n```\n\n/run p3.."
+    named = multi.rsplit("Retry", 1)[0] + "/run delta.p2"
+    assert run_flip_view_cli(["--stdin"], stdin_text=named) == "/run delta.p2 --bounded"
 
     # Non-disallow user turns (unrelated result, non-assistant predecessor, or assistant without plans) fall back cleanly.
     non_disallow = (

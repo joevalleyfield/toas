@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from ..config import OperatorConfig
+from ..config import OperatorConfig, SessionPolicy
 from ..graph import format_short_message_id, message_id_for
 from .token_estimation import compute_cumulative_tokens
 from .turn_telemetry import (
@@ -16,8 +16,10 @@ from .turn_telemetry import (
     count_actual_turns,
     decorate_result_node,
     decorate_user_turn_node,
+    extract_turn_id,
     format_result_hierarchical_id,
     format_turn_telemetry,
+    is_actual_turn,
     is_human_user_turn,
     resolve_node_handle,
 )
@@ -31,8 +33,36 @@ class _TelemetryContext:
     estimator: str
     prior_working: list[dict]
     prior_events: list[dict]
-    mode: str
-    user_ns: str
+    session: SessionPolicy
+
+
+def turn_handles(working: list[dict], session: SessionPolicy) -> Iterator[tuple[int, str]]:
+    """Map actual turns to their stamped or allocated handles in transcript order."""
+    partitioned = session.turn_namespace_mode in {"role_partitioned", "role"}
+    counts = {"user": 0, "assistant": 0}
+    for index, node in enumerate(working):
+        if not is_actual_turn(node):
+            continue
+        role = "user" if node["role"] == "user" else "assistant"
+        namespace = (
+            session.turn_user_namespace
+            if partitioned and role == "user"
+            else session.turn_assistant_namespace
+        )
+        position = counts[role] if partitioned else sum(counts.values())
+        counts[role] += 1
+        stamped = {**(node.get("metadata") or {}), **node}
+        handle = (
+            stamped.get("turn_id")
+            or stamped.get("handle")
+            or extract_turn_id(stamped.get("marker"), stamped.get("telemetry_comment"))
+        )
+        yield (
+            index,
+            str(handle)
+            if handle
+            else allocate_turn_handle(position, namespace=namespace, role=role),
+        )
 
 
 def _build_telemetry_context(
@@ -56,18 +86,12 @@ def _build_telemetry_context(
         ] or list(prior_working)
     else:
         prior_events = list(events)
-    mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
-    if mode in {"role_partitioned", "role"}:
-        user_ns = getattr(session_policy, "turn_user_namespace", "numeric")
-    else:
-        user_ns = getattr(session_policy, "turn_assistant_namespace", "nato")
     return _TelemetryContext(
         style=style,
         estimator=estimator,
         prior_working=prior_working,
         prior_events=prior_events,
-        mode=mode,
-        user_ns=user_ns,
+        session=config.session,
     )
 
 
@@ -115,16 +139,11 @@ def _decorate_user_turn_sequence(
     events: list[dict],
 ) -> None:
     cum_items = list(ctx.prior_events)
-    prior_turns = count_actual_turns(
-        ctx.prior_working,
-        role="user" if ctx.mode in {"role_partitioned", "role"} else None,
-        mode=ctx.mode,
-    )
+    handles = dict(turn_handles([*ctx.prior_working, *new_from_transcript], ctx.session))
     dwell_ms = compute_human_dwell_ms(ctx.prior_events)
     known_ids = _known_message_ids(events)
     current_parent_id = _latest_parent_id(ctx.prior_events)
-    human_turn_count = 0
-    for node in new_from_transcript:
+    for index, node in enumerate(new_from_transcript, start=len(ctx.prior_working)):
         cum_items.append(node)
         current_parent_id = _predict_node_id(node, current_parent_id)
         if current_parent_id not in known_ids:
@@ -133,14 +152,11 @@ def _decorate_user_turn_sequence(
             decorate_user_turn_node(
                 node,
                 style=ctx.style,
-                turn_id=allocate_turn_handle(
-                    prior_turns + human_turn_count, namespace=ctx.user_ns, role="user"
-                ),
+                turn_id=handles[index],
                 duration_ms=dwell_ms,
                 tokens=compute_cumulative_tokens(cum_items, heuristic=ctx.estimator),
                 node_hint=format_short_message_id(current_parent_id, known_ids),
             )
-            human_turn_count += 1
 
 
 def decorate_user_telemetry(
@@ -166,23 +182,6 @@ def decorate_user_telemetry(
     return new_from_transcript
 
 
-def _assistant_turn_id(node: dict, history_items: list[dict], session_policy: object) -> str:
-    mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
-    turn_idx = count_actual_turns(
-        history_items,
-        role="assistant" if mode in {"role_partitioned", "role"} else None,
-        mode=mode,
-    )
-    return str(
-        node.get("turn_id")
-        or allocate_turn_handle(
-            turn_idx,
-            namespace=getattr(session_policy, "turn_assistant_namespace", "nato"),
-            role="assistant",
-        )
-    )
-
-
 def decorate_assistant_telemetry(
     node: dict,
     *,
@@ -200,7 +199,8 @@ def decorate_assistant_telemetry(
     history_items = list(
         telemetry_scope[0] if telemetry_scope is not None else (plan_history or [])
     )
-    turn_id = _assistant_turn_id(node, history_items, session_policy)
+    assistant = {**node, "role": "assistant"}
+    turn_id = dict(turn_handles([*history_items, assistant], config.session))[len(history_items)]
     call = model_call if isinstance(model_call, dict) else {}
     tokens_count = compute_cumulative_tokens(
         history_items,
@@ -232,9 +232,16 @@ def decorate_assistant_telemetry(
     return node
 
 
-def _resolve_frontier_handle(frontier: dict | None, working: list[dict], mode: str) -> str:
-    frontier_prefix = working[: working.index(frontier) + 1] if frontier in working else working
-    frontier_idx = count_actual_turns(frontier_prefix, mode=mode) - 1 if frontier_prefix else 0
+def _resolve_frontier_handle(
+    frontier: dict | None, working: list[dict], session: SessionPolicy
+) -> str:
+    index = next(
+        (i for i in range(len(working) - 1, -1, -1) if working[i] == frontier), len(working)
+    )
+    frontier_prefix = working[: index + 1]
+    if handle := dict(turn_handles(frontier_prefix, session)).get(index):
+        return handle
+    frontier_idx = count_actual_turns(frontier_prefix) - 1
     return resolve_node_handle(frontier, max(0, frontier_idx))
 
 
@@ -264,13 +271,14 @@ def decorate_result_telemetry(
         style=telemetry_style,
     )
     cum_items = [*ctx.prior_events, *new_from_transcript]
-    parent_handle = _resolve_frontier_handle(frontier, working, ctx.mode)
+    parent_handle = _resolve_frontier_handle(frontier, working, config.session)
     for op_idx, node in enumerate(result_nodes, start=1):
         cum_items.append(node)
         decorate_result_node(
             node,
             style=telemetry_style,
-            turn_id=format_result_hierarchical_id(
+            turn_id=node.get("_source_turn_id")
+            or format_result_hierarchical_id(
                 parent_handle, plan_index=node.get("plan_index", 1), op_index=op_idx
             ),
             tokens=compute_cumulative_tokens(cum_items, heuristic=ctx.estimator),

@@ -73,7 +73,7 @@ send it to the landfill") and selected **transcript `gosub` over named turns**
 using the existing `/run`, `/stage`, and view-cycling surfaces:
 
 1. **Named-turn `/run` and `/stage` + view-cycling**
-   ([261228-named-turn-run-stage-and-view-cycling](261228-named-turn-run-stage-and-view-cycling.md)):
+   ([261228-named-turn-run-stage-and-view-cycling](../closed/261228-named-turn-run-stage-and-view-cycling.md)):
    extend `/run` and `/stage` selectors with an optional turn handle prefix
    (e.g. `/run bravo.p1`, `/run bravo.p1.o2 --bounded`, `/stage bravo.p1`, or
    bare `/run bravo`), matching the `bravo.p1.o1` addresses already stamped on

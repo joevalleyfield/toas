@@ -7782,6 +7782,121 @@ def test_control_run_records_command_request_and_result_and_projects_user_result
     assert "ctrl-ok" in seen_messages[0][-1]["content"]
 
 
+def test_named_control_run_refreshes_observation_and_records_selected_source(
+    tmp_path, monkeypatch, capsys
+):
+    import re
+
+    from toas.graph import read_log
+    from toas.operator_api import llm_input_messages
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    (state / "config.toml").write_text(
+        '[session]\ntelemetry_decorations="compact"\n', encoding="utf-8"
+    )
+    session = state / "session.md"
+    note = tmp_path / "note.txt"
+    note.write_text("version 1\n", encoding="utf-8")
+
+    def submit(content):
+        previous = session.read_text(encoding="utf-8") if session.exists() else ""
+        session.write_text(previous + "\n" + content + "\n", encoding="utf-8")
+        cli.run_step()
+        return capsys.readouterr().out
+
+    first = submit(
+        "## TOAS:USER\n\nInspect\n\n## TOAS:ASSISTANT\n\n"
+        "```yaml\n- tool_name: read_file\n  args: {path: note.txt}\n```"
+    )
+    assert "bravo.p1.o1" in first
+    note.write_text("version 2\n", encoding="utf-8")
+    refreshed = submit(
+        first + "\n## TOAS:ASSISTANT\n\n```bash exec\nprintf WRONG > wrong.txt\n```\n\n"
+        "## TOAS:CONTROL\n\n/run bravo.p1"
+    )
+    assert refreshed.startswith("## TOAS:USER") and "version 2" in refreshed
+    assert "bravo.p1.o1" in refreshed
+    assert not (tmp_path / "wrong.txt").exists()
+    assert (
+        submit(refreshed + "\n## TOAS:CONTROL\n\n/stage bravo.p1").strip()
+        == "## TOAS:USER\n\n/run bravo.p1"
+    )
+    events = read_log(str(state / "events.jsonl"))
+    source = next(row for row in events if row.get("role") == "assistant")
+    request = next(row for row in events if row.get("kind") == "command_request")
+    assert request["payload"]["source_reference"]["message_id"] == source["id"]
+    context = str(llm_input_messages(events_path=state / "events.jsonl").messages)
+    assert "version 1" in context and "version 2" in context
+    assert len(set(re.findall("block_id=(ib_[a-z0-9]+)", context))) == 2
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_named_bounded_materialization_keeps_workspace_limit(tmp_path, monkeypatch, capsys, edited):
+    from toas.runtime.staged_call_views import run_flip_view_cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    (state / "config.toml").write_text(
+        '[session]\ntelemetry_decorations="compact"\n', encoding="utf-8"
+    )
+    prefix = (
+        "## TOAS:USER\n\nRequest\n\n## TOAS:ASSISTANT\n\n"
+        "```bash exec cwd=..\nprintf escaped\n```\n\n"
+        "## TOAS:USER\n\nLater\n\n## TOAS:ASSISTANT\n\n```bash exec\nprintf WRONG\n```\n\n"
+        "## TOAS:USER\n\n"
+    )
+    body = run_flip_view_cli(["yaml", "--stdin"], stdin_text=prefix + "/run bravo.p1 --bounded")
+    if edited:
+        body = body.replace("escaped", "changed")
+    (state / "session.md").write_text(prefix + body, encoding="utf-8")
+    cli.run_step()
+    out = capsys.readouterr().out
+    assert "disallows cwd outside workspace" in out and "WRONG" not in out
+    assert ("changed" if edited else "escaped") in out
+
+
+def test_edited_named_retry_keeps_materialized_suffix_and_rejects_mixed_intents(
+    tmp_path, monkeypatch, capsys
+):
+    from toas.runtime.staged_call_views import run_flip_view_cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir(exist_ok=True)
+    session = state / "session.md"
+    prefix = (
+        "## TOAS:ASSISTANT [source]\n\n```yaml\n"
+        "- tool_name: read_file\n  args: {path: missing.txt}\n"
+        "- tool_name: echo\n  args: {text: original}\n```\n\n"
+        "## TOAS:ASSISTANT\n\n```bash exec\nprintf WRONG\n```\n\n"
+        "## TOAS:USER\n\n"
+    )
+    body = run_flip_view_cli(["yaml", "--stdin"], stdin_text=prefix + "/run source.p1 --bounded")
+    body = body.replace("original", "edited")
+    session.write_text(prefix + body + "\n/run", encoding="utf-8")
+    cli.run_step()
+    assert "expected a staged /run reference and callable plan" in capsys.readouterr().out
+    session.write_text(prefix + body, encoding="utf-8")
+    cli.run_step()
+    failure = capsys.readouterr().out
+    assert "Retry failed operation" in failure and "edited" in failure
+    (tmp_path / "missing.txt").write_text("found\n", encoding="utf-8")
+    session.write_text(prefix + body + "\n\n" + failure, encoding="utf-8")
+    cli.run_step()
+    promoted = capsys.readouterr().out
+    assert "found" in promoted and "--bounded" in promoted and "edited" in promoted
+    session.write_text(session.read_text(encoding="utf-8") + "\n" + promoted, encoding="utf-8")
+    cli.run_step()
+    output = capsys.readouterr().out
+    assert "[OK] echo: edited" in output and "WRONG" not in output
+
+
 def test_native_shell_disallow_auto_stage_flips_to_bounded(tmp_path, monkeypatch, capsys):
     from toas.runtime.staged_call_views import run_flip_view_cli
 

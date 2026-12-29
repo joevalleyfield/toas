@@ -101,6 +101,62 @@ def test_stage_is_quiet_reference_with_source_provenance():
     ]
 
 
+@pytest.mark.parametrize(
+    ("selector", "expected"),
+    [
+        ("bravo", ["one", "two", "three"]),
+        ("bravo.p1", ["one"]),
+        ("bravo.p1..", ["one", "two", "three"]),
+        ("bravo.p2.o1", ["two"]),
+        ("bravo.p2.o1..", ["two", "three"]),
+        ("bravo.o1", ["one"]),
+        ("bravo.o1..", ["one", "two", "three"]),
+        ("bravo.p-1.o-1", ["three"]),
+    ],
+)
+def test_named_selection_and_stage_preserve_exact_reference(selector, expected):
+    context = _ctx(
+        [
+            {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "original", "id": "original"},
+            {"role": "user", "content": "### RESULT [bravo.p1.o1 OK echo]\n\n[OK] echo: one"},
+            {"role": "assistant", "content": "newer", "id": "newer"},
+            {"role": "control", "content": "/stage " + selector},
+        ]
+    )
+    staged = handle_source_reference_commands("stage", [selector], step_mod=_Step, context=context)
+    assert staged[0]["content"] == f"/run {selector}"
+    assert staged[0]["provenance"]["reference"]["message_id"] == "original"
+    result = handle_source_reference_commands("run", [selector], step_mod=_Step, context=context)
+    assert [call["args"]["text"] for call in result[0]["plan"]] == expected
+    assert result[0]["source_reference"]["message_id"] == "original"
+
+
+@pytest.mark.parametrize(
+    ("selector", "error"),
+    [
+        ("a1.p1", "unknown turn handle: a1"),
+        ("alpha", "turn alpha has no callable plans"),
+        ("bravo", "turn bravo has no callable plans"),
+        ("custom", "ambiguous turn handle: custom"),
+        ("custom.p0", "usage"),
+        ("custom.", "usage"),
+    ],
+)
+def test_named_errors_do_not_fall_through_to_latest_plan(selector, error):
+    context = _ctx(
+        [
+            {"role": "user", "content": "request"},
+            {"role": "assistant", "content": "prose"},
+            {"role": "assistant", "turn_id": "custom", "content": "first"},
+            {"role": "assistant", "turn_id": "custom", "content": "second"},
+            {"role": "user", "content": "/run " + selector},
+        ]
+    )
+    with pytest.raises(ValueError, match=error):
+        handle_source_reference_commands("run", [selector], step_mod=None, context=context)
+
+
 def test_stage_without_selector_projects_the_whole_local_sequence():
     out = handle_source_reference_commands(
         "stage",
@@ -703,7 +759,7 @@ def test_stage_operation_tail_keeps_the_compact_resolved_reference():
     assert out[0]["content"] == "/run p1.o2.."
 
 
-@pytest.mark.parametrize("args", [["p0"], ["p1.o0"], ["p1.o1..o2"], ["a1.p1"]])
+@pytest.mark.parametrize("args", [["p0"], ["p1.o0"], ["p1.o1..o2"], ["a1.p0"]])
 def test_invalid_selectors_are_rejected(args):
     with pytest.raises(ValueError, match="(usage|index out of range)"):
         handle_source_reference_commands(

@@ -18,6 +18,8 @@ from .model_targets import resolve_route_native_lane_for_config
 from .operator_command_registry import get_default_operator_command_registry
 from .plan_recovery_projection import pending_retry, render_mixed_turn_retry_content
 from .result_nodes import make_result_node
+from .source_reference_operations import run_materialized_reference
+from .source_selection import materialized_reference
 from .step_context_runtime import apply_emitted_config_updates
 from .step_result_runtime import output_blocked
 
@@ -243,6 +245,19 @@ def handle_user_generation_fallback(
     return False
 
 
+def _run_materialized(env: FrontierRunEnv, frontier: dict, candidates: list[dict]) -> list[dict]:
+    reference = materialized_reference(frontier["content"])
+    assert reference is not None
+    try:
+        return run_materialized_reference(env, reference[0], candidates)
+    except (RuntimeError, ValueError) as exc:
+        return [
+            make_result_node(
+                f"[ERROR] /run: {exc}", origin_role=frontier["role"], origin_kind="slash_command"
+            )
+        ]
+
+
 def handle_user_or_control_frontier(
     env: FrontierRunEnv,
     *,
@@ -268,6 +283,9 @@ def handle_user_or_control_frontier(
         intents.staged_plan
         or not all(allows_generation_preview(candidate) for candidate in candidates)
     ):
+        return False
+    if not intents.turn_inert and materialized_reference(frontier["content"]):
+        consequences.extend(_run_materialized(env, frontier, candidates))
         return False
     retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
     deferred = None if intents.turn_inert else pending_retry(frontier["content"])

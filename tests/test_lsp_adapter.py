@@ -1236,6 +1236,46 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
     assert any(v.get("message") == "thinking... 4 chars" for v in progress_vals)
 
 
+def test_code_actions_preserve_unsaved_named_run_edits(tmp_path: Path) -> None:
+    from toas.lsp.code_actions import build_code_actions
+
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (state / "config.toml").write_text(
+        '[session]\nturn_namespace_mode="role_partitioned"\nturn_assistant_namespace="numeric"\n',
+        encoding="utf-8",
+    )
+    uri = (state / "session.md").as_uri()
+    prefix = (
+        "## TOAS:USER\n\nInspect\n\n"
+        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: before.txt}\n```\n\n"
+        "## TOAS:ASSISTANT\n\n```bash exec\nprintf WRONG\n```\n\n"
+        "## TOAS:USER\n\n"
+    )
+
+    def actions(body: str):
+        rows = build_code_actions(
+            uri=uri,
+            text=prefix + body,
+            version=8,
+            cursor_line_0=len((prefix + body).splitlines()) - 1,
+        )
+        return {
+            row["title"].split(" -> ")[1].split()[0]: row["edit"]["documentChanges"][0]["edits"][0]
+            for row in rows
+            if "edit" in row
+        }
+
+    choices = actions("/run a1.p1 --bounded")
+    assert choices["yaml"]["range"]["start"]["line"] == len(prefix.splitlines())
+    body = choices["yaml"]["newText"]
+    assert "before.txt" in body and "WRONG" not in body
+    assert actions(body)["bounded"]["newText"] == "/run a1.p1 --bounded"
+    edited = actions(body.replace("before.txt", "after.txt"))
+    assert set(edited) == {"json", "mixed", "python", "diff"}
+    assert "after.txt" in edited["python"]["newText"]
+
+
 def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
     from toas.lsp.code_actions import build_code_actions
 

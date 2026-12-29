@@ -225,7 +225,7 @@ OUTLINE_USAGE = (
     "falls back to flat turn summaries when a transcript has no intention tails"
 )
 FLIP_VIEW_USAGE = (
-    "usage: toas flip-view [json|python|mixed|yaml|diff|original|next] "
+    "usage: toas flip-view [run|bounded|json|python|mixed|yaml|diff|original|next] "
     "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]\n"
     "flip a staged tool-call assistant turn between views or restore its durable original view\n"
     "after a shell denial, cycle run, grant-session, grant-workspace, edit or choose bounded\n"

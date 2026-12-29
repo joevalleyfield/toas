@@ -7,18 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from ..graph import read_log
-from ..runtime.disallow_frontier_views import (
-    DISALLOW_VIEWS,
-    flip_disallow_turn_content,
-    resolve_disallow_context,
-)
 from ..runtime.intention_outline import _scan_turn_header_lines
+from ..runtime.policy_edges import load_operator_config_for_workdir
 from ..runtime.session_handoff import find_handoff, recorded_predecessor
 from ..runtime.session_rotation import continuation_blocker
 from ..runtime.staged_call_views import (
-    STAGED_CALL_VIEWS,
     _turn_body_line_range,
-    flip_staged_turn_content,
+    flip_turn_at_index,
+    flip_views_for_turn,
 )
 from ..transcript import parse_transcript_document
 from .framing import uri_to_path
@@ -123,31 +119,22 @@ def _flip_actions_for_turn(
 ) -> list[dict[str, Any]]:
     body_range = _turn_body_line_range(doc.lines, header_lines, turn_idx)
     raw = str(turns[turn_idx]["content"])
-    disallow_ctx = resolve_disallow_context(turns, turn_idx)
-    if disallow_ctx is not None:
-        return _collect_flip_actions(
-            doc,
-            body_range=body_range,
-            raw=raw,
-            views=DISALLOW_VIEWS,
-            render_view=lambda v: flip_disallow_turn_content(
-                raw, target_view=v, context=disallow_ctx
-            ),
-        )
-    if turns[turn_idx].get("role") != "assistant":
+    views = flip_views_for_turn(turns, turn_idx)
+    if not views:
         return []
     events = (
         read_log(str(events_path)) if (events_path is not None and events_path.exists()) else []
     )
 
+    workdir = resolve_workdir_for_session(uri_to_path(doc.uri))
+    session = load_operator_config_for_workdir(workdir, events=events).session
+
     def _render_staged(view: str) -> tuple[str, str | None, str]:
-        res = flip_staged_turn_content(
-            raw, target_view=view, working=turns, events=events, target_index=turn_idx
-        )
+        res = flip_turn_at_index(turns, turn_idx, target_view=view, events=events, session=session)
         return res.view, res.previous_view, res.content
 
     return _collect_flip_actions(
-        doc, body_range=body_range, raw=raw, views=STAGED_CALL_VIEWS, render_view=_render_staged
+        doc, body_range=body_range, raw=raw, views=views, render_view=_render_staged
     )
 
 

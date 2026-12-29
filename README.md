@@ -112,6 +112,11 @@ prints the submitted text and result, including unsaved input. See
   input). See [docs/executable-policy.md](docs/executable-policy.md) for
   payload-bound policy hooks.
 
+To refresh an earlier observation, use `/run bravo.p1` with the handle from
+`### RESULT [bravo.p1.o1 ...]`. Use `/stage bravo.p1` to put that reference
+in a user turn for review, then use `:ToasFlipView` or LSP code actions to edit
+the plan before stepping. [Named turns and authority](docs/capabilities.md).
+
 ### Executable Fences & Output Redirection
 
 Fences such as ```` ```bash exec ```` or ```` ```python exec ```` run directly

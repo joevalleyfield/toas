@@ -1349,11 +1349,11 @@ def _handle_help_command(
         return step_mod.render_session_help()
     if len(args) == 1 and args[0] in _HELP_STATIC_TOPICS:
         return getattr(step_mod, _HELP_STATIC_TOPICS[args[0]])()
+    if len(args) == 1 and args[0] in {"run", "stage"}:
+        return getattr(step_mod, f"{args[0].upper()}_USAGE")
     if args[0] == "config":
-        if len(args) == 1:
-            content = step_mod.render_help_config()
-        else:
-            content = step_mod.render_help_config(" ".join(args[1:]))
+        query = " ".join(args[1:])
+        content = step_mod.render_help_config(query) if query else step_mod.render_help_config()
         return [_result_node(content, step_mod=step_mod, context=context)]
     query = " ".join(args)
     render_topic = getattr(step_mod, "render_help_topic", None)

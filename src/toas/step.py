@@ -42,7 +42,7 @@ from .runtime.result_nodes import (
     validate_result_node,
 )
 from .runtime.settled_claims import CLAIM_USAGE
-from .runtime.source_reference_operations import RUN_USAGE, STAGE_USAGE
+from .runtime.source_selection import RUN_USAGE, STAGE_USAGE
 from .shell_intent import extract_loose_command as _extract_loose_command
 from .shell_intent import has_turn_header_inert_directive as _has_turn_header_inert_directive
 from .shell_intent import extract_user_tail_shell_command as _extract_user_shell_command
@@ -180,8 +180,8 @@ def render_session_help() -> str:
         "help (compact):",
         "topics: /help full | /help commands | /help tools | /help cli | /help approvals | /help config | /help history | /help capabilities | /help limits | /help <topic>",
         "common quick actions:",
-        "  /run [oN|oN..] [--bounded]  run assistant source with user shell authority or keep assistant limits with --bounded",
-        "  /stage [oN|oN..]       defer a source reference for a later /run",
+        f"  {RUN_USAGE}  execute a prior assistant plan",
+        f"  {STAGE_USAGE}  emit an editable user /run reference",
         "  /replay --index #rN    replay callable intent by handle",
         "  /queue [approve*|resume|skip|cancel] [qN]",
         "  /config show",

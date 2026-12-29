@@ -217,11 +217,8 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
         _handle_help_command,
     )
     from .settled_claims import CLAIM_USAGE, handle_claim_command
-    from .source_reference_operations import (
-        RUN_USAGE,
-        STAGE_USAGE,
-        handle_source_reference_commands,
-    )
+    from .source_reference_operations import handle_source_reference_commands
+    from .source_selection import RUN_USAGE, STAGE_USAGE
 
     core_descriptors = (
         OperatorCommandDescriptor(

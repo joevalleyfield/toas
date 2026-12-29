@@ -105,8 +105,7 @@ Neither dated vote is a literal current queue.
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`, `261228-replay-executed-status-and-dry-run-preview`, `261228-named-turn-run-stage-and-view-cycling`, `261228-retire-interactive-replay-and-queue`)
-    - 261228-named-turn-run-stage-and-view-cycling Named-Turn `/run`, `/stage`, And View Cycling (blocks `261228-retire-interactive-replay-and-queue`)
-    - 261228-retire-interactive-replay-and-queue Retire Interactive `/replay` And `/queue` (blocked by `261228-named-turn-run-stage-and-view-cycling`)
+    - 261228-retire-interactive-replay-and-queue Retire Interactive `/replay` And `/queue` (depends on `261228-named-turn-run-stage-and-view-cycling`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -129,7 +128,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261228-named-turn-run-stage-and-view-cycling]** Named-Turn `/run`, `/stage`, And View Cycling
 - **[T261228-retire-interactive-replay-and-queue]** Retire Interactive `/replay` And `/queue`
 <!-- WORKBOARD:NOW:END -->
 

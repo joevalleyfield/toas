@@ -321,7 +321,6 @@ def _project_invocation_messages(
     project_messages: Callable[..., list[dict]],
     advertised_names: list[str],
 ) -> list[dict]:
-    projection = project_messages
     project_kwargs: dict[str, object] = {}
     if operator_config.session.model_turn_ids != "off":
         project_kwargs["model_turn_ids"] = operator_config.session.model_turn_ids
@@ -332,19 +331,16 @@ def _project_invocation_messages(
         policy=operator_config.llm,
     ):
         project_kwargs["reasoning_by_id"] = reasoning_by_id
-    if project_kwargs:
-        projection = partial(projection, **project_kwargs)
-    if advertised_names and selected_settings.llm_provider in {
-        "openai",
-        "openai-responses",
-        "gemini-rest",
-    }:
+    projection = partial(project_messages, **project_kwargs) if project_kwargs else project_messages
+    provider = selected_settings.llm_provider
+    if advertised_names and provider in {"openai", "openai-responses", "gemini-rest"}:
         projection = partial(
             project_native_tool_results,
             events=events,
             project_text=projection,
             advertised_names=set(advertised_names),
-            provider=selected_settings.llm_provider,
+            provider=provider,
+            session=operator_config.session,
         )
     packet = build_context_packet(
         working=working, project_messages_fn=projection, events=events, config=operator_config

@@ -749,14 +749,13 @@ def write_command_request_record(
     args: list[str],
     related_to: str | None = None,
     target_head_id: str | None = None,
-    policy_overlay: bool = False,
+    details: dict | None = None,
 ) -> dict:
     request_id = f"c{len(read_log(path))}"
     payload: dict = {"id": request_id, "command": command, "args": args}
     if target_head_id is not None:
         payload["target_head_id"] = target_head_id
-    if policy_overlay:
-        payload["policy_overlay"] = True
+    payload.update(details or {})
     record = {"kind": "command_request", "payload": payload}
     if related_to is not None:
         record["related_to"] = related_to
