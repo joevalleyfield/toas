@@ -7,12 +7,17 @@
 
 ### Current focus — 2026-12-29
 
-- **Review a bounded plan safely.** [Preserve flip target and authority](open/261229-preserve-flip-target-and-authority.md)
-  tracks a retry edit that rewrites an earlier assistant turn and a review
-  cycle that drops workspace limits. Both reproduced after
-  [named-turn execution](closed/261228-named-turn-run-stage-and-view-cycling.md).
+- **Plan review (closed).** [Preserve flip target and authority](closed/261229-preserve-flip-target-and-authority.md)
+  now keeps a bounded reference bounded through automatic review. CLI, Vim
+  and LSP handle the selected retry without rewriting earlier turns or
+  adjacent channels. A second failure preserves the remaining operations.
+- **Next.** Reconcile [transport equivalence](open/260602-transport-equivalence-certification.md)
+  with the shipped stream adapters. Check whether a background step resumed
+  after a dropped subscription reaches the same visible result and next
+  action over stdio and daemon watch. Use the existing recovery evidence to
+  decide whether the parked follow-up still has a concrete obligation.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. Debt is 222.74 against a target of 233.26.
+  Review is not due. Debt is 222.72 against a target of 233.26.
 
 ### Queue reading
 
