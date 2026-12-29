@@ -7,19 +7,19 @@
 
 ### Current focus — 2026-12-29
 
-- **Transport equivalence (closed).** [Transport equivalence certification](closed/260602-transport-equivalence-certification.md)
-  fixed `stream_subscribe` terminal error forwarding (`err` payloads and
-  `run_done.error`) to match daemon `watch` on resumed failures and forced
-  cancellations, and certified dropped-subscription resume, `toas recover`, and
-  next-step parity across stdio host, LSP, and daemon watch.
-- **Next.** Audit `tasks/in/` and open coordination/parked fronts
-  ([architecture follow-through](open/260614-architecture-follow-through-coordination.md),
-  [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md),
-  or a concrete operator reproduction) before promoting new implementation
-  work, and watch the `0.0.16.0` tripwire (`11/20` closed tasks since
-  `0.0.15.0`).
+- **Nested inspection (closed).** [Temporary subdirectory inspection](closed/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
+  replaced false success on leading `cd` in direct `exec` with an editable
+  failure. Use `cwd` for a single program or `shell_script` for a chain.
+  The corrected retry read the nested repository and the next step read
+  the root. Structured USER argv preserves literal operators.
+- **Next.** Reconcile [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
+  with the [host execution scope](closed/261228-journal-isolation-and-chdir-lock.md).
+  A host admits distinct surfaces but executes one step at a time.
+  Check whether a waiting run looks stalled on the board while another
+  transcript is generating, and whether the operator can tell which to cancel.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. Debt is 222.72 against a target of 233.26.
+  Review is not due. 12 of 20 closures since the tag. Debt is 222.23 against
+  a target of 233.26.
 
 ### Queue reading
 
