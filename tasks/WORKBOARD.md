@@ -7,15 +7,17 @@
 
 ### Current focus — 2026-12-29
 
-- **Native calls.** [Selected runs preserve the original call IDs](closed/261229-distinguish-unselected-native-calls-from-failures.md)
-  across mixed plans and initial grants. The model can distinguish omissions,
-  missing results and a stopped tail. Later reads remain visible in order.
-- **Next.** Reconcile [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
-  with the shipped waiting-run board and editor recovery. Check whether an
-  operator can identify the waiting transcript, cancel it and continue the
-  other transcript without confusing their results.
+- **Parallel board & recovery.** [Waiting transcripts](closed/261229-waiting-run-board-cancel-and-recovery.md)
+  can be cancelled from `:ToasBoard` or LSP whether open, hidden, or closed—updating
+  hidden `## TOAS:RUN` markers, preserving the active slot holder, refreshing board
+  views across `waiting`/`syncing`/`cancelling` transitions, and recovering/continuing
+  the other transcript without confusion.
+- **Next.** Audit [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
+  exit criteria and the remaining open backlog (`260428-cross-repo-intent-routing`,
+  `260614-architecture-follow-through-coordination`, and stale exploration tasks)
+  to close or park resolved coordination fronts.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. 14 of 20 closures since the tag. Debt is 222.13 against
+  Review is not due. 16 of 20 closures since the tag. Debt is 222.13 against
   a target of 233.26.
 
 ### Queue reading
