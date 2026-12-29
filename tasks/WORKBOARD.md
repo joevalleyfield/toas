@@ -7,16 +7,13 @@
 
 ### Current focus — 2026-12-29
 
-- **Waiting runs (closed).** [Waiting-run board visibility](closed/261229-waiting-run-board-visibility.md)
-  renders queued host steps as `waiting <dur>  waiting for <target>` without
-  false `idle` stall warnings, tags the active holder with `[host slot]` first
-  in the active tier so operators know which run to cancel to unblock execution,
-  and flags multi-run host serialization in unattached journal projections.
-- **Next.** All concrete implementation tasks in the open queue are closed;
-  check `tasks/in/` and recent operator trials, or audit remaining concrete
-  seams under [architecture follow-through](open/260614-architecture-follow-through-coordination.md)
-  and [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
-  before promoting any parked exploration task.
+- **Named turns.** [Run and edit a prior plan](closed/261228-named-turn-run-stage-and-view-cycling.md)
+  and [preserve the selection across flips](closed/261229-preserve-flip-target-and-authority.md)
+  are on main. A fresh read after an intervening turn reaches the model
+  alongside the original observation.
+- **Next.** [Distinguish unselected native calls from failures](open/261229-distinguish-unselected-native-calls-from-failures.md).
+  Selecting only the second call currently tells the model the first was
+  skipped after a failure. The operator chose the second call directly.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   Review is not due. 13 of 20 closures since the tag. Debt is 222.13 against
   a target of 233.26.
@@ -110,16 +107,17 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:NOW:START -->
 - **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
-- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
+- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
+- **[T261229-distinguish-unselected-native-calls-from-failures]** Distinguish unselected native calls from failures
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
