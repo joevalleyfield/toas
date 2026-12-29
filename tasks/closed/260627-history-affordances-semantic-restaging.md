@@ -83,7 +83,7 @@ using the existing `/run`, `/stage`, and view-cycling surfaces:
    `--bounded`, and materialized editable views (`mixed`, `yaml`, `json`,
    `python`, `diff`) before stepping.
 2. **Retire interactive `/replay` and `/queue`**
-   ([261228-retire-interactive-replay-and-queue](261228-retire-interactive-replay-and-queue.md)):
+   ([261228-retire-interactive-replay-and-queue](../closed/261228-retire-interactive-replay-and-queue.md)):
    delete interactive `/replay` and replay `/queue` once named-turn `/run` and
    `/stage` land, keeping `toas replay-script` (harness playback) and `/heal`
    intact.
@@ -91,8 +91,12 @@ using the existing `/run`, `/stage`, and view-cycling surfaces:
 ## Exit Evidence
 
 - Verified cross-lane comparison and operator decision recorded above.
-- Implementation follow-ons opened:
-  - `261228-named-turn-run-stage-and-view-cycling`
-  - `261228-retire-interactive-replay-and-queue`
-- Close this parent once both follow-ons land and the operator confirms the
-  named-turn `gosub` workflow.
+- Implementation follow-ons landed and closed:
+  - [261228-named-turn-run-stage-and-view-cycling](../closed/261228-named-turn-run-stage-and-view-cycling.md) (`qpwmmzpm`)
+  - [261228-retire-interactive-replay-and-queue](../closed/261228-retire-interactive-replay-and-queue.md) (`rkonzyol`)
+- Operator confirmed the named-turn `/run`, `/stage`, and view-cycling workflow
+  on 2026-12-28 (retiring the informal `gosub` nickname).
+
+## Release Note
+
+none
