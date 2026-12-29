@@ -3030,3 +3030,369 @@ def test_lsp_abridge_rewritten_projection_adopts_unsaved_and_refuses_divergence(
         await server.close()
 
     asyncio.run(scenario())
+
+
+def test_lsp_waiting_run_board_cancel_and_recovery(tmp_path: Path) -> None:
+    from toas.graph import write_run_record
+
+    ws = (tmp_path / "repo").resolve()
+    (ws / ".toas").mkdir(parents=True)
+    path_a = ws / ".toas" / "a.md"
+    path_b = ws / ".toas" / "b.md"
+    path_b2 = ws / ".toas" / "b2.md"
+    uri_a, uri_b, uri_b2 = path_a.as_uri(), path_b.as_uri(), path_b2.as_uri()
+    submitted_a = "## TOAS:USER\n\nPrompt A\n"
+    suffix_a = "\n## TOAS:ASSISTANT\n\nReply A\n"
+    submitted_b = "## TOAS:USER\n\nPrompt B\n"
+    submitted_b2 = "## TOAS:USER\n\nPrompt B2\n"
+
+    queues: dict[str, asyncio.Queue[dict[str, Any]]] = {
+        "run_a": asyncio.Queue(),
+        "run_b": asyncio.Queue(),
+        "run_b2": asyncio.Queue(),
+    }
+    run_for_path = {path_a: "run_a", path_b: "run_b", path_b2: "run_b2"}
+
+    class _WaitingHost(_FakeHost):
+        def __init__(self) -> None:
+            super().__init__(
+                continue_resps=[
+                    {
+                        "ok": True,
+                        "payload": {
+                            "stdout": json.dumps(
+                                {"handoff_id": "h_a", "suggested_name": "261229-a-next"}
+                            )
+                        },
+                    },
+                    {
+                        "ok": True,
+                        "payload": {
+                            "stdout": json.dumps(
+                                {"status": "continued", "successor_path": ".toas/a-next.md"}
+                            )
+                        },
+                    },
+                ]
+            )
+            self.snapshot_payload: dict[str, Any] = {
+                "status": "ok",
+                "workdir": str(ws),
+                "generated_at": 2000.0,
+                "counts": {"attention": 0, "active": 2, "ready": 0, "idle": 0},
+                "surfaces": [
+                    {
+                        "session_path": ".toas/a.md",
+                        "surface_id": None,
+                        "tier": "active",
+                        "run": {
+                            "run_id": "run_a",
+                            "status": "running",
+                            "execution_state": "executing",
+                            "holding_host_slot": True,
+                            "elapsed_s": 3.0,
+                        },
+                        "coordination": None,
+                        "detail": "[host slot] llm_answer (progressing)",
+                    },
+                    {
+                        "session_path": ".toas/b.md",
+                        "surface_id": None,
+                        "tier": "active",
+                        "run": {
+                            "run_id": "run_b",
+                            "status": "running",
+                            "execution_state": "waiting",
+                            "elapsed_s": 1.0,
+                        },
+                        "coordination": None,
+                        "detail": "waiting for .toas/a.md [run_a]",
+                    },
+                ],
+            }
+
+        async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
+            self.step_calls.append({"session_path": session_path, "session_text": session_text})
+            return {"ok": True, "payload": {"run_id": run_for_path[session_path]}}
+
+        async def subscribe(
+            self,
+            *,
+            run_id: str,
+            since_seq: int,
+            timeout_s: float,
+            request_id: str,
+            session_path: Path,
+        ) -> asyncio.Queue[dict[str, Any]]:
+            return queues[run_id]
+
+        async def control_plane_snapshot(self, *, workdir: Path) -> dict[str, Any]:
+            return {"ok": True, "payload": self.snapshot_payload}
+
+    host = _WaitingHost()
+    frames: list[dict[str, Any]] = []
+
+    def _reply(chunk: bytes) -> None:
+        for msg in _decode_frames(chunk):
+            frames.append(msg)
+            if "id" in msg and "method" in msg:
+                if msg["method"] == "workspace/applyEdit":
+                    dc = msg["params"]["edit"]["documentChanges"][0]
+                    doc = srv._docs[dc["textDocument"]["uri"]]
+                    for ed in dc["edits"]:
+                        doc.text = apply_incremental_change(
+                            doc.text, {"range": ed["range"], "text": ed["newText"]}
+                        )
+                    doc.version += 1
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message(
+                            {"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": True}}
+                        )
+                    )
+                elif msg["method"] == "window/showDocument":
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message(
+                            {"jsonrpc": "2.0", "id": msg["id"], "result": {"success": True}}
+                        )
+                    )
+                else:
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+                    )
+
+    srv = LspServer(
+        host=host,
+        timing=LspTimingConfig(
+            debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, poll_interval_s=0.01
+        ),
+        write_bytes=_reply,
+        clock=lambda: 100.0,
+    )
+
+    async def scenario() -> None:
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"rootUri": ws.as_uri()}}
+        )
+        for idx, (uri, text) in enumerate(
+            [(uri_a, submitted_a), (uri_b, submitted_b), (uri_b2, submitted_b2)], start=1
+        ):
+            await srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/didOpen",
+                    "params": {"textDocument": {"uri": uri, "version": idx, "text": text}},
+                }
+            )
+
+        for req_id, uri in ((2, uri_a), (3, uri_b), (4, uri_b2)):
+            await srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": "workspace/executeCommand",
+                    "params": {"command": "toas.step", "arguments": [uri]},
+                }
+            )
+        await asyncio.sleep(0.03)
+        assert set(srv._active_runs) == {uri_a, uri_b, uri_b2}
+
+        # Emit repeated waiting then syncing on run_b (dedupes consecutive identical stage).
+        queues["run_b"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "seq": 1,
+                        "type": "waiting",
+                        "lane": "run",
+                        "phase": "delta",
+                        "payload": {"stage": "waiting", "session_path": ".toas/a.md"},
+                    },
+                }
+            }
+        )
+        queues["run_b"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "seq": 2,
+                        "type": "waiting",
+                        "lane": "run",
+                        "phase": "delta",
+                        "payload": {"stage": "waiting", "session_path": ".toas/a.md"},
+                    },
+                }
+            }
+        )
+        queues["run_b"].put_nowait(
+            {
+                "payload": {
+                    "kind": "push_event",
+                    "event": {
+                        "seq": 3,
+                        "type": "syncing",
+                        "lane": "run",
+                        "phase": "delta",
+                        "payload": {"stage": "syncing"},
+                    },
+                }
+            }
+        )
+        await asyncio.sleep(0.03)
+
+        # Snapshot and board command distinguish [host slot] vs waiting.
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 5, "method": "toas/controlPlaneSnapshot", "params": {}}
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.board", "arguments": []},
+            }
+        )
+        snap_res = next(f for f in frames if f.get("id") == 5)["result"]
+        assert snap_res["surfaces"][0]["run"]["holding_host_slot"] is True
+        assert snap_res["surfaces"][1]["run"]["execution_state"] == "waiting"
+        board_rendered = next(f for f in frames if f.get("id") == 6)["result"]["rendered"]
+        assert "[host slot]" in board_rendered
+        assert "waiting for .toas/a.md [run_a]" in board_rendered
+
+        # Cancel open waiting b.md and detached/closed waiting b2.md without touching a.md.
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didClose",
+                "params": {"textDocument": {"uri": uri_b2}},
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.cancel", "arguments": [uri_b]},
+            }
+        )
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.cancel", "arguments": [uri_b2]},
+            }
+        )
+        await asyncio.sleep(0.02)
+        assert host.cancel_calls == [
+            {"run_id": "run_b", "session_path": path_b},
+            {"run_id": "run_b2", "session_path": path_b2},
+        ]
+        queues["run_b"].put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "cancelled"}}
+        )
+        queues["run_b2"].put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "cancelled"}}
+        )
+        await asyncio.sleep(0.04)
+        assert "[cancelled]" in srv._docs[uri_b].text
+        assert uri_b not in srv._active_runs and uri_b2 not in srv._active_runs
+        assert uri_a in srv._active_runs
+
+        # Close a.md mid-run, complete run_a, reopen a.md, recover explicitly, and continue.
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didClose",
+                "params": {"textDocument": {"uri": uri_a}},
+            }
+        )
+        write_run_record(
+            str(path_a.with_name("events.jsonl")),
+            run_id="run_a",
+            status="succeeded",
+            recovery={"session_path": ".toas/a.md", "submitted": submitted_a, "suffix": suffix_a},
+        )
+        queues["run_a"].put_nowait(
+            {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}}
+        )
+        await asyncio.sleep(0.04)
+        assert uri_a not in srv._active_runs
+
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri_a, "version": 10, "text": submitted_a}},
+            }
+        )
+        # Step is refused while un-adopted recovery is ready; recover adopts A; continue rolls over A.
+        step_calls_before = len(host.step_calls)
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.step", "arguments": [uri_a]},
+            }
+        )
+        await asyncio.sleep(0.02)
+        assert len(host.step_calls) == step_calls_before
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.recover", "arguments": [uri_a]},
+            }
+        )
+        await asyncio.sleep(0.04)
+        assert srv._docs[uri_a].text == submitted_a + suffix_a
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.continue", "arguments": [uri_a]},
+            }
+        )
+        await asyncio.sleep(0.04)
+
+        # Cancelled B recovery never surfaces A's result.
+        await srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "workspace/executeCommand",
+                "params": {"command": "toas.recover", "arguments": [uri_b]},
+            }
+        )
+        await asyncio.sleep(0.02)
+        assert "Reply A" not in srv._docs[uri_b].text
+        await srv.close()
+
+    asyncio.run(scenario())
+
+    changed = [
+        (f["params"]["uri"], f["params"]["reason"])
+        for f in frames
+        if f.get("method") == "toas/controlPlaneChanged"
+    ]
+    assert changed.count((uri_b, "waiting")) == 1
+    assert (uri_b, "syncing") in changed
+    assert (uri_b, "cancelling") in changed
+    assert (uri_b, "completed") in changed
+    assert (uri_b2, "cancelling") in changed
+    assert (uri_b2, "completed") in changed
+    assert (uri_a, "continued") in changed
+    assert any(
+        f.get("method") == "window/showDocument"
+        and f["params"]["uri"] == (ws / ".toas" / "a-next.md").resolve().as_uri()
+        for f in frames
+    )
+    assert any(
+        f.get("method") == "window/showMessage"
+        and "No completed step" in str(f["params"].get("message", ""))
+        for f in frames
+    )

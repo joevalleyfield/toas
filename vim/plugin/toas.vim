@@ -37,6 +37,7 @@ let s:toas_run_session_rewritten = {}
 let s:toas_run_tool_text = {}
 let s:toas_run_tool_stderr_text = {}
 let s:toas_run_progress = {}
+let s:toas_run_stage = {}
 let s:toas_run_status = {}
 let s:toas_run_reasoning_open = {}
 let s:toas_run_seen_event_keys = {}
@@ -1332,6 +1333,7 @@ function! s:toas_apply_watch_events(run_id, events) abort
   let l:tool_stdout_chunk = ''
   let l:tool_stderr_chunk = ''
   let l:tool_meta_changed = 0
+  let l:stage_changed = 0
   if type(a:events) == type([])
     for l:event in a:events
       if type(l:event) != type({})
@@ -1358,6 +1360,12 @@ function! s:toas_apply_watch_events(run_id, events) abort
       if get(l:event, 'type', '') ==# 'marker_decorations'
         call s:toas_patch_user_markers(a:run_id, get(get(l:event, 'payload', {}), 'markers', []))
         continue
+      endif
+      let l:event_type = get(l:event, 'type', '')
+      if (l:event_type ==# 'waiting' || l:event_type ==# 'syncing')
+            \ && get(s:toas_run_stage, a:run_id, '') !=# l:event_type
+        let s:toas_run_stage[a:run_id] = l:event_type
+        let l:stage_changed = 1
       endif
       let l:lane = get(l:event, 'lane', '')
       let l:phase = get(l:event, 'phase', '')
@@ -1468,6 +1476,7 @@ function! s:toas_apply_watch_events(run_id, events) abort
         \ 'event_chunk': l:event_chunk,
         \ 'projection_changed': l:projection_changed,
         \ 'tool_changed': l:tool_changed,
+        \ 'stage_changed': l:stage_changed,
         \ 'event_count': type(a:events) == type([]) ? len(a:events) : 0,
         \ }
 endfunction
@@ -2265,9 +2274,6 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   if !bufexists(l:bufnr) || !bufloaded(l:bufnr)
     return 0
   endif
-  if a:keep_markers && bufwinid(l:bufnr) == -1
-    return 0
-  endif
   let l:region = s:toas_find_run_region(l:bufnr, a:run_id)
   if empty(l:region)
     return 0
@@ -2292,6 +2298,8 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   let s:toas_run_last_rendered_text[a:run_id] = a:text
   if !a:keep_markers
     call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
+    call s:toas_board_notify('schedule_refresh')
+  elseif s:toas_is_terminal_status(a:status) || a:status ==# 'cancelling'
     call s:toas_board_notify('schedule_refresh')
   endif
   return 1
@@ -2452,6 +2460,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
           if !s:toas_buffer_has_active_watcher(l:rw_bufnr)
             call s:toas_restore_transcript_syntax(l:rw_bufnr)
           endif
+          call s:toas_board_notify('schedule_refresh')
           return 1
         endif
       endif
@@ -2504,6 +2513,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
   if l:bufnr != -1 && !s:toas_buffer_has_active_watcher(l:bufnr)
     call s:toas_restore_transcript_syntax(l:bufnr)
   endif
+  call s:toas_board_notify('schedule_refresh')
   return 1
   finally
     if has_key(s:toas_run_finalizing, a:run_id)
@@ -2687,6 +2697,9 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_region_cache, a:run_id)
     call remove(s:toas_run_region_cache, a:run_id)
+  endif
+  if has_key(s:toas_run_stage, a:run_id)
+    call remove(s:toas_run_stage, a:run_id)
   endif
   call s:toas_tick_log_state_clear(a:run_id)
 endfunction
@@ -3459,8 +3472,14 @@ function! s:toas_watch_tick(run_id, timer_id) abort
     let l:elapsed_changed = l:elapsed_label !=# get(s:toas_run_last_elapsed_label, a:run_id, '')
     let s:toas_run_last_elapsed_label[a:run_id] = l:elapsed_label
     let s:toas_run_status[a:run_id] = l:status
-    let g:toas_last_run_status = l:status
-    let g:toas_active_run_id = a:run_id
+    let l:cur_active = get(g:, 'toas_active_run_id', '')
+    if l:cur_active ==# '' || l:cur_active ==# a:run_id || !s:toas_is_run_active(l:cur_active)
+      let g:toas_last_run_status = l:status
+      let g:toas_active_run_id = a:run_id
+    endif
+    if l:status !=# l:previous_status || get(l:event_apply, 'stage_changed', 0)
+      call s:toas_board_notify('schedule_refresh')
+    endif
     let l:redraw = v:false
     let l:has_render_change = (l:to_apply !=# '' || l:projection_changed || l:tool_changed || l:status !=# l:previous_status || l:progress_changed || l:elapsed_changed)
     if l:has_render_change
@@ -4278,11 +4297,81 @@ function! s:toas_board_notify(fn_name) abort
   endif
 endfunction
 
+function! s:toas_is_run_active(run_id) abort
+  if type(a:run_id) != type('') || a:run_id ==# '' || !has_key(s:toas_run_buffers, a:run_id)
+    return 0
+  endif
+  let l:status = s:toas_normalize_run_status(get(s:toas_run_status, a:run_id, 'running'))
+  return !s:toas_is_terminal_status(l:status) && l:status !=# 'cancelling' && !get(s:toas_run_finalized, a:run_id, 0)
+endfunction
+
+function! s:toas_first_other_active_run(exclude_run_id) abort
+  for l:rid in keys(s:toas_run_buffers)
+    if l:rid !=# a:exclude_run_id && s:toas_is_run_active(l:rid)
+      return l:rid
+    endif
+  endfor
+  return ''
+endfunction
+
+function! s:toas_strip_inactive_run_regions(bufnr) abort
+  if !bufexists(a:bufnr) || !bufloaded(a:bufnr)
+    return 0
+  endif
+  let l:lines = getbufline(a:bufnr, 1, '$')
+  let l:regions = []
+  let l:fence = ''
+  let l:i = 0
+  let l:n = len(l:lines)
+  while l:i < l:n
+    let l:line = l:lines[l:i]
+    if l:fence !=# ''
+      if l:line =~# '^\s\{0,3\}' . l:fence . '\s*$'
+        let l:fence = ''
+      endif
+      let l:i += 1
+      continue
+    endif
+    let l:fm = matchlist(l:line, '^\s\{0,3\}\(`\{3,\}\|\~\{3,\}\)')
+    if !empty(l:fm)
+      let l:fence = l:fm[1]
+      let l:i += 1
+      continue
+    endif
+    let l:sm = matchlist(l:line, '^##\s\+TOAS:RUN\s\+\(\S\+\)\s*$')
+    if !empty(l:sm)
+      let l:rid = l:sm[1]
+      let l:j = l:i + 1
+      while l:j < l:n
+        if l:lines[l:j] =~# '^##\s\+/TOAS:RUN\s\+' . escape(l:rid, '\.^$*~[]') . '\s*$'
+          if !s:toas_is_run_active(l:rid)
+            call add(l:regions, [l:i + 1, l:j + 1, l:rid])
+          endif
+          let l:i = l:j
+          break
+        endif
+        let l:j += 1
+      endwhile
+    endif
+    let l:i += 1
+  endwhile
+  if empty(l:regions)
+    return 0
+  endif
+  call s:toas_break_undo(a:bufnr)
+  for l:item in reverse(l:regions)
+    call s:toas_replace_buffer_region(a:bufnr, l:item[0], l:item[1], [], 0)
+    if has_key(s:toas_run_region_cache, l:item[2])
+      call remove(s:toas_run_region_cache, l:item[2])
+    endif
+  endfor
+  return 1
+endfunction
+
 function! s:toas_active_run_for_buf(bufnr) abort
   for l:run_id in keys(s:toas_run_buffers)
     if get(s:toas_run_buffers, l:run_id, -1) == a:bufnr
-      let l:status = get(s:toas_run_status, l:run_id, 'running')
-      if !s:toas_is_terminal_status(l:status) && !get(s:toas_run_finalized, l:run_id, 0)
+      if s:toas_is_run_active(l:run_id)
         return l:run_id
       endif
     endif
@@ -4322,6 +4411,7 @@ function! ToasStep(...) abort
   if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
     return
   endif
+  call s:toas_strip_inactive_run_regions(bufnr('%'))
   " ensure disk is current
   if &modified
     write
@@ -4415,6 +4505,7 @@ function! ToasStepAsync(...) abort
   if get(b:, 'toas_check_recovery', 0) && ToasRecoveryState().state ==# 'ready'
     return
   endif
+  call s:toas_strip_inactive_run_regions(bufnr('%'))
   if &modified
     write
   endif
@@ -4872,7 +4963,11 @@ function! ToasCancel(...) abort
     echoerr 'ToasCancel requires run_id or g:toas_active_run_id'
     return
   endif
-  let l:raw_workdir = s:toas_workdir()
+  let l:arg_workdir = a:0 >= 2 && type(a:2) == type('') ? a:2 : ''
+  let l:raw_workdir = l:arg_workdir !=# '' ? l:arg_workdir : get(b:, 'toas_board_workdir', '')
+  if l:raw_workdir ==# ''
+    let l:raw_workdir = s:toas_workdir()
+  endif
   let l:effective_workdir = s:toas_normalize_workdir_root(l:raw_workdir)
   let l:payload = {'workdir': l:effective_workdir, 'run_id': l:run_id}
   call s:toas_wire_log(
@@ -4893,10 +4988,20 @@ function! ToasCancel(...) abort
     if has_key(l:data, 'error')
       let l:error_summary = s:toas_compact_error_message(get(l:data, 'error', ''))
     endif
-    let g:toas_last_run_status = l:status
-    let g:toas_active_run_id = l:run_id
+    let l:prev_active = get(g:, 'toas_active_run_id', '')
+    let l:from_board = l:arg_workdir !=# '' || &filetype ==# 'toas_board'
     if l:status !=# ''
       let s:toas_run_status[l:run_id] = l:status
+    endif
+    let l:other_active = l:from_board ? s:toas_first_other_active_run(l:run_id) : ''
+    if l:from_board && l:prev_active !=# '' && l:prev_active !=# l:run_id && s:toas_is_run_active(l:prev_active)
+      " Preserve the currently active run when cancelling another run from the board.
+    elseif l:from_board && l:other_active !=# ''
+      let g:toas_active_run_id = l:other_active
+      let g:toas_last_run_status = get(s:toas_run_status, l:other_active, 'running')
+    else
+      let g:toas_last_run_status = l:status
+      let g:toas_active_run_id = l:run_id
     endif
     if l:error_summary !=# ''
       let s:toas_run_error_summary[l:run_id] = l:error_summary
@@ -4914,6 +5019,7 @@ function! ToasCancel(...) abort
         call s:toas_replace_run_region(l:run_id, l:status, l:render_text, 1)
       endif
     endif
+    call s:toas_board_notify('schedule_refresh')
     call s:toas_wire_log(
           \ 'CANCEL_RESPONSE run_id=' . l:run_id
           \ . ' status=' . l:status
@@ -4994,6 +5100,7 @@ endfunction
 
 function! ToasStepHere(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
+  call s:toas_strip_inactive_run_regions(bufnr('%'))
   if &modified
     write
   endif
@@ -5019,6 +5126,7 @@ function! ToasStepHere(...) abort
       if !empty(l:tail)
         call append(line('$'), l:tail)
       endif
+      call s:toas_board_notify('schedule_refresh')
       call s:toas_notice(printf('toas async run started: %s', l:run_id))
       return
     catch

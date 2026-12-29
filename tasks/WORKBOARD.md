@@ -98,7 +98,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`, `261229-waiting-run-board-cancel-and-recovery`)
-    - 261229-waiting-run-board-cancel-and-recovery Identify, cancel, and recover around a waiting transcript (related `261229-waiting-run-board-visibility`, `261226-recover-closed-editor-runs`, `261226-pin-async-surface-target`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -108,17 +107,16 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:NOW:START -->
 - **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
-- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
+- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T261229-waiting-run-board-cancel-and-recovery]** Identify, cancel, and recover around a waiting transcript
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -184,10 +182,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261229-waiting-run-board-visibility]** Distinguish waiting runs from stalled runs on the control-plane board
+- **[T261229-waiting-run-board-cancel-and-recovery]** Identify, cancel, and recover around a waiting transcript
 - **[T261229-skip-restaging-run-on-non-zero-exit]** Skip restaging /run on non-zero exit
 - **[T261229-preserve-flip-target-and-authority]** Preserve flip target and authority
 - **[T261229-distinguish-unselected-native-calls-from-failures]** Distinguish unselected native calls from failures
-- **[T261228-windows-test-determinism-and-vim-python]** Fix Windows test determinism in LSP adapter and Vim ConPTY suites
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

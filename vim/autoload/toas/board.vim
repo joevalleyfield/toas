@@ -5,6 +5,7 @@ let s:seen_run_ids = {}
 let s:refresh_timer = -1
 let s:pending_refresh = 0
 let s:last_workdir = ''
+let s:cancelling_polls = 0
 
 function! s:find_board_win() abort
   if s:board_bufnr != -1 && bufexists(s:board_bufnr)
@@ -168,6 +169,21 @@ function! toas#board#refresh(board_buf, ...) abort
           \ get(l:counts, 'attention', 0),
           \ get(l:counts, 'ready', 0),
           \ ))
+    let l:has_cancelling = 0
+    for l:row in get(l:snapshot, 'surfaces', [])
+      let l:run = get(l:row, 'run', v:null)
+      if type(l:run) == type({}) && get(l:run, 'status', '') ==# 'cancelling'
+        let l:has_cancelling = 1
+        break
+      endif
+    endfor
+    if l:has_cancelling && !exists('g:ToasBoardFetchFn') && s:refresh_timer == -1 && s:cancelling_polls < 40 && exists('*timer_start')
+      let s:cancelling_polls += 1
+      let l:poll_delay = max([80, get(g:, 'toas_board_debounce_ms', 150)])
+      let s:refresh_timer = timer_start(l:poll_delay, function('s:refresh_timer_cb'))
+    elseif !l:has_cancelling
+      let s:cancelling_polls = 0
+    endif
   endif
   return 1
 endfunction
@@ -226,6 +242,7 @@ endfunction
 function! toas#board#reset_state() abort
   let s:seen_run_ids = {}
   let s:pending_refresh = 0
+  let s:cancelling_polls = 0
   if s:refresh_timer != -1
     try
       call timer_stop(s:refresh_timer)
@@ -336,7 +353,9 @@ function! toas#board#cancel_current() abort
   if l:run_id ==# ''
     return
   endif
-  call ToasCancel(l:run_id)
+  let l:workdir = getbufvar(bufnr('%'), 'toas_board_workdir', s:last_workdir)
+  let s:cancelling_polls = 0
+  call ToasCancel(l:run_id, l:workdir)
   call toas#board#refresh(s:board_bufnr, 1)
 endfunction
 

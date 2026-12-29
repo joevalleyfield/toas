@@ -56,6 +56,7 @@ class ProgressTracker:
     reasoning_chars: int = 0
     awaiting_first_token_since: float | None = None
     last_ttft_sec: int = 0
+    last_stage: str = ""
 
     def on_event(
         self,

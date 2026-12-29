@@ -39,8 +39,13 @@ def test_vim_toas_board_vsplit_render_dismiss_jump_and_toggle(tmp_path: Path) ->
     assert child.exitstatus == 0, errors.read_text(encoding="utf-8")
 
 
-@pytest.mark.slow
-def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
+def _run_concurrent_vim_scenario(
+    tmp_path: Path,
+    script_name: str,
+    errors_name: str,
+    *,
+    timeout_s: float = 25.0,
+) -> None:
     gates = {"A": tmp_path / "release_a", "B": tmp_path / "release_b"}
 
     class FakeLlmHandler(BaseHTTPRequestHandler):
@@ -56,18 +61,28 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
             )
             msgs = json.loads(raw).get("messages", [])
             text = "\n".join(str(m.get("content", "")) for m in msgs if m.get("role") == "user")
-            key = "A" if "PROMPT_A" in text else "B"
-            deadline = time.monotonic() + 15.0
-            while not gates[key].exists() and time.monotonic() < deadline:
-                time.sleep(0.01)
+            if "PROMPT_A_2" in text:
+                label, gated = "A_2", False
+            elif "PROMPT_A" in text:
+                label, gated = "A", True
+            elif "PROMPT_B_2" in text:
+                label, gated = "B_2", False
+            else:
+                (tmp_path / "llm_b_called").write_text("called\n", encoding="utf-8")
+                label, gated = "B", True
+            if gated:
+                gate = gates["A"] if label == "A" else gates["B"]
+                deadline = time.monotonic() + 15.0
+                while not gate.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
-            for ch in (f"Reply {key} ", "done\n"):
+            for ch in (f"Reply {label} ", "done\n"):
                 p = {
-                    "id": f"c-{key}",
+                    "id": f"c-{label}",
                     "object": "chat.completion.chunk",
                     "created": int(time.time()),
                     "model": "fake-model",
@@ -81,7 +96,7 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
         def log_message(self, *_args: object) -> None:
             return
 
-    script = Path(__file__).with_name("concurrent_runs.vim").resolve()
+    script = Path(__file__).with_name(script_name).resolve()
     repo = script.parents[2]
     vim_bin = os.environ.get("TOAS_TEST_VIM_BIN", "vim")
 
@@ -99,7 +114,7 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=25.0,
+                timeout=timeout_s,
                 env=fast_toas_env(
                     {
                         **os.environ,
@@ -125,6 +140,18 @@ def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
             server.shutdown()
             thread.join(timeout=2.0)
 
-    errors = tmp_path / "concurrent-errors.txt"
+    errors = tmp_path / errors_name
     assert errors.exists(), proc.stderr + "\n" + proc.stdout
     assert proc.returncode == 0, errors.read_text(encoding="utf-8") + "\n" + proc.stderr
+
+
+@pytest.mark.slow
+def test_vim_concurrent_runs_and_hidden_finalization(tmp_path: Path) -> None:
+    _run_concurrent_vim_scenario(tmp_path, "concurrent_runs.vim", "concurrent-errors.txt")
+
+
+@pytest.mark.slow
+def test_vim_waiting_run_board_cancel_and_recovery(tmp_path: Path) -> None:
+    _run_concurrent_vim_scenario(
+        tmp_path, "waiting_board_cancel_recovery.vim", "waiting-board-errors.txt", timeout_s=35.0
+    )

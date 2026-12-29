@@ -59,6 +59,7 @@ class StreamContext:
     timing: LspTimingConfig
     clock: Callable[[], float]
     on_complete: Callable[[ActiveRun], Awaitable[None]]
+    on_stage: Callable[[ActiveRun, str], Awaitable[None]] | None = None
 
 
 async def apply_versioned_edit(
@@ -190,6 +191,13 @@ async def _handle_push_event(
         await send_progress(
             ctx.rpc, buf.token, kind="report", message=update[0], percentage=update[1]
         )
+    if (
+        ev_type in {"waiting", "syncing"}
+        and ctx.on_stage is not None
+        and progress.last_stage != ev_type
+    ):
+        progress.last_stage = ev_type
+        await ctx.on_stage(active, ev_type)
 
 
 def _handle_push_complete(buf: StreamBuffer, payload: dict[str, Any]) -> bool:

@@ -103,7 +103,13 @@ class LspServer:
         self._starting_uris: set[str] = set()
         self._workspace_folders: list[Path] = []
         self._stream_context = StreamContext(
-            self._host, self._rpc, self._docs, self._timing, self._clock, self._on_stream_complete
+            self._host,
+            self._rpc,
+            self._docs,
+            self._timing,
+            self._clock,
+            self._on_stream_complete,
+            on_stage=self._on_stream_stage,
         )
         self._handlers: dict[str, Callable[[dict[str, Any], Any], Any]] = {
             "initialize": self._on_initialize,
@@ -353,6 +359,10 @@ class LspServer:
                 "reason": reason,
             },
         )
+
+    async def _on_stream_stage(self, active: _ActiveRun, stage: str) -> None:
+        if self._active_runs.get(active.uri) is active:
+            await self._emit_control_plane_changed(uri=active.uri, reason=stage)
 
     async def _on_stream_complete(self, active: _ActiveRun) -> None:
         if self._active_runs.get(active.uri) is active:
