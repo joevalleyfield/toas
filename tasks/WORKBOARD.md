@@ -7,18 +7,18 @@
 
 ### Current focus — 2026-12-29
 
-- **Nested inspection (closed).** [Temporary subdirectory inspection](closed/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
-  replaced false success on leading `cd` in direct `exec` with an editable
-  failure. Use `cwd` for a single program or `shell_script` for a chain.
-  The corrected retry read the nested repository and the next step read
-  the root. Structured USER argv preserves literal operators.
-- **Next.** Reconcile [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
-  with the [host execution scope](closed/261228-journal-isolation-and-chdir-lock.md).
-  A host admits distinct surfaces but executes one step at a time.
-  Check whether a waiting run looks stalled on the board while another
-  transcript is generating, and whether the operator can tell which to cancel.
+- **Waiting runs (closed).** [Waiting-run board visibility](closed/261229-waiting-run-board-visibility.md)
+  renders queued host steps as `waiting <dur>  waiting for <target>` without
+  false `idle` stall warnings, tags the active holder with `[host slot]` first
+  in the active tier so operators know which run to cancel to unblock execution,
+  and flags multi-run host serialization in unattached journal projections.
+- **Next.** All concrete implementation tasks in the open queue are closed;
+  check `tasks/in/` and recent operator trials, or audit remaining concrete
+  seams under [architecture follow-through](open/260614-architecture-follow-through-coordination.md)
+  and [transcript parallelism](open/260626-transcript-parallelism-design-pressures.md)
+  before promoting any parked exploration task.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  Review is not due. 12 of 20 closures since the tag. Debt is 222.23 against
+  Review is not due. 13 of 20 closures since the tag. Debt is 222.13 against
   a target of 233.26.
 
 ### Queue reading
