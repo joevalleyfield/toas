@@ -140,3 +140,141 @@ def test_forced_cancel_has_one_lifecycle_terminal_shape_across_poll_follow_and_s
     assert subscribe.done is True
     assert subscribe.complete_reason == "terminal_event"
     assert subscribe.run_status == "cancelled"
+
+
+def test_resumed_dropped_subscription_matches_watch_across_host_bridge_and_daemon(tmp_path):
+    from toas import cli_commands
+    from toas.runtime.request_handler_assembly import build_request_handler_runtime
+    from toas.runtime.session_host_stream_bridge import bridge_stream_subscribe_request
+
+    run = drs.AsyncRun(run_id="r-resume-parity", workdir=str(tmp_path), process=None)
+    with run.lock:
+        run.status = "running"
+        drs.emit_stream_event(run, "tool_progress", {"text": "one"}, lane="tool", phase="delta")
+        drs.emit_stream_event(
+            run, "tool_done", {"operation": "exec", "ok": True}, lane="tool", phase="end"
+        )
+    drs.register_run(run)
+
+    runtime = build_request_handler_runtime(cli_module=cli_commands)
+    first_sub_frames: list[dict] = []
+    bridge_stream_subscribe_request(
+        {
+            "protocol_version": 1,
+            "request_id": "sub-1",
+            "op": "stream_subscribe",
+            "payload": {"run_id": run.run_id, "since_seq": 0, "timeout_s": 0.05},
+        },
+        runtime.handle_request,
+        first_sub_frames.append,
+        deadline_cap_s_fn=lambda: 0.05,
+        debug_log_fn=lambda *_args, **_kwargs: None,
+    )
+    watch_first = drs.watch_async_step(
+        {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 0}
+    )
+
+    first_sub_events = [
+        f["payload"]["event"] for f in first_sub_frames if f["payload"].get("kind") == "push_event"
+    ]
+    assert (
+        [e["seq"] for e in first_sub_events] == [e["seq"] for e in watch_first["events"]] == [1, 2]
+    )
+    assert first_sub_frames[-1]["payload"]["complete"] is False
+    resume_seq = first_sub_frames[-1]["payload"]["observer"]["last_seq"]
+    assert resume_seq == watch_first["next_seq"] == 2
+
+    with run.lock:
+        run.status = "succeeded"
+        drs.emit_stream_event(
+            run,
+            "projection_delta",
+            {"text": "## TOAS:USER\n\n### RESULT\nonetwo\n"},
+            lane="projection",
+            phase="delta",
+        )
+        drs.emit_stream_event(
+            run, "projection_done", {"status": "succeeded"}, lane="projection", phase="end"
+        )
+        drs.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
+
+    resumed_sub_frames: list[dict] = []
+    bridge_stream_subscribe_request(
+        {
+            "protocol_version": 1,
+            "request_id": "sub-2",
+            "op": "stream_subscribe",
+            "payload": {"run_id": run.run_id, "since_seq": resume_seq, "timeout_s": 0.2},
+        },
+        runtime.handle_request,
+        resumed_sub_frames.append,
+        deadline_cap_s_fn=lambda: 0.2,
+        debug_log_fn=lambda *_args, **_kwargs: None,
+    )
+    watch_resumed = drs.watch_async_step(
+        {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": watch_first["next_seq"]}
+    )
+
+    resumed_sub_events = [
+        f["payload"]["event"]
+        for f in resumed_sub_frames
+        if f["payload"].get("kind") == "push_event"
+    ]
+    assert (
+        [e["seq"] for e in resumed_sub_events]
+        == [e["seq"] for e in watch_resumed["events"]]
+        == [
+            3,
+            4,
+            5,
+        ]
+    )
+    assert [e["type"] for e in resumed_sub_events] == [e["type"] for e in watch_resumed["events"]]
+    assert resumed_sub_frames[-1]["payload"]["complete"] is True
+    assert resumed_sub_frames[-1]["payload"]["status"] == watch_resumed["status"] == "succeeded"
+
+
+def test_resumed_failed_subscription_at_tip_preserves_error_parity_with_watch(tmp_path):
+    from toas import cli_commands
+    from toas.runtime.request_handler_assembly import build_request_handler_runtime
+    from toas.runtime.session_host_stream_bridge import bridge_stream_subscribe_request
+
+    run = drs.AsyncRun(run_id="r-fail-resume-parity", workdir=str(tmp_path), process=None)
+    with run.lock:
+        run.status = "failed"
+        run.error = "connection refused"
+        drs.emit_stream_event(
+            run, "error", {"message": "connection refused"}, lane="run", phase="end"
+        )
+        drs.emit_stream_event(
+            run,
+            "run_done",
+            {"status": "failed", "error": "connection refused"},
+            lane="run",
+            phase="end",
+        )
+    drs.register_run(run)
+
+    runtime = build_request_handler_runtime(cli_module=cli_commands)
+    frames: list[dict] = []
+    bridge_stream_subscribe_request(
+        {
+            "protocol_version": 1,
+            "request_id": "sub-fail-tip",
+            "op": "stream_subscribe",
+            "payload": {"run_id": run.run_id, "since_seq": 2, "timeout_s": 0.2},
+        },
+        runtime.handle_request,
+        frames.append,
+        deadline_cap_s_fn=lambda: 0.2,
+        debug_log_fn=lambda *_args, **_kwargs: None,
+    )
+    watch_tip = drs.watch_async_step(
+        {"run_id": run.run_id, "mode": "poll", "offset": 0, "since_seq": 2}
+    )
+
+    complete = frames[-1]["payload"]
+    assert complete["kind"] == "push_complete"
+    assert complete["complete"] is True
+    assert complete["status"] == watch_tip["status"] == "failed"
+    assert complete["error"] == watch_tip["error"] == "connection refused"

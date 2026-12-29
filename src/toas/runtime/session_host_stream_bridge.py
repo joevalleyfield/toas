@@ -447,18 +447,15 @@ def _record_transition(state: _BridgeState, kind: str, reason: str) -> None:
 
 
 def _terminal_error_text(payload: dict[str, Any], new_events: list[dict[str, Any]]) -> str:
-    direct = payload.get("error")
-    if isinstance(direct, str) and direct:
-        return direct
+    for key in ("error", "err"):
+        if isinstance(direct := payload.get(key), str) and direct:
+            return direct
+    fields = {"error": "message", "run_done": "error"}
     for event in reversed(new_events):
-        if str(event.get("type", "")) != "error":
-            continue
-        event_payload = event.get("payload")
-        if not isinstance(event_payload, dict):
-            continue
-        message = event_payload.get("message")
-        if isinstance(message, str) and message:
-            return message
+        field = fields.get(str(event.get("type", "")))
+        ep = event.get("payload")
+        if field and isinstance(ep, dict) and isinstance(msg := ep.get(field), str) and msg:
+            return msg
     return ""
 
 

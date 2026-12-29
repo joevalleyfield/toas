@@ -400,6 +400,34 @@ def test_terminal_error_text_skips_non_error_events():
     )
 
 
+def test_terminal_error_text_reads_err_and_run_done_error():
+    assert bridge._terminal_error_text({"err": "upstream err"}, []) == "upstream err"
+    assert (
+        bridge._terminal_error_text(
+            {},
+            [{"type": "run_done", "payload": {"status": "cancelled", "error": "forced cancel"}}],
+        )
+        == "forced cancel"
+    )
+
+
+def test_stream_bridge_carries_err_on_resumed_empty_failed_window():
+    frames, _debug_events = _run_bridge(
+        _request({"since_seq": 6}),
+        lambda _request: {
+            "protocol_version": 1,
+            "request_id": "req-bridge",
+            "ok": True,
+            "payload": {"events": [], "status": "failed", "err": "connect refused", "next_seq": 6},
+        },
+    )
+
+    assert frames[-1]["payload"]["kind"] == "push_complete"
+    assert frames[-1]["payload"]["complete"] is True
+    assert frames[-1]["payload"]["status"] == "failed"
+    assert frames[-1]["payload"]["error"] == "connect refused"
+
+
 def test_stream_bridge_forwards_validated_health_and_rejects_malformed_health():
     health = {
         "schema": "activity_health.v0",

@@ -269,7 +269,6 @@
     "src/toas/runtime/scoped_shell_config.py:write_scoped_shell_grants:R0914": 24,
     "src/toas/runtime/session_host_state.py:ensure_session_host_record:R0913": 11,
     "src/toas/runtime/session_host_state.py:ensure_session_host_record:R0914": 16,
-    "src/toas/runtime/session_host_stream_bridge.py:<module>:C0302": 501,
     "src/toas/runtime/session_host_stream_bridge.py:_BridgeState:R0902": 20,
     "src/toas/runtime/session_rotation.py:<module>:C0302": 578,
     "src/toas/runtime/session_rotation.py:_continuation_inputs:R0914": 31,
