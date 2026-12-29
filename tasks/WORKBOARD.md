@@ -7,14 +7,20 @@
 
 ### Current focus — 2026-12-28
 
-- **Stream continuity.** [Adapter precedence](closed/260614-legacy-and-fidelity-adapter-precedence.md)
-  now covers subscription renewal and completion. The demo showed one tool start
-  across four windows. Watchers use the outer run outcome, and the demo reads
-  the event list supplied by every tagged producer.
-- **Next.** Test [history reuse](open/260627-history-affordances-semantic-restaging.md)
-  on a prior inspection after the file changes. Compare what an operator can
-  inspect and edit with `/replay --dry-run` and `/extract` before rerunning the
-  call. Check whether the previous result and a fresh observation stay distinct.
+- **History reuse.** [Replay executed status and dry-run preview](closed/261228-replay-executed-status-and-dry-run-preview.md)
+  now derives `already_executed_indices` from durable `tool_request` records
+  (including `bind_index > 0` rotations and sealed segments), attaches replayed
+  records via `target_message_id`, and previews concrete YAML operations and
+  `--force` requirements in `/replay --dry-run`. Cross-lane evaluation in
+  [history reuse](open/260627-history-affordances-semantic-restaging.md) shows
+  `/replay` skips modern fences (`json exec`, `bash exec`, `write`/`replace`),
+  `/extract` stops at the latest assistant turn, and `TOAS:CONTROL` reruns stay
+  hidden from `toas llm-input`.
+- **Next.** Decide the three operator design choices in
+  [history reuse](open/260627-history-affordances-semantic-restaging.md)
+  (cross-turn restaging via `/replay --restage` vs widened `/extract`, modern
+  callable-lane parity in `/replay`, and explicit model-context promotion for
+  `TOAS:CONTROL` observations) before opening implementation follow-ons.
 - **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
   The [release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
   records the platform checks and debt reduction.
