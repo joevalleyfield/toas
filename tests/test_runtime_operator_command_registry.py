@@ -27,7 +27,6 @@ def _make_context() -> OperatorCommandContext:
         workspace_roots=[],
         config=OperatorConfig(),
         config_sources={},
-        already_executed_indices=None,
     )
 
 

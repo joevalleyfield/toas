@@ -33,7 +33,6 @@ def _ctx(working):
         workspace_roots=[str(Path(".").resolve())],
         config=OperatorConfig(),
         config_sources=None,
-        already_executed_indices=None,
     )
 
 
@@ -915,7 +914,6 @@ def test_control_run_dispatches_shell_in_user_authority_and_user_lane():
         workspace_roots=base_ctx.workspace_roots,
         config=base_ctx.config,
         config_sources=base_ctx.config_sources,
-        already_executed_indices=base_ctx.already_executed_indices,
     )
     out = handle_source_reference_commands(
         "run", ["p1"], step_mod=ControlShellStep, context=control_ctx

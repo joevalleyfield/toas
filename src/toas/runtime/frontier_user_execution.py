@@ -55,7 +55,6 @@ def _run_operator_candidate(
             workspace_roots=env.workspace.workspace_roots,
             config=env.config,
             config_sources=env.config_sources,
-            already_executed_indices=env.already_executed_indices,
         )
     except (RuntimeError, ValueError) as exc:
         nodes = [

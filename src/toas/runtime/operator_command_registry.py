@@ -187,10 +187,10 @@ def _builtin_descriptor_providers() -> tuple[
 ]:
     from .command_decision_handoff import get_decision_command_descriptors
     from .operator_command_coordination import get_coordination_command_descriptors
+    from .operator_command_extract import get_extract_command_descriptors
     from .operator_command_lens import get_lens_command_descriptors
     from .operator_command_models import get_models_command_descriptors
     from .operator_command_prompts import get_prompts_command_descriptors
-    from .operator_command_replay import get_replay_command_descriptors
     from .operator_command_shell import get_shell_command_descriptors
     from .operator_command_transcript import get_transcript_command_descriptors
     from .operator_command_workspace import get_workspace_command_descriptors
@@ -203,7 +203,7 @@ def _builtin_descriptor_providers() -> tuple[
         get_coordination_command_descriptors,
         get_lens_command_descriptors,
         get_transcript_command_descriptors,
-        get_replay_command_descriptors,
+        get_extract_command_descriptors,
         get_decision_command_descriptors,
     )
 

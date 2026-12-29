@@ -27,7 +27,6 @@ def _make_context(workdir: Path) -> OperatorCommandContext:
         execute=lambda _call: {},
         frontier_role="user",
         transcript="",
-        already_executed_indices=set(),
     )
 
 

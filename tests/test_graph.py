@@ -62,7 +62,6 @@ from toas.graph import (
     write_config_load_resolution_record,
     write_config_override_record,
     write_coordination_state_record,
-    write_execution_queue_record,
     write_lens_artifact_record,
     write_llm_call_record,
     write_message_events,
@@ -1469,29 +1468,6 @@ def test_write_command_result_record_appends_non_message_record(tmp_path):
             "related_to": "c4",
             "payload": {"ok": True, "content": "/tmp", "context_update": {"cwd": "/tmp"}},
             "spill_telemetry": spill_telemetry,
-        }
-    ]
-
-
-def test_write_execution_queue_record_appends_non_message_record(tmp_path):
-    path = tmp_path / "events.jsonl"
-
-    write_execution_queue_record(
-        str(path),
-        queue_id="q1",
-        status="blocked",
-        payload={"next_index": 2, "plan": [{"tool_name": "echo", "args": {"text": "x"}}]},
-    )
-
-    assert read_log(str(path)) == [
-        {
-            "kind": "execution_queue",
-            "payload": {
-                "id": "q1",
-                "status": "blocked",
-                "next_index": 2,
-                "plan": [{"tool_name": "echo", "args": {"text": "x"}}],
-            },
         }
     ]
 

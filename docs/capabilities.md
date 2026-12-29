@@ -42,7 +42,6 @@ Non-message durable surfaces:
 - model-call records (`llm_call`)
 - operator command records (`command_request`, `command_result`)
 - config override records (`config_override`)
-- execution queue records (`execution_queue`) for replayed multi-op continuation state
 
 ## Automatic Hot-Journal Rollover
 
@@ -173,8 +172,6 @@ Session command surfaces include:
   Edits cycle through the materialized views. Returning to a reference is
   available while the plan matches the source. Replace the whole body with
   the desired `/run` command to discard edits and start over.
-- `/replay [--dry-run] [--index <n>] [--force]`
-- `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation
 
 Session/transcript selection precedence for `step` surfaces (normative):
 1. explicit request/session override (`--session`, RPC payload `session_path`/`session`)

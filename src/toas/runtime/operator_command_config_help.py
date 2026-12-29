@@ -722,7 +722,6 @@ def _config_secret_result(
             workspace_roots=[str(Path(".").resolve())],
             config=OperatorConfig(),
             config_sources=None,
-            already_executed_indices=None,
         )
     if len(args) >= 3 and args[1] == "set" and args[2] == "llm_api_key":
         if len(args) != 4:

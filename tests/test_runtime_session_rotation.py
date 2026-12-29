@@ -847,7 +847,7 @@ def test_suggested_continuation_name_prefers_successor_focus():
     )
 
 
-def test_continuation_blocker_reports_active_runs_and_queues():
+def test_continuation_blocker_reports_active_runs_and_ignores_historical_queues():
     assert continuation_blocker([]) is None
     assert continuation_blocker(
         [{"kind": "run", "payload": {"run_id": "r2", "status": "running"}}]
@@ -859,7 +859,7 @@ def test_continuation_blocker_reports_active_runs_and_queues():
                 {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}},
             ]
         )
-        == "unresolved execution queue prevents session continuation: q1"
+        is None
     )
     assert continuation_blocker([{"kind": "run", "payload": "bad"}]) is None
     assert rotation_blocker([]) is None

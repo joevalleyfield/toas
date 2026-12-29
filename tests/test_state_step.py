@@ -82,7 +82,7 @@ def test_partition_collects_trailing_user_and_control_turns():
     transcript = (
         "## TOAS:STATE/1\n\nstate: {goal: inspect}\n\n"
         "## TOAS:USER\n\nRead the manifest.\n\n"
-        "## TOAS:CONTROL\n\n/queue approve q1\n"
+        "## TOAS:CONTROL\n\n/config show\n"
     )
 
     _prefix, state_turn, suffix_turns = partition_state_transcript(transcript)
@@ -92,10 +92,10 @@ def test_partition_collects_trailing_user_and_control_turns():
 
     assert input_turns == [
         {"role": "user", "content": "Read the manifest."},
-        {"role": "control", "content": "/queue approve q1"},
+        {"role": "control", "content": "/config show"},
     ]
     assert observation["user_inputs"] == [{"content": "Read the manifest."}]
-    assert "/queue approve q1" not in str(observation)
+    assert "/config show" not in str(observation)
 
 
 def test_control_results_are_observed_without_projecting_control_text():

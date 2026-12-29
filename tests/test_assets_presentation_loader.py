@@ -26,9 +26,6 @@ def test_load_packaged_presentation_template():
     ws_content = load_presentation_template("workspace", "workspace_overview")
     assert "/workspace mode strict" in ws_content
 
-    replay_content = load_presentation_template("replay", "queue_blocked")
-    assert "replay queue blocked" in replay_content
-
 
 def test_workspace_roots_override(tmp_path: Path):
     clear_presentation_template_cache()
@@ -104,7 +101,7 @@ def test_list_presentation_templates(tmp_path: Path):
     assert "models/model_overview" in all_templates
     assert "shell/env_help" in all_templates
     assert "workspace/workspace_overview" in all_templates
-    assert "replay/queue_blocked" in all_templates
+    assert "replay/queue_blocked" not in all_templates
 
     models_only = list_presentation_templates("models")
     assert all(ref.startswith("models/") for ref in models_only)

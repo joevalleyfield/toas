@@ -52,7 +52,6 @@ def _make_context(
         workspace_roots=[],
         config=config,
         config_sources={},
-        already_executed_indices=None,
     )
 
 

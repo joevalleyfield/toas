@@ -16,7 +16,6 @@ from ..graph import (
     write_config_load_resolution_record,
     write_config_override_record,
     write_coordination_state_record,
-    write_execution_queue_record,
     write_lens_artifact_record,
     write_llm_call_record,
     write_message_events,
@@ -29,7 +28,6 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
-from .replay_queue_edges import resolve_replay_target_id
 from .source_selection import link_source_references
 from .tool_plan_normalization import (
     extract_plan,
@@ -134,7 +132,6 @@ def _write_command_records(
     source_message_id: str,
     head_id: str | None,
     result_nodes: list[dict],
-    lineage: list[dict],
     policy_overlay: bool = False,
 ) -> None:
     if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
@@ -150,7 +147,6 @@ def _write_command_records(
         target_head_id=head_id,
         details=details,
     )
-    tool_requests_written: set[str] = set()
     for node in result_nodes:
         write_command_result_record(
             str(events_path),
@@ -162,22 +158,6 @@ def _write_command_records(
             workspace_update=node.get("workspace_update"),
             spill_telemetry=node.get("_spill_telemetry"),
         )
-        execution = node.get("extract_execution") or node.get("replay_execution")
-        if not isinstance(execution, dict):
-            continue
-        target_id = resolve_replay_target_id(execution, lineage)
-        if target_id is None:
-            continue
-        request_plan = execution["request_plan"]
-        if target_id not in tool_requests_written:
-            write_tool_request_record(str(events_path), message_id=target_id, plan=request_plan)
-            tool_requests_written.add(target_id)
-        write_tool_result_record(
-            str(events_path),
-            message_id=target_id,
-            payload=node.get("payload", {"content": node["content"]}),
-            spill_telemetry=node.get("_spill_telemetry"),
-        )
 
 
 def _write_ordered_intent_records(
@@ -186,7 +166,6 @@ def _write_ordered_intent_records(
     result_nodes: list[dict],
     source_message_id: str,
     head_id: str | None,
-    lineage: list[dict],
 ) -> None:
     executed = (node for node in result_nodes if "_executed_intent" in node)
     for _, group in groupby(executed, key=lambda node: node["_executed_intent"]["order"]):
@@ -202,7 +181,6 @@ def _write_ordered_intent_records(
                 source_message_id=source_message_id,
                 head_id=head_id,
                 result_nodes=results,
-                lineage=lineage,
                 policy_overlay=intent.get("policy_overlay", False),
             )
             continue
@@ -287,6 +265,7 @@ def stitch_frontier_records(
     frontier: dict | None = None,
     extract_operator_command_tail,
 ) -> list[dict]:
+    del lineage
     synthetic_stdout_prefix: list[dict] = []
     if frontier is None and not materialized:
         return synthetic_stdout_prefix
@@ -298,7 +277,6 @@ def stitch_frontier_records(
             result_nodes=result_nodes,
             source_message_id=frontier["id"],
             head_id=head_id,
-            lineage=lineage,
         )
         return synthetic_stdout_prefix
     provenance = frontier.get("provenance")
@@ -339,7 +317,6 @@ def stitch_frontier_records(
         source_message_id=frontier["id"],
         head_id=head_id,
         result_nodes=result_nodes,
-        lineage=lineage,
     )
     return synthetic_stdout_prefix
 
@@ -366,7 +343,6 @@ def apply_result_side_effects(
             or (node.get("payload") or {}).get("ok") is False
         )
     ]
-    _apply_queue_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_lens_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_coordination_state_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_context_updates(
@@ -551,25 +527,6 @@ def _materialize_concept_graph_artifact(*, events_path: Path, content: str) -> t
     temporary.write_bytes(normalized.encode("utf-8"))
     temporary.replace(candidate)
     return candidate.relative_to(workspace_root).as_posix(), digest
-
-
-def _apply_queue_updates(*, events_path: Path, result_nodes: list[dict]) -> None:
-    for node in result_nodes:
-        queue_update = node.get("queue_update")
-        if not isinstance(queue_update, dict):
-            continue
-        queue_id = queue_update.get("id")
-        status = queue_update.get("status")
-        if not isinstance(queue_id, str) or not queue_id:
-            continue
-        if not isinstance(status, str) or not status:
-            continue
-        write_execution_queue_record(
-            str(events_path),
-            queue_id=queue_id,
-            status=status,
-            payload=queue_update,
-        )
 
 
 def _apply_lens_updates(*, events_path: Path, result_nodes: list[dict]) -> None:

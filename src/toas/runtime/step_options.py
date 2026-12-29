@@ -292,7 +292,6 @@ class StepSessionOptions:
 
     events: list[dict] | None = None
     bind_index: int = 0
-    already_executed_indices: Any = None
     session_path: Path | None = None
     events_path: Path | None = None
 
@@ -309,7 +308,6 @@ _STEP_RUNTIME_OPTION_MAP: dict[str, tuple[str | None, str]] = {
     "file_config": ("config_state", "file_config"),
     "events": ("session", "events"),
     "bind_index": ("session", "bind_index"),
-    "already_executed_indices": ("session", "already_executed_indices"),
     "session_path": ("session", "session_path"),
     "events_path": ("session", "events_path"),
     "stream_stdout_enabled": (None, "stream_stdout_enabled"),

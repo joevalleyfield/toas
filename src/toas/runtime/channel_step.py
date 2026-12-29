@@ -337,7 +337,6 @@ def _channel_frontier_env(
         transcript=request.files.normalized_transcript,
         config=config,
         config_sources=context.config_sources,
-        already_executed_indices=set(),
         workspace=CommandWorkspaceState(
             command_cwd=cmd_ctx[0],
             previous_command_cwd=cmd_ctx[1],

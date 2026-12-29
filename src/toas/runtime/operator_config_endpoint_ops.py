@@ -205,7 +205,6 @@ def endpoint_declaration_update(args: list[str], *, config: OperatorConfig) -> d
         workspace_roots=[],
         config=config,
         config_sources=None,
-        already_executed_indices=None,
     )
     if len(args) >= 3 and args[2] == "set":
         return _endpoint_set_result(args, context=context)[0]["config_update"]

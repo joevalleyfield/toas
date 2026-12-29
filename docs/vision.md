@@ -80,8 +80,8 @@ transcript-control surface).
 Execution contract:
 - `step` execution is transcript-frontier authoritative.
 - Only current frontier content (user/assistant/control) can select what executes next.
-- A frontier `/run` references executable source in the latest prior assistant
-  turn. `/replay` selects historical callable intent.
+- A frontier `/run` or `/stage` references executable source in a named prior
+  assistant turn (or the latest prior assistant turn when unqualified).
 - Projection targeting (`transcript [head_id]`, `llm-input [head_id]`) is read-only and does not redirect subsequent `step`.
 - An operator can resume an edited projection by submitting it as the working
   transcript. Explicit continuation from a recorded handoff creates a separate
@@ -254,7 +254,7 @@ This keeps conversational lineage stable even as other durable operator facts ar
 
 ## Operator Command Surface
 
-TOAS can expose explicit operator commands beyond `step` for mechanical and assisted workflows (for example: extraction, compaction, outlining, replay helpers).
+TOAS can expose explicit operator commands beyond `step` for mechanical and assisted workflows (for example: extraction, compaction, outlining, plan staging).
 
 When those commands are introduced, they should be represented as durable non-message records rather than conversation messages.
 

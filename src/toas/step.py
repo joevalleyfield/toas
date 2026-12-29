@@ -151,17 +151,6 @@ SLASH_COMMANDS = [
     ),
     ("stage", STAGE_USAGE, "quietly stage a source reference for a later explicit run"),
     (
-        "replay",
-        "/replay [--dry-run] [--index <n|rN>] [--force] "
-        "[--resume <queue_id>|--approve <queue_id>|--skip <queue_id>|--cancel <queue_id>]",
-        "re-execute callable intent from historical messages (with queued mixed-authorization controls)",
-    ),
-    (
-        "queue",
-        "/queue [<queue_id>] [resume|approve|skip|cancel]",
-        "continue the active replay queue (default action: approve)",
-    ),
-    (
         "config",
         "/config [show] [--sources] | values|set|unset|restore|load|save | /config endpoint ... | /config target ... | /config secret ...",
         "inspect or manage config lanes",
@@ -182,8 +171,6 @@ def render_session_help() -> str:
         "common quick actions:",
         f"  {RUN_USAGE}  execute a prior assistant plan",
         f"  {STAGE_USAGE}  emit an editable user /run reference",
-        "  /replay --index #rN    replay callable intent by handle",
-        "  /queue [approve*|resume|skip|cancel] [qN]",
         "  /config show",
         "  /session show",
         "  /session slot 2",
@@ -236,9 +223,9 @@ def render_session_help_full() -> str:
     lines.append("    /config show")
     lines.append("  Use single-blob transport for awkward backends")
     lines.append("    /config set generation.transport_mode single_user_blob")
-    lines.append("  Replay by intent id and continue queue")
-    lines.append("    /replay --index #r1")
-    lines.append("    /queue approve")
+    lines.append("  Run or stage a prior assistant plan")
+    lines.append("    /run bravo.p1 --bounded")
+    lines.append("    /stage bravo.p1")
     lines.append("  Configure transcript working-file path")
     lines.append("    /session show")
     lines.append("    /session slot 2")
@@ -277,7 +264,6 @@ def render_session_help_full() -> str:
 def render_help_commands_inert() -> str:
     lines = [
         "slash command examples (inert; copy/paste a line out of the inert region to run it):",
-        "queue controls: /queue [resume|approve*|skip|cancel] [qN]",
         "inert markers supported: [[inert]]...[[/inert]] and fenced ```inert ... ```",
         "example fenced inert block:",
         "```inert",
@@ -287,7 +273,7 @@ def render_help_commands_inert() -> str:
         "example inert alias block:",
         "```text (inert response)",
         "/help",
-        "/queue approve",
+        "/stage p1",
         "```",
         "example inert callable block:",
         "[[inert]]",
@@ -307,14 +293,12 @@ def render_help_commands_inert() -> str:
 
 def render_help_approvals() -> str:
     lines = [
-        "approvals and queue controls:",
-        "- multi-op replay can pause on authorization boundaries and emit queue id qN",
-        "- continue active queue with: /queue",
-        "- explicit action: /queue [approve*|resume|skip|cancel] [qN]",
-        "- default action for /queue is approve",
-        "- when multiple active queues exist, specify queue id (for example: /queue q2 approve)",
-        "- replay entrypoint: /replay --index <n|rN>",
-        "- replay direct queue controls also work: /replay --approve <qN> (and resume/skip/cancel)",
+        "approvals and shell authorization:",
+        "- bounded plan run: /run [turn][.pN[.oM][..]] --bounded (authorizes commands once within assistant limits)",
+        "- direct user plan run: /run [turn][.pN[.oM][..]] (direct user shell authority)",
+        "- durable/session shell grant: /shell add <grant> [--scope <global|user|workspace|session|transient>]",
+        "- state-episode batch approval: /approve (inside /state)",
+        "- offline grant handoff: toas offline resume <block_id> --reply allow|deny",
     ]
     return "\n".join(lines)
 
@@ -613,7 +597,6 @@ def _execute_operator_command(
     workspace_roots: list[str],
     config: OperatorConfig,
     config_sources: dict[str, str] | None = None,
-    already_executed_indices: set[int] | None = None,
 ) -> list[dict]:
     from .runtime.operator_commands import execute_operator_command
 
@@ -631,7 +614,6 @@ def _execute_operator_command(
         workspace_roots=workspace_roots,
         config=config,
         config_sources=config_sources,
-        already_executed_indices=already_executed_indices,
     )
 
 

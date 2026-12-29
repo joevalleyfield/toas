@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shlex
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,15 @@ from toas.runtime.operator_command_config_help import (
     handle_config_help_commands,
 )
 from toas.runtime.operator_command_context import OperatorCommandContext
+from toas.runtime.operator_command_extract import (
+    _coalescible_yaml_sources,
+    _latest_assistant_target,
+    _parse_extract_selection,
+    _parse_heal_args,
+    _parse_prefixed_index,
+    _repair_unindented_yaml_literal,
+    _validated_plan_from_yaml,
+)
 from toas.runtime.operator_command_lens import (
     _extract_lens_fenced_distillation,
     _frontier_user_content,
@@ -31,26 +39,6 @@ from toas.runtime.operator_command_lens import (
     _validate_lens_source_ids,
 )
 from toas.runtime.operator_command_registry import get_default_operator_command_registry
-from toas.runtime.operator_command_replay import (
-    _apply_queue_skip,
-    _cancel_queue_remaining,
-    _coalescible_yaml_sources,
-    _collect_replay_candidates,
-    _iter_queue_payloads,
-    _latest_assistant_target,
-    _parse_coalesce_source_token,
-    _parse_extract_selection,
-    _parse_heal_args,
-    _parse_queue_args,
-    _parse_replay_args,
-    _parse_salvage_source_token,
-    _queue_step_outcome,
-    _render_queue_boundary_message,
-    _render_replay_candidates,
-    _repair_unindented_yaml_literal,
-    _validate_queue_plan_state,
-    _validated_plan_from_yaml,
-)
 from toas.runtime.operator_command_transcript import (
     _parse_abridge_args,
 )
@@ -98,14 +86,6 @@ from toas.runtime.operator_config_endpoint_ops import (
     config_endpoint_result,
     normalize_endpoint_set_value,
 )
-from toas.runtime.replay_queue_edges import (
-    entry_for_call,
-    is_shell_authorization_block,
-    latest_queue_state,
-    latest_queue_states_by_id,
-    next_queue_id,
-    queue_summary,
-)
 
 
 def _ctx(**overrides):
@@ -121,7 +101,6 @@ def _ctx(**overrides):
         workspace_roots=[str(Path(".").resolve())],
         config=OperatorConfig(),
         config_sources=None,
-        already_executed_indices=None,
     )
     data = base.__dict__.copy()
     data.update(overrides)
@@ -1016,29 +995,6 @@ def test_prompt_workspace_model_select_records_session_target():
         "model", ["select", "ep1", "new_model"], step_mod=step_mod, context=_ctx(config=cfg_ep)
     )
     assert len(res_sel_ep) == 1
-
-
-def test_extract_replay_handler_replay_dry_run(monkeypatch):
-    import toas.step as step_mod
-
-    monkeypatch.setattr(
-        step_mod,
-        "extract_plan_with_status",
-        lambda _content, yaml_position="any": (
-            [{"tool_name": "echo_block", "args": {"content": "x"}}],
-            False,
-        ),
-    )
-
-    working = [
-        {"role": "user", "content": "hello"},
-        {"role": "user", "content": "/replay --index 1 --dry-run"},
-    ]
-    out = handle_extract_replay_commands(
-        "replay", ["--index", "1", "--dry-run"], step_mod=step_mod, context=_ctx(working=working)
-    )
-    assert out is not None
-    assert "replay dry-run" in out[0]["content"]
 
 
 def test_heal_reexecutes_latest_replace_block_with_search_indent(monkeypatch):
@@ -2911,42 +2867,6 @@ def test_extract_handler_errors_and_adopt(monkeypatch):
         )
 
 
-def test_replay_errors_and_force_path(monkeypatch):
-    import toas.step as step_mod
-
-    monkeypatch.setattr(
-        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False)
-    )
-    monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: ("echo hi", False))
-    monkeypatch.setattr(step_mod, "shlex", shlex)
-    monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
-
-    working = [
-        {"role": "assistant", "content": "$ echo hi"},
-        {"role": "user", "content": "/replay"},
-    ]
-    out = handle_extract_replay_commands(
-        "replay",
-        ["--index", "1", "--force"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=working,
-            already_executed_indices={1},
-            execute=lambda _w, _p: [{"role": "result", "content": "ok"}],
-        ),
-    )
-    assert out[0]["replay_execution"]["target_message_index"] == 1
-
-    with pytest.raises(ValueError, match="usage: /replay"):
-        handle_extract_replay_commands(
-            "replay", ["--index"], step_mod=step_mod, context=_ctx(working=working)
-        )
-    with pytest.raises(ValueError, match="index out of range"):
-        handle_extract_replay_commands(
-            "replay", ["--index", "9"], step_mod=step_mod, context=_ctx(working=working)
-        )
-
-
 def test_extract_replay_helper_parsers():
     assert _parse_extract_selection([]) == (None, False, None)
     assert _parse_extract_selection(["2"]) == (2, False, None)
@@ -2965,26 +2885,15 @@ def test_extract_replay_helper_parsers():
     with pytest.raises(ValueError, match="usage: /extract"):
         _parse_extract_selection(["--shape", "bad"])
 
-    assert _parse_salvage_source_token("#s2") == 2
+    assert _parse_prefixed_index("#s2", prefix="s", usage="usage: /extract --salvage-indent") == 2
     for invalid in ("s2", "#s0", "#d2"):
         with pytest.raises(ValueError, match="usage: /extract --salvage-indent"):
-            _parse_salvage_source_token(invalid)
+            _parse_prefixed_index(invalid, prefix="s", usage="usage: /extract --salvage-indent")
 
-    assert _parse_coalesce_source_token("#c2") == 2
+    assert _parse_prefixed_index("#c2", prefix="c", usage="usage: /extract --coalesce") == 2
     for invalid in ("c2", "#c0", "#d2"):
         with pytest.raises(ValueError, match="usage: /extract --coalesce"):
-            _parse_coalesce_source_token(invalid)
-
-    assert _parse_replay_args(["--dry-run", "--index", "3", "--force"]) == (True, True, 3, None)
-    assert _parse_replay_args(["--index", "r3"]) == (False, False, 3, None)
-    assert _parse_replay_args(["--index", "#r3"]) == (False, False, 3, None)
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--index"])
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--index", "r"])
-    assert _parse_replay_args(["--resume", "q2"]) == (False, False, None, ("resume", "q2"))
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--index", "1", "--resume", "q2"])
+            _parse_prefixed_index(invalid, prefix="c", usage="usage: /extract --coalesce")
 
 
 def test_yaml_literal_salvage_helpers_reject_non_callable_sources_and_repair_multiple_owners():
@@ -3064,47 +2973,6 @@ def test_coalescing_helper_ends_a_run_at_a_non_single_operation_fence():
             ],
         }
     ]
-
-
-def test_queue_parser_defaults_and_variants():
-    context = _ctx(
-        events=[{"kind": "execution_queue", "payload": {"id": "q7", "status": "blocked"}}]
-    )
-    assert _parse_queue_args([], context=context) == ("approve", "q7")
-    assert _parse_queue_args(["resume"], context=context) == ("resume", "q7")
-    assert _parse_queue_args(["q7"], context=context) == ("approve", "q7")
-    assert _parse_queue_args(["q7", "skip"], context=context) == ("skip", "q7")
-    assert _parse_queue_args(["cancel", "q7"], context=context) == ("cancel", "q7")
-
-
-def test_queue_parser_errors_for_ambiguous_or_invalid_inputs():
-    with pytest.raises(ValueError, match="no active replay queue"):
-        _parse_queue_args([], context=_ctx(events=[]))
-    with pytest.raises(ValueError, match="multiple active replay queues"):
-        _parse_queue_args(
-            [],
-            context=_ctx(
-                events=[
-                    {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}},
-                    {"kind": "execution_queue", "payload": {"id": "q2", "status": "running"}},
-                ]
-            ),
-        )
-    with pytest.raises(ValueError, match="usage: /queue"):
-        _parse_queue_args(["bogus"], context=_ctx(events=[]))
-
-
-def test_queue_payload_iterator_filters_non_queue_records():
-    context = _ctx(
-        events=[
-            {"kind": "message", "payload": {"id": "n1"}},
-            {"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}},
-            {"kind": "execution_queue", "payload": "bad"},
-            {"kind": "execution_queue", "payload": {"id": "q2", "status": "running"}},
-        ]
-    )
-    payloads = list(_iter_queue_payloads(context=context))
-    assert payloads == [{"id": "q1", "status": "blocked"}, {"id": "q2", "status": "running"}]
 
 
 def test_config_show_sources_and_secret_usage(monkeypatch):
@@ -3962,447 +3830,9 @@ def test_workspace_and_cd_resolve_msys_paths_on_windows(tmp_path, monkeypatch):
         )
 
 
-def test_extract_replay_helper_branches(monkeypatch):
-    import toas.step as step_mod
-
+def test_extract_helper_branches():
     with pytest.raises(ValueError, match="no prior assistant message"):
         _latest_assistant_target([{"role": "user", "content": "u"}])
-
-    monkeypatch.setattr(
-        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, True)
-    )
-    monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
-    candidates = _collect_replay_candidates(
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "assistant", "content": "x"}, {"role": "user", "content": "/replay"}]
-        ),
-    )
-    assert candidates == []
-
-    rendered = _render_replay_candidates(
-        [{"index": 1, "preview": "message #1 user: tool plan", "plan": []}],
-        dry_run=False,
-        context=_ctx(already_executed_indices={1}),
-    )
-    assert "already executed" in rendered[0]["content"]
-
-
-def test_replay_queue_helpers_cover_state_transitions():
-    plan = [{"tool_name": "echo"}, {"tool_name": "shell"}]
-    queue = {"id": "q9", "plan": plan, "next_index": 1, "entries": []}
-    resolved_plan, next_index = _validate_queue_plan_state(queue)
-    assert resolved_plan is plan
-    assert next_index == 1
-
-    with pytest.raises(ValueError, match="missing plan payload"):
-        _validate_queue_plan_state({"id": "q9", "next_index": 0})
-    with pytest.raises(ValueError, match="invalid next_index"):
-        _validate_queue_plan_state({"id": "q9", "plan": [], "next_index": -1})
-
-    cancelled = _cancel_queue_remaining(dict(queue), plan=plan, entries=[], next_index=1)
-    assert cancelled["status"] == "cancelled"
-    assert cancelled["next_index"] == 2
-    assert cancelled["entries"][-1]["status"] == "cancelled"
-
-    with pytest.raises(ValueError, match="no pending operation to skip"):
-        _apply_queue_skip({"id": "q7"}, plan=[{"tool_name": "echo"}], entries=[], next_index=1)
-
-
-def test_replay_queue_helpers_cover_boundary_render_and_outcomes():
-    queue = {"id": "q1"}
-    plan = [{"tool_name": "shell"}]
-    msg = _render_queue_boundary_message(queue=queue, plan=plan, call=plan[0], next_index=0)
-    assert "queue id: q1" in msg
-    assert "/queue [resume|approve*|skip|cancel]" in msg
-
-    blocked_nodes = [
-        {
-            "payload": {
-                "tool_name": "shell",
-                "ok": False,
-                "error": "tool shell disallows command: nope",
-            },
-        }
-    ]
-    assert _queue_step_outcome(blocked_nodes) == "blocked"
-
-    failed_nodes = [{"payload": {"tool_name": "echo", "ok": False, "error": "boom"}}]
-    assert _queue_step_outcome(failed_nodes) == "failed"
-
-    ran_nodes = [{"payload": {"tool_name": "echo", "ok": True}}]
-    assert _queue_step_outcome(ran_nodes) == "ran"
-
-
-def test_replay_queue_edges_helpers_cover_branches():
-    assert is_shell_authorization_block(
-        {"payload": {"tool_name": "shell", "ok": False, "error": "tool shell disallows command: x"}}
-    )
-    assert is_shell_authorization_block(
-        {
-            "payload": {
-                "tool_name": "shell_script",
-                "ok": False,
-                "error": "tool shell_script disallows cwd: x",
-            }
-        }
-    )
-    assert is_shell_authorization_block({"content": "tool shell disallows command: x"})
-    assert is_shell_authorization_block({"content": "tool shell_script disallows cwd: x"})
-    assert not is_shell_authorization_block(
-        {"payload": {"tool_name": "echo", "ok": False, "error": "boom"}}
-    )
-
-    context = _ctx(
-        events=[
-            {
-                "kind": "execution_queue",
-                "payload": {"id": "q1", "status": "blocked", "entries": "bad"},
-            },
-            {"kind": "execution_queue", "payload": {"id": "qx", "status": "running"}},
-            {
-                "kind": "execution_queue",
-                "payload": {"id": "q2", "status": "running", "next_index": 3},
-            },
-        ]
-    )
-    assert next_queue_id(context=context) == "q3"
-    assert latest_queue_state("q2", context=context)["next_index"] == 3
-    assert latest_queue_state("missing", context=context) is None
-    by_id = latest_queue_states_by_id(context=context)
-    assert set(by_id) == {"q1", "qx", "q2"}
-    assert "unknown=1" in queue_summary(
-        {
-            "id": "q1",
-            "status": "blocked",
-            "next_index": 0,
-            "entries": [{"status": "unknown"}, "bad"],
-        }
-    )
-    assert entry_for_call(1, {"tool_name": "echo"}, status="ran", note="ok")["note"] == "ok"
-    assert "note" not in entry_for_call(1, {"tool_name": "echo"}, status="ran")
-
-
-def test_replay_queue_edges_additional_guard_branches():
-    context = _ctx(
-        events=[
-            {"kind": "other", "payload": {"id": "q99"}},
-            {"kind": "execution_queue", "payload": None},
-            {"kind": "execution_queue", "payload": {"id": 1, "status": "x"}},
-            {"kind": "execution_queue", "payload": {"id": "", "status": "x"}},
-        ]
-    )
-    assert next_queue_id(context=context) == "q1"
-    assert latest_queue_states_by_id(context=context) == {}
-    assert "status=None next_index=0" in queue_summary({"id": "q0", "entries": "bad"})
-
-
-def test_replay_queue_resume_action_unknown_id(monkeypatch):
-    import toas.step as step_mod
-
-    with pytest.raises(ValueError, match="unknown replay queue id"):
-        handle_extract_replay_commands(
-            "replay",
-            ["--resume", "q9"],
-            step_mod=step_mod,
-            context=_ctx(events=[]),
-        )
-
-
-def test_replay_queue_block_and_approve_flow(monkeypatch):
-    import toas.step as step_mod
-
-    plan = [
-        {"tool_name": "echo", "args": {"text": "ok"}},
-        {"tool_name": "shell", "args": {"argv": ["blocked"]}},
-        {"tool_name": "echo", "args": {"text": "tail"}},
-    ]
-    monkeypatch.setattr(
-        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False)
-    )
-    monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
-    monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
-    monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(
-        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
-    )
-
-    def _execute_plan(single_plan, **_kwargs):
-        call = single_plan[0]
-        if call["tool_name"] == "shell":
-            return [
-                {
-                    "role": "result",
-                    "content": "[ERROR] shell: tool shell disallows command: blocked",
-                    "payload": {
-                        "tool_name": "shell",
-                        "ok": False,
-                        "error": "tool shell disallows command: blocked",
-                        "summary": "tool shell disallows command: blocked",
-                    },
-                }
-            ]
-        return [
-            {
-                "role": "result",
-                "content": "ok",
-                "payload": {"tool_name": call["tool_name"], "ok": True},
-            }
-        ]
-
-    def _execute_plan_user_context(single_plan, **_kwargs):
-        call = single_plan[0]
-        return [
-            {
-                "role": "result",
-                "content": "approved",
-                "payload": {"tool_name": call["tool_name"], "ok": True},
-            }
-        ]
-
-    monkeypatch.setattr(step_mod, "_execute_plan", _execute_plan)
-    monkeypatch.setattr(step_mod, "_execute_plan_user_context", _execute_plan_user_context)
-
-    working = [
-        {"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"},
-        {"role": "user", "content": "/replay --index 1"},
-    ]
-    out = handle_extract_replay_commands(
-        "replay",
-        ["--index", "1"],
-        step_mod=step_mod,
-        context=_ctx(working=working, execute=lambda _w, _p: []),
-    )
-    blocked_updates = [
-        node["queue_update"]
-        for node in out
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ]
-    assert blocked_updates
-    blocked = blocked_updates[-1]
-    assert blocked["id"] == "q1"
-    assert blocked["status"] == "blocked"
-    assert blocked["next_index"] == 1
-    blocked_messages = [
-        node["content"]
-        for node in out
-        if isinstance(node, dict) and isinstance(node.get("content"), str)
-    ]
-    assert any(
-        "queue controls:\n  /queue [resume|approve*|skip|cancel]" in message
-        for message in blocked_messages
-    )
-
-    out2 = handle_extract_replay_commands(
-        "replay",
-        ["--approve", "q1"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "user", "content": "/replay --approve q1"}],
-            events=[{"kind": "execution_queue", "payload": blocked}],
-        ),
-    )
-    approved_updates = [
-        node["queue_update"]
-        for node in out2
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ]
-    assert approved_updates
-    assert approved_updates[-1]["status"] == "completed"
-
-
-def test_replay_queue_skip_and_resume_flow(monkeypatch):
-    import toas.step as step_mod
-
-    plan = [
-        {"tool_name": "echo", "args": {"text": "head"}},
-        {"tool_name": "shell", "args": {"argv": ["blocked"]}},
-        {"tool_name": "echo", "args": {"text": "tail"}},
-    ]
-    monkeypatch.setattr(
-        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (plan, False)
-    )
-    monkeypatch.setattr(step_mod, "_extract_loose_command", lambda _c: (None, False))
-    monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
-    monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(
-        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
-    )
-
-    def _execute_plan(single_plan, **_kwargs):
-        call = single_plan[0]
-        if call["tool_name"] == "shell":
-            return [
-                {
-                    "role": "result",
-                    "content": "[ERROR] shell: tool shell disallows command: blocked",
-                    "payload": {
-                        "tool_name": "shell",
-                        "ok": False,
-                        "error": "tool shell disallows command: blocked",
-                        "summary": "tool shell disallows command: blocked",
-                    },
-                }
-            ]
-        return [
-            {
-                "role": "result",
-                "content": "ok",
-                "payload": {"tool_name": call["tool_name"], "ok": True},
-            }
-        ]
-
-    monkeypatch.setattr(step_mod, "_execute_plan", _execute_plan)
-    monkeypatch.setattr(
-        step_mod, "_execute_plan_user_context", lambda single_plan, **_kwargs: single_plan
-    )
-
-    out = handle_extract_replay_commands(
-        "replay",
-        ["--index", "1"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[
-                {"role": "assistant", "content": "```yaml\n- tool_name: echo\n```"},
-                {"role": "user", "content": "/replay --index 1"},
-            ],
-            execute=lambda _w, _p: [],
-        ),
-    )
-    blocked = [
-        node["queue_update"]
-        for node in out
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ][-1]
-    assert blocked["status"] == "blocked"
-    assert blocked["next_index"] == 1
-
-    out2 = handle_extract_replay_commands(
-        "replay",
-        ["--skip", "q1"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "user", "content": "/replay --skip q1"}],
-            events=[{"kind": "execution_queue", "payload": blocked}],
-        ),
-    )
-    updates = [
-        node["queue_update"]
-        for node in out2
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ]
-    assert updates
-    assert updates[-1]["status"] == "completed"
-    assert any(
-        entry["status"] == "skipped" and entry["index"] == 1 for entry in updates[-1]["entries"]
-    )
-    assert any(entry["status"] == "ran" and entry["index"] == 2 for entry in updates[-1]["entries"])
-
-
-def test_replay_queue_cancel_marks_remaining_and_is_terminal(monkeypatch):
-    import toas.step as step_mod
-
-    queue = {
-        "id": "q3",
-        "status": "blocked",
-        "next_index": 1,
-        "target_message_index": 2,
-        "plan": [
-            {"tool_name": "echo", "args": {"text": "head"}},
-            {"tool_name": "shell", "args": {"argv": ["blocked"]}},
-            {"tool_name": "echo", "args": {"text": "tail"}},
-        ],
-        "entries": [{"index": 0, "tool_name": "echo", "status": "ran"}],
-    }
-    monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
-
-    out = handle_extract_replay_commands(
-        "replay",
-        ["--cancel", "q3"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "user", "content": "/replay --cancel q3"}],
-            events=[{"kind": "execution_queue", "payload": queue}],
-        ),
-    )
-    updates = [
-        node["queue_update"]
-        for node in out
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ]
-    assert updates
-    cancelled = updates[-1]
-    assert cancelled["status"] == "cancelled"
-    assert cancelled["next_index"] == 3
-    assert sum(1 for entry in cancelled["entries"] if entry["status"] == "cancelled") == 2
-
-    out2 = handle_extract_replay_commands(
-        "replay",
-        ["--resume", "q3"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "user", "content": "/replay --resume q3"}],
-            events=[{"kind": "execution_queue", "payload": cancelled}],
-        ),
-    )
-    assert "already terminal" in out2[0]["content"]
-
-
-def test_queue_command_alias_routes_to_replay_queue_action(monkeypatch):
-    import toas.step as step_mod
-
-    queue = {
-        "id": "q1",
-        "status": "blocked",
-        "next_index": 0,
-        "target_message_index": 1,
-        "plan": [{"tool_name": "echo", "args": {"text": "x"}}],
-        "entries": [],
-    }
-    monkeypatch.setattr(step_mod, "_as_nodes", lambda nodes: nodes)
-    monkeypatch.setattr(step_mod, "resolve_effective_env_modifiers", lambda _w: {})
-    monkeypatch.setattr(
-        step_mod, "resolve_effective_shell_allowed", lambda _w, _c, _e=None: ("echo",)
-    )
-    monkeypatch.setattr(
-        step_mod,
-        "_execute_plan_user_context",
-        lambda single_plan, **_kwargs: [
-            {
-                "role": "result",
-                "content": "approved",
-                "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True},
-            }
-        ],
-    )
-    monkeypatch.setattr(
-        step_mod,
-        "_execute_plan",
-        lambda single_plan, **_kwargs: [
-            {
-                "role": "result",
-                "content": "ran",
-                "payload": {"tool_name": single_plan[0]["tool_name"], "ok": True},
-            }
-        ],
-    )
-
-    out = handle_extract_replay_commands(
-        "queue",
-        [],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "user", "content": "/queue"}],
-            events=[{"kind": "execution_queue", "payload": queue}],
-        ),
-    )
-    updates = [
-        node["queue_update"]
-        for node in out
-        if isinstance(node, dict) and isinstance(node.get("queue_update"), dict)
-    ]
-    assert updates
-    assert updates[-1]["status"] == "completed"
 
 
 def test_config_values_and_yaml_position_compat(monkeypatch, tmp_path):
@@ -4545,111 +3975,27 @@ def test_config_values_yaml_position_with_choices(monkeypatch):
     assert "compatibility-only" in out[0]["content"]
 
 
-def test_extract_replay_additional_coverage(monkeypatch):
+def test_extract_additional_coverage(monkeypatch):
     import toas.step as step_mod
-    from toas.runtime.operator_command_replay import (
-        _handle_replay_queue_action,
-        _normalized_queue_entries,
+    from toas.runtime.operator_command_extract import (
         _parse_extract_index_token,
-        _parse_replay_index_token,
         _render_extract_candidates,
-        _run_queue_until_boundary,
     )
 
     # 1. _parse_extract_index_token raw is empty
     with pytest.raises(ValueError, match="usage: /extract"):
         _parse_extract_index_token("d")
 
-    # 2. _parse_replay_index_token raw is not int
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_index_token("abc")
-
-    # 3. _render_extract_candidates with skipped
-    step_mod_dummy = object()
+    # 2. _render_extract_candidates with skipped
     out = _render_extract_candidates(
         candidates=[{"kind": "tool_plan", "preview": "p1"}],
         skipped=["skip1"],
         verbose=False,
-        step_mod=step_mod_dummy,
         context=_ctx(),
     )
     assert "skipped callable-looking blocks" in out[0]["content"]
 
-    # 4. _parse_replay_args errors
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--resume"])
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--resume", "q1", "--approve", "q2"])
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--resume", "  "])
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--unknown"])
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _parse_replay_args(["--resume", "q1", "--dry-run"])
-
-    # 5. _normalized_queue_entries non-list or list containing non-dict
-    assert _normalized_queue_entries({"entries": None}) == []
-    assert _normalized_queue_entries({"entries": [123, {"a": 1}]}) == [{"a": 1}]
-
-    # 6. _run_queue_until_boundary failed outcome
-    class DummyStepMod:
-        @staticmethod
-        def _as_nodes(nodes):
-            return nodes
-
-        @staticmethod
-        def resolve_effective_env_modifiers(working):
-            return {}
-
-        @staticmethod
-        def resolve_effective_shell_allowed(working, config):
-            return []
-
-        @staticmethod
-        def _execute_plan(plan, **kwargs):
-            return [{"role": "result", "payload": {"ok": False}}]
-
-    queue = {
-        "id": "q_fail",
-        "status": "running",
-        "next_index": 0,
-        "plan": [{"tool_name": "echo", "args": {}}],
-        "entries": [],
-    }
-    out_nodes, updated_queue = _run_queue_until_boundary(
-        queue,
-        step_mod=DummyStepMod,
-        context=_ctx(),
-        action="resume",
-    )
-    assert updated_queue["status"] == "failed"
-
-    # 8. _render_replay_candidates with multiple candidates
-    replay_candidates = [
-        {"index": 1, "preview": "p1", "plan": []},
-        {"index": 2, "preview": "p2", "plan": []},
-    ]
-    out_rendered = _render_replay_candidates(replay_candidates, dry_run=False, context=_ctx())
-    assert "replay candidates:" in out_rendered[0]["content"]
-
-    # 9. _handle_replay_queue_action invalid action
-    context = _ctx(
-        events=[{"kind": "execution_queue", "payload": {"id": "q1", "status": "blocked"}}]
-    )
-    with pytest.raises(ValueError, match="usage: /replay"):
-        _handle_replay_queue_action(("bad_action", "q1"), step_mod=step_mod, context=context)
-
-    # 10. _parse_queue_args errors
-    with pytest.raises(ValueError, match="usage: /queue"):
-        _parse_queue_args(["q1", "resume", "extra"], context=context)
-    with pytest.raises(ValueError, match="usage: /queue"):
-        _parse_queue_args(["resume", "skip"], context=context)
-
-    # 11. _handle_replay no candidates found
-    with pytest.raises(ValueError, match="no replayable callable messages found in history"):
-        handle_extract_replay_commands("replay", [], step_mod=step_mod, context=_ctx(working=[]))
-
-    # 12. /extract no candidates and empty skipped
+    # 3. /extract no candidates and empty skipped
     monkeypatch.setattr(
         step_mod, "_extract_frontier_assistant_candidates", lambda _c, **_kwargs: ([], [])
     )
@@ -4668,7 +4014,7 @@ def test_extract_replay_additional_coverage(monkeypatch):
             ),
         )
 
-    # 13. /extract with no selection index
+    # 4. /extract with no selection index
     monkeypatch.setattr(
         step_mod,
         "_extract_frontier_assistant_candidates",
@@ -4684,7 +4030,7 @@ def test_extract_replay_additional_coverage(monkeypatch):
     )
     assert "extract candidates" in out_extract_no_idx[0]["content"]
 
-    # 14. /extract --verbose index
+    # 5. /extract --verbose index
     monkeypatch.setattr(
         step_mod,
         "_extract_frontier_assistant_candidates",
@@ -4703,143 +4049,9 @@ def test_extract_replay_additional_coverage(monkeypatch):
     )
     assert out_extract_verbose[0]["content"] == "av"
 
-    # 15. /replay with no index specified
-    monkeypatch.setattr(
-        step_mod,
-        "extract_plan_with_status",
-        lambda _c, yaml_position="any": ([{"tool_name": "echo", "args": {}}], False),
-    )
-    out_replay_no_idx = handle_extract_replay_commands(
-        "replay",
-        [],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[
-                {"role": "assistant", "content": "plan"},
-                {"role": "user", "content": "/replay"},
-            ]
-        ),
-    )
-    assert "replay candidate" in out_replay_no_idx[0]["content"]
-
-    # 16. /replay already executed index and no force
-    with pytest.raises(
-        ValueError, match="target already has tool_request records; rerun with --force"
-    ):
-        handle_extract_replay_commands(
-            "replay",
-            ["--index", "1"],
-            step_mod=step_mod,
-            context=_ctx(
-                working=[
-                    {"role": "assistant", "content": "plan"},
-                    {"role": "user", "content": "/replay"},
-                ],
-                already_executed_indices={1},
-            ),
-        )
-
-    # 17. shlex ValueError
-    monkeypatch.setattr(
-        step_mod, "extract_plan_with_status", lambda _c, yaml_position="any": (None, False)
-    )
-    orig_split = step_mod.shlex.split
-
-    def fail_split(s):
-        if s == "fail-me":
-            raise ValueError("fail")
-        return orig_split(s)
-
-    monkeypatch.setattr(step_mod.shlex, "split", fail_split)
-    working_shlex = [
-        {"role": "assistant", "content": "```yaml\ncmd: fail-me\n```"},
-        {"role": "user", "content": "/replay"},
-    ]
-    candidates_shlex = _collect_replay_candidates(
-        step_mod=step_mod, context=_ctx(working=working_shlex)
-    )
-    assert candidates_shlex == []
-
-
-def test_replay_dry_run_renders_operations_and_allows_executed_preview():
-    import toas.step as step_mod
-
-    working = [
-        {
-            "id": "m1",
-            "role": "assistant",
-            "content": (
-                "```yaml\n"
-                "- tool_name: read_file\n"
-                "  args: {path: a.txt}\n"
-                "- tool_name: exec\n"
-                "  args: {argv: [git, status, --short, --branch]}\n"
-                "- tool_name: search_files\n"
-                "  args: {pattern: needle}\n"
-                "- tool_name: echo_block\n"
-                "  args: {content: hi}\n"
-                "```"
-            ),
-        },
-        {
-            "id": "m2",
-            "role": "assistant",
-            "content": "```yaml\n- tool_name: echo\n  args: {}\n```",
-        },
-        {"role": "user", "content": "/replay"},
-    ]
-    events = [{"kind": "tool_request", "related_to": "m1", "payload": []}]
-
-    # All-candidates dry-run derives executed status from events and shows concrete operations.
-    out_all = handle_extract_replay_commands(
-        "replay",
-        ["--dry-run"],
-        step_mod=step_mod,
-        context=_ctx(working=working, events=events, already_executed_indices=None),
-    )
-    text_all = out_all[0]["content"]
-    assert "replay dry-run: 2 candidate(s) (no execution)" in text_all
-    assert (
-        "4 ops: read_file(a.txt), exec(git status --short ...), search_files(needle), +1 more"
-        in text_all
-    )
-    assert "[already executed; rerun requires --force]" in text_all
-    assert "echo" in text_all
-    assert "[not executed]" in text_all
-    assert "confirm with: /replay --index <n|rN> [--force]" in text_all
-
-    # Indexed dry-run on already-executed candidate succeeds without --force.
-    out_one = handle_extract_replay_commands(
-        "replay",
-        ["--index", "#r1", "--dry-run"],
-        step_mod=step_mod,
-        context=_ctx(working=working, events=events, already_executed_indices=None),
-    )
-    text_one = out_one[0]["content"]
-    assert "execution status: already executed (rerun requires --force)" in text_one
-    assert "tool_name: read_file" in text_one
-    assert "confirm with: /replay --index #r1 --force" in text_one
-
-    # Single-candidate dry-run when already executed includes --force in confirmation hint.
-    out_single_dry = handle_extract_replay_commands(
-        "replay",
-        ["--dry-run"],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[working[0], working[2]], events=events, already_executed_indices=None
-        ),
-    )
-    assert "confirm with: /replay --index #r1 --force" in out_single_dry[0]["content"]
-
-    # Empty plan candidate renders without failure.
-    out_empty_plan = handle_extract_replay_commands(
-        "replay",
-        [],
-        step_mod=step_mod,
-        context=_ctx(
-            working=[{"role": "assistant", "content": "```yaml\n[]\n```"}, working[2]],
-            events=[],
-            already_executed_indices=None,
-        ),
-    )
-    assert "1. message #1 assistant: tool plan [#r1]" in out_empty_plan[0]["content"]
+    # 6. Retired /replay and /queue are unregistered
+    registry = get_default_operator_command_registry()
+    assert not registry.has_command("replay")
+    assert not registry.has_command("queue")
+    assert handle_extract_replay_commands("replay", [], step_mod=step_mod, context=_ctx()) is None
+    assert handle_extract_replay_commands("queue", [], step_mod=step_mod, context=_ctx()) is None

@@ -34,7 +34,6 @@ from .frontier_plan_execution import (
 from .model_targets import resolve_branch_native_lane
 from .operator_command_workspace import reduce_workspace_scope
 from .policy import session_shell_grant_edit
-from .replay_queue_edges import derive_already_executed_indices
 from .step_context_runtime import pin_active_run_health_timing
 from .step_options import StepRuntimeOptions
 from .step_telemetry import decorate_result_telemetry, decorate_user_telemetry
@@ -334,15 +333,6 @@ def run_step(
                 generate=state.generate,
                 config=state.config,
                 config_sources=state.config_sources,
-                already_executed_indices=(
-                    opts.session.already_executed_indices
-                    if opts.session.already_executed_indices is not None
-                    else derive_already_executed_indices(
-                        working=handoff.working_for_frontier,
-                        events=state.durable_events,
-                        events_path=opts.session.events_path,
-                    )
-                ),
                 workspace=state.workspace,
             ),
             analysis=analysis,

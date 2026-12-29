@@ -803,25 +803,6 @@ def write_staged_recovery_record(
     return record
 
 
-def write_execution_queue_record(
-    path: str,
-    *,
-    queue_id: str,
-    status: str,
-    payload: dict,
-) -> dict:
-    record = {
-        "kind": "execution_queue",
-        "payload": {
-            "id": queue_id,
-            "status": status,
-            **payload,
-        },
-    }
-    append_nodes(path, [record])
-    return record
-
-
 def write_lens_artifact_record(
     path: str,
     *,

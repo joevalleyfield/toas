@@ -2970,217 +2970,12 @@ def test_run_step_extract_selection_adopts_user_content_without_tool_execution(
     )
 
 
-def test_run_step_replay_result_writes_tool_records_for_target_message(monkeypatch, tmp_path):
+def test_run_step_heal_reexecutes_failed_replace_block(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     Path(".toas").mkdir(parents=True, exist_ok=True)
-    Path(".toas/events.jsonl").write_text(
-        '{"id": "n0", "parent": null, "role": "assistant", "content": "```yaml\\n- tool_name: echo\\n  args:\\n    text: hi\\n```", "metadata": {}}\n',
-        encoding="utf-8",
-    )
-    Path(".toas/session.md").write_text("## TOAS:USER\n\n/replay --index 1\n", encoding="utf-8")
-
-    def fake_step(
-        transcript,
-        log,
-        generate=None,
-        execute=None,
-        **kwargs,
-    ):
-        return (
-            [
-                {"role": "user", "content": "/replay --index 1"},
-                {
-                    **_result("ran replay"),
-                    "payload": {"tool_name": "echo", "ok": True, "summary": "hi", "text": "hi"},
-                    "replay_execution": {
-                        "target_message_index": 1,
-                        "request_plan": [{"tool_name": "echo", "args": {"text": "hi"}}],
-                    },
-                },
-            ],
-            [_result("ran replay")],
-        )
-
-    monkeypatch.setattr(sgr, "step_fn", fake_step)
-    cli.run_step()
-    events = Path(".toas/events.jsonl").read_text(encoding="utf-8")
-    assert '"kind": "tool_request", "related_to": "n0"' in events
-    assert '"kind": "tool_result", "related_to": "n0"' in events
-
-
-def test_run_step_replay_derives_executed_status_dry_run_and_enforces_force(
-    monkeypatch, tmp_path, capsys
-):
-    monkeypatch.chdir(tmp_path)
-    Path(".toas").mkdir(parents=True, exist_ok=True)
-    Path("note.txt").write_text("version 1\n", encoding="utf-8")
-    base = (
-        "## TOAS:USER\n\nInspect note.txt.\n\n"
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n"
-    )
-    Path(".toas/session.md").write_text(base, encoding="utf-8")
-    cli.run_step()
-    res1 = capsys.readouterr().out
-    session_with_followup = f"{base}{res1}\n## TOAS:USER\n\nNoted.\n\n## TOAS:ASSISTANT\n\nSure.\n"
-    Path(".toas/session.md").write_text(session_with_followup, encoding="utf-8")
-    cli.run_step()
-    capsys.readouterr()
-
-    Path("note.txt").write_text("version 2\n", encoding="utf-8")
-
-    # 1. /replay reports already executed with operation summary and --force hint.
-    Path(".toas/session.md").write_text(
-        f"{session_with_followup}\n## TOAS:CONTROL\n\n/replay\n", encoding="utf-8"
-    )
-    cli.run_step()
-    out_list = capsys.readouterr().out
-    assert "replay candidate: 1 found (already executed)" in out_list
-    assert "read_file(note.txt)" in out_list
-    assert "confirm with: /replay --index #r1 --force" in out_list
-
-    # 2. /replay --index #r1 --dry-run previews without --force and writes no tool_request.
-    before_events = Path(".toas/events.jsonl").read_text(encoding="utf-8")
-    Path(".toas/session.md").write_text(
-        f"{session_with_followup}\n## TOAS:CONTROL\n\n/replay --index #r1 --dry-run\n",
-        encoding="utf-8",
-    )
-    cli.run_step()
-    out_dry = capsys.readouterr().out
-    assert "execution status: already executed (rerun requires --force)" in out_dry
-    assert "tool_name: read_file" in out_dry
-    assert "path: note.txt" in out_dry
-    assert "confirm with: /replay --index #r1 --force" in out_dry
-    assert Path(".toas/events.jsonl").read_text(encoding="utf-8").count(
-        '"tool_request"'
-    ) == before_events.count('"tool_request"')
-
-    # 3. /replay --index #r1 without --force is rejected.
-    Path(".toas/session.md").write_text(
-        f"{session_with_followup}\n## TOAS:CONTROL\n\n/replay --index #r1\n", encoding="utf-8"
-    )
-    cli.run_step()
-    err_out = capsys.readouterr().out
-    assert "target already has tool_request records; rerun with --force" in err_out
-
-    # 4. /replay --index #r1 --force re-executes and sees version 2.
-    Path(".toas/session.md").write_text(
-        f"{session_with_followup}\n## TOAS:CONTROL\n\n/replay --index #r1 --force\n",
-        encoding="utf-8",
-    )
-    cli.run_step()
-    out_force = capsys.readouterr().out
-    assert "version 2" in out_force
-    events_after = [
-        json.loads(line) for line in Path(".toas/events.jsonl").read_text().splitlines()
-    ]
-    tool_results = [e for e in events_after if e.get("kind") == "tool_result"]
-    assert len(tool_results) == 2
-    assert tool_results[0]["related_to"] == tool_results[1]["related_to"]
-
-
-def test_run_step_replay_handles_bind_index_branching_rollover_and_heal(
-    monkeypatch, tmp_path, capsys
-):
-    from toas.graph_rotation_edges import branch_carryover_records, seal_hot_journal
-
-    monkeypatch.chdir(tmp_path)
-    Path(".toas").mkdir(parents=True, exist_ok=True)
-    Path("note.txt").write_text("v1\n", encoding="utf-8")
     Path("code.py").write_text("def outer():\n    if True:\n        x = 1\n", encoding="utf-8")
 
-    # Turn 1-2: executed read_file
-    base = (
-        "## TOAS:USER\n\nFirst.\n\n"
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n"
-    )
-    Path(".toas/session.md").write_text(base, encoding="utf-8")
-    cli.run_step()
-    res1 = capsys.readouterr().out
-    # Turn 3-4: second executed read_file so we can test bind_index offset after rotation
-    turn3 = (
-        f"{base}{res1}\n## TOAS:USER\n\nSecond.\n\n"
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n"
-    )
-    Path(".toas/session.md").write_text(turn3, encoding="utf-8")
-    cli.run_step()
-    res2 = capsys.readouterr().out
-    full_session = f"{turn3}{res2}"
-    Path(".toas/session.md").write_text(full_session, encoding="utf-8")
-    events_main = [json.loads(line) for line in Path(".toas/events.jsonl").read_text().splitlines()]
-    main_msgs = [e for e in events_main if "role" in e and "content" in e]
-    main_head_id = main_msgs[-1]["id"]
-    rotated_id = main_msgs[-1]["id"]
-
-    # Branch before Turn 2: editing the first user turn creates a new unexecuted branch.
-    branched = (
-        "## TOAS:USER\n\nFirst edited.\n\n"
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n"
-        "## TOAS:CONTROL\n\n/replay\n"
-    )
-    Path(".toas/session.md").write_text(branched, encoding="utf-8")
-    cli.run_step()
-    out_branch = capsys.readouterr().out
-    assert "replay candidate: 1 found (not executed)" in out_branch
-
-    # Rollover segments: seal hot journal (tool_request stays in segment 0001).
-    events = [json.loads(line) for line in Path(".toas/events.jsonl").read_text().splitlines()]
-    seal_hot_journal(
-        ".toas/events.jsonl",
-        effective_limit_bytes=1,
-        carryover_records=branch_carryover_records(events, head_id=main_head_id),
-    )
-    assert not any(
-        json.loads(line).get("kind") == "tool_request"
-        for line in Path(".toas/events.jsonl").read_text().splitlines()
-    )
-
-    # Restore full_session and confirm rollover segment tool_request is still detected!
-    Path(".toas/session.md").write_text(
-        f"{full_session}\n## TOAS:CONTROL\n\n/replay\n", encoding="utf-8"
-    )
-    cli.run_step()
-    out_rollover = capsys.readouterr().out
-    assert "[already executed]" in out_rollover
-
-    # Session rotation (bind_index > 0): successor transcript starts at rotated_id (index 1 in rotated working).
-    successor = Path(".toas/successor.md")
-    successor.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n\n"
-        f"{res2}\n## TOAS:CONTROL\n\n/replay\n",
-        encoding="utf-8",
-    )
-    with Path(".toas/events.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps(
-                {
-                    "kind": "session_rotation",
-                    "payload": {
-                        "successor_path": ".toas/successor.md",
-                        "boundary_message_ids": [rotated_id],
-                    },
-                }
-            )
-            + "\n"
-        )
-    cli.run_step(session_path=str(successor))
-    out_rot = capsys.readouterr().out
-    assert "replay candidate: 1 found (already executed)" in out_rot
-
-    Path("note.txt").write_text("v2\n", encoding="utf-8")
-    successor.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args:\n    path: note.txt\n```\n\n"
-        f"{res2}\n## TOAS:CONTROL\n\n/replay --index #r1 --force\n",
-        encoding="utf-8",
-    )
-    cli.run_step(session_path=str(successor))
-    out_rot_force = capsys.readouterr().out
-    assert "v2" in out_rot_force
-    hot_events = [json.loads(line) for line in Path(".toas/events.jsonl").read_text().splitlines()]
-    assert any(
-        e.get("kind") == "tool_request" and e.get("related_to") == rotated_id for e in hot_events
-    )
-
-    # /heal still runs on an already-executed failed replace_block without --force.
+    # /heal runs on an already-executed failed replace_block.
     heal_session = Path(".toas/heal.md")
     heal_turn = (
         "## TOAS:USER\n\nUpdate code.py.\n\n"
@@ -3205,6 +3000,77 @@ def test_run_step_replay_handles_bind_index_branching_rollover_and_heal(
     cli.run_step(session_path=str(heal_session))
     capsys.readouterr()
     assert "x = 2" in Path("code.py").read_text(encoding="utf-8")
+
+
+def test_historical_execution_queue_journal_remains_readable_across_cli_commands(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    Path(".toas").mkdir(parents=True, exist_ok=True)
+    Path(".toas/events.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "n0",
+                        "parent": None,
+                        "role": "user",
+                        "content": "Inspect repo",
+                        "metadata": {},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "n1",
+                        "parent": "n0",
+                        "role": "assistant",
+                        "content": "```yaml\n- tool_name: echo\n  args:\n    text: hi\n```",
+                        "metadata": {},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "kind": "tool_request",
+                        "related_to": "n1",
+                        "payload": [{"tool_name": "echo", "args": {"text": "hi"}}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "kind": "execution_queue",
+                        "payload": {"id": "q1", "status": "blocked", "next_index": 1},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    cli.run_heads()
+    heads_out = capsys.readouterr().out
+    assert "n1" in heads_out
+
+    cli.run_history()
+    history_out = capsys.readouterr().out
+    assert "n1" in history_out
+
+    cli.run_transcript()
+    transcript_out = capsys.readouterr().out
+    assert "Inspect repo" in transcript_out
+
+    cli.run_llm_input()
+    llm_input_out = capsys.readouterr().out
+    assert "Inspect repo" in llm_input_out
+
+    Path(".toas/session.md").write_text(
+        f"{transcript_out}\n## TOAS:USER\n\n/help\n", encoding="utf-8"
+    )
+    cli.run_step()
+    step_out = capsys.readouterr().out
+    assert "help (compact):" in step_out
+    assert "/replay" not in step_out
+    assert "/queue" not in step_out
 
 
 def test_run_step_prints_user_bridge_before_result_for_assistant_callable_tail(

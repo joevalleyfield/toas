@@ -51,7 +51,6 @@ from .step_context_runtime import (
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
-_ACTIVE_QUEUE_STATUSES = {"pending", "running", "blocked", "awaiting_approval"}
 _DELIBERATE_READ_COMMANDS = frozenset({"sed", "head", "tail", "rg", "grep"})
 _SKIP_CONFIG_OVERRIDE_KEYS = frozenset(
     {
@@ -95,15 +94,6 @@ def continuation_blocker(events: list[dict]) -> str | None:
     )
     if active_runs:
         return f"active run prevents session continuation: {', '.join(active_runs)}"
-    active_queues = sorted(
-        queue_id
-        for queue_id, status in _latest_statuses(events, "execution_queue", "id").items()
-        if status in _ACTIVE_QUEUE_STATUSES
-    )
-    if active_queues:
-        return (
-            f"unresolved execution queue prevents session continuation: {', '.join(active_queues)}"
-        )
     return None
 
 

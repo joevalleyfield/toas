@@ -70,61 +70,6 @@ def test_persist_messages_and_llm_calls_writes_records(monkeypatch, tmp_path):
     assert written["llm_calls"] == 1
 
 
-def test_stitch_frontier_records_writes_command_and_replay_tool_records(monkeypatch, tmp_path):
-    events_path = tmp_path / "events.jsonl"
-    operator_config = OperatorConfig()
-    calls = {"tool_request": 0, "tool_result": 0, "command_request": 0, "command_result": 0}
-
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_command_request_record",
-        lambda *_args, **_kwargs: (
-            calls.__setitem__("command_request", calls["command_request"] + 1)
-            or {"payload": {"id": "r1"}}
-        ),
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_command_result_record",
-        lambda *_args, **_kwargs: calls.__setitem__("command_result", calls["command_result"] + 1),
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_tool_request_record",
-        lambda *_args, **_kwargs: calls.__setitem__("tool_request", calls["tool_request"] + 1),
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_tool_result_record",
-        lambda *_args, **_kwargs: calls.__setitem__("tool_result", calls["tool_result"] + 1),
-    )
-
-    materialized = [{"id": "n1", "role": "user", "content": "/pwd"}]
-    result_nodes = [
-        {"role": "result", "content": "done", "payload": {"content": "done"}},
-        {
-            "role": "result",
-            "content": "replay",
-            "replay_execution": {
-                "target_message_index": 1,
-                "request_plan": [{"tool_name": "echo_block", "args": {"content": "x"}}],
-            },
-        },
-    ]
-    lineage = [{"id": "n_target"}]
-    prefix = stitch_frontier_records(
-        events_path=events_path,
-        materialized=materialized,
-        operator_config=operator_config,
-        result_nodes=result_nodes,
-        head_id="n1",
-        lineage=lineage,
-        extract_operator_command_tail=lambda _content: ("pwd", []),
-    )
-
-    assert prefix == []
-    assert calls["command_request"] == 1
-    assert calls["command_result"] == 2
-    assert calls["tool_request"] == 1
-    assert calls["tool_result"] == 1
-
-
 def test_stitch_frontier_records_uses_explicit_frontier_when_materialized_is_empty(
     monkeypatch, tmp_path
 ):
@@ -341,7 +286,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
     session_path = tmp_path / "session.md"
     runtime_secrets: dict[str, str] = {}
     writes = {
-        "queue": 0,
         "lens": 0,
         "coordination": 0,
         "context": 0,
@@ -351,10 +295,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
         "policy": 0,
     }
 
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_execution_queue_record",
-        lambda *_args, **_kwargs: writes.__setitem__("queue", writes["queue"] + 1),
-    )
     monkeypatch.setattr(
         "toas.runtime.session_step_edges.write_lens_artifact_record",
         lambda *_args, **_kwargs: writes.__setitem__("lens", writes["lens"] + 1),
@@ -386,11 +326,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
     )
 
     result_nodes = [
-        {
-            "role": "result",
-            "content": "x",
-            "queue_update": {"id": "q1", "status": "blocked", "next_index": 1},
-        },
         {
             "role": "result",
             "content": "x",
@@ -461,7 +396,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
 
     assert runtime_secrets["llm_api_key"] == "k1"
     assert writes == {
-        "queue": 1,
         "lens": 1,
         "coordination": 1,
         "context": 1,
@@ -833,72 +767,11 @@ def test_compaction_side_effect_persists_advisory_content_verbatim(tmp_path, con
     assert events[1]["kind"] == "compaction_projection"
 
 
-def test_stitch_frontier_records_ignores_invalid_replay_execution_shapes(monkeypatch, tmp_path):
-    events_path = tmp_path / "events.jsonl"
-    calls = {"tool_request": 0, "tool_result": 0}
-    monkeypatch.setattr("toas.runtime.session_step_edges.extract_plan", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.extract_user_shell_plan", lambda *_a, **_k: None
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_command_request_record",
-        lambda *_args, **_kwargs: {"payload": {"id": "r1"}},
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_command_result_record", lambda *_a, **_k: None
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_tool_request_record",
-        lambda *_a, **_k: calls.__setitem__("tool_request", calls["tool_request"] + 1),
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_tool_result_record",
-        lambda *_a, **_k: calls.__setitem__("tool_result", calls["tool_result"] + 1),
-    )
-    result_nodes = [
-        {"role": "result", "content": "x", "extract_execution": {}, "replay_execution": "bad"},
-        {
-            "role": "result",
-            "content": "x",
-            "replay_execution": {"target_message_index": "bad", "request_plan": []},
-        },
-        {
-            "role": "result",
-            "content": "x",
-            "replay_execution": {"target_message_index": 1, "request_plan": "bad"},
-        },
-        {
-            "role": "result",
-            "content": "x",
-            "replay_execution": {"target_message_index": 0, "request_plan": []},
-        },
-        {
-            "role": "result",
-            "content": "x",
-            "replay_execution": {"target_message_index": 2, "request_plan": []},
-        },
-    ]
-    stitch_frontier_records(
-        events_path=events_path,
-        materialized=[{"id": "n1", "role": "user", "content": "/pwd"}],
-        operator_config=OperatorConfig(),
-        result_nodes=result_nodes,
-        head_id="n1",
-        lineage=[{"id": "n_target"}],
-        extract_operator_command_tail=lambda _content: ("pwd", []),
-    )
-    assert calls == {"tool_request": 0, "tool_result": 0}
-
-
 def test_apply_result_side_effects_ignores_invalid_updates_and_secret_unset(monkeypatch, tmp_path):
     events_path = tmp_path / "events.jsonl"
     session_path = tmp_path / "session.md"
     runtime_secrets = {"llm_api_key": "k1"}
-    writes = {"queue": 0, "context": 0, "workspace": 0, "policy": 0, "config_save": 0, "session": 0}
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_execution_queue_record",
-        lambda *_a, **_k: writes.__setitem__("queue", writes["queue"] + 1),
-    )
+    writes = {"context": 0, "workspace": 0, "policy": 0, "config_save": 0, "session": 0}
     monkeypatch.setattr(
         "toas.runtime.session_step_edges.write_command_context_record",
         lambda *_a, **_k: writes.__setitem__("context", writes["context"] + 1),
@@ -917,8 +790,6 @@ def test_apply_result_side_effects_ignores_invalid_updates_and_secret_unset(monk
         raising=False,
     )
     result_nodes = [
-        {"role": "result", "content": "x", "queue_update": {"id": "", "status": "blocked"}},
-        {"role": "result", "content": "x", "queue_update": {"id": "q1", "status": ""}},
         {"role": "result", "content": "x", "context_update": {"cwd": ""}},
         {"role": "result", "content": "x", "workspace_update": {"mode": "bad", "roots": []}},
         {
@@ -991,7 +862,6 @@ def test_apply_result_side_effects_ignores_invalid_updates_and_secret_unset(monk
         apply_newline_style=lambda text, _nl: text,
     )
     assert "llm_api_key" not in runtime_secrets
-    assert writes["queue"] == 0
     assert writes["context"] == 0
     assert writes["workspace"] == 0
     assert writes["policy"] == 3

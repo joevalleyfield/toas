@@ -3505,82 +3505,10 @@ args:
     ]
 
 
-def test_operator_replay_lists_candidates():
-    transcript = """\
-## TOAS:ASSISTANT
-```yaml
-- tool_name: echo
-  args:
-    text: hi
-```
-
-## TOAS:USER
-/replay
-"""
-    _, out = step(transcript, [])
-    assert "replay candidate: 1 found" in out[0]["content"]
-    assert "[#r1]" in out[0]["content"]
-    assert "confirm with: /replay --index #r1" in out[0]["content"]
-
-
-def test_operator_replay_executes_selected_candidate():
-    transcript = """\
-## TOAS:ASSISTANT
-```yaml
-- tool_name: echo
-  args:
-    text: hi
-```
-
-## TOAS:USER
-/replay --index 1
-"""
-
-    def fake_execute(working, plan):
-        assert plan == [{"tool_name": "echo", "args": {"text": "hi"}}]
-        return _tool_result("ran replay")
-
-    _, out = step(transcript, [], execute=fake_execute)
-    assert out[0]["content"] == "ran replay"
-    assert out[0]["replay_execution"]["target_message_index"] == 1
-
-
-def test_operator_replay_executes_selected_candidate_by_replay_intent_id():
-    transcript = """\
-## TOAS:ASSISTANT
-```yaml
-- tool_name: echo
-  args:
-    text: hi
-```
-
-## TOAS:USER
-/replay --index #r1
-"""
-
-    def fake_execute(working, plan):
-        assert plan == [{"tool_name": "echo", "args": {"text": "hi"}}]
-        return _tool_result("ran replay")
-
-    _, out = step(transcript, [], execute=fake_execute)
-    assert out[0]["content"] == "ran replay"
-    assert out[0]["replay_execution"]["target_message_index"] == 1
-
-
-def test_operator_replay_rejects_already_executed_without_force():
-    transcript = """\
-## TOAS:ASSISTANT
-```yaml
-- tool_name: echo
-  args:
-    text: hi
-```
-
-## TOAS:USER
-/replay --index 1
-"""
-    _, out = step(transcript, [], already_executed_indices={1})
-    assert "target already has tool_request records" in out[0]["content"]
+def test_retired_replay_and_queue_commands_are_unknown():
+    for command in ("/replay", "/queue"):
+        _, out = step(f"## TOAS:USER\n\n{command}\n", [])
+        assert out == [_slash_result(f"[ERROR] {command}: unknown command: {command}")]
 
 
 def test_config_show_returns_grouped_effective_overview():
@@ -4035,7 +3963,7 @@ def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
 ## TOAS:USER
 /config set spill.threshold_lines 80
 /config set spill.preview_lines 65
-/replay --index 1
+/run p1
 """
 
     config = OperatorConfig(spill=SpillPolicy(threshold_lines=40))
@@ -4330,8 +4258,8 @@ def test_slash_commands_registry_includes_known_commands():
         "help",
         "config",
         "extract",
-        "replay",
-        "queue",
+        "run",
+        "stage",
         "compact",
         "outline",
         "lens",
@@ -4340,6 +4268,8 @@ def test_slash_commands_registry_includes_known_commands():
         "session",
     ):
         assert expected in names, f"expected {expected!r} in SLASH_COMMANDS"
+    assert "replay" not in names
+    assert "queue" not in names
 
 
 def test_render_session_help_compact_points_to_topics():
@@ -4426,18 +4356,23 @@ def test_slash_help_full_includes_common_goals_guidance():
     content = consequences[0]["content"]
     assert "Common goals:" in content
     assert "/config set generation.thinking_mode enabled" in content
-    assert "/replay --index #r1" in content
-    assert "/queue approve" in content
+    assert "/run bravo.p1 --bounded" in content
+    assert "/stage bravo.p1" in content
+    assert "/replay" not in content
+    assert "/queue" not in content
     assert "/model select local qwen3.5-35b-a3b" in content
     assert "/config set llm.target default" in content
 
 
-def test_render_help_approvals_includes_queue_and_replay_guidance():
+def test_render_help_approvals_covers_current_authorization_without_replay_or_queue():
     out = render_help_approvals()
-    assert out.startswith("approvals and queue controls:")
-    assert "/queue [approve*|resume|skip|cancel] [qN]" in out
-    assert "/replay --index <n|rN>" in out
-    assert "default action for /queue is approve" in out
+    assert out.startswith("approvals and shell authorization:")
+    assert "/run [turn][.pN[.oM][..]] --bounded" in out
+    assert "/shell add" in out
+    assert "/approve" in out
+    assert "toas offline resume" in out
+    assert "/replay" not in out
+    assert "/queue" not in out
 
 
 def test_slash_help_approvals_returns_approvals_section():
@@ -4447,13 +4382,16 @@ def test_slash_help_approvals_returns_approvals_section():
 """
     _, consequences = step(transcript, [])
     content = consequences[0]["content"]
-    assert "approvals and queue controls:" in content
-    assert "/queue [approve*|resume|skip|cancel] [qN]" in content
+    assert "approvals and shell authorization:" in content
+    assert "/run [turn][.pN[.oM][..]] --bounded" in content
+    assert "/replay" not in content
+    assert "/queue" not in content
 
 
 def test_render_help_commands_inert_wraps_slash_examples_in_inert_region():
     out = render_help_commands_inert()
-    assert "queue controls: /queue [resume|approve*|skip|cancel] [qN]" in out
+    assert "/queue" not in out
+    assert "/replay" not in out
     assert INERT_REGION_START in out
     assert INERT_REGION_END in out
     assert "example fenced inert block:" in out
@@ -4477,7 +4415,8 @@ def test_slash_help_commands_returns_inert_command_examples():
     _, consequences = step(transcript, [])
     content = consequences[0]["content"]
     assert "slash command examples (inert" in content
-    assert "queue controls: /queue [resume|approve*|skip|cancel] [qN]" in content
+    assert "/queue" not in content
+    assert "/replay" not in content
     assert INERT_REGION_START in content
     assert INERT_REGION_END in content
     assert "```inert" in content

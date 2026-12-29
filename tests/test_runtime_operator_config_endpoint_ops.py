@@ -20,7 +20,6 @@ def _ctx(config: OperatorConfig):
         workspace_roots=["."],
         config=config,
         config_sources=None,
-        already_executed_indices=None,
     )
 
 

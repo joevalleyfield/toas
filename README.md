@@ -174,7 +174,7 @@ projected claims on a user frontier with `toas llm-input --envelope`.
 
 In-transcript operator commands: `/prompt <ref>` (shortcuts: `default`,
 `code-fences`, `state-swe`, `state-triage`), `/compact [--verbose]`,
-`/concept-graph`, `/replay`, `/extract`, `/lens`, and `/help`. See
+`/concept-graph`, `/run`, `/stage`, `/extract`, `/lens`, and `/help`. See
 [docs/compaction-projections.md](docs/compaction-projections.md).
 
 ### Delegate a Bounded Skill Task

@@ -40,13 +40,10 @@ _DURABLE_SIDE_EFFECT_KEYS = {
     "concept_graph_update",
     "config_save",
     "session_update",
-    "queue_update",
     "lens_update",
     "claim_delta",
     "intent_update",
     "coordination_state_update",
-    "extract_execution",
-    "replay_execution",
 }
 
 

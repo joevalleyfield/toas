@@ -56,7 +56,6 @@ class FrontierRunEnv:
     execute: Any = None
     generate: Any = None
     config_sources: dict[str, str] | None = None
-    already_executed_indices: Any = None
     workspace: CommandWorkspaceState = field(default_factory=CommandWorkspaceState)
 
 

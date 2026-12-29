@@ -154,9 +154,7 @@ def list_presentation_templates(
         workspace_roots = ctx_roots
         command_cwd = ctx_cwd
 
-    families = (
-        [family] if family is not None else ["config", "models", "replay", "shell", "workspace"]
-    )
+    families = [family] if family is not None else ["config", "models", "shell", "workspace"]
     refs: set[str] = set()
 
     for fam in families:
