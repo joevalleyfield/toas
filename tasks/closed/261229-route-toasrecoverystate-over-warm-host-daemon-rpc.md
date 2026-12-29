@@ -26,7 +26,10 @@ Vim and Neovim reopened the submitted shell command, refused a repeat at
 the cursor, recovered the result and executed a new command once. Both
 warm transports preserved the journal prefix. Tests cover a busy host,
 explicit buffer and run selection, CRLF, markers, divergence, adoption,
-cancelled retries and fallback.
+cancelled retries and fallback. The batched Vader runner uses a temporary
+workspace so mocked steps cannot consult the checkout journal. With a
+762,690-byte disposable journal, all 42 specs took 2.28 s after isolation
+and 10.43 s before.
 
 ## Release Note
 

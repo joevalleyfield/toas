@@ -60,9 +60,10 @@ Boundary between the two suites:
 - **Bounded Vader unit runner (`tests/vim/run_vader.py`):** fast pure-VimScript
   unit specs (undo-join collapse, canonicalization/telemetry undo checkpoints,
   cancel state-machine edge cases, `ToasStep` count prefixes, session rotation,
-  and transcript syntax). Each `.vader` file runs in an isolated `vim -Nu NONE
-  -n -i NONE -Es` process with `stdin=DEVNULL`, `g:toas_test_root`,
-  `runtime! plugin/vader.vim`, and a strict per-file timeout (default `5s`).
+  and transcript syntax). One `vim -Nu NONE -n -i NONE -es` process runs
+  the batch in a temporary workspace with a copy of `vim/`, keeping mocked
+  steps away from the checkout journal. The runner resets editor state
+  between specs and exposes the checkout path as `g:toas_test_root`.
 
 Platform and setup notes:
 - `vader.vim` writes Ex-mode test output to `/dev/stderr`, so

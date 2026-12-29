@@ -111,15 +111,13 @@ def run_vader_batch(
     resolved_vim = resolve_vim_bin(vim_bin)
     resolved_specs = [s.resolve() for s in specs]
 
-    spec_args: list[str] = []
-    for spec_resolved in resolved_specs:
-        try:
-            spec_args.append(spec_resolved.relative_to(resolved_root).as_posix())
-        except ValueError:
-            spec_args.append(spec_resolved.as_posix())
+    spec_args = [spec.as_posix() for spec in resolved_specs]
 
     with tempfile.TemporaryDirectory(prefix="toas-vader-") as td:
         tdp = Path(td)
+        # Specs source vim/ relative to cwd. Keep that layout without exposing
+        # the checkout's journal to mocked step and recovery requests.
+        shutil.copytree(resolved_root / "vim", tdp / "vim")
         manifest_path = tdp / "specs.json"
         out_path = tdp / "results.json"
         runner_script = tdp / "runner.vim"
@@ -186,7 +184,7 @@ def run_vader_batch(
         try:
             proc = subprocess.run(
                 cmd,
-                cwd=str(resolved_root),
+                cwd=str(tdp),
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
