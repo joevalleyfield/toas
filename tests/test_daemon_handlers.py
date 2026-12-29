@@ -113,6 +113,7 @@ def test_build_op_handlers_contains_expected_keys():
     assert set(handlers) == {
         "status",
         "control_plane_snapshot",
+        "flip_view",
         "step_async",
         "step_async_cold",
         "watch",
@@ -125,3 +126,61 @@ def test_build_op_handlers_contains_expected_keys():
         "backend_stop",
         "backend_restart",
     }
+
+
+def test_daemon_handle_request_flip_view_and_validation(tmp_path):
+    from toas import daemon
+
+    transcript = (
+        "## TOAS:USER\n\n"
+        "```json exec toolset=toas\n"
+        '{"tool": "read_file", "args": {"path": "app.py"}}\n'
+        "```\n"
+    )
+    ok_resp = daemon.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "req-flip-1",
+            "op": "flip_view",
+            "payload": {
+                "workdir": str(tmp_path),
+                "text": transcript,
+                "line": 4,
+                "view": "yaml",
+            },
+        }
+    )
+    assert ok_resp["ok"] is True
+    payload = ok_resp["payload"]
+    assert payload["view"] == "yaml"
+    assert payload["body_start_line"] == 3
+    assert payload["body_end_line"] == 5
+    assert "tool_name: read_file" in payload["content"]
+
+    bad_payload = daemon.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "req-flip-2",
+            "op": "flip_view",
+            "payload": {"workdir": str(tmp_path), "line": 2},
+        }
+    )
+    assert bad_payload["ok"] is False
+    assert bad_payload["error"]["code"] == "op_error"
+    assert "text must be string" in bad_payload["error"]["message"]
+
+    outside = daemon.handle_request(
+        {
+            "protocol_version": 1,
+            "request_id": "req-flip-3",
+            "op": "flip_view",
+            "payload": {
+                "workdir": str(tmp_path),
+                "text": "## TOAS:USER\nhello\n",
+                "line": 2,
+            },
+        }
+    )
+    assert outside["ok"] is False
+    assert outside["error"]["code"] == "op_error"
+    assert "no flippable plan" in outside["error"]["message"]

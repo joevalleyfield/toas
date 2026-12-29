@@ -442,43 +442,58 @@ def flip_turn_at_index(
     )
 
 
-def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
-    """Execute ``toas flip-view`` and return formatted text or JSON."""
-    opts = _parse_flip_view_argv(args)
-    text = _load_flip_transcript(opts, stdin_text)
-    events_file = Path(opts.events_path) if opts.events_path is not None else resolve_events_path()
+def flip_view_document(
+    text: str,
+    *,
+    workdir: Path | None = None,
+    view: str | None = None,
+    cursor_line: int | None = None,
+    events_path: Path | None = None,
+) -> dict[str, Any]:
+    """Compute a flip-view edit payload for ``text`` without touching process cwd."""
+    root = workdir if workdir is not None else Path.cwd()
+    events_file = events_path if events_path is not None else resolve_events_path(root)
     events = read_log(str(events_file)) if events_file.exists() else []
     document = parse_transcript_document(text)
     turns = document.main_turns
     turn_idx = (
         _default_turn_index(turns)
-        if opts.cursor_line is None
-        else document.main_turn_at(opts.cursor_line - 1)
+        if cursor_line is None
+        else document.main_turn_at(cursor_line - 1)
     )
     if turn_idx is None:
-        raise ValueError(f"line {opts.cursor_line} is outside a main turn")
-    if opts.cursor_line is not None and not flip_views_for_turn(turns, turn_idx):
-        raise ValueError(f"no flippable plan on the turn at line {opts.cursor_line}")
+        raise ValueError(f"line {cursor_line} is outside a main turn")
+    if cursor_line is not None and not flip_views_for_turn(turns, turn_idx):
+        raise ValueError(f"no flippable plan on the turn at line {cursor_line}")
     body_start, body_end = document.editable_body_range(text.splitlines(), turn_idx)
-    config = load_operator_config_for_workdir(Path.cwd(), events=events)
+    config = load_operator_config_for_workdir(root, events=events)
     result = flip_turn_at_index(
-        turns, turn_idx, target_view=opts.view, events=events, session=config.session
+        turns, turn_idx, target_view=view, events=events, session=config.session
+    )
+    return {
+        "view": result.view,
+        "previous_view": result.previous_view,
+        "content": result.content,
+        "warnings": list(result.warnings),
+        "turn_index": turn_idx + 1,
+        "body_start_line": body_start,
+        "body_end_line": body_end,
+    }
+
+
+def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
+    """Execute ``toas flip-view`` and return formatted text or JSON."""
+    opts = _parse_flip_view_argv(args)
+    text = _load_flip_transcript(opts, stdin_text)
+    payload = flip_view_document(
+        text,
+        workdir=Path.cwd(),
+        view=opts.view,
+        cursor_line=opts.cursor_line,
+        events_path=Path(opts.events_path) if opts.events_path is not None else None,
     )
     if opts.as_json:
-        return json.dumps(
-            {
-                "view": result.view,
-                "previous_view": result.previous_view,
-                "content": result.content,
-                "warnings": list(result.warnings),
-                "turn_index": turn_idx + 1,
-                "body_start_line": body_start,
-                "body_end_line": body_end,
-            },
-            indent=2,
-        )
-    return (
-        f"{format_view_warnings(result.warnings)}\n\n{result.content}"
-        if result.warnings
-        else result.content
-    )
+        return json.dumps(payload, indent=2)
+    warnings = payload["warnings"]
+    content = str(payload["content"])
+    return f"{format_view_warnings(warnings)}\n\n{content}" if warnings else content

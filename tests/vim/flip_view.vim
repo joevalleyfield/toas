@@ -18,10 +18,13 @@ edit .toas/session.md
 normal! G
 let s:original_lines = copy(getline(1, '$'))
 
-" 1. No-arg cycle from json (original) -> python
-ToasFlipView
+" 1. No-arg cycle via <leader>f from json (original) -> python over warm local_host
+execute 'normal ' . get(g:, 'mapleader', '\') . 'f'
 call s:check(get(g:, 'toas_last_error', '') ==# '', 'unexpected error on cycle 1: ' . get(g:, 'toas_last_error', ''))
 call s:check(get(g:, 'toas_last_flip_view', '') ==# 'python', 'expected python after cycle 1, got ' . get(g:, 'toas_last_flip_view', ''))
+if toas#transport#has_jobs()
+  call s:check(get(g:, 'toas_last_flip_transport', '') ==# 'local_host', 'expected warm local_host transport, got ' . get(g:, 'toas_last_flip_transport', ''))
+endif
 let s:py_text = join(getline(1, '$'), "\n")
 call s:check(s:py_text =~# 'python exec toolset=toas', 'expected python exec toolset=toas fence')
 call s:check(s:py_text =~# 'diff inert preview=replace_block', 'expected inert diff preview in python view')
@@ -29,8 +32,11 @@ call s:check(s:py_text =~# 'Updating app\.py\.', 'expected native prose preserve
 call s:check(s:py_text !~# 'kind=native-text', 'expected plain native prose to stay unfenced')
 
 " 2. Explicit :ToasFlipView diff emits editable diff block + lossiness warning
+"    without tearing down active toas_transcript syntax
+call s:check(get(b:, 'current_syntax', '') ==# 'toas_transcript', 'expected toas_transcript syntax active before diff flip')
 ToasFlipView diff
 call s:check(get(g:, 'toas_last_flip_view', '') ==# 'diff', 'expected diff view, got ' . get(g:, 'toas_last_flip_view', ''))
+call s:check(get(b:, 'current_syntax', '') ==# 'toas_transcript', 'expected toas_transcript syntax preserved after diff flip')
 call s:check(!empty(get(g:, 'toas_last_flip_warnings', [])), 'expected lossiness warning for match_mode=strict')
 let s:diff_text = join(getline(1, '$'), "\n")
 call s:check(s:diff_text =~# 'diff inert block_id=b1', 'expected editable diff inert block_id=b1')
@@ -46,6 +52,17 @@ ToasFlipView diff
 ToasFlipView original
 call s:check(get(g:, 'toas_last_flip_view', '') ==# 'original', 'expected original view, got ' . get(g:, 'toas_last_flip_view', ''))
 call s:check(getline(1, '$') ==# s:original_lines, 'expected exact original buffer lines after :ToasFlipView original')
+
+" 5. Transport failure falls back cleanly to subprocess CLI
+function! s:fail_local_host(op, payload, timeout_s) abort
+  throw 'local_host unavailable: simulated fallback'
+endfunction
+let g:ToasTestLocalHostRequestFn = function('s:fail_local_host')
+ToasFlipView python
+call s:check(get(g:, 'toas_last_flip_transport', '') ==# 'cli', 'expected cli fallback transport, got ' . get(g:, 'toas_last_flip_transport', ''))
+call s:check(get(g:, 'toas_last_flip_view', '') ==# 'python', 'expected python via cli fallback, got ' . get(g:, 'toas_last_flip_view', ''))
+unlet g:ToasTestLocalHostRequestFn
+ToasFlipView original
 
 " A cursor inside a channel must never redirect an edit to the preceding main turn.
 let s:channel = ['## TOAS:CHANNEL help', '### TOAS:USER', 'Side note', '## /TOAS:CHANNEL']

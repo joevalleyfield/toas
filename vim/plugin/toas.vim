@@ -3915,7 +3915,7 @@ function! s:toas_request(op, payload, timeout_s) abort
   " Routing contract: async lifecycle ops (`step_async*`, `watch`, `cancel`, `time_limit`)
   " are primary-routed through local host when selected; other ops keep RPC path.
   if s:toas_transport_mode() ==# 'local_host'
-    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue' || a:op ==# 'control_plane_snapshot'
+    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue' || a:op ==# 'control_plane_snapshot' || a:op ==# 'flip_view'
       return s:toas_local_host_request(a:op, s:toas_request_payload(a:op, a:payload), a:timeout_s)
     endif
   endif
@@ -5799,6 +5799,7 @@ command! ToasChannelFolds call <SID>toas_channel_folds()
 command! -nargs=? ToasOutline call ToasOutline(<f-args>)
 command! -nargs=? ToasBoard call ToasBoard(<f-args>)
 command! -nargs=? ToasFlipView call ToasFlipView(<f-args>)
+nnoremap <silent> <leader>f :ToasFlipView<CR>
 command! -nargs=? ToasRecover call ToasRecover(<f-args>)
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
@@ -6366,26 +6367,64 @@ function! ToasOutline(...) abort
   call s:toas_outline_refresh(bufnr('%'))
 endfunction
 
-function! ToasFlipView(...) abort
-  let l:bufnr = bufnr('%')
-  let l:args = ['flip-view', '--stdin', '--json', '--line', string(line('.'))]
-  if a:0 > 0 && trim(a:1) !=# ''
-    call insert(l:args, trim(a:1), 1)
-  endif
-  let l:text = join(getbufline(l:bufnr, 1, '$'), "\n") . "\n"
-  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
-  if l:res.exit_code != 0
-    let g:toas_last_error = trim(l:res.stdout)
-    echoerr 'ToasFlipView failed: ' . g:toas_last_error
-    return
+function! s:toas_flip_view_request(view_arg, line_nr, text) abort
+  let l:mode = s:toas_transport_mode()
+  let l:rpc_payload = {
+        \ 'workdir': s:toas_normalize_workdir_root(s:toas_workdir()),
+        \ 'text': a:text,
+        \ 'line': a:line_nr,
+        \ }
+  if a:view_arg !=# ''
+    let l:rpc_payload.view = a:view_arg
   endif
   try
-    let l:payload = json_decode(l:res.stdout)
+    if l:mode ==# 'local_host'
+      call s:toas_host_ensure_started()
+    endif
+    let l:resp = s:toas_request('flip_view', l:rpc_payload, 5.0)
+    let l:candidate = get(l:resp, 'payload', {})
+    if type(l:candidate) == type({}) && has_key(l:candidate, 'body_start_line')
+      let g:toas_last_flip_transport = l:mode
+      return {'ok': 1, 'payload': l:candidate}
+    endif
   catch
-    let g:toas_last_error = 'invalid flip-view JSON: ' . v:exception
+    if v:exception =~# '^\%(local_host\|rpc\) error: ' && v:exception !~# 'unknown op: flip_view'
+      let g:toas_last_flip_transport = l:mode
+      return {
+            \ 'ok': 0,
+            \ 'error': substitute(v:exception, '^\%(local_host\|rpc\) error: ', '', ''),
+            \ }
+    endif
+  endtry
+
+  let l:args = ['flip-view', '--stdin', '--json', '--line', string(a:line_nr)]
+  if a:view_arg !=# ''
+    call insert(l:args, a:view_arg, 1)
+  endif
+  let g:toas_last_flip_transport = 'cli'
+  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), a:text)
+  if l:res.exit_code != 0
+    return {'ok': 0, 'error': trim(l:res.stdout)}
+  endif
+  try
+    return {'ok': 1, 'payload': json_decode(l:res.stdout)}
+  catch
+    return {'ok': 0, 'error': 'invalid flip-view JSON: ' . v:exception}
+  endtry
+endfunction
+
+function! ToasFlipView(...) abort
+  let l:bufnr = bufnr('%')
+  let l:view_arg = a:0 > 0 ? trim(a:1) : ''
+  let l:text = join(getbufline(l:bufnr, 1, '$'), "\n") . "\n"
+  let g:toas_last_error = ''
+  let l:result = s:toas_flip_view_request(l:view_arg, line('.'), l:text)
+  if !get(l:result, 'ok', 0)
+    let g:toas_last_error = get(l:result, 'error', 'unknown error')
     echoerr 'ToasFlipView failed: ' . g:toas_last_error
     return
-  endtry
+  endif
+  let l:payload = get(l:result, 'payload', {})
   let l:start = get(l:payload, 'body_start_line', 0)
   let l:end = get(l:payload, 'body_end_line', 0)
   let l:content = get(l:payload, 'content', '')
@@ -6397,7 +6436,11 @@ function! ToasFlipView(...) abort
   let l:lines = split(substitute(l:content, '\r', '', 'g'), "\n", 1)
   let &undolevels = &undolevels
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 0)
-  call s:toas_apply_syntax()
+  if get(b:, 'current_syntax', '') !=# 'toas_transcript'
+    call s:toas_apply_syntax()
+  elseif exists('b:toas_refresh_fences')
+    call b:toas_refresh_fences()
+  endif
   let l:view = get(l:payload, 'view', '')
   let l:warnings = get(l:payload, 'warnings', [])
   let g:toas_last_flip_view = l:view

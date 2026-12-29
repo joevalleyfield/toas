@@ -123,6 +123,17 @@ def validate_control_plane_snapshot_payload(payload: object) -> dict:
     return out
 
 
+def validate_flip_view_payload(payload: object) -> dict:
+    out = validate_payload_object(payload)
+    if not isinstance(out.get("text"), str):
+        raise RuntimeError("text must be string")
+    _validate_optional_nonempty_str(out, "workdir")
+    _validate_optional_nonempty_str(out, "view")
+    _validate_optional_nonempty_str(out, "events_path")
+    _validate_optional_positive_int(out, "line")
+    return out
+
+
 def validate_session_continue_payload(payload: object) -> dict:
     out = validate_payload_object(payload)
     _validate_optional_nonempty_str(out, "workdir")
@@ -156,6 +167,7 @@ def payload_validators(
     return {
         "status": validate_status,
         "control_plane_snapshot": validate_control_plane_snapshot_payload,
+        "flip_view": validate_flip_view_payload,
         "step": validate_step_payload,
         "step_async": validate_step_async,
         "step_async_cold": validate_step_async,

@@ -77,7 +77,7 @@ set runtimepath^=/path/to/toas/vim
 - `:ToasChannelFolds` — highlights and folds inline transcript subchannels (`zc` / `zo` / `zx`).
 - `:ToasOutline` — toggles a live outline sidebar. Press Enter to jump to a turn,
   or `+`/`-` to change depth.
-- `:ToasFlipView [view]` — changes the plan or retry under the cursor.
+- `:ToasFlipView [view]` (`<leader>f`) — changes the plan or retry under the cursor.
   `original` restores the assistant turn or the selected `/run` reference.
   Choose `run` or `bounded` explicitly to change a reference's authority.
 

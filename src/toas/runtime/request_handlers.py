@@ -1,9 +1,11 @@
 from collections.abc import Callable
+from pathlib import Path
 
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope, add_status_envelope
 from .control_plane import build_control_plane_snapshot, build_observer_info
 from .request_ops import host_directory, normalize_workdir
 from .shell_time_limit import adjust_async_step_time_limit
+from .staged_call_views import flip_view_document
 
 
 def handle_status(payload: dict) -> dict:
@@ -15,6 +17,19 @@ def handle_control_plane_snapshot(payload: dict) -> dict:
     workdir = str(host_directory() / normalize_workdir(str(payload.get("workdir", "."))))
     observer = build_observer_info(scope="session_host", attached=True, endpoint="stdio")
     return add_status_envelope(build_control_plane_snapshot(workdir=workdir, observer=observer))
+
+
+def handle_flip_view(payload: dict) -> dict:
+    workdir = host_directory() / normalize_workdir(str(payload.get("workdir", ".")))
+    events_raw = payload.get("events_path")
+    events_path = Path(normalize_workdir(events_raw)) if isinstance(events_raw, str) else None
+    return flip_view_document(
+        str(payload["text"]),
+        workdir=workdir,
+        view=payload.get("view"),
+        cursor_line=payload.get("line"),
+        events_path=events_path,
+    )
 
 
 def handle_step_async(payload: dict, *, start_async_step_fn) -> dict:
@@ -77,6 +92,7 @@ def build_op_handlers(
     return {
         "status": handle_status_fn,
         "control_plane_snapshot": handle_control_plane_snapshot,
+        "flip_view": handle_flip_view,
         "step_async": handle_step_async_fn,
         "step_async_cold": handle_step_async_cold_fn,
         "watch": handle_watch_fn,
