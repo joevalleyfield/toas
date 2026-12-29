@@ -26,13 +26,13 @@ from .source_selection import (
     resolve_reference,
     resolve_source_selections,
     same_plan,
+    source_result_ids,
     split_run_flags,
 )
 from .toolset_fence_lanes import (
     is_toolset_fence,
     materialize_python_toolset_timeout,
 )
-from .turn_telemetry import format_result_hierarchical_id
 
 REFERENCE_REMAINDER_HEADING = "Remaining referenced assistant source"
 
@@ -241,13 +241,7 @@ def _run(
         bounded=bounded,
         batch_continue_on_error=batch_continue_on_error,
     )
-    source_ids = (
-        format_result_hierarchical_id(
-            selection.turn, plan_index=selection.source_plan_start, op_index=operation
-        )
-        for selection in selections
-        for operation in range(selection.source_operation_start, selection.source_operation_end + 1)
-    )
+    source_ids = source_result_ids(selections)
     for node in nodes:
         if isinstance(node, dict):
             node["source_reference"] = provenance

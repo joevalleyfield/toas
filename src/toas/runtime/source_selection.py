@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from ..config import SessionPolicy
@@ -12,6 +13,7 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .operator_command_context import OperatorCommandContext
 from .operator_command_parse import split_operator_command
 from .step_telemetry import turn_handles
+from .turn_telemetry import format_result_hierarchical_id
 from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
 
 _SELECTOR_RE = re.compile(
@@ -192,6 +194,17 @@ def resolve_reference(
 
 def referenced_plan(selections: list[SourceSelection]) -> list[dict]:
     return [call for selection in selections for call in selection.plan]
+
+
+def source_result_ids(selections: list[SourceSelection]) -> Iterator[str]:
+    """Result stamps for a named run retain the coordinates of each source operation."""
+    for selection in selections:
+        for operation in range(
+            selection.source_operation_start, selection.source_operation_end + 1
+        ):
+            yield format_result_hierarchical_id(
+                selection.turn, plan_index=selection.source_plan_start, op_index=operation
+            )
 
 
 def same_plan(left: list[dict], right: list[dict]) -> bool:

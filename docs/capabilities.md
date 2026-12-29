@@ -286,16 +286,24 @@ native tool results directly from the working transcript's `### RESULT` (or
 `## RESULT`) turns using the provider protocol (`role: tool` on OpenAI Chat
 Completions, `function_call`/`function_call_output` on OpenAI Responses, and
 `functionCall`/`functionResponse` retaining provider correlation fields on
-Gemini REST). Within the original attempt, explicit `.oN` tags take precedence
-over position. Operators can edit result bodies or supply results by hand.
+Gemini REST). Within the original attempt, explicit result tags take precedence
+over position. A named run uses the full source address, so `bravo.p2.o1`
+and `bravo.p3.o1` identify different calls. Unqualified runs number results
+within the step, including a preceding grant. Untagged results follow
+transcript order. Keep the tags when dropping a result from the middle
+of an attempt so the later results stay with their calls. Operators can
+edit result bodies or supply results by hand.
 TOAS resolves an initial `/run` against the adopted assistant plans.
 For example, three calls in one JSON fence use `p1.o2` for the second call.
 Three separate mixed-view fences use `p2` for that call.
 
-The original call and its outcome stay together. If the batch stops, TOAS
-supplies `"Not executed (stopped at earlier failure)."` for the missing slots
-in that attempt. A later retry, grant, `/run` or independent USER command
-and its results appear afterward in ordinary text. This includes a successful
+The original call and its outcome stay together. TOAS fills the remaining
+provider slots with `Not selected for this run.` outside the chosen range,
+`Not executed (stopped at earlier failure).` for the selected tail after
+a visible failure, and `No result in the working transcript.` when the
+transcript leaves the cause unknown. A later retry, grant, `/run` or
+independent USER command and its results appear afterward in ordinary text.
+This includes a successful
 retry with identical arguments and any promoted remainder. Inspect both
 with `toas llm-input --envelope` after adoption. Batches with no `### RESULT` turns, mutated assistant
 plans, unadvertised tools, or non-native lanes stay in ordinary text projection.

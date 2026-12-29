@@ -669,6 +669,19 @@ _NATIVE_RECOVERY = {
 }
 
 
+_NATIVE_SELECTIONS = {
+    "selected_read": "bravo.p1.o2",
+    "selected_failure": "bravo.p1.o2..",
+    "selected_gap": "bravo.p1.o2..",
+    "named_mixed_tail": "bravo.p2..",
+    "relative_mixed_tail": "p2..",
+    "comment_mixed_gap": "bravo.p2..",
+    "named_grant": "bravo.p1.o2..",
+    "relative_grant": "p1.o2..",
+    "workspace_grant": "p1.o2..",
+}
+
+
 @pytest.mark.parametrize(
     "mode",
     [
@@ -681,6 +694,9 @@ _NATIVE_RECOVERY = {
         "omitted",
         "edited_result",
         "short_result",
+        "conflicting_result_tag",
+        "missing_middle",
+        *_NATIVE_SELECTIONS,
         "reordered_results",
         "repeated",
         "repeated_newer",
@@ -719,13 +735,27 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     stream = mode in {"sse", "repeated_sse"}
     config = state / "config.toml"
     recovery = _NATIVE_RECOVERY.get(mode)
+    selection = _NATIVE_SELECTIONS.get(mode)
     extra = ""
-    if mode in {"mixed_selector", "tagged_selector"}:
+    if mode in {
+        "mixed_selector",
+        "tagged_selector",
+        "named_mixed_tail",
+        "relative_mixed_tail",
+        "comment_mixed_gap",
+    }:
         extra += '[extraction]\nnative_call_view = "mixed"\n'
     if mode == "python_retry":
         extra += '[extraction]\nnative_call_view = "python"\n'
-    if mode in {"tagged_retry", "tagged_selector", "grant"}:
-        extra += '[session]\ntelemetry_decorations = "compact"\n'
+    if selection or mode in {
+        "tagged_retry",
+        "tagged_selector",
+        "grant",
+        "missing_middle",
+        "conflicting_result_tag",
+    }:
+        style = "comment" if mode == "comment_mixed_gap" else "compact"
+        extra += f'[session]\ntelemetry_decorations = "{style}"\n'
     if stream:
         monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     config.write_text(
@@ -759,7 +789,9 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
                 "name": "read_file",
                 "arguments": json.dumps(
                     {
-                        "path": "missing.txt" if mode == "partial" or recovery else "sample.txt",
+                        "path": "missing.txt"
+                        if mode in {"partial", "selected_failure"} or recovery
+                        else "sample.txt",
                         "start_line": 1,
                     }
                 ),
@@ -770,7 +802,7 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         calls[1]["id"] = "first"
     if mode == "identical_calls":
         calls[1]["function"] = calls[0]["function"]
-    if mode == "partial" or recovery:
+    if mode in {"partial", "missing_middle"} or recovery or selection:
         calls.append(
             {
                 "id": "third",
@@ -862,12 +894,19 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         staged = staged.replace('"native result"', '"edited plan"')
     if mode == "copied_plan":
         user_turn = user_turn.replace("Use the native tools.", "Review this copied native plan.")
+    if selection:
+        grant = {
+            "named_grant": "/shell add uname\n",
+            "relative_grant": "/shell add uname\n",
+            "workspace_grant": "/shell add uname --scope workspace\n",
+        }.get(mode, "")
+        staged += f"\n## TOAS:CONTROL\n\n{grant}/run {selection} --bounded\n"
     session.write_text(user_turn + staged, encoding="utf-8")
     output = ""
     if mode not in {"omitted", "malformed"}:
         cli.run_step()
         output = capsys.readouterr().out
-        assert "[OK] echo" in output
+        assert ("read_file:" if selection else "[OK] echo") in output
     if mode in {"repeated", "repeated_newer", "repeated_sse", "repeated_ambiguous"}:
         if mode != "repeated_ambiguous":
             (tmp_path / "sample.txt").write_text("newer result", encoding="utf-8")
@@ -929,6 +968,8 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         events.write_text("".join(json.dumps(event) + "\n" for event in records), encoding="utf-8")
     if mode == "edited_result":
         output = output.replace("native result", "authored result")
+    if mode == "conflicting_result_tag":
+        output = output.replace("bravo.p1.o2", "bravo.p2.o1")
     if recovery:
         assert "[ERROR] read_file:" in output
         if mode not in {"selected_retry", "changed_selection"}:
@@ -959,6 +1000,10 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             cli.run_step()
             output += "\n" + capsys.readouterr().out
         assert len(requests) == 1
+    if mode in {"missing_middle", "selected_gap", "comment_mixed_gap"}:
+        output = render_transcript(
+            [block for block in parse_transcript(output) if "sample result" not in block["content"]]
+        )
     if mode in {"short_result", "reordered_results", "partial"}:
         blocks = parse_transcript(output)
         selected = (
@@ -1041,9 +1086,27 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         elif mode == "reordered_results":
             assert "sample result" in messages[2]["content"]
             assert messages[3]["content"] == "[OK] echo: native result"
-        elif mode == "short_result":
+        elif mode in {"short_result", "conflicting_result_tag"}:
             assert messages[2]["content"] == "[OK] echo: native result"
-            assert messages[3]["content"] == UNRUN_NATIVE_TOOL_RESULT
+            assert messages[3]["content"] == "No result in the working transcript."
+            if mode == "conflicting_result_tag":
+                assert "bravo.p2.o1" in messages[-1]["content"]
+                assert "sample result" in messages[-1]["content"]
+        elif selection or mode == "missing_middle":
+            assert messages[2]["content"] == (
+                "Not selected for this run." if selection else "[OK] echo: native result"
+            )
+            if mode == "selected_failure":
+                assert "[ERROR] read_file:" in messages[3]["content"]
+            elif mode in {"missing_middle", "selected_gap", "comment_mixed_gap"}:
+                assert messages[3]["content"] == "No result in the working transcript."
+            else:
+                assert "sample result" in messages[3]["content"]
+            assert messages[4]["content"] == {
+                "selected_read": "Not selected for this run.",
+                "selected_failure": UNRUN_NATIVE_TOOL_RESULT,
+            }.get(mode, "[OK] echo: suffix")
+            assert "[OK] echo: suffix" not in messages[-1]["content"]
         elif mode == "partial":
             assert messages[2]["content"] == "[OK] echo: native result"
             assert "missing.txt" in messages[3]["content"]
@@ -1612,8 +1675,9 @@ def test_project_native_tool_results_transcript_authoritative_recovery_and_fakes
             advertised_names={"echo"},
             project_text=project_text,
         )
-        assert selected[2]["content"] == UNRUN_NATIVE_TOOL_RESULT
+        assert selected[2]["content"] == "Not selected for this run."
         assert selected[3]["content"] == "old"
+        assert selected[4]["content"] == "Not selected for this run."
         assert selected[-1] == {"role": "user", "content": "### RESULT\n\nfresh"}
     for reference in ("/run alpha.p1", materialized.replace("t2", "edited")):
         ordinary = project_native_tool_results(
