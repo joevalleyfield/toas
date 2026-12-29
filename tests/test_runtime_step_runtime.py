@@ -4458,3 +4458,38 @@ def test_run_step_options_rejects_unknown_kwargs_and_accepts_typed_options():
     )
     assert applied is False
     assert cfg == OperatorConfig()
+
+
+@pytest.mark.parametrize(
+    ("assistant_fence", "user_turn", "expected_exit"),
+    [
+        (
+            "```bash exec\nexit 1\n```\n",
+            "/shell add exit\n/run\n/shell remove exit\n",
+            1,
+        ),
+        (
+            "```python exec\nimport sys\nsys.exit(2)\n```\n",
+            "/config set spill.threshold_lines 90\n/run\n",
+            2,
+        ),
+    ],
+)
+def test_mixed_user_run_nonzero_exit_does_not_restage_run(
+    tmp_path, monkeypatch, assistant_fence, user_turn, expected_exit
+):
+    monkeypatch.chdir(tmp_path)
+    log = [
+        {"role": "user", "content": "propose", "id": "u0"},
+        {"role": "assistant", "content": assistant_fence, "id": "a1"},
+    ]
+    transcript = (
+        f"## TOAS:USER\n\npropose\n\n## TOAS:ASSISTANT\n\n{assistant_fence}\n"
+        f"## TOAS:USER\n\n{user_turn}"
+    )
+    _, consequences = run_step(transcript=transcript, log=log)
+    assert all(node.get("role") == "result" for node in consequences)
+    assert all(node.get("recovery_transition") != "frontier" for node in consequences)
+    assert consequences[-1]["payload"]["ok"] is False
+    assert consequences[-1]["payload"]["exit_code"] == expected_exit
+    assert not any("/shell remove" in node.get("content", "") for node in consequences)

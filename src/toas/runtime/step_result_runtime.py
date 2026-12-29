@@ -417,10 +417,11 @@ def _failure_indices(results: list[dict]) -> tuple[list[int], int | None]:
 
 def is_completed_shell_result(result: dict) -> bool:
     payload = result.get("payload")
-    return (
-        isinstance(payload, dict)
-        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
-        and type(payload.get("exit_code")) is int
+    if not isinstance(payload, dict) or type(payload.get("exit_code")) is not int:
+        return False
+    tool_name = payload.get("tool_name")
+    return isinstance(tool_name, str) and (
+        tool_name in {"exec", "shell"} or tool_name.endswith("_script")
     )
 
 

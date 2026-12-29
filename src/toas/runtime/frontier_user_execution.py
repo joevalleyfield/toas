@@ -21,7 +21,7 @@ from .result_nodes import make_result_node
 from .source_reference_operations import run_materialized_reference
 from .source_selection import materialized_reference
 from .step_context_runtime import apply_emitted_config_updates
-from .step_result_runtime import output_blocked
+from .step_result_runtime import is_completed_shell_result, output_blocked
 
 
 def _run_operator_candidate(
@@ -172,6 +172,7 @@ def recover_user_candidate(
     if failed_index is None and recovery is None:
         return False
     plan = candidate["value"] if candidate["kind"] == "plan" else []
+    skip_restage = False
     if any(call.get("continue_on_error") for call in plan):
         recovery = build_plan_recovery_consequence(
             plan=plan,
@@ -179,25 +180,32 @@ def recover_user_candidate(
             frontier_content=frontier["content"],
             plan_call=PlanCallContext(plan=plan, candidate=candidate),
         )
-        if recovery is None:
-            return True
+        skip_restage = recovery is None
     elif not recover:
         return False
-    emitted.append(
-        {
-            "role": frontier["role"],
-            "content": render_mixed_turn_retry_content(
-                content=frontier["content"],
-                candidate=candidate,
-                failed_index=failed_index or 0,
-                recovery_content=recovery["content"] if recovery else None,
-                preserve_staged=preserve_staged,
-            ),
-            "metadata": {"transient_projection": "mixed_turn_retry"},
-            "provenance": {"source": "adopted", "mixed_turn_retry": True},
-            "recovery_transition": "frontier",
-        }
-    )
+    else:
+        skip_restage = (
+            recovery is None
+            and candidate["kind"] == "operator"
+            and candidate["value"][0] == "run"
+            and all(is_completed_shell_result(n) for n in emitted if is_failed_frontier_result(n))
+        )
+    if not skip_restage:
+        emitted.append(
+            {
+                "role": frontier["role"],
+                "content": render_mixed_turn_retry_content(
+                    content=frontier["content"],
+                    candidate=candidate,
+                    failed_index=failed_index or 0,
+                    recovery_content=recovery["content"] if recovery else None,
+                    preserve_staged=preserve_staged,
+                ),
+                "metadata": {"transient_projection": "mixed_turn_retry"},
+                "provenance": {"source": "adopted", "mixed_turn_retry": True},
+                "recovery_transition": "frontier",
+            }
+        )
     return True
 
 
