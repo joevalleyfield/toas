@@ -1,23 +1,18 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-28
+> **Last Sync:** 2026-12-29
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-28
+### Current focus — 2026-12-29
 
-- **History reuse (closed).** [Named-turn `/run`, `/stage`, and view cycling](closed/261228-named-turn-run-stage-and-view-cycling.md)
-  shipped plan execution, staging, and view cycling over turn handles like
-  `bravo.p1` (with `<space>a` and `:ToasFlipView` on `## TOAS:USER` `/run`
-  turns), and [retiring interactive `/replay` and `/queue`](closed/261228-retire-interactive-replay-and-queue.md)
-  deleted `/replay` and `/queue` while preserving `toas replay-script`,
-  `/extract`, `/heal`, and read-only historical `execution_queue` logs. The
-  parent [history affordances and semantic restaging](closed/260627-history-affordances-semantic-restaging.md)
-  is now closed.
-- **Next.** Select the next ready operator-facing slice from the open queue.
-- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline
-  (release review not due; design-metric debt is `222.74` vs `<= 233.26` target).
+- **Review a bounded plan safely.** [Preserve flip target and authority](open/261229-preserve-flip-target-and-authority.md)
+  tracks a retry edit that rewrites an earlier assistant turn and a review
+  cycle that drops workspace limits. Both reproduced after
+  [named-turn execution](closed/261228-named-turn-run-stage-and-view-cycling.md).
+- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
+  Review is not due. Debt is 222.74 against a target of 233.26.
 
 ### Queue reading
 
@@ -120,6 +115,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261229-preserve-flip-target-and-authority]** Preserve flip target and authority
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
