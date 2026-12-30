@@ -7,18 +7,18 @@
 
 ### Current focus — 2026-12-29
 
-- **Release cut (`0.0.16.0`).** Cut [0.0.16.0](../docs/releases/0.0.16.0.md)
-  ([review](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md))
-  with green checks across macOS, Linux, and Windows (including native Windows
-  Vim and MSYS Vim smoke), reducing design-metric debt by `8.02%` against
-  `0.0.15.0` (`222.11` vs `233.26` gate). Included final cancel-completion and
-  `:ToasBoard` Ex-mode/waiting poll fixes from cross-platform verification.
-- **Next.** Reconcile the [architecture ledger](open/260614-architecture-follow-through-coordination.md)
-  with current ownership (especially host supervision and activity terminality)
-  and retire the coordination task once each remaining question has a durable
-  home.
-- **Cadence.** Next release review opens at `>= 20` closed tasks or `>= 7`
-  days with `>= 1` `feat`/`fix` commit after `0.0.16.0` (debt target `<= 214.56`).
+- **Recovery after host loss.** [Architecture review](closed/260614-architecture-follow-through-coordination.md)
+  closed in `e9488131`. CLI, Vim and LSP now point to the board and effect
+  checks. In a real Vim trial a shell append survived host exit with only
+  a start record. The completed sibling recovered independently.
+- **Next.** [Preserve the backend status fingerprint](open/261229-preserve-backend-status-fingerprint.md).
+  After editing the managed command, daemon status still said `running`
+  while a repeated start said `stale` for the same PID. Check the retained
+  stdio host and daemon together.
+- **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
+  [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
+  Next review at 20 closures or seven days with a feature or fix.
+  Debt target `<= 214.56`.
 
 ### Queue reading
 
