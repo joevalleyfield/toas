@@ -20,6 +20,7 @@ from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
 from .runtime.delegated_skill_worker import delegation_runtime_context
+from .runtime.environment_policy import active_environment_policy
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.model_targets import resolve_branch_native_lane
 from .runtime.policy_edges import load_operator_config_for_workdir
@@ -410,6 +411,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
             events=env.events,
         )
         with (
+            active_environment_policy(env.operator_config.shell.environment),
             active_spill_policy(env.operator_config.spill),
             active_tool_visibility(capability=effective_config.capability_advertisement),
             active_shell_sections_policy(
@@ -418,9 +420,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
                 show_silent=env.operator_config.shell.show_silent,
             ),
             delegation_runtime_context(
-                operator_config=env.operator_config,
-                working=env.state_lineage,
-                events=env.events,
+                operator_config=env.operator_config, working=env.state_lineage, events=env.events
             ),
         ):
             results = step_mod._execute_plan(

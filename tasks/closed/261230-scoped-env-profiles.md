@@ -68,3 +68,40 @@ selections through `toas session continue` into restoration and later steps.
 - Relevant docs (`docs/compaction-projections.md`, `docs/capabilities.md`) and
   `./scripts/check.sh` (100% coverage, Ruff, Mypy, workboard, metrics ratchet)
   pass.
+
+## Resolution
+
+Implemented composable `shell.environment` layering, scoped named profile
+selection (`session`, `workspace`, `user`), deterministic launch precedence,
+redacted provenance views, and continuation handoff:
+
+- Added `discover_config_layers()` in `src/toas/config.py` and shared layer
+  composition helpers in `src/toas/runtime/environment_layers.py` so `profiles`,
+  normalized `bindings` selectors, and `active` selections compose cleanly
+  across `global`, `user`, `workspace`, and `override` layers without
+  clobbering distinct entries from other layers.
+- Added `EnvironmentPolicy.active`, shared Windows case-insensitive variable /
+  `PATH` deduplication and MSYS `/c/...` path normalization, `policy_changes_path`
+  detection for non-login `-c` inline shell launch, and ordered evaluation
+  (`host/call-local` -> `active` profiles -> `SessionOverrides` -> matching
+  `family:`/`exact:` bindings respecting `merge`/`replace` and
+  `TOAS_DELEGATED_WORKER`).
+- Added `/env list`, `/env profiles`, and `/env use|unuse <name> [--scope
+  session|workspace|user]`, with persistent TOML updates in
+  `src/toas/runtime/scoped_config.py`, redacted provenance rendering in
+  `src/toas/runtime/environment_presentation.py`, unknown-profile validation,
+  and filtering of projected `### RESULT` turns in
+  `src/toas/runtime/session_environment.py` so help output inside `### RESULT`
+  is never re-parsed as authored declarations.
+- Wired `resolve_effective_environment_policy` through direct user execution,
+  bounded tool execution, channel/state steps, and `handoff_environment` so
+  `toas session continue` carries session `use`/`unuse` selections into the
+  successor overlay and strips carried selections from pre-handoff replay.
+
+## Release Note
+
+Define named `[[shell.environment.profiles]]` and `[shell.environment] active`
+across user and workspace configs, toggle profiles per session or persisted
+scope with `/env use` and `/env unuse`, inspect redacted effective sources via
+`/env list` and `/env show`, and carry active session selections across
+`toas session continue`.

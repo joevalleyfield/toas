@@ -5598,3 +5598,189 @@ def test_environment_of_mixed_retry_stops_at_last_executed_declaration(
     assert "first" in resumed
     assert "later" in resumed
     assert resumed.index("first") < resumed.index("later")
+
+
+def test_multi_layer_env_profiles_across_direct_and_bounded_execution(
+    tmp_path, monkeypatch, capsys, python_command
+):
+    import sys
+
+    from toas import cli
+    from toas.runtime import shell_runtime
+
+    home = tmp_path / "home"
+    workdir = tmp_path / "repo"
+    home.mkdir()
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    # Ensure automatic launcher selection exercises policy_changes_path -> -c mode.
+    monkeypatch.setattr(shell_runtime, "configured_shell_runtime", lambda _workdir: ())
+
+    user_cfg = home / ".config" / "toas" / "config.toml"
+    user_cfg.parent.mkdir(parents=True)
+    user_cfg.write_text(
+        """
+[shell.environment]
+active = ["uv-cache"]
+
+[[shell.environment.profiles]]
+name = "uv-cache"
+variables = { UV_CACHE_DIR = "/user/uv-secret", LAYER = "user" }
+path_append = ["/user/uv/bin"]
+""",
+        encoding="utf-8",
+    )
+    ws_cfg = workdir / ".toas" / "config.toml"
+    ws_cfg.parent.mkdir(parents=True)
+    ws_cfg.write_text(
+        """
+[shell]
+allowed = ["echo", "python", "python3", """
+        + repr(sys.executable)
+        + """]
+
+[[shell.environment.profiles]]
+name = "boost"
+variables = { BOOST_ROOT = "/ws/boost", LAYER = "boost" }
+path_prepend = ["/ws/boost/bin"]
+
+[[shell.environment.profiles]]
+name = "py-bind"
+variables = { PY_BIND = "yes" }
+
+[[shell.environment.bindings]]
+selector = "family:sh"
+profile = "py-bind"
+
+[[shell.environment.bindings]]
+selector = "exact:"""
+        + sys.executable
+        + """"
+profile = "py-bind"
+""",
+        encoding="utf-8",
+    )
+
+    session = workdir / ".toas/session.md"
+    probe = python_command(
+        "import os; print(os.environ.get('UV_CACHE_DIR'), os.environ.get('BOOST_ROOT'), "
+        "os.environ.get('PY_BIND'), os.environ.get('SESS'), os.environ['PATH'].split(os.pathsep)[0])"
+    )
+    session.write_text(
+        f"""## TOAS:USER
+/env
+/env list
+/env use boost
+/env use boost --scope workspace
+/env set SESS hello
+/env path prepend /sess/bin
+/env list
+/env show
+$ {probe}
+""",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(session))
+    out = capsys.readouterr().out
+    assert "/user/uv-secret /ws/boost yes hello /sess/bin" in out
+    assert "/user/uv-secret" not in out.split("Winning scopes:")[1].split("Executable bindings:")[0]
+    assert "uv-cache [active: user]" in out
+    assert "boost [inactive]" in out
+    assert "boost [active: session]" in out
+
+    # Now exercise bounded execution (exec + python_script) in the same workspace & session.
+    from toas import cli_session_commands
+
+    session.write_text(session.read_text() + "\n" + out + "\n## TOAS:USER\ncheck bounded tools\n")
+    plan = (
+        "```yaml\n"
+        "operation: exec\n"
+        "arguments:\n"
+        "  argv:\n"
+        f"    - {sys.executable}\n"
+        "    - -c\n"
+        "    - \"import os; print(os.environ.get('BOOST_ROOT'), os.environ.get('PY_BIND'), os.environ.get('SESS'))\"\n"
+        "```\n\n"
+        "```yaml\n"
+        "operation: python_script\n"
+        "arguments:\n"
+        "  script: |\n"
+        "    import os\n"
+        "    print(os.environ.get('UV_CACHE_DIR'), os.environ['PATH'].split(os.pathsep)[0])\n"
+        "```"
+    )
+    calls = {"n": 0}
+
+    def _gen(_messages):
+        calls["n"] += 1
+        return {"role": "assistant", "content": plan if calls["n"] == 1 else "done"}
+
+    generated = (
+        cli_session_commands.run_step(
+            session_path=str(session), generate_override=_gen
+        ).rendered_text
+        or ""
+    )
+    capsys.readouterr()
+    session.write_text(session.read_text() + "\n" + generated)
+    bounded = (
+        cli_session_commands.run_step(
+            session_path=str(session), generate_override=_gen
+        ).rendered_text
+        or ""
+    )
+    capsys.readouterr()
+    assert "/ws/boost yes hello" in bounded
+    assert "/user/uv-secret /sess/bin" in bounded
+
+    # Mixed interrupted retry drops unexecuted /env use from replay until reached.
+    ws_cfg.write_text(
+        ws_cfg.read_text()
+        + '\n[[shell.environment.profiles]]\nname = "later"\nvariables = { LATER = "1" }\n',
+        encoding="utf-8",
+    )
+    retry_session = workdir / ".toas/retry.md"
+    gate_probe = python_command(
+        "import os, pathlib; print(os.environ.get('LATER')); assert pathlib.Path('gate').exists()"
+    )
+    retry_session.write_text(
+        f"## TOAS:USER\n/env\n$ {gate_probe}\n/env use later\n$ {gate_probe}\n",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(retry_session))
+    paused = capsys.readouterr().out
+    assert "None" in paused and "[ERROR]" in paused
+    retry_session.write_text(retry_session.read_text() + "\n" + paused)
+    (workdir / "gate").touch()
+    cli.run_step(session_path=str(retry_session))
+    resumed = capsys.readouterr().out
+    assert "None" in resumed and "1" in resumed
+
+    # Missing profile fails cleanly whether active in config, used, or unused in session.
+    ws_cfg.write_text('[shell.environment]\nactive = ["ghost"]\n', encoding="utf-8")
+    for body in (f"$ {probe}\n",):
+        bad_active = workdir / ".toas/bad_active.md"
+        bad_active.write_text(f"## TOAS:USER\n{body}", encoding="utf-8")
+        cli.run_step(session_path=str(bad_active))
+        assert "unknown environment profile 'ghost'" in capsys.readouterr().out
+    ws_cfg.write_text("", encoding="utf-8")
+    for directive in ("/env use ghost", "/env unuse ghost"):
+        bad_dir = workdir / ".toas/bad_dir.md"
+        bad_dir.write_text(
+            f"## TOAS:USER\n{directive}\n## TOAS:USER\n$ {probe}\n", encoding="utf-8"
+        )
+        cli.run_step(session_path=str(bad_dir))
+        out_err = capsys.readouterr().out
+        assert "unknown environment profile 'ghost'" in out_err
+        # Also test direct step_runtime resolution when a stale /env directive stays in transcript.
+        from toas.runtime.environment_policy import EnvironmentPolicy
+        from toas.runtime.session_environment import resolve_effective_environment_policy
+
+        with pytest.raises(Exception, match="unknown environment profile 'ghost'"):
+            resolve_effective_environment_policy(
+                [{"role": "user", "content": directive}], EnvironmentPolicy()
+            )

@@ -7,6 +7,11 @@ from typing import Any
 
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
 from .delegated_skill_worker import delegation_runtime_context
+from .environment_policy import (
+    EnvironmentPolicy,
+    active_environment_policy,
+    current_environment_policy,
+)
 from .executable_grants import ExecutionSessionContext
 from .frontier_intents import (
     FrontierAnalysis,
@@ -26,6 +31,7 @@ from .frontier_plan_execution import (
 from .frontier_user_execution import handle_user_or_control_frontier
 from .policy_loader import resolve_executable_grant_policy
 from .result_nodes import make_result_node
+from .session_environment import resolve_effective_environment_policy
 from .settled_claims import active_claim_branch
 from .shell_runtime import active_shell_runtime
 
@@ -251,7 +257,15 @@ def execute_frontier_consequences(
         config=env.config,
         stream_stdout_enabled=stream_stdout_enabled,
     )
+    env_policy = current_environment_policy()
+    if env_policy is None and isinstance(
+        getattr(getattr(env.config, "shell", None), "environment", None), EnvironmentPolicy
+    ):
+        env_policy = resolve_effective_environment_policy(
+            env.working, env.config.shell.environment, config_sources=env.config_sources
+        )[0]
     with (
+        active_environment_policy(env_policy),
         active_shell_runtime(env.config.runtime.shell_runtime),
         active_spill_policy(env.config.spill),
         active_tool_visibility(capability=env.config.capability_advertisement),

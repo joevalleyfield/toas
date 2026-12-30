@@ -216,3 +216,77 @@ def test_file_scope_refuses_lossy_serialization_without_replacing_original(tmp_p
     with pytest.raises(ValueError, match="cannot preserve existing config values"):
         _run_config(["set", "generation.max_retries", "3", "--scope", "workspace"], context=context)
     assert path.read_bytes() == original
+
+
+def test_env_profile_selection_scoped_persistence_and_errors(monkeypatch, tmp_path):
+    from toas.runtime.scoped_config import write_scoped_env_profile_selection
+
+    home = tmp_path / "home"
+    workdir = tmp_path / "repo"
+    home.mkdir()
+    workdir.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+    user_path = write_scoped_env_profile_selection("user", "use", "uv-cache", workdir=workdir)
+    assert user_path == (home / ".config" / "toas" / "config.toml").resolve()
+    assert tomllib.loads(user_path.read_text(encoding="utf-8")) == {
+        "shell": {"environment": {"active": ["uv-cache"]}}
+    }
+    # Idempotent repeat and second profile addition preserve order cleanly.
+    write_scoped_env_profile_selection("user", "use", "uv-cache", workdir=workdir)
+    write_scoped_env_profile_selection("user", "use", "extra", workdir=workdir)
+    assert tomllib.loads(user_path.read_text(encoding="utf-8"))["shell"]["environment"][
+        "active"
+    ] == ["uv-cache", "extra"]
+
+    write_scoped_env_profile_selection("user", "unuse", "uv-cache", workdir=workdir)
+    assert tomllib.loads(user_path.read_text(encoding="utf-8"))["shell"]["environment"][
+        "active"
+    ] == ["extra"]
+    write_scoped_env_profile_selection("user", "unuse", "extra", workdir=workdir)
+    assert tomllib.loads(user_path.read_text(encoding="utf-8")) == {}
+
+    ws_path = write_scoped_env_profile_selection("workspace", "use", "boost", workdir=workdir)
+    assert ws_path == (workdir / ".toas" / "config.toml").resolve()
+    assert tomllib.loads(ws_path.read_text(encoding="utf-8")) == {
+        "shell": {"environment": {"active": ["boost"]}}
+    }
+    with pytest.raises(ValueError, match="is not active in workspace config"):
+        write_scoped_env_profile_selection(
+            "workspace", "unuse", "missing-still-ok", workdir=workdir
+        )
+    assert tomllib.loads(ws_path.read_text(encoding="utf-8"))["shell"]["environment"]["active"] == [
+        "boost"
+    ]
+
+    # Preserves sibling shell.environment tables and sibling [shell] keys when unusing last active.
+    ws_path.write_text(
+        '[shell]\nallowed = ["echo"]\n[shell.environment]\nactive = ["boost"]\n[[shell.environment.profiles]]\nname = "boost"\n',
+        encoding="utf-8",
+    )
+    write_scoped_env_profile_selection("workspace", "unuse", "boost", workdir=workdir)
+    assert "profiles" in tomllib.loads(ws_path.read_text(encoding="utf-8"))["shell"]["environment"]
+    ws_path.write_text(
+        '[shell]\nallowed = ["echo"]\n[shell.environment]\nactive = ["boost"]\n', encoding="utf-8"
+    )
+    write_scoped_env_profile_selection("workspace", "unuse", "boost", workdir=workdir)
+    assert tomllib.loads(ws_path.read_text(encoding="utf-8")) == {"shell": {"allowed": ["echo"]}}
+
+    for bad_toml, msg in (
+        ('shell = "bad"\n', "shell must be a table"),
+        ('[shell]\nenvironment = "bad"\n', "shell.environment must be a table"),
+        (
+            '[shell.environment]\nactive = "bad"\n',
+            "shell.environment.active must be a list of strings",
+        ),
+    ):
+        ws_path.write_text(bad_toml, encoding="utf-8")
+        with pytest.raises(ValueError, match=msg):
+            write_scoped_env_profile_selection("workspace", "use", "boost", workdir=workdir)
+
+    with pytest.raises(ValueError, match="invalid file profile scope"):
+        write_scoped_env_profile_selection("session", "use", "boost", workdir=workdir)
+    with pytest.raises(ValueError, match="invalid profile selection action"):
+        write_scoped_env_profile_selection("workspace", "bad", "boost", workdir=workdir)

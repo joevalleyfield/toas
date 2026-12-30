@@ -3,11 +3,14 @@ env_help: |-
   /env unset <KEY>
   /env path prepend <directory>
   /env path append <directory>
+  /env use <profile> [--scope session|workspace|user]
+  /env unuse <profile> [--scope session|workspace|user]
+  /env list
   /env show
-  Use a USER turn. Values are visible in the authored transcript and journal.
-  Show lists session changes and their sources without values.
-  Continuation carries PATH edits and unsets. Replace a missing /env inherit
-  reference with /env set <KEY> <VALUE> or remove it before stepping.
+  Use a USER turn for environment edits; show and list also work in CONTROL.
+  Values stay visible in authored turns and hidden in show output.
+  Continuation carries active session profile choices, PATH edits, and unsets.
+  Replace a missing /env inherit reference with /env set <KEY> <VALUE> or remove it before stepping.
 shell_config_grants: |-
   config shell grants:
   {baseline}

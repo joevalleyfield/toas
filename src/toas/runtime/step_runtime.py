@@ -16,7 +16,7 @@ from .branch_declarations import (
     branch_config_from_direct_declarations,
     requires_execution_evidence,
 )
-from .environment_policy import active_provenance_env
+from .environment_policy import EnvironmentPolicy, active_environment_policy, active_provenance_env
 from .executable_grants import ExecutionSessionContext
 from .frontier_intents import (
     FrontierAnalysis,
@@ -34,7 +34,11 @@ from .frontier_plan_execution import (
 from .model_targets import resolve_branch_native_lane
 from .operator_command_workspace import reduce_workspace_scope
 from .policy import session_shell_grant_edit
-from .session_environment import MissingEnvironment, active_session_environment
+from .session_environment import (
+    MissingEnvironment,
+    active_session_environment,
+    resolve_effective_environment_policy,
+)
 from .step_context_runtime import pin_active_run_health_timing
 from .step_options import StepRuntimeOptions
 from .step_telemetry import decorate_result_telemetry, decorate_user_telemetry
@@ -259,6 +263,14 @@ def _raise_if_callable_unfulfilled(
     raise RuntimeError("callable frontier produced no consequences")
 
 
+def _effective_step_env_policy(
+    working: list[dict], state: _BranchRuntimeState
+) -> EnvironmentPolicy:
+    return resolve_effective_environment_policy(
+        working, state.config.shell.environment, config_sources=state.config_sources
+    )[0]
+
+
 def run_step(
     transcript: str,
     log: list[dict],
@@ -330,6 +342,9 @@ def run_step(
                     session_path=opts.session.session_path,
                     events_path=opts.session.events_path,
                 )
+            ),
+            active_environment_policy(
+                _effective_step_env_policy(handoff.working_for_frontier, state)
             ),
             active_shell_sections_policy(
                 state.config.shell.user_sections,

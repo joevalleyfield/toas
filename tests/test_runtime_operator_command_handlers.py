@@ -4056,3 +4056,208 @@ def test_extract_additional_coverage(monkeypatch):
     assert not registry.has_command("queue")
     assert handle_extract_replay_commands("replay", [], step_mod=step_mod, context=_ctx()) is None
     assert handle_extract_replay_commands("queue", [], step_mod=step_mod, context=_ctx()) is None
+
+
+def test_prompt_workspace_env_profiles_list_show_use_unuse_and_scopes(monkeypatch, tmp_path):
+    import tomllib
+
+    import toas.step as step_mod
+    from toas.config import OperatorConfig, apply_overrides
+
+    home = tmp_path / "home"
+    workdir = tmp_path / "repo"
+    home.mkdir()
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+    # Empty profiles list on default config.
+    empty_list = handle_prompt_workspace_commands(
+        "env", ["list"], step_mod=step_mod, context=_ctx(command_cwd=str(workdir))
+    )
+    assert "No environment profiles configured." in empty_list[0]["content"]
+
+    cfg = apply_overrides(
+        OperatorConfig(),
+        {
+            "shell": {
+                "environment": {
+                    "active": ["uv-cache", "missing-active"],
+                    "profiles": [
+                        {
+                            "name": "uv-cache",
+                            "variables": {"UV_CACHE_DIR": "/secret/uv-path", "SECRET": "s3cr3t"},
+                            "path_append": ["/uv/bin"],
+                        },
+                        {
+                            "name": "boost",
+                            "variables": {"BOOST_ROOT": "/opt/boost"},
+                            "path_prepend": ["/opt/boost/bin"],
+                        },
+                        {"name": "empty-prof"},
+                    ],
+                    "bindings": [{"selector": "family:python", "profile": "boost"}],
+                }
+            }
+        },
+    )
+    sources = {
+        "env.profile.uv-cache": "user",
+        "env.profile.boost": "workspace",
+        "env.active.uv-cache": "user",
+        "env.active_path.uv-cache": "/home/.config/toas/config.toml",
+    }
+    working = [
+        {
+            "role": "user",
+            "content": "/env use boost\n/env unuse uv-cache\n/env path prepend /ws/bin",
+        },
+        {
+            "role": "user",
+            "content": "/env inherit TOKEN m_src\n/env set PATH /override/bin\n/env unset DROP",
+        },
+    ]
+    ctx_kwargs = {
+        "config": cfg,
+        "command_cwd": str(workdir),
+        "working": working,
+        "config_sources": sources,
+    }
+
+    listed = handle_prompt_workspace_commands(
+        "env", ["profiles"], step_mod=step_mod, context=_ctx(frontier_role="control", **ctx_kwargs)
+    )[0]["content"]
+    assert (
+        "uv-cache [inactive] (defined in: user; keys: UV_CACHE_DIR, SECRET; PATH append /uv/bin)"
+        in listed
+    )
+    assert (
+        "boost [active: session] (defined in: workspace; keys: BOOST_ROOT; PATH prepend /opt/boost/bin)"
+        in listed
+    )
+    assert "empty-prof [inactive]" in listed
+    assert "family:python -> boost (merge)" in listed
+    assert "/secret/uv-path" not in listed
+    assert "s3cr3t" not in listed
+
+    shown = handle_prompt_workspace_commands(
+        "env", ["show"], step_mod=step_mod, context=_ctx(frontier_role="control", **ctx_kwargs)
+    )[0]["content"]
+    assert "missing-active" in shown and "[missing from config]" in shown
+    assert "Deactivated in session:" in shown and "uv-cache unuse" in shown
+    assert "TOKEN inherit (handoff m_src)" in shown
+    assert "Winning scopes:" in shown
+    assert "BOOST_ROOT: profile boost (session)" in shown
+    assert "PATH: set (session (transcript turn 2))" in shown
+    assert "s3cr3t" not in shown
+
+    # Profile with only path_append / prepend winner line.
+    path_only_cfg = apply_overrides(
+        OperatorConfig(),
+        {
+            "shell": {
+                "environment": {
+                    "active": ["p-path", "p-var-path"],
+                    "profiles": [
+                        {"name": "p-path", "path_prepend": ["/only/bin"]},
+                        {"name": "p-var-path", "variables": {"PATH": "/var/bin"}},
+                    ],
+                }
+            }
+        },
+    )
+    shown_path = handle_prompt_workspace_commands(
+        "env",
+        ["show"],
+        step_mod=step_mod,
+        context=_ctx(config=path_only_cfg, command_cwd=str(workdir), working=[]),
+    )[0]["content"]
+    assert "PATH: profile p-path (config)" in shown_path
+
+    var_path_cfg = apply_overrides(
+        OperatorConfig(),
+        {
+            "shell": {
+                "environment": {
+                    "active": ["p-var-path"],
+                    "profiles": [{"name": "p-var-path", "variables": {"PATH": "/var/bin"}}],
+                }
+            }
+        },
+    )
+    shown_var_path = handle_prompt_workspace_commands(
+        "env",
+        ["show"],
+        step_mod=step_mod,
+        context=_ctx(config=var_path_cfg, command_cwd=str(workdir), working=[]),
+    )[0]["content"]
+    assert "PATH: profile p-var-path (config)" in shown_var_path
+    assert "/var/bin" not in shown_var_path
+
+    shown_unset_path = handle_prompt_workspace_commands(
+        "env",
+        ["show"],
+        step_mod=step_mod,
+        context=_ctx(
+            config=OperatorConfig(),
+            command_cwd=str(workdir),
+            working=[{"role": "user", "content": "/env unset PATH"}],
+        ),
+    )[0]["content"]
+    assert "PATH: unset (session (transcript turn 1))" in shown_unset_path
+
+    # Session, workspace, and user scopes for use/unuse.
+    use_sess = handle_prompt_workspace_commands(
+        "env", ["use", "boost"], step_mod=step_mod, context=_ctx(**ctx_kwargs)
+    )[0]["content"]
+    assert "env use: boost (session)" in use_sess
+
+    use_ws = handle_prompt_workspace_commands(
+        "env",
+        ["use", "boost", "--scope", "workspace"],
+        step_mod=step_mod,
+        context=_ctx(**ctx_kwargs),
+    )[0]["content"]
+    assert "environment profile boost activated" in use_ws and "scope=workspace" in use_ws
+    ws_toml = workdir / ".toas" / "config.toml"
+    assert tomllib.loads(ws_toml.read_text(encoding="utf-8"))["shell"]["environment"]["active"] == [
+        "boost"
+    ]
+
+    use_user = handle_prompt_workspace_commands(
+        "env", ["use", "uv-cache", "--scope", "user"], step_mod=step_mod, context=_ctx(**ctx_kwargs)
+    )[0]["content"]
+    assert "environment profile uv-cache activated" in use_user and "scope=user" in use_user
+    unuse_user = handle_prompt_workspace_commands(
+        "env",
+        ["unuse", "uv-cache", "--scope", "user"],
+        step_mod=step_mod,
+        context=_ctx(**ctx_kwargs),
+    )[0]["content"]
+    assert "environment profile uv-cache deactivated" in unuse_user and "scope=user" in unuse_user
+
+    # Rejections & usage validation.
+    with pytest.raises(ValueError, match="use a USER turn"):
+        handle_prompt_workspace_commands(
+            "env",
+            ["use", "boost"],
+            step_mod=step_mod,
+            context=_ctx(frontier_role="control", **ctx_kwargs),
+        )
+    with pytest.raises(ValueError, match="unknown environment profile 'nope'"):
+        handle_prompt_workspace_commands(
+            "env", ["use", "nope"], step_mod=step_mod, context=_ctx(**ctx_kwargs)
+        )
+    for bad_args, msg in (
+        (["use"], "usage: /env"),
+        (["use", "a", "b"], "usage: /env"),
+        (["use", "--bad"], "usage: /env"),
+        (["use", "--scope", "workspace"], "usage: /env"),
+        (["use", "boost", "--scope", "bogus"], "invalid scope: bogus"),
+    ):
+        with pytest.raises(ValueError, match=msg):
+            handle_prompt_workspace_commands(
+                "env", bad_args, step_mod=step_mod, context=_ctx(**ctx_kwargs)
+            )

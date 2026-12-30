@@ -1605,3 +1605,155 @@ def test_packaged_defaults_toml_matches_operator_config_defaults(tmp_path, monke
     assert not default_asset_has_key(defaults_nested, "llm.base_url")
     assert not default_asset_has_key(defaults_nested, "generation.id_slot")
     assert not default_asset_has_key(defaults_nested, "health_timing.idle_warning_ms")
+
+
+def test_environment_policy_composes_across_config_layers(tmp_path, monkeypatch):
+    from toas.config import config_from_discovered_paths, discover_config_layers
+    from toas.config_overrides import merge_config_updates
+    from toas.runtime.environment_layers import (
+        discover_environment_sources,
+        merge_environment_policy_data,
+        merge_shell_environment_dicts,
+        parse_active_profile_names,
+        parse_env_bindings,
+        parse_env_profiles,
+        record_environment_sources,
+    )
+
+    system_cfg = tmp_path / "system.toml"
+    home = tmp_path / "home"
+    user_cfg = home / ".config" / "toas" / "config.toml"
+    workdir = tmp_path / "repo"
+    ws_cfg = workdir / ".toas" / "config.toml"
+    override_cfg = tmp_path / "override.toml"
+    for path in (user_cfg, ws_cfg):
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    system_cfg.write_text(
+        """
+[shell.environment]
+active = ["base"]
+
+[[shell.environment.profiles]]
+name = "base"
+variables = { BASE_VAR = "sys", SHARED_VAR = "sys" }
+
+[[shell.environment.profiles]]
+name = "shared"
+variables = { WHICH = "system" }
+
+[[shell.environment.bindings]]
+selector = "family:python"
+profile = "base"
+mode = "merge"
+""",
+        encoding="utf-8",
+    )
+    user_cfg.write_text(
+        """
+[shell.environment]
+active = ["uv-cache", "shared"]
+
+[[shell.environment.profiles]]
+name = "uv-cache"
+variables = { UV_CACHE_DIR = "/user/uv" }
+path_append = ["/user/bin"]
+
+[[shell.environment.profiles]]
+name = "shared"
+variables = { WHICH = "user" }
+
+[[shell.environment.bindings]]
+selector = "exact:/opt/tools/py"
+profile = "uv-cache"
+""",
+        encoding="utf-8",
+    )
+    ws_cfg.write_text(
+        """
+[shell.environment]
+active = ["boost", "shared"]
+
+[[shell.environment.profiles]]
+name = "boost"
+variables = [["BOOST_ROOT", "/ws/boost"]]
+path_prepend = ["/ws/boost/bin"]
+
+[[shell.environment.bindings]]
+selector = "family:python"
+profile = "boost"
+mode = "replace"
+""",
+        encoding="utf-8",
+    )
+    override_cfg.write_text(
+        """
+[shell.environment]
+active = ["ov"]
+
+[[shell.environment.profiles]]
+name = "ov"
+variables = { OV = "1" }
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(system_cfg))
+    monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override_cfg))
+
+    layers = discover_config_layers(workdir=workdir, home=home)
+    assert [scope for scope, _ in layers] == [
+        "global",
+        "user",
+        "user",
+        "workspace",
+        "workspace",
+        "override",
+    ]
+
+    cfg = config_from_discovered_paths(workdir=workdir, home=home)
+    env_pol = cfg.shell.environment
+    assert env_pol.active == ("base", "uv-cache", "boost", "shared", "ov")
+    by_name = {p.name: p for p in env_pol.profiles}
+    assert set(by_name) == {"base", "shared", "uv-cache", "boost", "ov"}
+    assert by_name["shared"].variables == (("WHICH", "user"),)
+    assert by_name["boost"].variables == (("BOOST_ROOT", "/ws/boost"),)
+    assert by_name["boost"].path_prepend == ("/ws/boost/bin",)
+    by_sel = {b.selector: b for b in env_pol.bindings}
+    assert by_sel == {
+        "family:python": RuntimeEnvironmentBinding("family:python", "boost", "replace"),
+        "exact:/opt/tools/py": RuntimeEnvironmentBinding(
+            "exact:/opt/tools/py", "uv-cache", "merge"
+        ),
+    }
+
+    sources = discover_environment_sources(
+        workdir=workdir,
+        home=home,
+        session_overrides={
+            "shell": {"environment": {"active": ["sess"], "profiles": [{"name": "sess"}]}}
+        },
+    )
+    assert sources["env.profile.shared"] == "user"
+    assert sources["env.profile.boost"] == "workspace"
+    assert sources["env.active.shared"] == "workspace"
+    assert sources["env.binding.family:python"] == "workspace"
+    assert sources["env.active.sess"] == "session"
+    assert sources["env.active_path.sess"] == "session_override"
+
+    merged_dict = merge_config_updates(
+        {"shell": {"environment": {"active": ["a"], "profiles": [{"name": "a"}]}}},
+        {"shell": {"environment": {"active": ["b"], "profiles": [{"name": "b"}]}}},
+    )
+    assert merged_dict["shell"]["environment"]["active"] == ["a", "b"]
+    assert [p["name"] for p in merged_dict["shell"]["environment"]["profiles"]] == ["a", "b"]
+
+    assert parse_env_profiles("invalid") == []
+    assert parse_env_bindings("invalid") == []
+    assert parse_active_profile_names("invalid") == ()
+    assert parse_active_profile_names([" a ", "", "a", "b"]) == ("a", "b")
+    assert merge_shell_environment_dicts({}, {"active": ["x"]})["active"] == ["x"]
+    assert merge_environment_policy_data({}, "not-a-dict", classes={}).active == ()
+    source_probe: dict[str, str] = {}
+    record_environment_sources(source_probe, env_nested="not-a-mapping", scope="user", path="p")
+    assert source_probe == {}

@@ -26,6 +26,7 @@ from ..graph import (
     message_lineage,
 )
 from ..transcript import _lcp, parse_transcript_document, transcript_directive_matches
+from .environment_layers import discover_environment_sources
 from .lineage_alignment import (
     PathEvidence,
     better_reconciled_prefix,
@@ -353,6 +354,9 @@ def resolve_runtime_generation_context(
     )
     config_sources.update(
         {f"shell.grant.{grant}": source for grant, source in grant_sources.items()}
+    )
+    config_sources.update(
+        discover_environment_sources(workdir=Path.cwd(), session_overrides=session_overrides)
     )
     settings, settings_sources = deps.settings_for_runtime(
         operator_config, session_overrides=session_overrides

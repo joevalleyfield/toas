@@ -160,41 +160,61 @@ turns after the chosen handoff.
 
 ### Session environments
 
-Use a USER turn to put a public DLL directory first on PATH, retain a
-cache location and remove an inherited variable.
+Named profiles can be defined in config under `[[shell.environment.profiles]]`
+and activated via `[shell.environment] active = [...]` across global, user,
+and workspace config layers, or per session in a USER turn with `/env use`.
+Matching profile names or normalized `[[shell.environment.bindings]]` selectors
+in higher layers override lower layers without discarding distinct entries from
+other layers.
+
+Use a USER turn to activate a named profile, put a public DLL directory first
+on PATH, retain a cache location, and remove an inherited variable.
 
 ```markdown
 ## TOAS:USER
 
+/env use boost
 /env path prepend "C:\Program Files\Boost\bin"
 /env set UV_CACHE_DIR 'D:\build cache'
 /env unset OLD_CACHE
 /env show
 ```
 
-`/env path append DIRECTORY` adds a lower-priority entry. Quote a single
-directory containing spaces. Windows accepts native path separators and
-MSYS drive paths such as `/c/Boost/bin` in path declarations. Use single
-quotes for literal backslashes in `/env set` values. Each declaration
-applies to subsequent commands in order. Fenced examples are inert.
-`/env show` lists the actions and their sources without values. It describes
-session changes before any configured executable binding. The child starts
-with the host and call-local environment, then receives session changes,
-then the selected profile. A profile using `replace` can discard earlier
-settings. Automatic inline shells use non-login mode for a session PATH
-change so startup files cannot overwrite it. Explicit runtime settings
+`/env list` (or `/env profiles`) lists available profiles, active selections, and
+effective sources without values. `/env use NAME [--scope session|workspace|user]`
+and `/env unuse NAME [--scope session|workspace|user]` select or deactivate a
+configured profile for the current session or persist that selection to the
+workspace or user config file. `/env path append DIRECTORY` adds a
+lower-priority entry. Quote a single directory containing spaces. Windows
+accepts native path separators and MSYS drive paths such as `/c/Boost/bin` in
+path declarations, normalizes env variable keys case-insensitively, and
+deduplicates PATH entries case-insensitively. Use single quotes for literal
+backslashes in `/env set` values. Each declaration applies to subsequent
+commands in order. Fenced examples are inert.
+
+`/env show` lists active profiles, their winning scopes/sources, session
+changes, and executable bindings without revealing raw variable values. Subprocess
+precedence runs from host and call-local environment through user, workspace,
+and session selected profiles, then session `/env` variable and PATH edits, and
+finally matching `[[shell.environment.bindings]]` (`family:<stem>` then
+`exact:<path>`). A profile or binding using `mode = "replace"` discards earlier
+settings from lower layers while preserving `TOAS_DELEGATED_WORKER`. Automatic
+inline shells use non-login `-c` mode when an active profile or session edit
+changes PATH so startup files cannot overwrite it. Explicit runtime settings
 retain their selected flags.
 
-Continue after adopting `/compact`. The successor puts effective PATH edits
-and unsets in the policy overlay before restoration. A raw `/env set` becomes
-an editable `/env inherit KEY MESSAGE_ID` reference to the exact source
-declaration. Only the registered successor in this workspace can use its
-approved references. Remove a declaration to drop it, or replace it with a
-new `/env set`. A missing source, unrecorded edit or copied transcript may
-leave an unresolved reference. Replace or remove that line before stepping.
-An explicit `--handoff` uses the recorded branch. `--exclude-tail` keeps
-the selected environment and omits restoration commands. In either case,
-review the overlay before executing the first command.
+Continue after adopting `/compact`. The successor puts active session profile
+choices (`/env use` and `/env unuse`), effective PATH edits, and unsets in the
+policy overlay before restoration, and strips carried session profile toggles
+from pre-handoff replay turns. A raw `/env set` becomes an editable
+`/env inherit KEY MESSAGE_ID` reference to the exact source declaration. Only the
+registered successor in this workspace can use its approved references. Remove a
+declaration to drop it, or replace it with a new `/env set`. A missing source,
+missing profile definition, unrecorded edit, or copied transcript may leave an
+unresolved reference or selection; replace, configure, or remove that line
+before stepping. An explicit `--handoff` uses the recorded branch.
+`--exclude-tail` keeps the selected environment and omits restoration commands.
+In either case, review the overlay before executing the first command.
 
 The original authored value remains visible in the predecessor transcript
 and journal. Generated references, `/env show` and ordinary model input

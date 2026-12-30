@@ -601,11 +601,7 @@ def _execute_operator_command(
 
 
 def _as_nodes(result) -> list[dict]:
-    if not result:
-        return []
-    if isinstance(result, list):
-        return result
-    return [result]
+    return result if isinstance(result, list) else ([result] if result else [])
 
 
 def _render_executed_result(
@@ -820,7 +816,9 @@ def _execute_user_shell(
 
         try:
             script_path, shell_args = prepare_user_script(
-                shell_args, Path(base_cwd), session_path_override="PATH" in (env_modifiers or {})
+                shell_args,
+                Path(base_cwd),
+                session_path_override=any(k.casefold() == "path" for k in (env_modifiers or {})),
             )
         except (OSError, RuntimeError, UnicodeError) as exc:
             error = str(exc)

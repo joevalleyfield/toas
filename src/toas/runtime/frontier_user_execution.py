@@ -6,6 +6,11 @@ from dataclasses import replace
 
 from ..graph_message_edges import POLICY_OVERLAY_RE
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
+from .environment_policy import (
+    EnvironmentPolicy,
+    active_environment_policy,
+    current_environment_policy,
+)
 from .frontier_intents import FrontierIntents
 from .frontier_plan_execution import (
     FrontierRunEnv,
@@ -18,6 +23,7 @@ from .model_targets import resolve_route_native_lane_for_config
 from .operator_command_registry import get_default_operator_command_registry
 from .plan_recovery_projection import pending_retry, render_mixed_turn_retry_content
 from .result_nodes import make_result_node
+from .session_environment import resolve_effective_environment_policy
 from .source_reference_operations import run_materialized_reference
 from .source_selection import materialized_reference
 from .step_context_runtime import apply_emitted_config_updates
@@ -101,14 +107,42 @@ def run_user_intent_candidate(
     record_execution: bool = False,
 ) -> None:
     """Execute one user/control frontier intent candidate and append validated nodes."""
+    next_env_policy = current_environment_policy() or getattr(
+        getattr(env.config, "shell", None), "environment", None
+    )
     if "/env" in frontier["content"] and candidate.get("position") is not None:
         # The active turn uses only declarations preceding this candidate. Its
         # persisted copy will subsequently be limited by command evidence.
         prefix = {"role": frontier["role"], "content": frontier["content"][: candidate["position"]]}
         env = replace(env, working=[*env.working[:-1], prefix])
+        raw_env_policy = getattr(getattr(env.config, "shell", None), "environment", None)
+        if isinstance(raw_env_policy, EnvironmentPolicy):
+            next_env_policy = resolve_effective_environment_policy(
+                env.working, raw_env_policy, config_sources=env.config_sources
+            )[0]
         intents = replace(
             intents, env_modifiers=env.step_mod.resolve_effective_env_modifiers(env.working)
         )
+    with active_environment_policy(next_env_policy):
+        _execute_user_intent_candidate(
+            env,
+            candidate=candidate,
+            frontier=frontier,
+            consequences=consequences,
+            intents=intents,
+            record_execution=record_execution,
+        )
+
+
+def _execute_user_intent_candidate(
+    env: FrontierRunEnv,
+    *,
+    candidate: dict,
+    frontier: dict,
+    consequences: list[dict],
+    intents: FrontierIntents,
+    record_execution: bool = False,
+) -> None:
     kind = candidate["kind"]
     if kind == "operator":
         nodes, candidate, record_execution = _run_operator_candidate(

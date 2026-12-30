@@ -10,7 +10,7 @@ from typing import Any, cast
 from .config import config_from_discovered_paths
 from .procedures import load_procedure
 from .runtime.delegation_guard import check_delegated_write_path
-from .runtime.environment_policy import active_environment_policy
+from .runtime.environment_policy import active_environment_policy, current_environment_policy
 from .runtime.executable_grants import (
     ExecutableGrantDecision,
     ExecutableGrantDenied,
@@ -85,12 +85,7 @@ class Tool:
 
 
 def _run_echo(args: dict) -> dict:
-    return {
-        "tool_name": "echo",
-        "ok": True,
-        "summary": args["text"],
-        "text": args["text"],
-    }
+    return {"tool_name": "echo", "ok": True, "summary": args["text"], "text": args["text"]}
 
 
 def _run_write_file(args: dict) -> dict:
@@ -1121,7 +1116,9 @@ def execute_plan(
         _executable_grant_policy(
             policy=executable_grant_policy, authority=authority, session_context=session_context
         ),
-        active_environment_policy(_workspace_config().shell.environment),
+        active_environment_policy(
+            current_environment_policy() or _workspace_config().shell.environment
+        ),
         script_execution_context(
             workspace_root=Path(default_shell_cwd).expanduser().resolve()
             if default_shell_cwd

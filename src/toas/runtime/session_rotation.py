@@ -34,20 +34,14 @@ from .rendering_edges import detect_newline_style
 from .scratch_retention import prune_continuation_spills
 from .session_environment import handoff_environment
 from .session_file_edges import SavedTranscript, read_text_preserve_newlines
-from .session_handoff import (
-    leading_graph_start as _leading_graph_start,
-)
-from .session_handoff import (
-    resolve_handoff,
-)
+from .session_handoff import leading_graph_start as _leading_graph_start
+from .session_handoff import resolve_handoff
 from .session_naming import handoff_shell_entries
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
 from .session_replay import render_successor_replay
 from .session_seed import continuation_seed
-from .step_context_runtime import (
-    flatten_nested_config,
-)
+from .step_context_runtime import flatten_nested_config
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
@@ -365,6 +359,7 @@ def _continuation_inputs(
             events=events,
             predecessor=predecessor.relative_to(workdir).as_posix(),
             historical=source.handoff_id is not None,
+            policy=config.shell.environment,
         ),
         "workspace_commands": workspace_grant_commands(
             workdir=workdir, events=events, matched=matched.handoff_scope

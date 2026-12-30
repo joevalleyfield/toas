@@ -32,6 +32,7 @@ from ..transcript import (
     _lcp,
     render_transcript,
 )
+from .environment_policy import active_environment_policy, current_environment_policy
 from .model_targets import resolve_branch_native_lane
 from .rendering_edges import append_rendered_to_transcript, resolve_step_transcript
 from .shell_runtime import active_shell_runtime
@@ -395,6 +396,7 @@ def _try_channel_frontier_intents(
     )
     consequences: list[dict] = []
     with (
+        active_environment_policy(current_environment_policy() or config.shell.environment),
         active_shell_runtime(config.runtime.shell_runtime),
         active_spill_policy(config.spill),
         active_tool_visibility(capability=config.capability_advertisement),
@@ -583,9 +585,7 @@ def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | No
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     main_lineage = message_lineage(request.events) if request.events else []
     step_head_id = main_lineage[-1].get("id") if main_lineage else None
-    step_lineage_ids = {
-        eid for event in main_lineage if isinstance(eid := event.get("id"), str) and eid
-    }
+    step_lineage_ids = {eid for e in main_lineage if isinstance(eid := e.get("id"), str) and eid}
     try:
         _, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
             deps=request.deps,

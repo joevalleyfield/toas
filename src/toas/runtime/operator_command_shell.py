@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..assets.presentation_loader import render_template
 from ..graph_control_state_edges import POLICY_SCOPES
+from .environment_presentation import list_environment_profiles, show_environment
 from .operator_command_registry import OperatorCommandDescriptor
+from .scoped_config import write_scoped_env_profile_selection
 from .scoped_shell_config import write_scoped_shell_grants
-from .session_environment import ENV_USAGE, parse_edit, show_environment
+from .session_environment import ENV_USAGE, parse_edit
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
@@ -52,11 +55,39 @@ def handle_env_command(
     """Inspect or declare the transcript's subprocess environment."""
     if not args:
         return render_template("shell", "env_help")
+    policy = context.config.shell.environment
     if args == ["show"]:
-        return show_environment(context.working)
+        return show_environment(
+            context.working, policy=policy, config_sources=context.config_sources
+        )
+    if args in (["list"], ["profiles"]):
+        return list_environment_profiles(
+            context.working, policy=policy, config_sources=context.config_sources
+        )
     if context.frontier_role != "user":
         raise ValueError("use a USER turn for /env declarations")
     edit = parse_edit(args)
+    if edit.action in {"use", "unuse"}:
+        defined = {p.name for p in policy.profiles}
+        if edit.key not in defined:
+            available = ", ".join(sorted(defined)) or "(none)"
+            raise ValueError(
+                f"unknown environment profile {edit.key!r} (available: {available}; "
+                "define it under [[shell.environment.profiles]])"
+            )
+        if edit.value in {"workspace", "user"}:
+            path = write_scoped_env_profile_selection(
+                edit.value,
+                edit.action,
+                edit.key,
+                workdir=Path(context.command_cwd).expanduser().resolve(),
+            )
+            verb = "activated" if edit.action == "use" else "deactivated"
+            return (
+                f"environment profile {edit.key} {verb} in {path} (scope={edit.value})\n"
+                "takes effect on the next step"
+            )
+        return f"env {edit.action}: {edit.key} (session)"
     return f"env {edit.action}: {edit.key}"
 
 

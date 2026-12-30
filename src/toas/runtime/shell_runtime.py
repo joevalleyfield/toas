@@ -7,7 +7,11 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from ..config import config_from_discovered_paths
-from .environment_policy import current_environment_overrides
+from .environment_policy import (
+    current_environment_overrides,
+    current_environment_policy,
+    policy_changes_path,
+)
 
 _SHELL_RUNTIME: ContextVar[tuple[str, ...] | None] = ContextVar("shell_runtime", default=None)
 
@@ -58,9 +62,13 @@ def shell_launcher_argv(
     if configured:
         return [*configured, command]
     # Login profiles can reset a session's explicit PATH before the script starts.
+    overrides = current_environment_overrides() or {}
+    has_override_path = any(key.casefold() == "path" for key in overrides)
     mode = (
         "-c"
-        if session_path_override or "PATH" in (current_environment_overrides() or {})
+        if session_path_override
+        or has_override_path
+        or policy_changes_path(current_environment_policy())
         else "-lc"
     )
     if sys.platform.startswith("win"):

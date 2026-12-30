@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .environment_policy import EnvironmentPolicy
 from .frontier_resolution import extract_staged_plan
 from .intent_arbitration_edges import select_user_intent_candidates
+from .session_environment import resolve_effective_environment_policy
 from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
 
 
@@ -94,6 +96,12 @@ def _resolve_stream_stdout(
     return config.runtime.streaming_mode == "enabled"
 
 
+def _validate_frontier_env_policy(working: list[dict], config: Any) -> None:
+    raw_env_policy = getattr(getattr(config, "shell", None), "environment", None)
+    if isinstance(raw_env_policy, EnvironmentPolicy):
+        resolve_effective_environment_policy(working, raw_env_policy)
+
+
 def _collect_intents_with_tail_operator(
     *,
     step_mod,
@@ -125,6 +133,7 @@ def _collect_intents_with_tail_operator(
         else (None, False)
     )
     env_modifiers = step_mod.resolve_effective_env_modifiers(working)
+    _validate_frontier_env_policy(working, config)
     return (
         FrontierIntents(
             turn_inert=turn_inert,

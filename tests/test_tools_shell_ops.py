@@ -1264,3 +1264,158 @@ def test_run_subprocess_resolves_relative_executable_through_cwd(monkeypatch, tm
     assert seen == [[str(script)], [str(script)]]
     assert rel["argv"] == [rel_arg]
     assert pathed["argv"] == [name]
+
+
+def test_apply_environment_policy_layers_active_profiles_session_overrides_and_bindings(
+    monkeypatch,
+):
+    from toas.runtime.delegation_guard import _ACTIVE_WORKER
+    from toas.runtime.environment_policy import (
+        SessionOverrides,
+        binding_selector_key,
+        policy_changes_path,
+    )
+    from toas.runtime.shell_runtime import shell_launcher_argv
+
+    monkeypatch.setattr(
+        "toas.runtime.environment_policy.shutil.which",
+        lambda name, path=None: "/opt/bin/python.exe" if name == "python" else None,
+    )
+    session = SessionOverrides()
+    session["ORDER"] = "session"
+    session["DROP_ME"] = None
+    session.path_edits.append(EnvironmentProfile("session", path_prepend=("/sess/bin",)))
+
+    policy = EnvironmentPolicy(
+        profiles=(
+            EnvironmentProfile(
+                "p1", variables=(("ORDER", "p1"), ("P1", "1")), path_prepend=("/p1",)
+            ),
+            EnvironmentProfile("fam", variables=(("ORDER", "family"), ("FAM", "1"))),
+            EnvironmentProfile("ex", variables=(("EX", "1"),), path_append=("/ex",)),
+            EnvironmentProfile("rep", variables=(("REP", "1"),)),
+        ),
+        bindings=(
+            RuntimeEnvironmentBinding("family:python", "fam"),
+            RuntimeEnvironmentBinding("exact:/opt/bin/python.exe", "ex"),
+            RuntimeEnvironmentBinding("family:bash", "p1"),
+        ),
+        active=("p1",),
+    )
+    tok = _ACTIVE_WORKER.set(())
+    try:
+        argv, env = apply_environment_policy(
+            {"PATH": "/host", "DROP_ME": "ambient", "KEEP": "1"},
+            ["python", "-V"],
+            policy=policy,
+            session_overrides=session,
+        )
+    finally:
+        _ACTIVE_WORKER.reset(tok)
+    assert argv == ["/opt/bin/python.exe", "-V"]
+    assert env["KEEP"] == "1"
+    assert "DROP_ME" not in env
+    assert env["P1"] == "1"
+    assert env["FAM"] == "1"
+    assert env["EX"] == "1"
+    # Family binding overrides active profile & session for ORDER; session sits above active p1.
+    assert env["ORDER"] == "family"
+    assert env["PATH"] == "/sess/bin:/p1:/host:/ex"
+    assert env["TOAS_DELEGATED_WORKER"] == "1"
+
+    # Binding replace clears prior variables while preserving delegated worker marker.
+    replace_binding_policy = EnvironmentPolicy(
+        profiles=policy.profiles,
+        bindings=(RuntimeEnvironmentBinding("family:python", "rep", mode="replace"),),
+        active=("p1",),
+    )
+    tok = _ACTIVE_WORKER.set(())
+    try:
+        _, rep_env = apply_environment_policy(
+            {"PATH": "/host", "KEEP": "1"}, ["python"], policy=replace_binding_policy
+        )
+    finally:
+        _ACTIVE_WORKER.reset(tok)
+    assert rep_env == {"REP": "1", "PATH": "", "TOAS_DELEGATED_WORKER": "1"}
+
+    # Policy replace + active profile applies active profile over empty env.
+    _, pol_rep_env = apply_environment_policy(
+        {"PATH": "/host", "HOST": "1"},
+        ["/bin/sh"],
+        policy=EnvironmentPolicy(mode="replace", profiles=policy.profiles, active=("p1",)),
+    )
+    assert pol_rep_env == {"ORDER": "p1", "P1": "1", "PATH": "/p1"}
+
+    # Policy=None with delegated worker & SessionOverrides still works cleanly.
+    tok = _ACTIVE_WORKER.set(())
+    try:
+        _, none_env = apply_environment_policy(
+            {"PATH": "/host"}, ["/bin/sh"], policy=None, session_overrides=session
+        )
+    finally:
+        _ACTIVE_WORKER.reset(tok)
+    assert none_env["PATH"] == "/sess/bin:/host"
+    assert none_env["TOAS_DELEGATED_WORKER"] == "1"
+
+    # Error branches: unknown active profile & invalid binding mode.
+    with pytest.raises(RuntimeError, match="unknown environment profile: ghost"):
+        apply_environment_policy(
+            {"PATH": "/host"}, ["/bin/sh"], policy=EnvironmentPolicy(active=("ghost",))
+        )
+    with pytest.raises(RuntimeError, match="invalid environment mode: bogus"):
+        apply_environment_policy(
+            {"PATH": "/host"},
+            ["python"],
+            policy=EnvironmentPolicy(
+                profiles=policy.profiles,
+                bindings=(RuntimeEnvironmentBinding("family:python", "fam", mode="bogus"),),
+            ),
+        )
+
+    assert not policy_changes_path(None)
+    assert policy_changes_path(EnvironmentPolicy(mode="replace"))
+    assert policy_changes_path(policy)
+    assert policy_changes_path(
+        EnvironmentPolicy(
+            profiles=(EnvironmentProfile("shrep", variables=(("X", "1"),)),),
+            bindings=(RuntimeEnvironmentBinding("family:sh", "shrep", mode="replace"),),
+        )
+    )
+    assert not policy_changes_path(
+        EnvironmentPolicy(
+            profiles=(EnvironmentProfile("nop", variables=(("FOO", "bar"),)),),
+            active=("nop",),
+        )
+    )
+
+    with active_environment_policy(policy):
+        launcher = shell_launcher_argv("echo hi", runtime=None)
+        assert "-c" in launcher
+
+    # Windows MSYS normalization in compose_path, binding_selector_key, and _selector_matches.
+    import os
+
+    monkeypatch.setattr("toas.runtime.environment_policy.os.name", "nt")
+    monkeypatch.setattr("toas.runtime.environment_policy.sys.platform", "win32")
+    monkeypatch.setattr("toas.runtime.environment_policy.os.pathsep", ";")
+    assert binding_selector_key("exact:/c/Tools/python.exe") == (
+        "exact",
+        os.path.normcase(os.path.normpath("C:\\Tools\\python.exe")),
+    )
+    monkeypatch.setattr(
+        "toas.runtime.environment_policy.shutil.which",
+        lambda name, path=None: "C:\\Tools\\python.exe" if name == "python" else None,
+    )
+    win_policy = EnvironmentPolicy(
+        profiles=(
+            EnvironmentProfile("win", path_prepend=("/c/Tools/bin",), path_append=("/d/More",)),
+        ),
+        bindings=(RuntimeEnvironmentBinding("exact:/c/Tools/python.exe", "win"),),
+    )
+    _, win_env = apply_environment_policy(
+        {"Path": r"C:\tools\bin;C:\Windows", "OTHER": "1"}, ["python"], policy=win_policy
+    )
+    assert win_env["PATH"] == r"C:\Tools\bin;C:\Windows;D:\More"
+    assert "Path" not in win_env
+    _, empty_win_env = apply_environment_policy({"OTHER": "1"}, ["python"], policy=win_policy)
+    assert empty_win_env["PATH"] == r"C:\Tools\bin;D:\More"

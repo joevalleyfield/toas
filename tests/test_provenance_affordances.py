@@ -259,6 +259,8 @@ def test_provenance_env_isolated_across_branches_and_respects_replace_policy(
     assert seen_a[0] != seen_b[0]
 
     # Explicit environment_policy replace mode clears inherited provenance env
+    from toas.config import config_from_discovered_paths
+
     (tmp_path / ".toas" / "config.toml").write_text(
         '[shell]\nallowed_commands = ["sh"]\n'
         '[shell.environment]\nmode = "replace"\n'
@@ -266,13 +268,14 @@ def test_provenance_env_isolated_across_branches_and_respects_replace_policy(
         '[[shell.environment.bindings]]\nselector = "family:sh"\nprofile = "clean"\nmode = "replace"\n',
         encoding="utf-8",
     )
+    clean_config = config_from_discovered_paths(workdir=tmp_path)
     _, cons_clean = run_step(
         transcript=transcript_a,
         log=lineage_a,
         command_cwd=str(tmp_path),
         workspace_roots=[str(tmp_path)],
-        config=config,
-        file_config=config,
+        config=clean_config,
+        file_config=clean_config,
         events=events,
         session_path=session_a,
     )

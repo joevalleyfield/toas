@@ -10,6 +10,7 @@ from .config_parsing import (
     validate_llm_values,
 )
 from .generation_effort import merge_effort_mappings
+from .runtime.environment_layers import merge_environment_policy_data, merge_shell_environment_dicts
 from .shell_grants import normalize_shell_grants
 
 
@@ -69,6 +70,10 @@ def endpoint_snapshot_map(value: list | tuple) -> dict:
 def merge_config_updates(base: dict, update: dict) -> dict:
     """Accumulate sparse endpoint edits without reinterpreting historical snapshots."""
     merged = deep_merge(base, update)
+    base_env = _as_dict(_as_dict(base.get("shell")).get("environment"))
+    over_env = _as_dict(_as_dict(update.get("shell")).get("environment"))
+    if base_env and over_env:
+        merged["shell"]["environment"] = merge_shell_environment_dicts(base_env, over_env)
     incoming = _as_dict(update.get("llm")).get("endpoints")
     if not isinstance(incoming, dict):
         return merged
@@ -377,56 +382,9 @@ def _build_llm_section(config, nested_llm_raw: object, *, classes) -> object:
     return _build_llm_policy(config, llm_values, nested_llm_input, classes=classes)
 
 
-def _build_shell_environment(env_values: dict, *, classes) -> object:
-    prof_cls, bind_cls = (
-        classes.get("EnvironmentProfile", ()),
-        classes.get("RuntimeEnvironmentBinding", ()),
-    )
-    profiles = []
-    for item in raw if isinstance((raw := env_values.get("profiles", ())), (list, tuple)) else ():
-        if isinstance(item, prof_cls):
-            profiles.append(item)
-        elif isinstance(item, dict) and (name := str(item.get("name", "")).strip()):
-            rv = item.get("variables", {})
-            variables = (
-                tuple((str(k), str(v)) for k, v in rv.items())
-                if isinstance(rv, dict)
-                else tuple(
-                    (str(p[0]), str(p[1]))
-                    for p in rv
-                    if isinstance(p, (list, tuple)) and len(p) == 2
-                )
-            )
-            profiles.append(
-                classes["EnvironmentProfile"](
-                    name=name,
-                    variables=variables,
-                    path_prepend=_str_tuple(item.get("path_prepend", ()), strip=False),
-                    path_append=_str_tuple(item.get("path_append", ()), strip=False),
-                )
-            )
-    bindings = []
-    for item in raw if isinstance((raw := env_values.get("bindings", ())), (list, tuple)) else ():
-        if isinstance(item, bind_cls):
-            bindings.append(item)
-        elif (
-            isinstance(item, dict)
-            and (sel := str(item.get("selector", "")).strip())
-            and (prof := str(item.get("profile", "")).strip())
-        ):
-            bindings.append(
-                classes["RuntimeEnvironmentBinding"](
-                    selector=sel,
-                    profile=prof,
-                    mode=str(item.get("mode", "merge")).strip().lower() or "merge",
-                )
-            )
-    env_values["profiles"], env_values["bindings"] = tuple(profiles), tuple(bindings)
-    return classes["EnvironmentPolicy"](**env_values)
-
-
 def _build_shell_section(config_shell, nested_shell: object, edits: object, *, classes) -> object:
     base_shell = asdict(config_shell)
+    override_env = nested_shell.get("environment") if isinstance(nested_shell, dict) else None
     if isinstance(nested_shell, dict):
         if "allowed" in nested_shell:
             nested_shell = dict(nested_shell)
@@ -443,8 +401,8 @@ def _build_shell_section(config_shell, nested_shell: object, edits: object, *, c
         allowed.difference_update(normalize_shell_grants(edits.get("remove", ())))
         allowed.update(normalize_shell_grants(edits.get("add", ())))
         shell_values["allowed_commands"] = tuple(sorted(allowed))
-    shell_values["environment"] = _build_shell_environment(
-        dict(shell_values.get("environment", {})), classes=classes
+    shell_values["environment"] = merge_environment_policy_data(
+        base_shell["environment"], override_env, classes=classes
     )
     return classes["ShellPolicy"](**shell_values)
 

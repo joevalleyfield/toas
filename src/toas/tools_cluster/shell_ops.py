@@ -16,11 +16,15 @@ from typing import Any
 from ..runtime.async_activity_store_impl import error_log
 from ..runtime.environment_policy import (
     SessionOverrides,
+    active_environment_overrides,
+    apply_env_overrides,
     apply_environment_policy,
     current_environment_overrides,
     current_environment_policy,
     current_provenance_env,
     current_stream_stdout,
+    is_windows_env,
+    policy_changes_path,
 )
 from ..runtime.output_watch import output_watch, standalone_result, watching_output
 from ..runtime.shell_runtime import shell_file_launcher_argv as shell_file_launcher_argv
@@ -58,10 +62,7 @@ def _append_shell_diag(entry: dict) -> None:
 
 
 def normalize_shell_argv(
-    argv: Any,
-    *,
-    tool_name: str = "exec",
-    error_prefix: str | None = None,
+    argv: Any, *, tool_name: str = "exec", error_prefix: str | None = None
 ) -> list[str]:
     prefix = error_prefix or f"invalid arguments for tool {tool_name}"
     if not isinstance(argv, list) or not argv:
@@ -272,23 +273,6 @@ class PreparedLaunch:
 ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
 
 
-def _apply_env_overrides(
-    target: dict[str, str], overrides: Mapping[str, str | None] | None
-) -> None:
-    if isinstance(overrides, SessionOverrides):
-        overrides = overrides.for_launch(target)
-    for key, value in (overrides or {}).items():
-        if sys.platform.startswith("win"):
-            if key.casefold() == "path":
-                key = "PATH"
-            for existing in [name for name in target if name.casefold() == key.casefold()]:
-                del target[existing]
-        else:
-            target.pop(key, None)
-        if value is not None:
-            target[key] = value
-
-
 def prepare_launch(
     argv: list[str],
     *,
@@ -296,22 +280,23 @@ def prepare_launch(
     env: Mapping[str, str | None] | None = None,
     resolve_from_cwd: bool = True,
 ) -> PreparedLaunch:
-    # Callers commonly pass a small set of environment overrides (for
-    # example, the streaming flag).  Keep the process environment as the
-    # baseline so an override cannot accidentally drop PATH or other
-    # inherited variables.  The explicit environment-policy ``replace``
-    # mode remains responsible for intentionally starting from an empty env.
     inherited_env = dict(os.environ)
     if provenance_env := current_provenance_env():
         inherited_env.update(provenance_env)
-    _apply_env_overrides(inherited_env, env)
-    _apply_env_overrides(inherited_env, current_environment_overrides())
+    session_overrides = (
+        env if isinstance(env, SessionOverrides) else current_environment_overrides()
+    )
+    if env is not None and not isinstance(env, SessionOverrides):
+        apply_env_overrides(
+            inherited_env, env, windows=sys.platform.startswith("win") or is_windows_env()
+        )
     effective_env = _normalize_windows_shell_env(inherited_env, argv=argv)
     effective_argv, effective_env = apply_environment_policy(
         effective_env,
         argv,
         policy=current_environment_policy(),
         cwd=cwd if resolve_from_cwd else None,
+        session_overrides=session_overrides,
     )
     return PreparedLaunch(tuple(argv), tuple(effective_argv), cwd, effective_env)
 
@@ -446,12 +431,8 @@ def _normalize_windows_shell_env(
         "AppData": ["APPDATA"],
     }
     for canonical, variants in aliases.items():
-        if canonical in env:
-            continue
-        for variant in variants:
-            if variant in env:
-                env[canonical] = env[variant]
-                break
+        if canonical not in env and (found := next((v for v in variants if v in env), None)):
+            env[canonical] = env[found]
     return env
 
 
@@ -459,11 +440,7 @@ def build_env_with_overrides(env_overrides: dict[str, str | None] | None) -> dic
     if not env_overrides:
         return None
     env = dict(os.environ)
-    for key, value in env_overrides.items():
-        if value is None:
-            env.pop(key, None)
-        else:
-            env[key] = value
+    apply_env_overrides(env, env_overrides, windows=False)
     return env
 
 
@@ -545,6 +522,53 @@ def _needs_shell_result(*, argv: list[str], cwd: Path, hint: str) -> dict:
     }
 
 
+def _execute_user_shell_call(
+    args: dict,
+    *,
+    base_cwd: str | None,
+    env_overrides: dict[str, str | None] | None,
+) -> tuple[dict, str | None]:
+    command = args.get("command")
+    argv = _resolve_user_argv(args=args, command=command)
+    resolved_cwd = Path(_resolve_user_cwd(args=args, base_cwd=base_cwd))
+    user_env_map = _validate_env_mapping(
+        args.get("env"), error_prefix="invalid arguments for user shell command"
+    )
+    session_overrides = env_overrides if isinstance(env_overrides, SessionOverrides) else None
+    effective_env_overrides: Mapping[str, str | None] | None = env_overrides
+    if user_env_map is not None:
+        effective_env_overrides = (
+            user_env_map
+            if session_overrides is not None
+            else {**(env_overrides or {}), **user_env_map}
+        )
+    if not isinstance(command, str) or not command.strip():
+        command = None
+    plan_script = args.get("script")
+    spill_script = command or (plan_script if isinstance(plan_script, str) else None)
+    has_path_override = any(
+        k.casefold() == "path" for k in (env_overrides or {})
+    ) or policy_changes_path(current_environment_policy())
+    if command is not None and needs_shell(command):
+        argv = shell_launcher_argv(
+            command, workdir=resolved_cwd, session_path_override=has_path_override
+        )
+    override_ctx = (
+        session_overrides
+        if user_env_map is not None and session_overrides is not None
+        else current_environment_overrides()
+    )
+    with active_environment_overrides(override_ctx):
+        result = _run_user_launch(
+            argv,
+            cwd=resolved_cwd,
+            timeout_s=args.get("timeout_s"),
+            env=effective_env_overrides,
+            input=args.get("input"),
+        )
+    return result, spill_script
+
+
 def execute_shell_call(
     args: dict,
     *,
@@ -603,35 +627,8 @@ def execute_shell_call(
             )
             raise
     elif context == "user":
-        command = args.get("command")
-        argv = _resolve_user_argv(args=args, command=command)
-        resolved_cwd = Path(_resolve_user_cwd(args=args, base_cwd=base_cwd))
-
-        user_env_map = _validate_env_mapping(
-            args.get("env"), error_prefix="invalid arguments for user shell command"
-        )
-        effective_env_overrides = env_overrides
-        if user_env_map is not None:
-            effective_env_overrides = {**(env_overrides or {}), **user_env_map}
-            if isinstance(env_overrides, SessionOverrides):
-                effective_env_overrides.update(
-                    env_overrides.for_launch({**os.environ, **user_env_map})
-                )
-        if not isinstance(command, str) or not command.strip():
-            command = None
-        plan_script = args.get("script")
-        spill_script = command or (plan_script if isinstance(plan_script, str) else None)
-
-        if command is not None and needs_shell(command):
-            argv = shell_launcher_argv(
-                command, workdir=resolved_cwd, session_path_override="PATH" in (env_overrides or {})
-            )
-        result = _run_user_launch(
-            argv,
-            cwd=resolved_cwd,
-            timeout_s=args.get("timeout_s"),
-            env=effective_env_overrides,
-            input=args.get("input"),
+        result, spill_script = _execute_user_shell_call(
+            args, base_cwd=base_cwd, env_overrides=env_overrides
         )
     else:
         raise RuntimeError(f"invalid shell context: {context}")

@@ -20,7 +20,7 @@ execution authority.
    preserve PATH changes, inherited settings and unsets through restoration.
    The selected session supplies the changes. The executable binding remains
    the last layer. Generated references require the local journal.
-2. [Composable and selectable named environment profiles](261230-scoped-env-profiles.md)
+2. [Composable and selectable named environment profiles](../closed/261230-scoped-env-profiles.md)
    reuses `EnvironmentProfile` (variables, path_prepend, path_append) and the
    existing exact/family bindings across session, workspace and user scopes.
    Define precedence, merge/replace, Windows path identity, redacted provenance

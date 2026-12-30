@@ -15,15 +15,28 @@ from itertools import islice
 from pathlib import Path
 
 from ..shell_intent import has_turn_header_inert_directive
-from ..transcript import transcript_directive_matches
-from .environment_policy import EnvironmentProfile, SessionOverrides, compose_path
+from ..transcript import is_result_header, transcript_directive_matches
+from .environment_layers import discover_environment_sources
+from .environment_policy import (
+    EnvironmentPolicy,
+    EnvironmentProfile,
+    SessionOverrides,
+    compose_path,
+    get_env_value,
+    is_windows_env,
+)
 from .lineage_alignment import _workspace_relative_path
 from .operator_command_parse import split_operator_command
 from .platform_paths import msys_drive_to_windows
 
-ENV_USAGE = "usage: /env [show | set <KEY> <VALUE> | unset <KEY> | path prepend|append <directory>]"
+ENV_USAGE = (
+    "usage: /env [show | list | profiles | use <name> [--scope <session|workspace|user>] | "
+    "unuse <name> [--scope <session|workspace|user>] | set <KEY> <VALUE> | unset <KEY> | "
+    "path prepend|append <directory>]"
+)
 _ENV_LINE = re.compile(r"/env[ \t]+.*")
 _PATH_ACTIONS = {"prepend", "append"}
+_PROFILE_SCOPES = frozenset({"session", "workspace", "user"})
 
 
 @dataclass(frozen=True)
@@ -36,7 +49,7 @@ _ACTIVE: ContextVar[ActiveEnvironment | None] = ContextVar("session_environment"
 
 
 class MissingEnvironment(RuntimeError):
-    """A carried declaration has lost its authorizing session or source message."""
+    """A carried declaration has lost its authorizing session, source message, or profile."""
 
 
 @dataclass(frozen=True)
@@ -48,6 +61,30 @@ class EnvironmentEdit:
     turn: int = 0
 
 
+@dataclass(frozen=True)
+class ActiveProfileEntry:
+    name: str
+    scope: str
+    source: str
+    profile: EnvironmentProfile
+    missing: bool = False
+
+
+def _parse_profile_edit(action: str, rest: list[str]) -> EnvironmentEdit:
+    if len(rest) == 1:
+        name, scope = rest[0], "session"
+    elif len(rest) == 3 and rest[1] == "--scope":
+        name, scope = rest[0], rest[2]
+    else:
+        raise ValueError(ENV_USAGE)
+    name = name.strip()
+    if not name or name.startswith("--") or "\n" in name or "\r" in name:
+        raise ValueError(ENV_USAGE)
+    if scope not in _PROFILE_SCOPES:
+        raise ValueError(f"invalid scope: {scope} (expected session|workspace|user)")
+    return EnvironmentEdit(action, name, value=scope)
+
+
 def parse_edit(args: list[str]) -> EnvironmentEdit:
     match args:
         case ["path", action, directory] if action in _PATH_ACTIONS:
@@ -56,6 +93,8 @@ def parse_edit(args: list[str]) -> EnvironmentEdit:
             if not directory or os.pathsep in directory or "\0" in directory:
                 raise ValueError("expected one nonempty PATH directory")
             return EnvironmentEdit(action, "PATH", directory)
+        case [action, *rest] if action in {"use", "unuse"}:
+            return _parse_profile_edit(action, rest)
         case ["set", key, value]:
             edit = EnvironmentEdit("set", key, value)
         case ["unset", key]:
@@ -74,21 +113,27 @@ def parse_edit(args: list[str]) -> EnvironmentEdit:
 def _declarations(content: str) -> Iterator[tuple[int, EnvironmentEdit]]:
     if "/env" not in content or has_turn_header_inert_directive(content):
         return
+    first_line = next((line for line in content.splitlines() if line.strip()), "")
+    if is_result_header(first_line):
+        return
     for offset, match in transcript_directive_matches(content, _ENV_LINE):
         try:
             edit = parse_edit(split_operator_command(match[0][1:])[1:])
         except ValueError:
             continue
+        if edit.action in {"use", "unuse"} and edit.value != "session":
+            continue
         yield offset, edit
 
 
-def _effective_edits(
+def _fold_declarations(
     working: list[dict], accepted: Counter[str] | None = None
-) -> dict[str, list[EnvironmentEdit]]:
+) -> tuple[dict[str, list[EnvironmentEdit]], list[EnvironmentEdit]]:
     active = _ACTIVE.get()
     if accepted is None and active is not None:
         accepted = active.accepted
-    edits: dict[str, list[EnvironmentEdit]] = {}
+    var_edits: dict[str, list[EnvironmentEdit]] = {}
+    profile_edits: list[EnvironmentEdit] = []
     for turn, node in enumerate(working, 1):
         if node.get("role") != "user":
             continue
@@ -97,13 +142,21 @@ def _effective_edits(
             declarations = islice(declarations, accepted[node.get("id", "")])
         for _, edit in declarations:
             edit = replace(edit, turn=turn)
-            if edit.action in _PATH_ACTIONS:
-                edits.setdefault("PATH", []).append(edit)
+            if edit.action in {"use", "unuse"}:
+                profile_edits.append(edit)
+            elif edit.action in _PATH_ACTIONS:
+                var_edits.setdefault("PATH", []).append(edit)
             else:
-                edits[edit.key] = [
+                var_edits[edit.key] = [
                     replace(edit, source=node.get("id")) if edit.action == "set" else edit
                 ]
-    return edits
+    return var_edits, profile_edits
+
+
+def _effective_edits(
+    working: list[dict], accepted: Counter[str] | None = None
+) -> dict[str, list[EnvironmentEdit]]:
+    return _fold_declarations(working, accepted)[0]
 
 
 def _source_bindings(events: list[dict], session: str) -> dict[str, str]:
@@ -114,6 +167,16 @@ def _source_bindings(events: list[dict], session: str) -> dict[str, str]:
         ):
             return event["payload"].get("env_sources", {})
     return {}
+
+
+def _is_accepted_session_env_args(args: object) -> bool:
+    if not isinstance(args, list) or not args:
+        return False
+    if args[0] in {"set", "unset", "path", "inherit"}:
+        return True
+    if args[0] in {"use", "unuse"}:
+        return len(args) == 2 or (len(args) == 4 and args[2:] == ["--scope", "session"])
+    return False
 
 
 def _accepted_requests(events: list[dict]) -> list[dict]:
@@ -129,7 +192,7 @@ def _accepted_requests(events: list[dict]) -> list[dict]:
         if event.get("kind") == "command_request"
         and event.get("related_to")
         and (request := event.get("payload", {})).get("command") == "env"
-        and request.get("args", [])[:1] in (["set"], ["unset"], ["path"], ["inherit"])
+        and _is_accepted_session_env_args(request.get("args"))
         and request.get("id") in completed
     ]
 
@@ -170,8 +233,89 @@ def active_session_environment(
         _ACTIVE.reset(token)
 
 
+def _missing_profile_error(
+    name: str, profiles: dict[str, EnvironmentProfile], *, action: str
+) -> MissingEnvironment:
+    available = ", ".join(sorted(profiles)) or "(none)"
+    return MissingEnvironment(
+        f"unknown environment profile {name!r} (available: {available}; "
+        f"define it under [[shell.environment.profiles]] or remove /env {action} {name} before stepping)"
+    )
+
+
+def _resolve_env_sources(config_sources: dict[str, str] | None) -> dict[str, str]:
+    if config_sources and any(k.startswith("env.") for k in config_sources):
+        return config_sources
+    return discover_environment_sources(workdir=Path.cwd())
+
+
+def _fold_profile_entries(
+    policy: EnvironmentPolicy,
+    profile_edits: list[EnvironmentEdit],
+    *,
+    sources: dict[str, str],
+    allow_missing: bool,
+) -> tuple[list[ActiveProfileEntry], list[EnvironmentEdit]]:
+    profiles = {p.name: p for p in policy.profiles}
+    entries: list[ActiveProfileEntry] = []
+    for name in policy.active:
+        profile = profiles.get(name)
+        if profile is None and not allow_missing:
+            raise _missing_profile_error(name, profiles, action="use")
+        scope = sources.get(f"env.active.{name}", "config")
+        src = sources.get(f"env.active_path.{name}", scope)
+        entries.append(
+            ActiveProfileEntry(
+                name=name,
+                scope=scope,
+                source=src,
+                profile=profile or EnvironmentProfile(name=name),
+                missing=profile is None,
+            )
+        )
+    deactivated: dict[str, EnvironmentEdit] = {}
+    for edit in profile_edits:
+        name = edit.key
+        profile = profiles.get(name)
+        if edit.action == "use":
+            if profile is None and not allow_missing:
+                raise _missing_profile_error(name, profiles, action="use")
+            entries = [entry for entry in entries if entry.name != name]
+            entries.append(
+                ActiveProfileEntry(
+                    name=name,
+                    scope="session",
+                    source=f"transcript turn {edit.turn}",
+                    profile=profile or EnvironmentProfile(name=name),
+                    missing=profile is None,
+                )
+            )
+            deactivated.pop(name, None)
+        else:
+            if not allow_missing and profile is None and not any(e.name == name for e in entries):
+                raise _missing_profile_error(name, profiles, action="unuse")
+            entries = [entry for entry in entries if entry.name != name]
+            deactivated[name] = edit
+    return entries, list(deactivated.values())
+
+
+def resolve_effective_environment_policy(
+    working: list[dict],
+    policy: EnvironmentPolicy,
+    *,
+    config_sources: dict[str, str] | None = None,
+    accepted: Counter[str] | None = None,
+) -> tuple[EnvironmentPolicy, tuple[ActiveProfileEntry, ...]]:
+    """Resolve active profiles across config layers and session /env use/unuse directives."""
+    _, profile_edits = _fold_declarations(working, accepted)
+    sources = _resolve_env_sources(config_sources)
+    entries, _ = _fold_profile_entries(policy, profile_edits, sources=sources, allow_missing=False)
+    return replace(policy, active=tuple(entry.name for entry in entries)), tuple(entries)
+
+
 def resolve_effective_env_modifiers(working: list[dict]) -> dict[str, str | None]:
     env = SessionOverrides()
+    windows = is_windows_env()
     for key, edits in _effective_edits(working).items():
         for edit in edits:
             if edit.action == "inherit":
@@ -192,25 +336,20 @@ def resolve_effective_env_modifiers(working: list[dict]) -> dict[str, str | None
                 )
                 if edits[0].action in _PATH_ACTIONS:
                     env.path_edits.append(profile)
-                env[key] = compose_path(env.get(key, os.environ.get(key)) or "", profile)
+                in_env = (
+                    any(name.casefold() == key.casefold() for name in env)
+                    if windows
+                    else key in env
+                )
+                base_path = (
+                    get_env_value(env, key, windows=windows)
+                    if in_env
+                    else get_env_value(os.environ, key, windows=windows)
+                )
+                env[key] = compose_path(base_path or "", profile)
             else:
                 env[key] = edit.value
     return env
-
-
-def show_environment(working: list[dict]) -> str:
-    lines = ["Session environment (values hidden)"]
-    for key, edits in _effective_edits(working).items():
-        for edit in edits:
-            source = (
-                f"handoff {edit.source}"
-                if edit.action == "inherit"
-                else f"transcript turn {edit.turn}"
-            )
-            lines.append(f"{key} {edit.action} ({source})")
-    if len(lines) == 1:
-        lines.append("No session changes.")
-    return "\n".join(lines)
 
 
 def without_environment_declarations(content: str) -> str:
@@ -232,25 +371,32 @@ class HandoffEnvironment:
     sources: dict[str, str]
 
 
-def handoff_environment(
-    nodes: list[dict],
-    *,
-    matched: list[dict],
-    events: list[dict],
-    predecessor: str,
-    historical: bool,
-) -> HandoffEnvironment:
-    """Rebuild the overlay from the selected transcript prefix, never from ambient PATH."""
-    tracked = [
-        {**node, "id": recorded["id"], "metadata": recorded.get("metadata", {})}
-        for node, recorded in zip(nodes, matched, strict=False)
+def _handoff_profile_commands(
+    profile_edits: list[EnvironmentEdit], policy: EnvironmentPolicy | None
+) -> list[str]:
+    active_policy = policy or EnvironmentPolicy()
+    entries, _ = _fold_profile_entries(active_policy, profile_edits, sources={}, allow_missing=True)
+    effective_names = {entry.name for entry in entries}
+    session_names = {entry.name for entry in entries if entry.scope == "session"}
+    return [
+        *(
+            shlex.join(["/env", "unuse", n])
+            for n in active_policy.active
+            if n not in effective_names
+        ),
+        *(shlex.join(["/env", "use", e.name]) for e in entries if e.name in session_names),
     ]
-    tracked.extend(nodes[len(matched) :])
-    requests = _accepted_requests(events)
-    edits = _effective_edits(tracked, Counter(event["related_to"] for event in requests))
-    bindings = _source_bindings(events, predecessor) if not historical else {}
-    commands = []
-    sources = {}
+
+
+def _handoff_var_commands(
+    edits: dict[str, list[EnvironmentEdit]],
+    *,
+    tracked: list[dict],
+    bindings: dict[str, str],
+    historical: bool,
+) -> tuple[list[str], dict[str, str]]:
+    commands: list[str] = []
+    sources: dict[str, str] = {}
     for key, changes in edits.items():
         for edit in changes:
             if edit.action in _PATH_ACTIONS:
@@ -263,4 +409,31 @@ def handoff_environment(
                 if edit.source and (edit.action == "set" or bindings.get(key) == edit.source):
                     sources[key] = edit.source
                 commands.append(f"/env inherit {key} {sources.get(key, 'unrecorded')}")
-    return HandoffEnvironment(commands, sources)
+    return commands, sources
+
+
+def handoff_environment(
+    nodes: list[dict],
+    *,
+    matched: list[dict],
+    events: list[dict],
+    predecessor: str,
+    historical: bool,
+    policy: EnvironmentPolicy | None = None,
+) -> HandoffEnvironment:
+    """Rebuild the overlay from the selected transcript prefix, never from ambient PATH."""
+    tracked = [
+        {**node, "id": recorded["id"], "metadata": recorded.get("metadata", {})}
+        for node, recorded in zip(nodes, matched, strict=False)
+    ]
+    tracked.extend(nodes[len(matched) :])
+    requests = _accepted_requests(events)
+    edits, profile_edits = _fold_declarations(
+        tracked, Counter(event["related_to"] for event in requests)
+    )
+    profile_cmds = _handoff_profile_commands(profile_edits, policy)
+    bindings = _source_bindings(events, predecessor) if not historical else {}
+    var_cmds, sources = _handoff_var_commands(
+        edits, tracked=tracked, bindings=bindings, historical=historical
+    )
+    return HandoffEnvironment([*profile_cmds, *var_cmds], sources)

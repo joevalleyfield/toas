@@ -173,8 +173,11 @@ Session command surfaces include:
   explicit continuation. The verbose form also emits the prompt.
   [Compaction and continuation](compaction-projections.md)
 - `/model`, `/endpoint`
-- `/env show`, `/env set KEY VALUE`, `/env unset KEY` and
-  `/env path prepend|append DIRECTORY` for subprocesses on this transcript.
+- `/env show`, `/env list`, `/env profiles`, `/env use PROFILE [--scope session|workspace|user]`,
+  `/env unuse PROFILE [--scope session|workspace|user]`,
+  `/env set KEY VALUE`, `/env unset KEY`, and
+  `/env path prepend|append DIRECTORY` for subprocesses on this transcript,
+  layered over `[[shell.environment.profiles]]` and `[shell.environment] active`.
   [Session environments and continuation](compaction-projections.md#session-environments)
 - `/config` (`show`, `set`, `unset`, `restore`, `load`, `save`, `endpoint`, `target`, and `secret` subcommands)
 - `/intent` (`list`, `current`, `set`, `status`, `note`)

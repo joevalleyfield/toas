@@ -526,7 +526,6 @@ def load_file_config_with_diagnostics(path: Path) -> tuple[dict, tuple[ConfigDia
 
 
 def load_file_config(path: Path) -> dict:
-    """Load toas.toml and return its contents as a nested dict. Returns {} on any failure."""
     return load_file_config_with_diagnostics(path)[0]
 
 
@@ -534,9 +533,7 @@ def config_from_file_with_diagnostics(
     path: Path,
 ) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
     nested, diags = load_file_config_with_diagnostics(path)
-    if not nested:
-        return OperatorConfig(), diags
-    return apply_overrides(OperatorConfig(), nested), diags
+    return (apply_overrides(OperatorConfig(), nested) if nested else OperatorConfig()), diags
 
 
 def config_from_file(path: Path) -> OperatorConfig:
@@ -559,20 +556,23 @@ def override_config_path() -> Path | None:
     return Path(configured).expanduser().resolve() if configured else None
 
 
+def discover_config_layers(
+    *, workdir: Path, home: Path | None = None
+) -> tuple[tuple[str, Path], ...]:
+    wd, home_dir = workdir.resolve(), (home or Path.home()).expanduser().resolve()
+    layers: tuple[tuple[str, Path], ...] = (
+        ("global", system_config_path()),
+        ("user", home_dir / ".config" / "toas" / "config.toml"),
+        ("user", home_dir / ".toas.toml"),
+        ("workspace", wd / ".toas" / "config.toml"),
+        ("workspace", wd / "toas.toml"),
+    )
+    override = override_config_path()
+    return (*layers, ("override", override)) if override is not None else layers
+
+
 def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[Path, ...]:
-    wd, home_dir, override = (
-        workdir.resolve(),
-        (home or Path.home()).expanduser().resolve(),
-        override_config_path(),
-    )
-    paths = (
-        system_config_path(),
-        home_dir / ".config" / "toas" / "config.toml",
-        home_dir / ".toas.toml",
-        wd / ".toas" / "config.toml",
-        wd / "toas.toml",
-    )
-    return (*paths, override) if override is not None else paths
+    return tuple(path for _, path in discover_config_layers(workdir=workdir, home=home))
 
 
 @lru_cache(maxsize=1)
