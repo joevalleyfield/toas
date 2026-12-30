@@ -41,6 +41,10 @@ from .runtime.result_nodes import (
     projection_lane_for_result_origin,
     validate_result_node,
 )
+from .runtime.session_environment import (
+    ENV_USAGE,
+    resolve_effective_env_modifiers as resolve_effective_env_modifiers,
+)
 from .runtime.settled_claims import CLAIM_USAGE
 from .runtime.source_selection import RUN_USAGE, STAGE_USAGE
 from .shell_intent import extract_loose_command as _extract_loose_command
@@ -124,7 +128,7 @@ SLASH_COMMANDS = [
         "/models [live|known|refresh] <endpoint>",
         "observe, inspect, or refresh endpoint model catalogs",
     ),
-    ("env", "/env [set <KEY> <VALUE> | unset <KEY>]", "set/unset transcript-scoped env modifiers"),
+    ("env", ENV_USAGE, "inspect or modify the session subprocess environment"),
     ("shell", SHELL_USAGE, "inspect or modify shell grants across transcript/config lanes"),
     ("outline", "/outline", "show numbered transcript structure with callable annotations"),
     (
@@ -481,27 +485,6 @@ def resolve_selected_endpoint(working: list[dict]) -> str | None:
     return None
 
 
-def resolve_effective_env_modifiers(working: list[dict]) -> dict[str, str | None]:
-    env: dict[str, str | None] = {}
-    for message in working:
-        if message.get("role") != "user":
-            continue
-        lines = str(message.get("content", "")).splitlines()
-        for line in lines:
-            command_line = line.strip()
-            if not command_line.startswith("/env"):
-                continue
-            try:
-                argv = shlex.split(command_line[1:])
-            except ValueError:
-                continue
-            if len(argv) == 4 and argv[0] == "env" and argv[1] == "set":
-                env[argv[2]] = argv[3]
-            elif len(argv) == 3 and argv[0] == "env" and argv[1] == "unset":
-                env[argv[2]] = None
-    return env
-
-
 def resolve_effective_shell_stream_stdout(
     config: OperatorConfig,
     env_modifiers: dict[str, str | None] | None = None,
@@ -654,7 +637,7 @@ def _execute_plan(
     assistant_timeout_source: str = "default",
     continue_on_error: bool = False,
 ) -> list[dict]:
-    effective_env = dict(env_modifiers or {})
+    effective_env = env_modifiers or {}
     return [
         _render_executed_result(result, origin_role=origin_role)
         for result in execute_plan(
@@ -836,13 +819,15 @@ def _execute_user_shell(
         from .tools_cluster.script_artifact import prepare_user_script
 
         try:
-            script_path, shell_args = prepare_user_script(shell_args, Path(base_cwd))
+            script_path, shell_args = prepare_user_script(
+                shell_args, Path(base_cwd), session_path_override="PATH" in (env_modifiers or {})
+            )
         except (OSError, RuntimeError, UnicodeError) as exc:
             error = str(exc)
             result = {"tool_name": "shell_script", "ok": False, "summary": error, "error": error}
             attach_call_warnings(result, warnings)
             return [_render_executed_result(result, origin_role=origin_role)]
-    effective_env = dict(env_modifiers or {})
+    effective_env = env_modifiers or {}
 
     def launch(call: dict) -> dict:
         from .tools_cluster.script_artifact import (

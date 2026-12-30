@@ -22,9 +22,9 @@ from toas.graph import (
     write_surface_select_record,
 )
 from toas.prompts import load_prompt_ref
+from toas.runtime.session_replay import render_successor_replay
 from toas.runtime.session_rotation import (
     _leading_graph_start,
-    _render_successor_replay,
     _resolve_target_path,
     continuation_blocker,
     continue_session,
@@ -1459,7 +1459,7 @@ def test_render_successor_replay_supports_custom_grant_commands():
         "exclude_tail": True,
     }
     inputs["seed"] = ContinuationSeed([{"role": "user", "content": "seed"}], "transcript/user")
-    rendered = _render_successor_replay(inputs=inputs, newline="\n")
+    rendered = render_successor_replay(inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
     assert any(
         n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes
@@ -1481,7 +1481,7 @@ def test_render_successor_replay_preserves_windows_shell_grants(monkeypatch):
         "exclude_tail": True,
     }
     inputs["seed"] = ContinuationSeed([{"role": "user", "content": "seed"}], "transcript/user")
-    rendered = _render_successor_replay(inputs=inputs, newline="\n")
+    rendered = render_successor_replay(inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
     decl_nodes = [
         n for n in nodes if n.get("role") == "control" and "Shell policy:" in n.get("content", "")
@@ -3067,3 +3067,150 @@ def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(
             result.rendered_text
             and ("cwd outside allowed workspace roots" in result.rendered_text) is denied
         )
+
+
+def test_successor_restores_session_environment_before_running_commands(
+    tmp_path, monkeypatch, capsys, python_command
+):
+    from toas import cli
+    from toas.graph import project_llm_input
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("DROP_ME", "ambient")
+    directory = tmp_path / "boost dlls"
+    directory.mkdir()
+    script = python_command(
+        "import os; print(os.environ['PATH'].split(os.pathsep)[0], "
+        "len(os.environ['TOKEN']), os.environ.get('DROP_ME'))"
+    )
+    session, _ = _compacted_repo(
+        tmp_path,
+        handoff=_handoff(files="", commands=f"$ {script}"),
+        user_prefix=f'/env set TOKEN canary\n/env unset DROP_ME\n/env path prepend "{directory}"\n',
+    )
+    journal = tmp_path / ".toas/events.jsonl"
+    assert "canary" not in str(project_llm_input(read_log(str(journal))))
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=str(session), accepted_name="after"
+    )
+    successor = tmp_path / result["successor_path"]
+    text = successor.read_text()
+    assert "canary" not in text
+    assert "/env unset DROP_ME" in text
+    assert "/env path prepend" in text
+    cli.run_step(session_path=str(successor))
+    output = capsys.readouterr().out
+    assert f"{directory} 6 None" in output
+    assert "canary" not in output
+
+
+def test_inherited_value_cannot_be_selected_by_copy_or_edit(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session, _ = _compacted_repo(
+        tmp_path,
+        handoff=_handoff(files="", commands="$ echo launched"),
+        user_prefix="/env set VALUE canary\n",
+    )
+    result = continue_session(workdir=tmp_path, predecessor_path=session, accepted_name="after")
+    successor = tmp_path / result["successor_path"]
+    text = successor.read_text()
+    copy = tmp_path / ".toas/copy.md"
+    copy.write_text(text)
+    cli.run_step(session_path=str(copy))
+    output = capsys.readouterr().out
+    assert "cannot inherit VALUE" in output
+    assert "launched" not in output
+    successor.write_text(text.replace("/env inherit VALUE", "/env inherit OTHER"))
+    cli.run_step(session_path=str(successor))
+    output = capsys.readouterr().out
+    assert "cannot inherit OTHER" in output
+    assert "launched" not in output
+    successor.write_text(text.replace("/env inherit VALUE", "/env set VALUE"))
+    cli.run_step(session_path=str(successor))
+    assert "launched" in capsys.readouterr().out
+
+
+def test_trimmed_successor_keeps_environment_and_drops_later_edit(
+    tmp_path, monkeypatch, capsys, python_command
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session, _ = _compacted_repo(tmp_path, user_prefix="/env set VALUE selected\n")
+    session.write_text(session.read_text() + "\n## TOAS:USER\n/env set VALUE later\n")
+    result = continue_session(
+        workdir=tmp_path, predecessor_path=session, accepted_name="trimmed", exclude_tail=True
+    )
+    successor = tmp_path / result["successor_path"]
+    text = successor.read_text()
+    assert "/env inherit VALUE" in text
+    assert "/env set VALUE later" not in text
+    assert "$ jj status" not in parse_transcript(text)[-1]["content"]
+    command = python_command("import os; print(os.environ['VALUE'])")
+    successor.write_text(text + f"\n## TOAS:USER\n$ {command}\n")
+    cli.run_step(session_path=str(successor))
+    assert "selected" in capsys.readouterr().out
+
+
+def test_repeated_recorded_environment_handoff_without_predecessor(
+    tmp_path, monkeypatch, capsys, python_command
+):
+    from toas import cli_session_commands
+    from toas.graph import active_compaction_projection
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor = tmp_path / ".toas/session.md"
+    predecessor.parent.mkdir()
+    journal = predecessor.with_name("events.jsonl")
+    probe = python_command("import os; print(len(os.environ['TOKEN']))")
+    handoff = _handoff(files="", commands=f"$ {probe}")
+
+    def adopt(path, command=""):
+        if command:
+            path.write_text(path.read_text() + f"\n## TOAS:USER\n{command}\n")
+        result = cli_session_commands.run_step(
+            session_path=str(path),
+            generate_override=lambda _messages: {"role": "assistant", "content": handoff},
+        )
+        capsys.readouterr()
+        assert result.rendered_text and "[ERROR]" not in result.rendered_text
+        path.write_text(path.read_text() + "\n" + result.rendered_text)
+        return result.rendered_text
+
+    predecessor.write_text("")
+    adopt(predecessor, "/env set TOKEN private-value")
+    adopt(predecessor, "/compact")
+    first = continue_session(workdir=tmp_path, accepted_name="first", exclude_tail=True)
+    successor = tmp_path / first["successor_path"]
+    assert "private-value" not in successor.read_text()
+    assert "13" in adopt(successor, f"$ {probe}")
+    assert "TOKEN inherit" in adopt(successor, "/env show")
+    adopt(successor, "review")
+    adopt(successor, "/compact")
+    events = read_log(str(journal))
+    recorded = active_compaction_projection(events)["payload"]["projection_message_id"]
+    assert len([event for event in events if "private-value" in str(event)]) == 1
+    copy = tmp_path / ".toas/copy.md"
+    copy.write_text(successor.read_text())
+    predecessor.unlink()
+    successor.unlink()
+    second = continue_session(workdir=tmp_path, accepted_name="second", handoff_id=recorded)
+    resumed = tmp_path / second["successor_path"]
+    assert "private-value" not in resumed.read_text()
+    assert "13" in adopt(resumed)
+    assert "13" in adopt(resumed, f"$ {probe}")
+    # A reference copied into a different session cannot gain authority by
+    # re-rendering its predecessor into a new successor.
+    outcome = continue_session(
+        workdir=tmp_path, predecessor_path=copy, accepted_name="unbound", exclude_tail=True
+    )
+    unbound = tmp_path / outcome["successor_path"]
+    assert "/env inherit TOKEN unrecorded" in unbound.read_text()
+    assert "private-value" not in unbound.read_text()
+    assert "env_sources" not in read_log(str(journal))[-1]["payload"]

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 from .config_overrides import deep_delete, delete_config_override, merge_config_updates
 from .config_parsing import config_key_parts
@@ -408,6 +408,11 @@ def active_surface_id(events: list[dict]) -> str | None:
     return selected
 
 
+class SuccessorPolicy(TypedDict, total=False):
+    historical_handoff: bool
+    env_sources: dict[str, str]
+
+
 def write_session_successor_record(
     path: str,
     *,
@@ -415,7 +420,7 @@ def write_session_successor_record(
     successor_path: str,
     continuation_parent_id: str | None,
     seed_prompt_ref: str,
-    historical_handoff: bool = False,
+    **policy: Unpack[SuccessorPolicy],
 ) -> dict:
     from .graph import append_nodes
 
@@ -426,8 +431,10 @@ def write_session_successor_record(
     }
     if isinstance(continuation_parent_id, str) and continuation_parent_id:
         payload["continuation_parent_id"] = continuation_parent_id
-    if historical_handoff:
+    if policy.get("historical_handoff"):
         payload["historical_handoff"] = True
+    if policy.get("env_sources"):
+        payload["env_sources"] = policy["env_sources"]
     record = {"kind": "session_successor", "payload": payload}
     append_nodes(path, [record])
     return record

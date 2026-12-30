@@ -8,6 +8,7 @@ import re
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -221,7 +222,9 @@ def execute_staged_script(
     return result
 
 
-def prepare_user_script(args: dict, workdir: Path) -> tuple[Path | None, dict]:
+def prepare_user_script(
+    args: dict, workdir: Path, *, session_path_override: bool = False
+) -> tuple[Path | None, dict]:
     """Resolve an explicitly authored script without imposing assistant workspace bounds."""
     script_path, script = resolve_shell_script_source(
         args,
@@ -231,7 +234,9 @@ def prepare_user_script(args: dict, workdir: Path) -> tuple[Path | None, dict]:
     argv = (
         shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
         if script_path is not None
-        else shell_launcher_argv(script, runtime=runtime, workdir=workdir)
+        else shell_launcher_argv(
+            script, runtime=runtime, workdir=workdir, session_path_override=session_path_override
+        )
     )
     shell_args = {**args, "argv": argv, "script": script}
     shell_args.pop("command", None)
@@ -324,14 +329,15 @@ def user_script_execution_context(
     ):
         next_argv, next_env = apply_xtrace_to_shell_launch(
             shell_args["argv"],
-            dict(env_overrides),
+            env_overrides,
             is_file=script_path is not None,
             default_runtime=shell_args.get("runtime") is None
             and not configured_shell_runtime(Path(base_cwd)),
         )
         shell_args["argv"] = next_argv
         if next_env is not None:
-            effective_env = next_env
+            effective_env = copy(env_overrides)
+            effective_env.update(next_env)
     streams_token = SCRIPT_STREAMS.set(settings["streams"])
     sections_token = SCRIPT_SECTIONS.set(settings["sections"])
     try:

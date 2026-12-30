@@ -38,3 +38,33 @@ also made a subsequent `$ echo "$TEST_SETTING"` print sample.
 - Keep sensitive values out of generated declarations and inspection.
   Do not silently lose a setting that cannot be safely carried. Explain
   limitations and the recovery action. Document the workflow.
+
+
+## Resolution
+
+The shared declaration reducer reads USER directives outside fences and
+respects source order. A mixed retry folds only accepted env commands from
+the failed turn. Session PATH edits compose over launch-local values before
+executable policy. The automatic launcher skips login initialization for
+session PATH changes. Explicit launchers retain their flags.
+
+The successor carries public directory edits and unsets. Raw set values
+remain in the authored source. References bind to the approved source in
+the successor relationship and the accepted USER message. A copied,
+unrecorded or edited reference requires replacement or removal. Show,
+command-request records and ordinary model input hide raw set values.
+
+Verified on macOS with fresh CLI processes and a loopback model. Before,
+first restoration used ambient settings. After, direct and policy-gated
+execution selected the same prepended fixture. Trimmed continuation,
+repeated historical continuation without predecessor files, sibling edits,
+missing bindings and a mixed retry were checked against journal records.
+The raw canary appeared only in its authored source. Windows path parsing
+was exercised by simulation. Named profile selection and agent authority
+remain with the parent.
+
+## Release Note
+
+Use `/env path prepend`, `/env path append` and `/env show` in USER turns.
+Continuation preserves session environment changes for restoration and
+later commands, with raw set values referenced from the local journal.

@@ -553,10 +553,10 @@ def test_shell_file_launcher_argv_modes(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="shell runtime must be a non-empty list"):
         shell_file_launcher_argv(target, runtime=[])
     monkeypatch.setattr(
-        "toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ("/bin/bash", "-lc")
+        "toas.runtime.shell_runtime.configured_shell_runtime", lambda _wd: ("/bin/bash", "-lc")
     )
     assert shell_file_launcher_argv(target, workdir=tmp_path) == ["/bin/bash", str(target)]
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ())
+    monkeypatch.setattr("toas.runtime.shell_runtime.configured_shell_runtime", lambda _wd: ())
     assert shell_file_launcher_argv(target, workdir=tmp_path) == ["sh", str(target)]
 
 

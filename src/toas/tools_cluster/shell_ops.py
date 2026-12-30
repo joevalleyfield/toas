@@ -15,6 +15,7 @@ from typing import Any
 
 from ..runtime.async_activity_store_impl import error_log
 from ..runtime.environment_policy import (
+    SessionOverrides,
     apply_environment_policy,
     current_environment_overrides,
     current_environment_policy,
@@ -22,7 +23,8 @@ from ..runtime.environment_policy import (
     current_stream_stdout,
 )
 from ..runtime.output_watch import output_watch, standalone_result, watching_output
-from ..runtime.shell_runtime import configured_shell_runtime
+from ..runtime.shell_runtime import shell_file_launcher_argv as shell_file_launcher_argv
+from ..runtime.shell_runtime import shell_launcher_argv as shell_launcher_argv
 from ..runtime.shell_time_limit import has_active_shell_run
 from ..runtime.tool_stream_context import emit_tool_done, redirected_tool_streams
 from ..shell_grants import (
@@ -273,6 +275,8 @@ ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
 def _apply_env_overrides(
     target: dict[str, str], overrides: Mapping[str, str | None] | None
 ) -> None:
+    if isinstance(overrides, SessionOverrides):
+        overrides = overrides.for_launch(target)
     for key, value in (overrides or {}).items():
         if sys.platform.startswith("win"):
             if key.casefold() == "path":
@@ -428,58 +432,6 @@ def _run_subprocess_with_timeout_diagnostics(
 
 def needs_shell(command: str) -> bool:
     return any(token in command for token in ("|", "||", "&&", ";", ">", "<", "*", "?", "[", "]"))
-
-
-def shell_launcher_argv(
-    command: str, *, runtime: list[str] | None = None, workdir: Path | None = None
-) -> list[str]:
-    if runtime is not None:
-        if (
-            not isinstance(runtime, list)
-            or not runtime
-            or not all(isinstance(part, str) and part for part in runtime)
-        ):
-            raise RuntimeError("shell runtime must be a non-empty list[str]")
-        return [*runtime, command]
-    configured = configured_shell_runtime(workdir or Path.cwd())
-    if configured:
-        return shell_launcher_argv(command, runtime=list(configured))
-    if sys.platform.startswith("win"):
-        bash = shutil.which("bash")
-        # System32 bash.exe launches WSL, not a native Windows POSIX shell.
-        if bash and not bash.replace("\\", "/").lower().endswith("/system32/bash.exe"):
-            return ["bash", "-lc", command]
-        if shutil.which("sh"):
-            return ["sh", "-lc", command]
-        git = shutil.which("git")
-        if git:
-            git_bash = Path(git).parent.parent / "bin" / "bash.exe"
-            if git_bash.is_file():
-                return [str(git_bash), "-lc", command]
-        return ["cmd.exe", "/d", "/s", "/c", command]
-    return ["sh", "-lc", command]
-
-
-def shell_file_launcher_argv(
-    script_path: Path, *, runtime: list[str] | None = None, workdir: Path | None = None
-) -> list[str]:
-    if runtime is not None:
-        if (
-            not isinstance(runtime, list)
-            or not runtime
-            or not all(isinstance(part, str) and part for part in runtime)
-        ):
-            raise RuntimeError("shell runtime must be a non-empty list[str]")
-        return [*runtime, str(script_path)]
-    configured = configured_shell_runtime(workdir or Path.cwd())
-    if configured:
-        base = (
-            list(configured[:-1])
-            if len(configured) > 1 and configured[-1] in {"-c", "-lc"}
-            else list(configured)
-        )
-        return [*base, str(script_path)]
-    return ["sh", str(script_path)]
 
 
 def _normalize_windows_shell_env(
@@ -661,13 +613,19 @@ def execute_shell_call(
         effective_env_overrides = env_overrides
         if user_env_map is not None:
             effective_env_overrides = {**(env_overrides or {}), **user_env_map}
+            if isinstance(env_overrides, SessionOverrides):
+                effective_env_overrides.update(
+                    env_overrides.for_launch({**os.environ, **user_env_map})
+                )
         if not isinstance(command, str) or not command.strip():
             command = None
         plan_script = args.get("script")
         spill_script = command or (plan_script if isinstance(plan_script, str) else None)
 
         if command is not None and needs_shell(command):
-            argv = shell_launcher_argv(command, workdir=resolved_cwd)
+            argv = shell_launcher_argv(
+                command, workdir=resolved_cwd, session_path_override="PATH" in (env_overrides or {})
+            )
         result = _run_user_launch(
             argv,
             cwd=resolved_cwd,

@@ -101,6 +101,14 @@ def run_user_intent_candidate(
     record_execution: bool = False,
 ) -> None:
     """Execute one user/control frontier intent candidate and append validated nodes."""
+    if "/env" in frontier["content"] and candidate.get("position") is not None:
+        # The active turn uses only declarations preceding this candidate. Its
+        # persisted copy will subsequently be limited by command evidence.
+        prefix = {"role": frontier["role"], "content": frontier["content"][: candidate["position"]]}
+        env = replace(env, working=[*env.working[:-1], prefix])
+        intents = replace(
+            intents, env_modifiers=env.step_mod.resolve_effective_env_modifiers(env.working)
+        )
     kind = candidate["kind"]
     if kind == "operator":
         nodes, candidate, record_execution = _run_operator_candidate(

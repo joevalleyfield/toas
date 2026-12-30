@@ -126,6 +126,28 @@ def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
     return episodes
 
 
+def redact_command_args(command: str, args: list[str]) -> list[str]:
+    if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
+        return [*args[:3], "[REDACTED]"]
+    if command == "env" and args[:1] == ["set"] and len(args) >= 3:
+        return [*args[:2], "[REDACTED]"]
+    return args
+
+
+def redact_environment_values(content: str) -> str:
+    return re.sub(
+        r"""(?m)^(/env[ \t]+set[ \t]+['"]?[A-Za-z_][A-Za-z0-9_]*['"]?[ \t]+).+$""",
+        r"\1[REDACTED]",
+        content,
+    )
+
+
+def _project_user_content(content: str) -> str:
+    if POLICY_OVERLAY_START in content:
+        content = POLICY_OVERLAY_RE.sub("", content).strip()
+    return redact_environment_values(content)
+
+
 def project_llm_input_from_messages(
     messages: list[dict],
     *,
@@ -142,11 +164,11 @@ def project_llm_input_from_messages(
         if idx in skip_indices or message["role"] in {"control", "state", "state-diff"}:
             continue
         content = message["content"]
-        if message["role"] == "user" and POLICY_OVERLAY_START in content:
-            content = POLICY_OVERLAY_RE.sub("", content).strip()
+        if message["role"] == "user":
+            content = _project_user_content(content)
             if not content:
                 continue
-        if message["role"] == "assistant":
+        elif message["role"] == "assistant":
             content = strip_reasoning_blocks(content).strip()
             if not content:
                 continue

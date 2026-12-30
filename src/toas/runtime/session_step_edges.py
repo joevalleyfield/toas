@@ -24,6 +24,7 @@ from ..graph import (
     write_tool_result_record,
     write_workspace_scope_record,
 )
+from ..graph_message_edges import redact_command_args
 from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
@@ -134,15 +135,13 @@ def _write_command_records(
     result_nodes: list[dict],
     policy_overlay: bool = False,
 ) -> None:
-    if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
-        args = [*args[:3], "[REDACTED]"]
     details = {"policy_overlay": True} if policy_overlay else {}
     if "source_reference" in result_nodes[0]:
         details["source_reference"] = result_nodes[0]["source_reference"]
     request = write_command_request_record(
         str(events_path),
         command=command,
-        args=args,
+        args=redact_command_args(command, args),
         related_to=source_message_id,
         target_head_id=head_id,
         details=details,

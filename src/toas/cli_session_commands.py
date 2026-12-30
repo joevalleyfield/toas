@@ -156,7 +156,6 @@ def _make_preview_generation_fn(
 
 def _classify_ordinary_quiescence(
     append_set: list[dict],
-    runtime_ctx: dict[str, Any],
     operator_config: Any,
 ) -> tuple[bool, bool]:
     from . import step as step_mod
@@ -169,7 +168,9 @@ def _classify_ordinary_quiescence(
         has_callable = frontier_has_callable_intent(
             step_mod=step_mod,
             frontier=last_node,
-            working=[*runtime_ctx["log"], *append_set],
+            # Readiness depends on this assistant turn, not on the environment
+            # of a previous or sibling run in the comparison log.
+            working=[last_node],
             config=operator_config,
         )
         return has_callable, not has_callable
@@ -182,16 +183,13 @@ def _build_ordinary_step_outcome(
     *,
     transcripts: tuple[str, str],
     results: tuple[list[dict], list[dict]],
-    runtime_ctx: dict[str, Any],
     operator_config: Any,
     opts: StepRunOptions,
 ) -> StepOutcome:
     from .operator_api import StepOutcome
 
     step_error, grant_denial, command_decision_id = classify_step_error(results[0], results[1])
-    has_executable, quiescent = _classify_ordinary_quiescence(
-        results[0], runtime_ctx, operator_config
-    )
+    has_executable, quiescent = _classify_ordinary_quiescence(results[0], operator_config)
     if (
         step_error is not None
         and step_error.recoverable
@@ -341,7 +339,6 @@ def _run_conventional_step(
     return _build_ordinary_step_outcome(
         transcripts=(files.normalized_transcript, rendered),
         results=(append_set, stdout_set),
-        runtime_ctx=env.runtime_ctx,
         operator_config=env.operator_config,
         opts=opts,
     )

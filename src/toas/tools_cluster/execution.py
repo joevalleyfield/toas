@@ -5,7 +5,11 @@ from pathlib import Path
 from time import monotonic
 
 from ..runtime.action_plan import attach_call_warnings
-from ..runtime.environment_policy import active_environment_overrides, active_stream_stdout
+from ..runtime.environment_policy import (
+    SessionOverrides,
+    active_environment_overrides,
+    active_stream_stdout,
+)
 from ..runtime.executable_grants import (
     ExecutableGrantDenial,
     ExecutableGrantDenied,
@@ -160,7 +164,7 @@ def adapt_call_for_execution(
                     candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
                 )
                 args["cwd"] = str(resolved)
-            if process_env:
+            if process_env and not isinstance(process_env, SessionOverrides):
                 args["env"] = {
                     key: value for key, value in process_env.items() if value is not None
                 }

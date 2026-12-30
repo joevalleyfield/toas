@@ -34,6 +34,7 @@ from .frontier_plan_execution import (
 from .model_targets import resolve_branch_native_lane
 from .operator_command_workspace import reduce_workspace_scope
 from .policy import session_shell_grant_edit
+from .session_environment import MissingEnvironment, active_session_environment
 from .step_context_runtime import pin_active_run_health_timing
 from .step_options import StepRuntimeOptions
 from .step_telemetry import decorate_result_telemetry, decorate_user_telemetry
@@ -286,59 +287,74 @@ def run_step(
         config=state.config,
     )
     _emit_marker_decorations(handoff_new, opts.on_marker_decorations)
-    analysis = analyze_frontier_intents(
-        step_mod=step_mod,
-        frontier=handoff.frontier,
-        working=handoff.working_for_frontier,
-        config=state.config,
-        stream_stdout_enabled=opts.stream_stdout_enabled,
-    )
-    near_miss_error = frontier_callable_near_miss_error(
-        step_mod=step_mod, frontier=handoff.frontier, config=state.config
-    )
-    if near_miss_error and not analysis.has_callable_intent:
-        origin_role = handoff.frontier["role"] if isinstance(handoff.frontier, dict) else "user"
-        consequences = decorate_result_telemetry(
-            new_from_transcript=handoff_new,
-            consequences=[make_assistant_tool_error_node(near_miss_error, origin_role=origin_role)],
-            frontier=handoff.frontier,
-            working=handoff.working_for_frontier,
-            events=state.durable_events,
-            config=state.config,
-        )
-        return handoff_new + consequences, consequences
-
-    persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
-    with (
-        active_provenance_env(
-            _provenance_env_for_working(
-                persisted_prefix,
-                session_path=opts.session.session_path,
-                events_path=opts.session.events_path,
-            )
-        ),
-        active_shell_sections_policy(
-            state.config.shell.user_sections,
-            state.config.shell.assistant_sections,
-            show_silent=state.config.shell.show_silent,
-        ),
-    ):
-        consequences, _should_return_early = frontier_consequences.execute_frontier_consequences(
-            FrontierRunEnv(
+    with active_session_environment(state.durable_events, opts.session.session_path, handoff_new):
+        try:
+            analysis = analyze_frontier_intents(
                 step_mod=step_mod,
-                events=state.durable_events,
+                frontier=handoff.frontier,
                 working=handoff.working_for_frontier,
-                transcript=transcript,
-                execute=state.execute,
-                generate=state.generate,
                 config=state.config,
-                config_sources=state.config_sources,
-                workspace=state.workspace,
-            ),
-            analysis=analysis,
-            stream_stdout_enabled=opts.stream_stdout_enabled,
-            preview=opts.preview,
+                stream_stdout_enabled=opts.stream_stdout_enabled,
+            )
+        except MissingEnvironment as exc:
+            consequences = [
+                make_assistant_tool_error_node(f"[ERROR] /env: {exc}", origin_role="user")
+            ]
+            return handoff_new + consequences, consequences
+        near_miss_error = frontier_callable_near_miss_error(
+            step_mod=step_mod, frontier=handoff.frontier, config=state.config
         )
+        if near_miss_error and not analysis.has_callable_intent:
+            consequences = decorate_result_telemetry(
+                new_from_transcript=handoff_new,
+                consequences=[
+                    make_assistant_tool_error_node(
+                        near_miss_error,
+                        origin_role=handoff.frontier["role"]
+                        if isinstance(handoff.frontier, dict)
+                        else "user",
+                    )
+                ],
+                frontier=handoff.frontier,
+                working=handoff.working_for_frontier,
+                events=state.durable_events,
+                config=state.config,
+            )
+            return handoff_new + consequences, consequences
+
+        persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
+        with (
+            active_provenance_env(
+                _provenance_env_for_working(
+                    persisted_prefix,
+                    session_path=opts.session.session_path,
+                    events_path=opts.session.events_path,
+                )
+            ),
+            active_shell_sections_policy(
+                state.config.shell.user_sections,
+                state.config.shell.assistant_sections,
+                show_silent=state.config.shell.show_silent,
+            ),
+        ):
+            consequences, _should_return_early = (
+                frontier_consequences.execute_frontier_consequences(
+                    FrontierRunEnv(
+                        step_mod=step_mod,
+                        events=state.durable_events,
+                        working=handoff.working_for_frontier,
+                        transcript=transcript,
+                        execute=state.execute,
+                        generate=state.generate,
+                        config=state.config,
+                        config_sources=state.config_sources,
+                        workspace=state.workspace,
+                    ),
+                    analysis=analysis,
+                    stream_stdout_enabled=opts.stream_stdout_enabled,
+                    preview=opts.preview,
+                )
+            )
     _raise_if_callable_unfulfilled(
         analysis=analysis, consequences=consequences, handoff=handoff, log=log, preview=opts.preview
     )

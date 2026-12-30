@@ -71,7 +71,6 @@ def handle_prompt_workspace_commands(
 from toas.runtime.operator_command_shell import (
     _handle_shell_config,
     _parse_scope,
-    _validate_env_key,
 )
 from toas.runtime.operator_command_workspace import (
     _resolve_cd_target,
@@ -3782,7 +3781,9 @@ def test_prompt_workspace_helper_env_shell_and_workspace(tmp_path, monkeypatch):
     import toas.step as step_mod
 
     with pytest.raises(ValueError, match="invalid env key"):
-        _validate_env_key("1BAD", step_mod=step_mod)
+        handle_prompt_workspace_commands(
+            "env", ["unset", "1BAD"], step_mod=step_mod, context=_ctx()
+        )
 
     monkeypatch.setattr(step_mod, "normalize_shell_grants", lambda grants: tuple(grants))
     cfg = OperatorConfig()

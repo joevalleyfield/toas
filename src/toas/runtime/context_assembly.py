@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..config import OperatorConfig
-from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START, redact_environment_values
 from .policy import PolicyResolver, transcript_shell_policy_events
 
 
@@ -384,7 +384,7 @@ def _collect_evidence_snippets(working: list[dict]) -> tuple[tuple[str, str], ..
         content = message.get("content")
         if not isinstance(content, str):
             continue
-        snippet = _first_non_empty_line(content) or "-"
+        snippet = _first_non_empty_line(redact_environment_values(content)) or "-"
         out.append((message_id, snippet))
     out.sort(key=lambda item: item[0])
     return tuple(out)

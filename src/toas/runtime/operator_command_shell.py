@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any
 
 from ..assets.presentation_loader import render_template
 from ..graph_control_state_edges import POLICY_SCOPES
 from .operator_command_registry import OperatorCommandDescriptor
 from .scoped_shell_config import write_scoped_shell_grants
+from .session_environment import ENV_USAGE, parse_edit, show_environment
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
@@ -44,29 +44,20 @@ SHELL_USAGE = "/shell [list|add <grant> [--scope <global|user|workspace|session|
 SHELL_CONFIG_USAGE = "/shell config [list|add <grant>|remove <grant>|reset]"
 
 
-def _validate_env_key(key: str, *, step_mod: Any = None) -> None:
-    pattern = getattr(step_mod, "re", re) if step_mod is not None else re
-    if not pattern.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-        raise ValueError("invalid env key")
-
-
 def handle_env_command(
     args: list[str],
     context: OperatorCommandContext,
     step_mod: Any,
 ) -> str:
-    """Execute /env operator command."""
+    """Inspect or declare the transcript's subprocess environment."""
     if not args:
         return render_template("shell", "env_help")
-    if len(args) == 3 and args[0] == "set":
-        key = args[1]
-        _validate_env_key(key, step_mod=step_mod)
-        return f"env set: {key}"
-    if len(args) == 2 and args[0] == "unset":
-        key = args[1]
-        _validate_env_key(key, step_mod=step_mod)
-        return f"env unset: {key}"
-    raise ValueError("usage: /env [set <KEY> <VALUE> | unset <KEY>]")
+    if args == ["show"]:
+        return show_environment(context.working)
+    if context.frontier_role != "user":
+        raise ValueError("use a USER turn for /env declarations")
+    edit = parse_edit(args)
+    return f"env {edit.action}: {edit.key}"
 
 
 def _parse_shell_grant_or_raise(raw_grant: str, *, step_mod: Any) -> str:
@@ -263,8 +254,8 @@ def get_shell_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
         ),
         OperatorCommandDescriptor(
             "env",
-            "set/unset transcript-scoped env modifiers",
-            "usage: /env [set <KEY> <VALUE> | unset <KEY>]",
+            "inspect or modify the session subprocess environment",
+            ENV_USAGE,
             "execution",
             handle_env_command,
         ),

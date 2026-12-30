@@ -16,8 +16,10 @@ execution authority.
 
 ## Sequence
 
-1. [Session declarations and continuation](261230-env-handoff.md).
-   Start with the first restoration command and the next ordinary step.
+1. [Session declarations and continuation](../closed/261230-env-handoff.md)
+   preserve PATH changes, inherited settings and unsets through restoration.
+   The selected session supplies the changes. The executable binding remains
+   the last layer. Generated references require the local journal.
 2. Reuse `EnvironmentProfile` (variables, path_prepend, path_append) and
    the existing exact/family bindings. Make named environments composable
    and selectable in session, workspace and user scopes. Define precedence,

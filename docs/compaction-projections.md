@@ -158,6 +158,49 @@ and uses the current journal lineage for the recorded parent. In this mode,
 `--predecessor` chooses the source transcript and `--exclude-tail` trims
 turns after the chosen handoff.
 
+### Session environments
+
+Use a USER turn to put a public DLL directory first on PATH, retain a
+cache location and remove an inherited variable.
+
+```markdown
+## TOAS:USER
+
+/env path prepend "C:\Program Files\Boost\bin"
+/env set UV_CACHE_DIR 'D:\build cache'
+/env unset OLD_CACHE
+/env show
+```
+
+`/env path append DIRECTORY` adds a lower-priority entry. Quote a single
+directory containing spaces. Windows accepts native path separators and
+MSYS drive paths such as `/c/Boost/bin` in path declarations. Use single
+quotes for literal backslashes in `/env set` values. Each declaration
+applies to subsequent commands in order. Fenced examples are inert.
+`/env show` lists the actions and their sources without values. It describes
+session changes before any configured executable binding. The child starts
+with the host and call-local environment, then receives session changes,
+then the selected profile. A profile using `replace` can discard earlier
+settings. Automatic inline shells use non-login mode for a session PATH
+change so startup files cannot overwrite it. Explicit runtime settings
+retain their selected flags.
+
+Continue after adopting `/compact`. The successor puts effective PATH edits
+and unsets in the policy overlay before restoration. A raw `/env set` becomes
+an editable `/env inherit KEY MESSAGE_ID` reference to the exact source
+declaration. Only the registered successor in this workspace can use its
+approved references. Remove a declaration to drop it, or replace it with a
+new `/env set`. A missing source, unrecorded edit or copied transcript may
+leave an unresolved reference. Replace or remove that line before stepping.
+An explicit `--handoff` uses the recorded branch. `--exclude-tail` keeps
+the selected environment and omits restoration commands. In either case,
+review the overlay before executing the first command.
+
+The original authored value remains visible in the predecessor transcript
+and journal. Generated references, `/env show` and ordinary model input
+omit the value. PATH declarations are public in the overlay. Avoid secrets
+in transcript commands and their output.
+
 ### Continue from a recorded handoff
 
 Find the complete assistant message ID of a `/compact` handoff in

@@ -21,19 +21,18 @@ from ..graph import (
     surface_bindings,
     write_session_successor_record,
 )
-from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import PromptRenderOptions
-from ..transcript import extract_transcript_title, render_transcript
-from .operator_command_parse import split_operator_command
+from ..transcript import extract_transcript_title
 from .operator_command_workspace import workspace_grant_commands
 from .operator_config_endpoint_ops import (
     endpoint_override_commands,
     format_config_set_value,
     model_select_command,
 )
-from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
-from .rendering_edges import apply_newline_style, detect_newline_style
+from .policy import PolicyResolver, transcript_shell_policy_events
+from .rendering_edges import detect_newline_style
 from .scratch_retention import prune_continuation_spills
+from .session_environment import handoff_environment
 from .session_file_edges import SavedTranscript, read_text_preserve_newlines
 from .session_handoff import (
     leading_graph_start as _leading_graph_start,
@@ -44,6 +43,7 @@ from .session_handoff import (
 from .session_naming import handoff_shell_entries
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
+from .session_replay import render_successor_replay
 from .session_seed import continuation_seed
 from .step_context_runtime import (
     flatten_nested_config,
@@ -359,6 +359,13 @@ def _continuation_inputs(
         "title": extract_transcript_title(predecessor_text),
         "commands": commands,
         "grant_commands": grant_commands,
+        "environment": handoff_environment(
+            nodes[: int(handoff_info["assistant_index"]) + 1],
+            matched=matched.handoff_scope,
+            events=events,
+            predecessor=predecessor.relative_to(workdir).as_posix(),
+            historical=source.handoff_id is not None,
+        ),
         "workspace_commands": workspace_grant_commands(
             workdir=workdir, events=events, matched=matched.handoff_scope
         ),
@@ -420,68 +427,10 @@ def _predecessor_grant_commands(
     return commands
 
 
-def _restoration_content(commands: list[str], overlay: list[str]) -> str:
-    lines = [f"$ {command}" for command in commands]
-    if overlay:
-        lines[:0] = [POLICY_OVERLAY_START, *overlay, POLICY_OVERLAY_END, ""]
-    return "\n".join(lines).strip()
-
-
-def _render_successor_replay(*, inputs: dict, newline: str) -> str:
-    replay_nodes = [dict(node) for node in inputs["replay_nodes"]]
-    handoff_index = int(inputs["handoff_index"])
-    grant_commands = inputs.get("grant_commands", [])
-    needed: list[str] = list(inputs.get("workspace_commands", []))
-    if grant_commands:
-        existing_grant_events = transcript_shell_policy_events(replay_nodes, [])
-        existing_state = active_policy_state(existing_grant_events)
-        existing_added = existing_state["shell_grants"]["session"]["added"]
-        existing_removed = existing_state["shell_grants"]["session"]["removed"]
-        existing_lines = {
-            line.strip()
-            for node in replay_nodes
-            if isinstance(node.get("content"), str)
-            for line in node["content"].splitlines()
-        }
-        for cmd in grant_commands:
-            parts = split_operator_command(cmd.removeprefix("/"))
-            if len(parts) >= 3 and parts[0] == "shell" and parts[1] in {"add", "remove"}:
-                if pending := [
-                    g
-                    for g in parts[2:]
-                    if g not in (existing_added if parts[1] == "add" else existing_removed)
-                ]:
-                    needed.append(shlex.join(["/shell", parts[1], *pending]))
-            elif cmd not in existing_lines:
-                needed.append(cmd)
-    if inputs["exclude_tail"]:
-        if needed:
-            declarations = [
-                command.replace("/shell ", SHELL_DECLARATION_PREFIX, 1) for command in needed
-            ]
-            replay_nodes.insert(
-                handoff_index + 1, {"role": "control", "content": "\n".join(declarations)}
-            )
-    else:
-        commands = inputs["commands"]
-        restoration = _restoration_content(commands, [])
-        position = handoff_index + 1
-        tail = replay_nodes[position] if position < len(replay_nodes) else None
-        content = _restoration_content(commands, needed)
-        if tail and tail.get("role") == "user" and str(tail.get("content", "")) == restoration:
-            replay_nodes[position] = {**tail, "content": content}
-        elif not tail or content:
-            replay_nodes.insert(position, {"role": "user", "content": content})
-    transcript = render_transcript(
-        [*inputs["seed"].messages, *replay_nodes], spaced=True, title=inputs.get("title")
-    )
-    return apply_newline_style(transcript, newline)
-
-
 def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical: bool) -> str:
     target = _resolve_target_path(accepted_name, sessions_dir=inputs["predecessor"].parent)
     newline = detect_newline_style(inputs["predecessor_text"])
-    transcript = _render_successor_replay(inputs=inputs, newline=newline)
+    transcript = render_successor_replay(inputs=inputs, newline=newline)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}")
     try:
@@ -503,6 +452,7 @@ def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical
             continuation_parent_id=inputs["continuation_parent_id"],
             seed_prompt_ref=inputs["seed"].ref,
             historical_handoff=historical,
+            env_sources=inputs["environment"].sources,
         )
     except Exception:
         after_events = inputs["events_path"].read_bytes() if inputs["events_path"].exists() else b""

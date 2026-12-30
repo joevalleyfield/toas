@@ -19,6 +19,7 @@ def split_operator_command(command: str) -> list[str]:
         words[:1] == ["cd"]
         or words[:2]
         in (
+            ["env", "path"],
             ["workspace", "add"],
             ["workspace", "remove"],
             ["config", "load"],

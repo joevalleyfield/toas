@@ -785,3 +785,41 @@ def test_policy_init_and_unbounded_workspace_mode_with_cd(tmp_path, monkeypatch,
     cli_session_commands.run_step(stream_stdout_enabled=False)
     denied = capsys.readouterr().out
     assert "grant policy payload_hook" in denied
+
+
+def test_session_path_composes_with_call_environment_before_grant_and_launch(tmp_path, monkeypatch):
+    import sys
+
+    from toas import tools
+    from toas.step import resolve_effective_env_modifiers
+
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / "boost dlls"
+    directory.mkdir()
+    test_vars = [
+        {"role": "user", "content": f'/env path prepend "{directory}"\n/env set TEST_VAR session'}
+    ]
+    env = resolve_effective_env_modifiers(test_vars)
+    args = {
+        "argv": [
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['PATH'], os.environ['TEST_VAR'])",
+        ],
+        "env": {"PATH": "tool-path", "TEST_VAR": "call"},
+    }
+    request = []
+    [result] = tools.execute_plan(
+        [{"tool_name": "exec", "args": args}],
+        default_shell_cwd=str(tmp_path),
+        executable_grant_policy=ExecutableGrantPolicy(default=True, payload_hook=request.append),
+        default_process_env=env,
+    )
+    path = os.pathsep.join([str(directory), "tool-path"])
+    assert request[0].env["PATH"] == path
+    assert result["stdout"] == f"{path} session"
+    assert args["env"]["TEST_VAR"] == "call"
+    user_result = tools.execute_shell_call(
+        args, context="user", base_cwd=str(tmp_path), env_overrides=env
+    )
+    assert user_result["stdout"] == result["stdout"]

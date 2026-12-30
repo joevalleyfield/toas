@@ -1,6 +1,13 @@
 env_help: |-
   /env set <KEY> <VALUE>
   /env unset <KEY>
+  /env path prepend <directory>
+  /env path append <directory>
+  /env show
+  Use a USER turn. Values are visible in the authored transcript and journal.
+  Show lists session changes and their sources without values.
+  Continuation carries PATH edits and unsets. Replace a missing /env inherit
+  reference with /env set <KEY> <VALUE> or remove it before stepping.
 shell_config_grants: |-
   config shell grants:
   {baseline}

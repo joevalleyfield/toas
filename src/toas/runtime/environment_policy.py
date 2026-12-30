@@ -5,6 +5,7 @@ import shutil
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,23 @@ class EnvironmentProfile:
     variables: tuple[tuple[str, str], ...] = ()
     path_prepend: tuple[str, ...] = ()
     path_append: tuple[str, ...] = ()
+
+
+class SessionOverrides(dict[str, str | None]):
+    """Session modifiers with additive PATH edits evaluated against the launch's lower layers."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.path_edits: list[EnvironmentProfile] = []
+
+    def for_launch(self, lower: dict[str, str]) -> dict[str, str | None]:
+        overrides = dict(self)
+        if self.path_edits:
+            path = lower.get("PATH", "")
+            for edit in self.path_edits:
+                path = compose_path(path, edit)
+            overrides["PATH"] = path
+        return overrides
 
 
 @dataclass(frozen=True)
@@ -61,7 +79,7 @@ def current_environment_policy() -> EnvironmentPolicy | None:
 @contextmanager
 def active_environment_overrides(overrides: dict[str, str | None] | None):
     """Apply transcript/process environment modifiers to nested subprocesses."""
-    token = _ACTIVE_OVERRIDES.set(dict(overrides) if overrides else None)
+    token = _ACTIVE_OVERRIDES.set(copy(overrides) if overrides else None)
     try:
         yield
     finally:
@@ -136,6 +154,16 @@ def PathStem(path: str) -> str:
     return name
 
 
+def compose_path(path: str, profile: EnvironmentProfile) -> str:
+    entries = path.split(os.pathsep) if path else []
+    return os.pathsep.join(
+        _deduplicate_path(
+            [*profile.path_prepend, *entries, *profile.path_append],
+            windows=os.name == "nt" or sys.platform.startswith("win"),
+        )
+    )
+
+
 def _deduplicate_path(entries: list[str], *, windows: bool) -> list[str]:
     seen: set[str] = set()
     result: list[str] = []
@@ -183,14 +211,7 @@ def apply_environment_policy(
         effective = {}
     if profile is not None:
         effective.update(dict(profile.variables))
-        path = effective.get("PATH", "").split(os.pathsep) if effective.get("PATH") else []
-        windows = os.name == "nt" or sys.platform.startswith("win")
-        effective["PATH"] = os.pathsep.join(
-            _deduplicate_path(
-                [*profile.path_prepend, *path, *profile.path_append],
-                windows=windows,
-            )
-        )
+        effective["PATH"] = compose_path(effective.get("PATH", ""), profile)
     if cwd is not None and not os.path.isabs(resolved):
         resolved = resolve_executable(resolved, env=effective, cwd=cwd)
     if delegated_worker_active():

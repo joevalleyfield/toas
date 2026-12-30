@@ -5509,3 +5509,92 @@ def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
         config=missing_target_cfg,
     )
     assert out_missing[0]["content"] == "[OK] echo: ok"
+
+
+def test_session_environment_ignores_examples_and_respects_command_order(
+    tmp_path, monkeypatch, python_command
+):
+    probe = python_command("import os; print(os.environ.get('TOAS_ENV_TEST', 'missing'))")
+    monkeypatch.setenv("TOAS_ENV_TEST", "baseline")
+    _, output = step(
+        f"""## TOAS:USER
+```text
+/env set TOAS_ENV_TEST example
+```
+## TOAS:USER
+$ {probe}
+/env set TOAS_ENV_TEST first
+$ {probe}
+/env show
+/env unset TOAS_ENV_TEST
+$ {probe}
+""",
+        [],
+        command_cwd=str(tmp_path),
+    )
+    assert [node["payload"]["stdout"] for node in output if "payload" in node] == [
+        "baseline",
+        "first",
+        "missing",
+    ]
+    assert "TOAS_ENV_TEST" in output[3]["content"]
+    assert "first" not in output[3]["content"]
+
+
+def test_session_environment_windows_paths_and_inert_turns(monkeypatch):
+    import os
+    import sys
+
+    from toas.runtime import operator_command_parse
+    from toas.step import resolve_effective_env_modifiers
+
+    monkeypatch.setattr(operator_command_parse, "_WINDOWS", True)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "pathsep", ";")
+    monkeypatch.setenv("PATH", r"C:\Windows;C:\BOOST DLLS")
+    working = [
+        {"role": "user", "content": r'/env path prepend "C:\Boost DLLs"'},
+        {"role": "user", "content": '/env path append "/c/My Tools"'},
+        {"role": "user", "content": "/env unset Path\n/env path prepend"},
+        {"role": "user", "content": "/env path prepend /c/bin"},
+    ]
+    assert (
+        resolve_effective_env_modifiers(working[:2])["PATH"]
+        == r"C:\Boost DLLs;C:\Windows;C:\My Tools"
+    )
+    assert resolve_effective_env_modifiers(working)["PATH"] == r"C:\bin"
+
+
+def test_session_environment_rejects_unsupported_commands():
+    _, output = step("## TOAS:CONTROL\n/env set X sample", [])
+    assert "USER turn" in output[0]["content"]
+    _, output = step("## TOAS:USER\n/env path prepend ''", [])
+    assert "nonempty PATH directory" in output[0]["content"]
+    _, output = step("## TOAS:USER\n/env show", [])
+    assert "No session changes." in output[0]["content"]
+
+
+def test_environment_of_mixed_retry_stops_at_last_executed_declaration(
+    tmp_path, monkeypatch, capsys, python_command
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    path = tmp_path / ".toas/session.md"
+    path.parent.mkdir()
+    probe = python_command(
+        "import os, pathlib; print(os.environ['ACT']); assert pathlib.Path('ready').exists()"
+    )
+    path.write_text(f"## TOAS:USER\n/env set ACT first\n$ {probe}\n/env set ACT later\n$ {probe}\n")
+    cli.run_step(session_path=str(path))
+    paused = capsys.readouterr().out
+    assert "first" in paused
+    assert "[ERROR]" in paused
+    path.write_text(path.read_text() + "\n" + paused)
+    (tmp_path / "ready").touch()
+    cli.run_step(session_path=str(path))
+    resumed = capsys.readouterr().out
+    assert "first" in resumed
+    assert "later" in resumed
+    assert resumed.index("first") < resumed.index("later")
