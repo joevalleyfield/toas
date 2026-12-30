@@ -733,6 +733,11 @@ Async primary-surface ownership and cutover controls:
   - `--stdin` and `--control` always execute locally (never daemon-routed)
 - `step --async`, `watch`, `cancel`:
   - local-first lifecycle surfaces in current architecture
+  - For separate shell commands, use a running workspace daemon and set
+    `TOAS_ASYNC_BACKEND_MODE=rpc` for each command. A standalone local
+    `step --async` can report a running job and exit before its worker
+    finishes. Check `toas board --local --json` and verify effects before
+    retrying.
   - rationale: the default async path uses the local host. RPC remains an explicit transport choice.
   - backend mode selector:
     - `TOAS_ASYNC_BACKEND_MODE` (env) overrides config

@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-30
 
-- **Retroactive journal mining.** [Branch-prefix eval loop and miner](closed/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
-  closed in `7f67ce01`. `evals/mine.py` scans logical history across rolled
-  segments, ranks structural failure/recovery signals, previews prefixes without
-  writing, and exports leak-free Tier-1 cases to explicit private directories
-  for `evals/run.py` ([guide](../evals/README.md)).
-- **Next.** Settle design decisions and split bounded follow-ons in
-  [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md),
-  or take a bounded debt burn-down slice on top debt files
-  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
+- **MCP inspection.** [Workspace inspection](closed/261230-mcp-workspace-inspection.md)
+  landed in `1696bceb`. The client can inspect saved transcripts, agreed
+  claims, outlines and the board. [Bounded dispatch](open/261230-mcp-bounded-dispatch.md)
+  remains open for authority and cancellation.
+- **Next.** Resolve [standalone async ownership](open/261230-standalone-async-run-ownership.md).
+  A fresh CLI loses the run after reporting success. The daemon trial
+  completed once. Check owner lifetime and fresh-process watch and cancel
+  before relying on that path for external dispatch.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `222.11`).
+  Debt target `<= 214.56` (currently `222.10`).
 
 ### Queue reading
 
@@ -117,6 +116,7 @@ Neither dated vote is a literal current queue.
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
 - **[T261230-mcp-bounded-dispatch]** Dispatch bounded TOAS work over MCP
+- **[T261230-standalone-async-run-ownership]** Keep a standalone async run observable after the CLI exits
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
