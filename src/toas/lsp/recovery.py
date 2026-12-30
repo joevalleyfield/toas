@@ -68,7 +68,10 @@ async def recover_document(ctx: StreamContext, doc: DocumentState) -> None:
     uri = doc.uri
     match = recovery_for_uri(uri)
     if match is None:
-        await ctx.rpc.show_error("No completed step for this transcript")
+        await ctx.rpc.show_error(
+            "No completed step for this transcript. "
+            "Check toas board --local --json and verify effects before retrying."
+        )
         return
     state = match.state(doc.text)
     if state == "adopted":

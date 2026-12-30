@@ -109,7 +109,7 @@ Primary CLI surfaces include:
 - session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
 - parallel control plane: `toas board [--json] [--workdir <path>] [--local]` shows attention, active, ready and idle surfaces alongside an explicit `Scope:` line (`observer` object in `--json`) naming which process supplied live runs (`local CLI + journal`, `daemon RPC + journal`, or `session host + journal`). It joins hot journal `surface_bind` aliases, optional `coordination_state` records, and durable `run` lifecycle records (checking `host_pid` liveness to distinguish live cross-process runs from orphaned starts after an unexpected exit) with the observed process's in-memory run table. When attached to the owning host or daemon, the active slot holder carries `[host slot]` (`holding_host_slot=true`) while queued runs render as `waiting <duration>` (`execution_state="waiting"`) naming what they are waiting for without triggering false `idle` stall warnings; when projecting unattached journal runs from `events.jsonl` across multiple active surfaces on the same live `host_pid`, the board flags that those runs are serialized in that host and require attaching to the host for live slot ownership. When a `toas daemon` endpoint is active and neither `--local` nor `TOAS_RPC_MODE=off` is set, `toas board` queries the daemon's run table; otherwise it runs locally. Async editor hosts (`toas lsp`, Vim), `toas offline run`, and multi-turn CLI `toas step N` runs record `session_path` and `host_pid` in `events.jsonl` so any terminal or editor board on the workspace can observe them. Each host permits one active run per normalized `session_path`.
 - daemon RPC transport: `toas daemon start|stop|status`
-- backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
+- backend lifecycle: `toas backend start|stop|restart|status`. The [owning process](runtime-ownership.md#daemon-host-and-transport) holds the managed backend handle. A fresh local CLI cannot rediscover it.
 
 Session command surfaces include:
 - `/help`
@@ -682,7 +682,6 @@ Async primary-surface ownership and cutover controls:
 - `step --async`, `watch`, `cancel`:
   - local-first lifecycle surfaces in current architecture
   - rationale: the default async path uses the local host. RPC remains an explicit transport choice.
-  - ownership migration status: `525` closed after primary runtime/local ownership audit; backend lifecycle ownership is tracked separately by `260614-runtime-owned-backend-lifecycle-architecture`
   - backend mode selector:
     - `TOAS_ASYNC_BACKEND_MODE` (env) overrides config
     - `runtime.async_backend_mode` (config) fallback
@@ -710,9 +709,42 @@ the command already timed out, Vim reports that and preserves its timeout result
 
 ## Background step recovery
 
-A successful background run with a completed transcript records its session
-path, submitted text and rendered outcome in its terminal `run` record. The
-ordinary case stores the input once and the appended result as a suffix.
+### After losing the editor host
+
+Keep the buffer and its RUN marker. From the workspace root run
+`toas board --local --json`. Match the transcript path and `run.run_id`
+against the marker. The board shows the current row per surface. Use the
+marker ID for an older run. Check each transcript independently.
+
+- **Delivery stopped.** In Vim, `:ToasWatchHealth` can show
+  `transport=lost terminal=0` with a stale producer sample. If the owning
+  host still has the run, try `:ToasRecover` in that buffer to reattach.
+  A fresh process cannot replay the live stream.
+- **Completed.** A sibling can be `ready` with `run.status=succeeded`
+  on the same board. Check `toas recover <run_id>` for that sibling.
+  Compare the submitted command and result. If the buffer still holds
+  the command, use `:ToasRecover <run_id>` there before stepping.
+  Board readiness describes the run. The recovery comparison tells you
+  whether the buffer already contains the result.
+- **Outcome unknown.** An `orphaned` row under attention means the board
+  found an unfinished run and its recorded process is gone. The start
+  remains in the journal. A partial answer or a running marker can
+  outlive the host. Try `toas recover <run_id>` with the interrupted ID.
+  If it finds no completed transcript, keep the partial text and inspect
+  the command's effects before deciding to retry.
+  Check the target file, process or external service directly. A shell
+  append can survive host exit even when both tool records are absent.
+  `toas history` shows one lineage and may display only the sibling.
+  If the command already took effect, reconcile the buffer with that
+  evidence before continuing. Repeating the original command can apply
+  the effect twice.
+
+### Comparing and exporting a completed step
+
+For a successful background run with a completed transcript, recovery data
+in the terminal `run` record includes the session path, submitted text and
+rendered outcome. Usually TOAS stores the input once and the appended
+result as a suffix.
 A consumed directive can require a separate completed transcript. This
 retains unsaved text and result-only projections at the cost of repeating
 the submitted prefix across runs. Newlines are normalized to LF and secret
@@ -729,7 +761,9 @@ and runs without a completed transcript have no recovery payload.
   Vim checks the live buffer before writing or truncating it for
   `:ToasStep`, `:ToasStepAsync` or `:ToasStepHere`. If the input matches a
   completed run, use `:ToasRecover` before continuing. A failed comparison
-  stops the step. An ordinary CLI step always takes its input from the
+  stops the step. For `:ToasStepHere`, a draft below the cursor can hide
+  a match, so Vim also checks the submitted prefix when the full buffer
+  diverges. An ordinary CLI step always takes its input from the
   submitted transcript and may repeat a command on a stale file.
 - From the workspace root use `toas recover <run_id>` to print the completed
   transcript, or `toas recover --session .toas/a.md` for the latest available

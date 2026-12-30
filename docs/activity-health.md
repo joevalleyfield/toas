@@ -94,9 +94,10 @@ rejecting the run leaves delivery lost. The watcher pauses on channel loss
 and retains the last known producer sample.
 
 Health stays live in the editor and host. After host exit a fresh local board
-can identify an orphaned run from the journal. The journal already supplies
-the evidence needed for recovery, and the editor's queue and channel data
-describe only that editor session.
+can identify an orphaned run from the journal. A recorded start can survive
+without a terminal record, even after a shell command has changed a file.
+Use [background step recovery](capabilities.md#after-losing-the-editor-host)
+to check each run and its effects before retrying.
 
 ## Wire tracing
 

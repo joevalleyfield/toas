@@ -344,7 +344,9 @@ def test_recover_shell_after_other_surface_and_continue(tmp_path, monkeypatch, c
     assert json.loads(capsys.readouterr().out)["state"] == "ready"
     recover(monkeypatch, run_a, "--json")
     assert json.loads(capsys.readouterr().out)["state"] == "available"
-    with pytest.raises(SystemExit, match="No completed transcript"):
+    with pytest.raises(
+        SystemExit, match="No completed transcript.*toas board --local --json.*verify effects"
+    ):
         recover(monkeypatch, run_b, "--session", str(a))
     # Continuing on the recovered text must parent the next user turn on A.
     next_run = complete(

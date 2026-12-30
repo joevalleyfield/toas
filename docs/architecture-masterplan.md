@@ -1,13 +1,16 @@
 # TOAS Architecture Masterplan
 
 Status: DIRECTIONAL
-Normative Scope: draft target architecture for critique and sequencing
+Normative Scope: see runtime direction and ownership for current guidance
 Task Link: `260614-toas-architecture-masterplan-draft`
 Related: `400`, `525`, `675`, `260614-runtime-owned-backend-lifecycle-architecture`
 
 ## Purpose
 
-This document is a proposal, not settled doctrine.
+The [decision ledger](#decision-ledger) records the disposition of the
+original proposal. Use [runtime direction](runtime-direction.md) and
+[ownership](runtime-ownership.md) for current guidance. The examples,
+migration strategy and critique preserve the rationale for those decisions.
 
 It sketches the architecture TOAS should move toward after the CLI and daemon
 decomposition work. Its main job is to prevent the next failure mode: replacing
@@ -121,14 +124,14 @@ projection and rendering
   projects only newly produced consequence output
 ```
 
-For `toas backend status`, the intended future path is different:
+For `toas backend status`, the ownership path is different:
 
 ```text
 surface adapter
   parses `backend status` and renders the status line
 
 model backend lifecycle
-  answers workspace-scoped model-serving process state
+  observes process state in the selected lifecycle instance
 
 transport adapter, optionally
   carries the same operation through daemon RPC or host stdio
@@ -142,17 +145,17 @@ operation should cross domains without any adapter becoming the semantic owner.
 
 ## Domain Map
 
-| Domain | Force | Current homes include | Guardrails |
+| Domain | Force | Example homes | Guardrails |
 | --- | --- | --- | --- |
 | Durable State | Preserve append-only canonical facts and rebuildable derived views | `graph.py`, `graph_*_edges.py`, `graph_*_writers.py` | Mutations go through graph append/query APIs; indexes and projections must not become competing truth. |
-| Transcript Reconciliation | Reconcile user-edited working text with canonical history | `transcript.py`, `runtime/frontier_resolution.py`, `runtime/session_file_edges.py`, parts of `operator_api.py` | Keep "what text says" separate from "what action happens"; make branch ambiguity explicit. |
+| Transcript Reconciliation | Reconcile user-edited working text with canonical history | `transcript.py`, `runtime/transcript_reconciliation.py`, `runtime/reconciliation_handoff.py` | Keep "what text says" separate from "what action happens"; make branch ambiguity explicit. |
 | Operator Semantics | Decide what unresolved frontier state means and which consequence happens next | `runtime/step_runtime.py`, `runtime/step_*_runtime.py`, `runtime/operator_commands.py`, `runtime/result_nodes.py` | Surface and transport adapters must not decide step meaning. |
 | Activity Lifecycle | Manage live work over time: status, events, cancellation, terminality, resubscription | `runtime/async_activity_store*`, `runtime/stream_subscribe_runtime.py`, `runtime/event_classification.py`, envelope adapters | Terminality belongs here; child-lane completion, subscribers, and envelopes do not define whole-run completion. |
 | Capabilities | Execute bounded operations under explicit authority policy | `tools_cluster/`, `tools.py` facade | Keep direct user intent distinct from model-addressable tool authority. |
-| Model Invocation | Call model providers and normalize generation responses | `llm.py`, `backend_policy.py`, `config.py`, parts of `runtime/operator_config_backend_ops.py` | Keep provider request shaping and model-call audit separate from managed process lifecycle. |
-| Model Backend Lifecycle | Manage local model-serving process start/stop/status/restart and health | currently `daemon/backend_lifecycle.py`, `cli_async_commands.py` routing/output | Scope is model-serving, not generic worker supervision; daemon and host are adapters. |
+| Model Invocation | Call model providers and normalize generation responses | `llm.py`, `runtime/model_invocation_contracts.py`, `runtime/step_generation_runtime.py` | Keep provider request shaping and model-call audit separate from managed process lifecycle. |
+| Model Backend Lifecycle | Manage local model-serving process start/stop/status/restart and health | `runtime/model_backend_lifecycle.py` | Scope is model-serving, not generic worker supervision; daemon and host are adapters. |
 | Session Host Supervision | Own session-rooted process attachment, owner identity, and stdio liveness | `cli_host_commands.py`, `runtime/session_host_process.py`, `runtime/session_host_state.py`, `runtime/request_handler_assembly.py` | Host loss is attachment loss, not automatic activity terminality. |
-| Effective Policy And Authority | Resolve config, overrides, grants, owner identity, and lane authority before use | `config*.py`, `shell_grants.py`, `runtime/policy_edges.py`, parts of `step.py` and operator commands | Resolution should be centralized enough that provenance is observable and precedence is not scattered. |
+| Effective Policy And Authority | Resolve config, overrides, grants, owner identity, and lane authority before use | `config*.py`, `shell_grants.py`, `runtime/policy.py`, `runtime/policy_edges.py` | Resolution should be centralized enough that provenance is observable and precedence is not scattered. |
 | Transport And Protocol | Carry requests/events across process boundaries without owning meaning | `rpc_protocol.py`, `rpc_transport.py`, `rpc_unix.py`, `rpc_windows.py`, `rpc_tcp.py`, `runtime/request_dispatch*.py`, `runtime/request_contract.py` | Envelopes and legacy response fields are carriers, not semantic truth. |
 | Surface Adapters | Parse user-facing commands and adapt to CLI/editor/web surfaces | `cli.py`, `cli_dispatch.py`, `cli_*_commands.py`, `cli_session_views.py` | Keep wrappers thin; choose wording and command shape, not durable or semantic meaning. |
 | Projection And Rendering | Render semantic state into display-safe text | `runtime/rendering_edges.py`, `runtime/presentation_edges.py`, `tools_cluster/rendering.py` | Projection is display state; it must not invent durable meaning. |
@@ -364,7 +367,7 @@ processes.
 
 Status: landed as the first proof slice.
 
-Target shape:
+Original proposal:
 
 ```text
 Model backend lifecycle domain
@@ -394,14 +397,9 @@ Landed evidence:
 - CLI, daemon/RPC, and stdio-host request paths adapt to the lifecycle domain
 - `runtime/` did not absorb a large unstructured process-control module
 
-Remaining gaps:
-
-- managed backend process state is explicit but not yet registry-keyed by
-  workspace plus startup configuration identity
-- stale/restart-required status from changed startup config remains a follow-up
-- model invocation to backend lifecycle failure handoff remains a follow-up
-- durable lifecycle record semantics are minimal and should be expanded only
-  from concrete evidence
+The landed `ModelBackendLifecycle` holds one process per instance. See
+the [ledger](#decision-ledger) for fingerprint comparison, status adapter
+limits and the separate question of cross-process discovery.
 
 ## Anti-Goals
 
@@ -431,15 +429,9 @@ Durable architecture:
   boundaries, not replace workflow ownership with callback assembly.
 - Rendered or transported representations must not become canonical state.
 
-Current follow-through plan:
-
-- keep the landed lifecycle domain narrow and model-serving scoped
-- treat daemon/RPC, CLI, and host lifecycle paths as adapters over the domain
-  contract
-- reconcile remaining backend lifecycle gaps through focused follow-ups rather
-  than reopening the ownership decision
-- use `tasks/open/260614-architecture-follow-through-coordination.md` to track
-  follow-through and child-task extraction
+The [coordination review](../tasks/closed/260614-architecture-follow-through-coordination.md)
+closed with the decisions below. New work starts from a concrete operator
+or contributor need in the affected domain.
 
 Stale-prone content:
 
@@ -461,6 +453,8 @@ Update expectations:
   the adapter.
 
 ## Migration Strategy
+
+Historical sequence for the original review.
 
 1. Use this document as a critique artifact.
 2. Classify existing modules by proposed domain before moving more code.
@@ -489,17 +483,14 @@ At that point, stop expanding this document. Promote accepted guidance, split
 implementation work, and let future slices update the architecture only when
 they produce new evidence.
 
-Current status: the broad review exit criteria have been met for the first
-backend lifecycle proof slice. Future architecture work should use the
-coordination task and focused follow-ups, not expand this draft as the primary
-todo surface.
+The broad review met these criteria. The following checks preserve the
+original verification questions.
 
 ## Verification Evidence
 
-The architecture is doing its job only if future changes become easier to place
-and harder to mis-own.
+Use these checks when a change crosses a domain boundary.
 
-Evidence needed:
+Original verification checklist:
 
 - Test: backend lifecycle domain tests cover external mode, managed-local
   start, health failure, status, stop blocked by active runs, restart, stale
@@ -516,14 +507,13 @@ Evidence needed:
 - Test: stream reconnection after terminal events replays status/events without
   producing new consequence work.
 - Test: projection/rendering failures do not mutate durable graph records.
-- Manual scenario: run `TOAS_RPC_MODE=off toas backend status` once local
-  backend support exists and confirm the local path does not require daemon
-  ownership.
+- Manual scenario: run `TOAS_RPC_MODE=off toas backend status` and check
+  the local instance without daemon ownership.
 - Manual scenario: run a backend through daemon RPC and confirm
   operator-visible output stays compatible while the lifecycle domain remains
   the semantic source.
-- Trace/example: show config changes while a backend is alive and confirm status
-  reports stale/restart-required instead of silently applying or restarting.
+- Trace/example: compare status and repeated start after changing startup
+  config on a live backend. See the adapter gap in the ledger.
 - Trace/example: show provider failure and process death as separate facts unless
   lifecycle explicitly observes the process failure.
 
@@ -559,105 +549,42 @@ These risks should stay visible while moving from proposal to implementation.
 | Legacy response masks domain failure | Legacy response fields may appear successful while the domain result failed | Generate legacy payloads from domain results and test mismatch handling |
 | Decision drift | Proposed decisions may become de facto accepted without evidence | Require decision status updates when implementation lands or when follow-up tasks are split |
 
-## Remaining Questions
-
-- Is "operator semantics" too broad, or should frontier resolution, slash
-  commands, and consequence execution be separate domains?
-- Should transcript alignment be its own package, or is it part of operator
-  semantics?
-- Should activities/streams be independent of host supervision, or is that
-  separation artificial?
-- Is the split between model invocation and model backend lifecycle sufficient
-  to keep "backend" model-serving scoped?
-- Is request dispatch a transport concern, an application concern, or a thin
-  boundary between them?
-- What domain owns configuration precedence after values are loaded?
-- Where should presentation rendering stop and projection semantics begin?
-- Which current `runtime/` modules are already in the wrong future domain?
-- Where is current dependency injection proving good boundaries, and where is it
-  hiding missing objects?
-
 ## Decision Ledger
 
-This section extracts decisions implied by the draft and critique passes. It is
-not yet an accepted architecture decision record; statuses show how settled each
-item currently is.
+Reviewed 2026-12-29. The ledger records accepted boundaries and
+their implementation limits.
+The [critique](#critique-notes) retains the alternatives and risks.
 
-Decision status meanings:
-
-- `Accepted by implementation`: use as accepted guidance; implementation
-  evidence has landed, though follow-up gaps may remain.
-- `Accepted in draft`: use as working guidance unless implementation evidence
-  disproves it.
-- `Proposed`: plausible and actionable, but still needs evidence from a slice or
-  another focused review pass.
-- `Unresolved`: do not implement as if settled; keep the question visible or
-  split a task to settle it.
-- `Rejected`: keep only when the rejected path is likely to be suggested again.
-
-| Decision | Status | Forces | Consequences | Rejected alternatives | Evidence needed | Follow-up owner/pass |
-| --- | --- | --- | --- | --- | --- | --- |
-| Frame TOAS as a durable transcript/event substrate with live runtime hosts around it | Proposed | Avoid CLI/daemon/runtime-package as accidental center; preserve transcript/event invariants | Future refactors should orient around state and consequence semantics, not entrypoints | CLI-first, daemon-first, or generic runtime-package-first framing | Whether future implementation slices become easier to place | Author / Architect |
-| Prevent `runtime/` from becoming the next broad module | Proposed | Runtime bloat by accretion would repeat the old CLI/daemon problem | New work should name a domain before moving code | Continue moving semantic code into `runtime/` without finer domains | Backend lifecycle extraction pressure | `400` / Architecture critique |
-| Use force-based domain boundaries rather than noun buckets | Proposed | Noun buckets hide ownership and failure semantics | Domain names should expose why the boundary exists | Package/file grouping by current names alone | Whether module classification exposes clearer owners | Force Mapper |
-| Rename `Transcript And Alignment` to `Transcript Reconciliation` | Accepted in draft | Force is reconciling edited working text with canonical history | Branch ambiguity and edited prior content get clearer ownership | Keep alignment-focused name | Validate against step/alignment tests and handoff shape | Split/Merge / Flow |
-| Keep Transcript Reconciliation separate from Operator Semantics | Proposed | Mapping edited text to history differs from choosing the next consequence | Needs explicit handoff: reconciled nodes, selected frontier, parentage decision | Merge alignment/frontier/consequence into one operator domain | Handoff object and branch ambiguity tests | State Ownership / Flow |
-| Keep Operator Semantics as owner of step meaning | Proposed | Frontier consequence policy must not live in surfaces or transports | Operator owns consequence selection; Durable State owns recorded facts | Let CLI/host/daemon decide execution meaning | Concrete `toas step` flow tests | Flow Architect |
-| Split Model Invocation from Model Backend Lifecycle | Accepted in draft | Provider calls and model-serving process supervision have different state and failure forces | Model call failure is not automatically lifecycle failure; lifecycle remains model-serving scoped | One broad `Model And Backend` domain | Backend lifecycle implementation slice | Split/Merge / Failure |
-| Scope `backend` to LLM/model-serving, not generic worker supervision | Accepted in draft | Current shape is LLM-focused; broader scope collides with host/activity supervision | Future generic worker lifecycle needs another domain | Treat backend as generic process/service supervisor | Watch for non-LLM backend pressure | Force Mapper |
-| Keep Session Host Supervision separate from Activity Lifecycle | Proposed | Host owns attachment/liveness; activities own run terminality | Host death is not automatically run failure | Merge host process state with run state | Host-dies-mid-activity policy/tests | Failure Ownership |
-| Evaluate invariant: host liveness is not activity terminality | Proposed | Attachment loss should not rewrite run outcome | Activity Lifecycle must decide continue/cancel/fail/orphan | Host death directly marks run failed/cancelled | Explicit host-loss behavior | Failure Ownership |
-| Split Surface Adapters from Projection And Rendering | Proposed | Parsing/user wording differs from semantic-safe projection | Projection text remains display state, not canonical state | Keep CLI parsing/render/projection as one presentation bucket | Projection contract tests independent of CLI | Split/Merge |
-| Add Effective Policy And Authority as a domain | Proposed | Config, owner identity, grants, and authority provenance are scattered | Need one resolved-policy path; policy consumption remains separate | Leave precedence scattered across CLI/operator/tools/host | Inventory current policy resolution paths | State Ownership |
-| Transport and protocol carry meaning but do not own it | Proposed | RPC envelopes must not become semantic truth | Envelopes and legacy fields stay adapter concerns | Let daemon/RPC response shapes define domain meaning | Response precedence | Failure Ownership |
-| Prefer stdio/session host as primary local persistent path with daemon as an RPC adapter | Proposed | Session-rooted ownership and low ambient service reliance | Daemon should shrink toward adapter role | Daemon as architectural center | Continued local-host parity | Runtime Direction / `525` follow-ons |
-| Move model backend lifecycle to a runtime-owned workspace/domain boundary with daemon/host adapters | Accepted by implementation | Backend lifecycle is primary enough not to be daemon-owned; process state needs explicit ownership | The first proof slice landed; daemon/RPC, CLI, and stdio-host paths now adapt to the lifecycle domain | Keep daemon-owned backend lifecycle singleton | Landed `ModelBackendLifecycle` and adapter tests; remaining registry/keying questions tracked separately | Architecture coordination / backend lifecycle follow-ups |
-| Use a common backend lifecycle command/result contract behind CLI, daemon, and later host adapters | Accepted for current backend commands | Compatibility adapters must not become semantic owners; local and RPC paths need parity | Adapter response shapes should continue deriving from lifecycle request/result objects | Let each adapter assemble lifecycle behavior independently | Current request/result contract and adapter wiring landed; revisit if new backend operations appear | Flow Architect / Transport And Protocol |
-| Decide explicit keying for model backend process state | Unresolved | Avoid singleton leakage while preserving existing callers | Must choose workspace-only or workspace plus backend configuration identity | Retain daemon global singleton | Usage expectations and compatibility risk | State Ownership / backend lifecycle task |
-| Include startup-config identity or stale marker in backend process state | Proposed | Workspace-only running state cannot prove which startup config produced the live process | `backend status` needs stale/restart-required vocabulary; config changes do not silently apply | Workspace-only key with no stale marker; silent restart/apply on config change | Config-change-while-running status tests | State Ownership / Failure Ownership |
-| Treat config change as not backend restart | Accepted as invariant; stale reporting unresolved | Startup-only lifecycle config differs from runtime-adjustable invocation policy | Live backend must not silently adopt config changes; stale/restart-required status remains a follow-up | Auto-restart/apply on config change | Current code has no silent restart/apply path; needs stale status tests | Failure Ownership / backend lifecycle follow-up |
-| Treat backend health as observation, not durable availability | Accepted for current lifecycle slice | Health can pass and process can later die | Lifecycle owns status; Model Invocation owns call failure | Treat successful health check as durable proof | Start health and process-exit status behavior are tested; durable availability is not inferred | Failure Ownership |
-| Treat provider failure as Model Invocation failure unless lifecycle explicitly observes backend failure | Proposed | Provider/client errors and managed process lifecycle observations have different causes | Model Invocation may query lifecycle, but must not mutate lifecycle state implicitly | Automatically restart or mark backend failed from model-call errors | Provider-failure and process-death handoff tests | Failure Ownership / Model Invocation |
-| Inject ports, not implementation steps | Accepted as guidance; monitor for regressions | DI should expose environment/cross-domain boundaries, not replace ownership | Avoid callback soup; introduce domain objects/controllers when wiring gets noisy | Service-locator/request-assembly as architecture | Backend lifecycle port design landed with process/health/event/active-run/time ports | Port / DI Architect |
-| Keep critique sections as notes until decisions are accepted | Accepted process decision | Avoid premature law while preserving discoveries | Later pass can promote accepted decisions into runtime-direction/ownership docs | Immediately promote every critique note to normative guidance | Completion of critique loop | Architecture Decision Extractor |
-
-Decision recording follow-up:
-
-- Promote accepted-in-draft decisions into `docs/runtime-direction.md` only when
-  they describe durable target shape rather than temporary migration sequence.
-- Promote accepted contribution guidance into `docs/runtime-ownership.md` only
-  when it can tell a future contributor where code/tests belong.
-- Keep package placement and host exposure unresolved until the backend
-  lifecycle implementation slice supplies evidence.
-- Split a follow-up task when a decision needs implementation discovery before
-  it can be accepted; do not let it remain hidden as prose.
-- Downgrade a proposed decision if tests require broad adapter ownership,
-  callback assembly, or silent state duplication to make it pass.
+| Decision | Accepted guidance | Implementation and evidence |
+| --- | --- | --- |
+| Architecture center | Organize around append-only history and the consequences of submitted text. Name the domain before moving logic into `runtime/`. Inject environmental and cross-domain ports. | [Ownership map](runtime-ownership.md#domain-oriented-ownership) and [boundary audit](../tasks/closed/260615-runtime-package-growth-boundary-audit.md). The lifecycle core takes spawn, health, event, active-run and time ports. |
+| Transcript Reconciliation and Operator Semantics | Align the submitted turns and establish parentage before choosing the next consequence. Preserve the prior branch. | [Handoff](../tasks/closed/260614-transcript-reconciliation-handoff.md) carries frontier, working nodes, bind, LCP, divergence parent and diagnostics. `step_runtime.py` consumes it. The optional refusal field is reserved. |
+| Effective Policy and Authority | Resolve the selected lineage and keep direct intent, callable grants and child environments distinct. | [PolicyResolver](../tasks/closed/260614-effective-policy-authority-resolver.md) resolves model, stream, grant and startup inputs. [Control state](notes/2026-09-20-transcript-control-state-contract.md) defines source-specific precedence. |
+| Session Host Supervision and Activity Lifecycle | The host owns attachment. Activity Lifecycle owns cancellation and terminality. Loss of delivery or a host cannot decide success, failure or cancellation. | [Live state](../tasks/closed/260614-activity-live-durable-boundary.md) and [waiting cancellation](../tasks/closed/261229-waiting-run-board-cancel-and-recovery.md). A repeated cancel can escalate a pending request. Terminal status survives a later cancel while the run is retained. |
+| Recorded outcomes | A child ending closes its lane. `run_done` or terminal outer status closes live delivery. For async editor runs, the terminal `run` record establishes the journal outcome. | [Host-loss inspection](capabilities.md#after-losing-the-editor-host). The board derives `orphaned` from an unfinished run and exited PID. A sibling's successful projection remains independently recoverable. |
+| Transport and surfaces | Prefer session-rooted stdio for persistent local clients. Keep RPC as an adapter. Preserve full producer fidelity and lower it only at the consuming edge. | [Reader precedence](../tasks/closed/260614-legacy-and-fidelity-adapter-precedence.md) and [transport verification](../tasks/closed/260602-transport-equivalence-certification.md). Replay follows event sequence. Terminal status covers a consumed event. A quiet push window ends the request. |
+| Projection and Durable State | Rendered output can replace provisional text. Reprojection reads history. Ordinary stepping uses the submitted transcript. | [Split journal parity](../tasks/closed/260627-split-storage-rebuild-and-projection-parity.md). Graph readers span segments. Recovery exports a recorded projection without running it. The [Vim guard](../tasks/closed/261229-route-toasrecoverystate-over-warm-host-daemon-rpc.md) also checks the actual cursor submission. |
+| Model Invocation and Model Backend Lifecycle | Keep managed model serving separate from provider calls and generic supervision. Health is an observation. A provider failure is an invocation fact. | [Failure handoff](../tasks/closed/260614-model-backend-failure-handoff.md). Record `llm_call` failures and use explicit status for process diagnosis. External servers retain their own lifetime. |
+| Managed process identity | CLI, host and daemon adapt the same lifecycle contract. Keep the process handle with its owning instance. A config change requires explicit action. | [Startup fingerprint](../tasks/closed/260614-backend-lifecycle-identity-stale-config.md) comparison is implemented in the core and repeated start. The shared status adapter drops the fingerprint. `261229-preserve-backend-status-fingerprint` owns that gap. |
 
 ### Not Decision-Ready Yet
 
-These items are important but do not yet fit as decisions:
+The ledger resolves the original questions for current workflows.
+Revisit these extensions when their trigger appears.
 
-- Active async run durability boundary: needs a clearer inventory of which run
-  facts survive crash and which are live-only.
-- Effective policy resolution path: the force is identified, but the concrete
-  resolver shape is not.
-- Response precedence: see [protocol notes](protocol-notes.md#read-windows-and-display)
-  for event replay and [daemon response fields](protocol-notes.md#daemon-op-dual-shape-contract-post-519)
-  for lifecycle status.
-- Cancellation idempotency and terminal convergence: the need is clear, but the
-  policy shape belongs in Activity Lifecycle work.
-- Transcript reconciliation handoff object: the split is recommended, but the
-  handoff shape still needs design.
-- Model Invocation / Model Backend Lifecycle failure handoff: provider failure
-  is not automatically lifecycle failure, but the query/escalation path is not
-  specified.
+| Question | Home and trigger |
+| --- | --- |
+| Replay or cancellation across host restart | [Activity Lifecycle](runtime-direction.md#durable-vs-ephemeral-semantics). A consumer requiring crash replay or persistent cancellation needs an explicit durable event or intent contract. |
+| Branch refusal and authority | [Reconciliation](runtime-ownership.md#semantic-runtime) and [control state](notes/2026-09-20-transcript-control-state-contract.md). Revisit the handoff for a reproducible ambiguous parent. Revisit resolution for a new source or conflicting precedence. |
+| Adapter convergence | [Transport verification](../tasks/closed/260602-transport-equivalence-certification.md). Revisit a shared outer loop on observable reader drift or a concrete reduction in duplicate mechanics. |
+| Cross-process identity and automatic diagnosis | [Identity triggers](../tasks/closed/260614-backend-lifecycle-cross-process-identity.md#concrete-triggers-for-new-work) and [failure handoff](../tasks/closed/260614-model-backend-failure-handoff.md#disposition-2026-08-10). Revisit discovery when a later process must control a backend. Revisit probing when explicit status cannot answer an operator's question. |
+| Coordination and history | [Parallel surfaces](../tasks/closed/260626-transcript-parallelism-design-pressures.md) and [journal capacity](../tasks/closed/260626-events-jsonl-multiplicity-and-merge-provenance.md). Revisit cohorts for a batch consumer and merge provenance for an actual import or contention case. |
 
 ## Critique Notes
 
-The following sections preserve raw findings from focused review passes. They
-are intentionally not final contracts; use them as source material for future
-decisions and implementation tasks.
+These historical review notes retain the vocabulary, alternatives and
+unresolved questions of their time. See the [ledger](#decision-ledger)
+for their disposition.
 
 ### State Ownership
 

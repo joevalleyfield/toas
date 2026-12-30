@@ -5992,12 +5992,12 @@ function! ToasRecoveryState(...) abort
   let l:result = s:toas_editor_read('recovery_state', l:payload, l:args, 'state')
   let l:match = get(l:result, 'payload', {})
   if !l:result.ok || index(['ready', 'adopted', 'diverged', 'none'], l:match.state) < 0
-    echomsg 'TOAS: could not check recovery. Inspect with toas history. ' . get(l:result, 'error', 'invalid state')
+    echomsg 'TOAS: could not check recovery. Check toas board --local --json and verify effects before retrying. ' . get(l:result, 'error', 'invalid state')
     return {'state': 'error'}
   endif
   if l:match.state !=# 'none' && (empty(get(l:match, 'run_id', '')) || !has_key(l:match, 'transcript')
         \ || (has_key(l:payload, 'run_id') && l:match.run_id !=# l:payload.run_id))
-    echomsg 'TOAS: invalid recovery response. Inspect with toas history'
+    echomsg 'TOAS: invalid recovery response. Check toas board --local --json and verify effects before retrying'
     return {'state': 'error'}
   endif
   if l:match.state ==# 'ready'
@@ -6031,7 +6031,7 @@ function! ToasRecover(...) abort
   endif
   " Only reattach a live watcher known to belong to this buffer.
   if l:run_id ==# '' || l:run_id !=# s:toas_active_run_for_buf(l:bufnr)
-    echoerr 'ToasRecover: no matching active or completed run for this buffer'
+    echoerr 'ToasRecover: no matching active or completed run for this buffer. Check toas board --local --json and verify effects before retrying.'
     return
   endif
   let s:toas_run_buffers[l:run_id] = l:bufnr

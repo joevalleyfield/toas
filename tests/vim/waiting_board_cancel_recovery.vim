@@ -175,6 +175,7 @@ endfunction
 let g:ToasTestLocalHostRequestFn = function('s:recovery_error')
 call setline(3, 'modified')
 call s:assert(ToasRecoveryState().state ==# 'error', 'semantic failure fell back to CLI')
+call s:assert(execute('messages') =~# 'could not check recovery.*toas board --local --json.*verify effects', 'missing recovery guidance')
 ToasStepHere
 call s:assert(readfile(s:a_path, 'b') ==# s:disk && &modified, 'step wrote despite failed comparison')
 unlet g:ToasTestLocalHostRequestFn

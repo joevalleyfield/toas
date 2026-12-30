@@ -26,4 +26,7 @@ def run_recover_cli(argv: list[str]) -> None:
     elif match:
         sys.stdout.write(match.transcript)
     else:
-        raise ValueError("No completed transcript for this run and surface. Check toas history.")
+        raise ValueError(
+            "No completed transcript for this run and surface. "
+            "Check toas board --local --json and verify effects before retrying."
+        )

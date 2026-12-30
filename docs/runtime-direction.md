@@ -221,7 +221,8 @@ Stdio remains the default/primary path.
 
 ### Framing
 
-Preferred framing direction: `Content-Length` style framing (LSP-like), not newline-delimited payloads.
+The stdio host currently uses newline-delimited JSON. LSP uses
+`Content-Length` framing. Prefer LSP-style framing for future transports.
 
 ## Event Model
 
@@ -240,9 +241,12 @@ Current runtime streams use explicit lanes for independent child lifecycles:
 - `projection`: transcript/graph/run projection deltas, closed by `projection_done`
 - `run`: outer activity lifecycle, closed by `run_done`
 
-The runtime emits `run_done` for whole-activity completion. A terminal run
-status also covers a subscriber that has already consumed that event. Child
-lane endings provide ordering and rendering signals.
+Child endings close their own lanes. For live delivery, `run_done` or
+a terminal outer status (`succeeded`, `failed`, `cancelled`) closes the
+run. A subscriber can receive that status after consuming the event.
+`push_complete` closes a subscription window. Follow the
+[reader precedence rules](protocol-notes.md#read-windows-and-display)
+when resuming or replacing provisional output.
 
 Likely event categories:
 
@@ -281,7 +285,11 @@ owner
       └── owned worker
 ```
 
-Cancellation should propagate downward and be event-visible.
+The host supervises attachment and propagates cancellation. Activity
+Lifecycle owns the live transition. A first request can leave a run
+`cancelling`. A repeat can escalate closure while cancellation is pending.
+A terminal run reports its existing status. A waiting run can be cancelled
+without interrupting the sibling holding the host slot.
 
 ## Isolation Philosophy
 
@@ -306,6 +314,14 @@ Current activity streams are live runtime state unless explicitly recorded as
 durable facts. Watch/subscribe replay is a reconnect feature over the live
 activity store; it should not be described as crash-surviving stream replay
 until a durable activity event contract exists.
+
+Finalization emits `run_done` before the separate terminal `run` write.
+A host can exit between these operations. A fresh process can use the
+terminal record if present. A successful run with recovery data also
+supplies the submitted text and completed projection. The board projects
+a start with an exited host and no terminal record as `orphaned`. The
+outcome remains unknown. See
+[operator recovery](capabilities.md#after-losing-the-editor-host).
 
 Stable guardrails:
 
@@ -332,16 +348,16 @@ Direction:
   model-call audit facts
 - model backend lifecycle owns the managed-local backend command contract:
   managed process state, health, start/stop/status/restart,
-  stale/restart-required diagnostics, and lifecycle facts
+  startup fingerprint comparison and lifecycle facts
 - external remote APIs and pre-started local servers are not TOAS-owned
   processes; TOAS may configure, call, observe, and report against them, but it
   does not own their process lifetime
-- daemon RPC and future host/local surfaces should act as adapters over a common
-  lifecycle command/result contract
-- a TOAS-managed running backend should be identified by workspace plus startup
-  configuration identity, or by an equivalent stale marker
-- provider failure is a model invocation failure unless lifecycle explicitly
-  observes or records backend process failure
+- daemon RPC, host and local CLI use a common lifecycle command/result
+  contract. The caller selects the owning instance. See the
+  [current adapter limits](runtime-ownership.md#daemon-host-and-transport).
+- provider failure belongs to model invocation. Use an explicit status
+  observation for process diagnosis. Automatic probing or restart requires
+  a separate policy decision.
 
 ## Near-Term Engineering Priorities
 

@@ -3,11 +3,63 @@ FKA:
 AKA: architecture coordination; architecture follow-through; domain workplan; top-down architecture
 Legacy index:
 
-keywords: docs, governance, active, architecture, coordination, boundaries, runtime, domain
+keywords: docs, governance, historical, architecture, coordination, boundaries, runtime, domain
 
 # Architecture Follow-Through Coordination
 
-## Current coordination read — 2026-12-29
+## Closure 2026-12-29
+
+The [ledger](../../docs/architecture-masterplan.md#decision-ledger) now records
+the accepted boundaries, evidence and triggers for deferred research. Use
+[direction](../../docs/runtime-direction.md) and [ownership](../../docs/runtime-ownership.md)
+for current guidance. The original critique remains historical. The earlier
+gaps below predate the landed resolver, reconciliation handoff, startup
+fingerprint and explicit provider failure handoff. The [parallelism closure](260626-transcript-parallelism-design-pressures.md)
+covers independent continuation and the cursor submission guard.
+
+A lost editor channel can leave a shell effect without a recorded outcome.
+The [recovery guide](../../docs/capabilities.md#after-losing-the-editor-host)
+and CLI, Vim and LSP diagnostics now direct operators to the exact board
+row and the actual effects before retrying. Live cancellation can escalate
+while pending. Child endings close individual lanes. The outer `run_done`
+or terminal status closes live delivery. The terminal journal write is a
+separate operation. The board derives orphaning from an unfinished run and
+PID liveness. No automatic replay or new execution authority is involved.
+
+### Verification on bf58e72b
+
+- In the real Vim model trial, `:ToasWatchHealth` reported lost delivery,
+  terminal count zero and a stale producer. `:ToasRecover` preserved the
+  partial answer. Fresh `toas board --local --json` showed `.toas/session.md`
+  orphaned under attention. `toas recover 113677ecd487` refused the start.
+  The sibling `.toas/b.md` was ready. Export showed the shell result and
+  comparison against the saved command returned `ready`. One effect occurred.
+- In the shell trial, `$ echo interrupted >> effects; sleep 3; echo end`
+  wrote `interrupted` before host exit. The journal held only a start for
+  that run, with neither a tool request nor a result. `toas history 6`
+  showed the sibling. Fresh `toas recover b6d32e7704c2` exited 1 with the
+  new board and effects guidance. JSON returned `none`. Export of sibling
+  `477bdf2465cc` showed `done`. The effect file held `once` and `interrupted`.
+- 100 focused tests passed across recovery, LSP, real Vim waiting cancellation,
+  activity store, policy, subscribe parity and backend lifecycle. Six more
+  passed for LCP, branch parentage and provider failure. Workboard invariants
+  passed. The PM owns the integrated full check.
+
+### Separate disposition
+
+Decided (cycle) to track `261229-preserve-backend-status-fingerprint` separately.
+In one stdio host, managed start with fingerprint A returned `running`.
+Status with B returned `running` but repeated start with B returned `stale`
+for the same PID. Stop succeeded. The shared status handler forwards only
+mode and workdir. The PM owns the follow-on. Cross-process discovery remains
+conditional on an operator needing control from a later process.
+
+## Release Note
+
+When recovery cannot find a completed step, the CLI, Vim and LSP now
+point to the local board and prompt you to check effects before retrying.
+
+## Historical review — 2026-12-29
 
 The last open child, transcript parallelism, closed after interactive
 board, cancellation and recovery verification. Journal capacity, history
@@ -259,7 +311,7 @@ Evidence this umbrella is working:
 - Do not treat this task as permission for broad unbounded refactoring; focused
   subtasks should still carry concrete scope and evidence obligations.
 
-## Remaining obligation
+## Original remaining obligation
 
 Reconcile the masterplan's proposed decisions with the accepted ownership
 map. Follow the latest host lifecycle and transcript reconciliation
@@ -294,10 +346,3 @@ Historical child list with updated dispositions.
 | `260615-retire-dead-modules-and-shims` | closed; see completion record | remove completely unused modules (reconcile.py, runtime_edges.py, step_frontier.py) |
 | `260615-relocate-reconciliation-lcp-logic` | closed; see completion record | move LCP reconciliation calculations from step.py facade to transcript.py |
 | `260614-retire-local-suffix-naming-inversion` | closed; see completion record | primary/default path naming no longer carries stale daemon-era `_local` suffix |
-
-
-## Next Action
-
-Check the masterplan ledger against the current ownership and direction
-documents, record any live discrepancy and close the coordination task
-once accepted guidance and parked questions have durable destinations.

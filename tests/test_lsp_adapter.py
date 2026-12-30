@@ -2774,7 +2774,9 @@ def test_recover_closed_document_with_version_guard(tmp_path: Path) -> None:
         nonlocal reject, close_on_reject
         await open_doc(submitted)
         await command("toas.recover")
-        assert "No completed step" in frames[-1]["params"]["message"]
+        message = frames[-1]["params"]["message"]
+        assert "No completed step" in message
+        assert "toas board --local --json" in message and "verify effects" in message
         await server.start_step(uri)
         active = server._active_runs[uri]
         await server.handle_message(

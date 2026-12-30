@@ -76,8 +76,8 @@ Neither dated vote is a literal current queue.
   and editor adapters preserve their meaning.
 - Interactive transcript coordination has shipped. Revisit scripted cohorts
   when an operator needs batch coordination beyond the current board.
-- Use `260614-architecture-follow-through-coordination` as the architecture
-  reference, `260920-branch-projected-policy-program` for policy decomposition,
+- Use [runtime ownership](../docs/runtime-ownership.md) for architecture
+  guidance, `260920-branch-projected-policy-program` for policy decomposition,
   and `260926-state-step-requirements` for state-mode requirements. Their
   existence does not authorize broad refactoring or reopen completed children.
 - Release review is recurring operation. Add helpers when a manual review
@@ -88,7 +88,6 @@ Neither dated vote is a literal current queue.
 *Open coordination/requirements homes; inclusion is not execution priority.*
 
 <!-- WORKBOARD:RELATIONSHIP_ROOTS:START -->
-- `260614-architecture-follow-through-coordination`
 - `260627-release-process-and-weekly-release-lane`
 <!-- WORKBOARD:RELATIONSHIP_ROOTS:END -->
 
@@ -97,7 +96,6 @@ Neither dated vote is a literal current queue.
 *Generated first-mention relationship tree; repeated tasks use `@task-id`.*
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
-- 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -112,7 +110,6 @@ Neither dated vote is a literal current queue.
 - **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
 - **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
-- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale

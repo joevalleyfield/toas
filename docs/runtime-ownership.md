@@ -7,8 +7,7 @@ Related: `400`, `525`, `572`, `674`, `260614-toas-architecture-masterplan-draft`
 
 ## Purpose
 
-This note describes the current ownership map while TOAS continues the `400`
-decomposition arc.
+This note describes the current ownership map for code and tests.
 
 Several historical files remain as public import surfaces or legacy facades.
 New behavior should follow the ownership boundaries below rather than the older
@@ -85,15 +84,27 @@ cross-domain contract.
 `src/toas/runtime/` currently owns several runtime-domain implementations. Keep
 new modules focused so `runtime/` does not become the next broad module.
 
-- `step_runtime.py`, `frontier_resolution.py`, and `step_*_runtime.py` own the
-  step/consequence path.
+- `transcript.py` supplies parsing and longest common prefix (LCP) mechanics.
+  `transcript_reconciliation.py` aligns the submitted turns with bound history
+  and supplies `ReconciliationHandoff` to `step_runtime.py`. The handoff
+  carries the working nodes, frontier, bind and LCP indices, continuation
+  parent and provenance diagnostics. Its optional refusal field is reserved.
+  Operator Semantics selects the consequence through `frontier_*` and
+  `step_*_runtime.py`. Keep ambiguity checks at the alignment boundary.
+- `policy.py` supplies `PolicyResolver` for model settings, stream flags,
+  shell grants and backend startup inputs. `model_invocation_contracts.py`
+  and `step_generation_runtime.py` carry generation intent, invocation and
+  outcome. Keep branch selection explicit when resolving settings.
 - `operator_commands.py` and `operator_command_*` modules own slash-command
   runtime behavior.
 - `result_nodes.py`, `rendering_edges.py`, and `presentation_edges.py` own
   runtime/projection result-node boundaries.
-- `async_activity_store*`, `stream_subscribe_runtime.py`,
-  `session_host_process.py`, and transport contract modules own runtime-host and
-  async lifecycle semantics.
+- `session_host_state.py` and `session_host_process.py` supervise attachment.
+  `async_activity_store_impl.py` owns live run state, cancellation and
+  terminal events. `stream_subscribe_runtime.py` handles stream reads.
+  `async_start_adapter.py` writes run facts through `graph_record_writers.py`.
+  `control_plane_journal.py` projects durable runs and PID observations.
+  `run_recovery.py` compares recorded projections with submitted text.
 - `session_step_edges.py`, `session_file_edges.py`, and related edge modules own
   cross-surface runtime glue that is semantic rather than CLI-specific.
 
@@ -135,8 +146,8 @@ New semantic behavior should usually move below these wrappers into
 
 `src/toas/daemon/` owns daemon transport/server legacy adaptation:
 
-- request parsing, dispatch adapters, process lifecycle, backend lifecycle, and
-  run-store transport state live here.
+- Request parsing, dispatch adapters and daemon process lifecycle live here.
+  The daemon supplies a lifecycle instance to the shared request handlers.
 - Runtime semantics consumed by daemon paths should come from `runtime/` or
   `operator_api.py`.
 
@@ -170,15 +181,28 @@ Backend lifecycle contribution guidance:
   callers still need them
 - make adapters derive legacy payloads from the lifecycle domain result
 - treat backend health as an observation, not durable availability
-- treat config changes as stale/restart-required unless an explicit
-  restart/apply occurs
+- `model_backend_lifecycle.py` compares the running process's startup
+  fingerprint with a supplied fingerprint on status or repeated start.
+  A mismatch reports `stale` without restarting. `PolicyResolver` includes
+  mode, command, cwd, environment, health URL and timeout.
+- The daemon and stdio host each retain an instance. The local CLI builds
+  a fresh one per invocation. Lifecycle records provide audit history.
+  Cross-process discovery would require a separate identity contract.
+- The shared `request_handlers.py` status path forwards mode and workdir
+  only. A running response can hide a changed fingerprint. See
+  `261229-preserve-backend-status-fingerprint` for this adapter gap.
 - block stop/restart from active-run evidence without making backend lifecycle
   own activity terminality
 
 Activity lifecycle contribution guidance:
 
-- treat `_RUNS`/`AsyncRun` state as live runtime truth unless a specific fact is
-  written durably
+- `_RUNS`, `AsyncRun` events, subscriber cursors and cancellation intent
+  are live state. Check the journal for a terminal `run` record after host
+  loss. An event classification or finalization flag cannot prove an append.
+- Distinguish child endings from `run_done` and terminal outer status.
+  A cancelled run may already have produced effects. See
+  [live and durable state](runtime-direction.md#durable-vs-ephemeral-semantics)
+  and [operator recovery](capabilities.md#after-losing-the-editor-host).
 - keep reconnect replay (`offset`, `since_seq`, stream events) separate from
   crash recovery
 - treat subscriber cursors and transport envelopes as carriers, not terminality
@@ -245,6 +269,9 @@ layer and let outer surfaces call into it.
 These notes are here to prevent future surveys from treating intentional
 projection asymmetries as fresh architecture alarms.
 
+- Use [reader-specific precedence](protocol-notes.md#read-windows-and-display)
+  for event replay and display. Test an empty event window, a resumed
+  terminal status and a rendered projection replacing provisional output.
 - `step` remains transcript-first by design. The operator-edited working
   transcript is the authoritative frontier input for progression.
 - `toas transcript` is intentionally asymmetric with `step`: it reconstructs a
