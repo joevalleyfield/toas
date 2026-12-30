@@ -200,7 +200,8 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        self.send_header("Connection", "close")
+        self.close_connection = True
         self.end_headers()
         first_chunk_sent = False
         for action in _active_stream_script(raw):
@@ -347,7 +348,12 @@ class _SharedHostSession:
         return dest
 
     def run(self, coro):
-        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout=20.0)
+        future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+        try:
+            return future.result(timeout=20.0)
+        except BaseException:
+            future.cancel()
+            raise
 
     async def _shutdown_host(self) -> None:
         if self.client is not None:
