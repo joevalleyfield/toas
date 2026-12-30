@@ -118,6 +118,7 @@ Neither dated vote is a literal current queue.
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
 - **[T261230-mcp-bounded-dispatch]** Dispatch bounded TOAS work over MCP
+- **[T261230-scoped-env-profiles]** Composable and selectable named environment profiles
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
 <!-- WORKBOARD:NOW:END -->
 

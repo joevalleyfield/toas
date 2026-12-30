@@ -20,12 +20,12 @@ execution authority.
    preserve PATH changes, inherited settings and unsets through restoration.
    The selected session supplies the changes. The executable binding remains
    the last layer. Generated references require the local journal.
-2. Reuse `EnvironmentProfile` (variables, path_prepend, path_append) and
-   the existing exact/family bindings. Make named environments composable
-   and selectable in session, workspace and user scopes. Define precedence,
-   merge/replace, Windows path identity, redacted provenance and how active
-   selections travel through continuation. Defer a checked-in repo layer
-   until a repo-relative use case exists.
+2. [Composable and selectable named environment profiles](261230-scoped-env-profiles.md)
+   reuses `EnvironmentProfile` (variables, path_prepend, path_append) and the
+   existing exact/family bindings across session, workspace and user scopes.
+   Define precedence, merge/replace, Windows path identity, redacted provenance
+   and how active selections travel through continuation. Defer a checked-in
+   repo layer until a repo-relative use case exists.
 3. Give the model a way to inspect and propose discovered settings. The
    intake proposes autonomous redacted list/show, session use/unuse of
    predefined profiles and non-sensitive session variables or in-workspace
