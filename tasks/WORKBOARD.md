@@ -7,20 +7,20 @@
 
 ### Current focus — 2026-12-30
 
-- **Standalone async ownership.** [Keep a standalone async run observable after the CLI exits](closed/261230-standalone-async-run-ownership.md)
-  landed in `c6ebbb9b`. Default local `toas step --async` now provisions or
-  reuses a detached local IPC session host (`toas host serve --endpoint ... --detached`),
-  keeping `toas watch`, `toas cancel`, `toas board --local`, and `toas recover`
-  coherent across fresh processes.
-- **Next.** Advance [bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md)
-  under [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md)
-  (authority, `.toas/policy.py` fail-closed gating, and cancellation), or take a
-  bounded debt burn-down slice on top debt files
-  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
+- **Session environments.** [Carry declarations through handoff](closed/261230-env-handoff.md)
+  landed in `c95e6861`. The [operator workflow](../docs/compaction-projections.md#session-environments)
+  keeps PATH edits and unsets in the successor and binds raw values to the
+  local journal. A trimmed successor retained the setting on its second
+  historical continuation even when the overlay was adopted without a step.
+- **Next.** Follow [scoped named environments](open/261230-scoped-named-environments.md)
+  through a real Boost directory and uv cache profile. Check composition
+  against executable bindings and carry the selection into restoration.
+  Settle what an agent may activate before exposing an env tool.
+  [Bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md) remains queued.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `222.10`).
+  Debt target `<= 214.56` (currently `221.32`).
 
 ### Queue reading
 
