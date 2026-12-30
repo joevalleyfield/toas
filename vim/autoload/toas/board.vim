@@ -198,7 +198,7 @@ function! s:refresh_timer_cb(timer_id) abort
   if l:winid == -1
     return
   endif
-  if mode() !=# 'n'
+  if mode() =~# '^[iR]'
     let s:pending_refresh = 1
     return
   endif
@@ -210,7 +210,7 @@ function! toas#board#schedule_refresh() abort
   if s:find_board_win() == -1
     return
   endif
-  if mode() !=# 'n'
+  if mode() =~# '^[iR]'
     let s:pending_refresh = 1
     return
   endif
