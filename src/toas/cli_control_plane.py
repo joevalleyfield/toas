@@ -53,7 +53,7 @@ def _daemon_snapshot(resolved_workdir: Path, endpoint: str | Path) -> dict[str, 
     return payload
 
 
-def _resolve_board_snapshot(*, workdir: str | Path, local_only: bool) -> dict[str, Any]:
+def resolve_board_snapshot(*, workdir: str | Path, local_only: bool) -> dict[str, Any]:
     resolved_workdir = Path(normalize_workdir(str(workdir))).resolve()
     mode = _rpc_mode()
     if not local_only and mode != "off":
@@ -93,7 +93,7 @@ def run_board_cli(argv: list[str]) -> str:
             i += 2
         else:
             raise ValueError(_USAGE)
-    snapshot = _resolve_board_snapshot(workdir=workdir, local_only=local_only)
+    snapshot = resolve_board_snapshot(workdir=workdir, local_only=local_only)
     if as_json:
         return json.dumps(snapshot, indent=2, sort_keys=True)
     return render_control_plane_snapshot(snapshot)

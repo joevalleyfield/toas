@@ -167,6 +167,7 @@ from .graph_record_writers import (
 )
 from .graph_rotation_edges import (
     HotLogRotationPressure,
+    recover_staged_rollover_carryover,
 )
 from .graph_rotation_edges import (
     evaluate_hot_log_rotation_pressure as _evaluate_hot_log_rotation_pressure,
@@ -224,10 +225,9 @@ def has_reasoning_blocks(content: str) -> bool:
     return _has_reasoning_blocks(content)
 
 
-def read_log(path: str) -> list[dict]:
-    from .graph_rotation_edges import recover_staged_rollover_carryover
-
-    recover_staged_rollover_carryover(path)
+def read_log(path: str, *, recover: bool = True) -> list[dict]:
+    if recover:
+        recover_staged_rollover_carryover(path)
     p = Path(path)
     if not p.exists():
         return []

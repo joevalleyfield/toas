@@ -150,6 +150,9 @@ To send eligible retained reasoning back to the same model route, set
 eligible reasoning, [approve the receiving URL and model](docs/capabilities.md#carry-plaintext-reasoning-to-a-different-model-route).
 
 `toas outline [path]` gives a read-only map of a transcript from the shell.
+For a local MCP client, [inspect the board, saved transcripts, outlines
+and recorded claims](docs/capabilities.md#inspect-a-workspace-over-mcp) with
+`toas mcp serve --workdir <workspace>`.
 
 To ask a side question, add `## TOAS:CHANNEL help` at the end of the transcript
 and write the question under `### TOAS:USER`. Use `meta` to discuss the main

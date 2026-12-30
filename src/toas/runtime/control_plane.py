@@ -349,7 +349,7 @@ def build_control_plane_snapshot(
     resolved_workdir = str(Path(normalize_workdir(str(workdir))).resolve())
     ts = time.time() if now is None else float(now)
     events_path = resolve_events_path(Path(resolved_workdir))
-    events = read_log(str(events_path)) if events_path.exists() else []
+    events = read_log(str(events_path), recover=False)
     rows = _build_snapshot_rows(resolved_workdir, events, ts)
     counts = {tier: sum(1 for row in rows if row["tier"] == tier) for tier in _TIER_RANK}
     return {

@@ -404,6 +404,7 @@ def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
 _SUB_COMMANDS = {
     "outline": (".runtime.intention_outline", "run_outline_cli", True),
     "flip-view": (".runtime.staged_call_views", "run_flip_view_cli", True),
+    "mcp": (".mcp", "run_mcp_cli", False),
     "lsp": (".lsp", "run_lsp_cli", False),
     "recover": (".cli_recovery", "run_recover_cli", False),
     "board": (".cli_control_plane", "run_board_cli", True),

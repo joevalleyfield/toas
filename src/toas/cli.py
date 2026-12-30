@@ -94,6 +94,7 @@ USAGE = """Usage:
   toas index [rebuild]
   toas daemon|service [start|stop|status]
   toas board [--json] [--workdir <path>] [--local]
+  toas mcp serve [--workdir <path>]
   toas host serve [--owner-pid <pid>]
   toas transport [serve|stop]        (alias: host)
   toas surface [list|bind|select|rebind] ...
@@ -603,9 +604,6 @@ def run_spill(args: list[str]) -> None:
     from .cli_spill_commands import run_cli_spill
 
     run_cli_spill(args, default_events_path=resolve_events_path(), print_fn=print)
-
-
-# --- entry point ---
 
 
 def _build_dispatch_deps() -> DispatchDeps:

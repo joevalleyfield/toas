@@ -117,7 +117,6 @@ Neither dated vote is a literal current queue.
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
 - **[T261230-mcp-bounded-dispatch]** Dispatch bounded TOAS work over MCP
-- **[T261230-mcp-workspace-inspection]** Inspect a TOAS workspace over MCP
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -183,10 +182,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261230-tier1-branch-prefix-evals]** Compare model lanes on a frozen branch prefix
+- **[T261230-mcp-workspace-inspection]** Inspect a TOAS workspace over MCP
 - **[T261230-cli-utf-8-stdio-and-toas-recover-diff]** CLI UTF-8 stdio and toas recover --diff
 - **[T261229-waiting-run-board-visibility]** Distinguish waiting runs from stalled runs on the control-plane board
 - **[T261229-waiting-run-board-cancel-and-recovery]** Identify, cancel, and recover around a waiting transcript
-- **[T261229-skip-restaging-run-on-non-zero-exit]** Skip restaging /run on non-zero exit
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

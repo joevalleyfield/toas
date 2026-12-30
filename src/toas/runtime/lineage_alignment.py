@@ -282,17 +282,21 @@ class PrefixIndex:
         return chain
 
     def visible(self, turns: list[dict]) -> list[dict]:
+        return self.alignment(turns)[0]
+
+    def alignment(self, turns: list[dict]) -> tuple[list[dict], int]:
+        """Return the agreed prefix and length of the best match before resolving ties."""
         result = self.match(turns)
         length = result.score[0]
         if not length:
-            return []
+            return [], 0
         paths = [self.lineage(mid, limit=length) for mid in result.ends]
         prefix = []
         for column in zip(*paths, strict=True):
             if any(item["id"] != column[0]["id"] for item in column):
                 break
             prefix.append(column[0])
-        return prefix
+        return prefix, length
 
 
 def better_reconciled_prefix(

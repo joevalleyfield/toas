@@ -65,8 +65,12 @@ already exist and require no prompt-budget or tool-rendering changes.
 ## In Scope (Requirements Parent)
 
 - [x] Settle design decisions and split bounded follow-ons.
-- [ ] [Workspace inspection](261230-mcp-workspace-inspection.md).
+- [x] [Workspace inspection](../closed/261230-mcp-workspace-inspection.md).
 - [ ] [Policy-gated dispatch](261230-mcp-bounded-dispatch.md).
+
+The [stdio resource contract](../../docs/capabilities.md#inspect-a-workspace-over-mcp)
+now covers board, saved transcripts, outline and agreed branch claims.
+Dispatch and its authority tests remain open.
 
 ## Out of Scope
 

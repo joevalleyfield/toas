@@ -111,6 +111,58 @@ Primary CLI surfaces include:
 - daemon RPC transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status`. The [owning process](runtime-ownership.md#daemon-host-and-transport) holds the managed backend handle. A fresh local CLI cannot rediscover it.
 
+### Inspect a workspace over MCP
+
+Configure a trusted local MCP client to launch a stdio server with this command
+and argument list. Use an absolute workspace path, or omit `--workdir` to pin
+the server's starting directory.
+
+```json
+{"command":"toas","args":["mcp","serve","--workdir","/path/to/workspace"]}
+```
+
+Launch grants the client access to the board and every eligible saved transcript,
+including their contents, paths, run details and recorded claims. Trust the
+workspace, its daemon and local writers. The server assumes the workspace layout
+stays stable during each read. It never runs a step, invokes a model or starts a
+host. Closing stdin ends the process.
+
+The server uses [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+with one UTF-8 JSON-RPC message per line. After `initialize` and
+`notifications/initialized`, call `resources/list` and pass a returned URI to
+`resources/read`. Each read returns one text item. Repeat the read after saving
+an edit, or list again to discover new files. There are no subscriptions, tools
+or resource templates. A missing or unadvertised URI returns `-32002`.
+
+| Example URI | Text content |
+| --- | --- |
+| `toas://board` | JSON from the same observer selection as `toas board --json` |
+| `toas://session/.toas/session.md` | Saved UTF-8 Markdown including original line endings |
+| `toas://outline/.toas/session.md` | JSON from `toas outline .toas/session.md --json` |
+| `toas://claims/.toas/session.md` | JSON with the recorded branch and its active claims |
+
+Discovery includes regular, single-link `.md` files directly under `.toas/`
+with parseable TOAS main turns. For a second transcript, choose its own listed
+URI, for example `toas://claims/.toas/other.md`. Use the exact advertised
+percent-encoded spelling. The server selects from this directory's entries,
+rejecting symlinks, traversal, other directories and arbitrary file paths.
+Empty templates, unsaved editor buffers and custom locations outside this
+directory are outside discovery.
+
+The claims view aligns saved main turns against the hot journal, including
+successor boundaries. `head` identifies the last agreed message or is null
+when none matches. `aligned_turns` counts the agreed prefix out of
+`total_turns`. `complete` means every saved main turn agrees.
+`ambiguous` means equally good matches disagree on message identity.
+`claims` maps claim IDs to `text` and `authority` from recorded deltas on the
+agreed lineage, including inherited claims. An unstepped edit can shorten
+the prefix. A draft with no match has an empty map.
+
+Check `observer` on each board. A reachable daemon contributes its live runs.
+Local fallback sees journal runs and reports its visibility limits. All board
+observers and MCP claims read the published hot journal without repairing
+staged rollover files. A pending carryover remains invisible until recovery.
+
 Session command surfaces include:
 - `/help`
 - `/prompt` (canonical selector)
