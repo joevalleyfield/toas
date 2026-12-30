@@ -1,0 +1,41 @@
+Filed as: 261230-scoped-named-environments
+FKA:
+AKA: scoped named environments and agent env tool
+Legacy index:
+keywords: runtime, investigation, active, contract, policy, config, shell, authority
+
+# Preserve executable environments across sessions
+
+## Intent
+
+The operator's December 30 intake describes a handoff that preserved the
+need for unittestboost DLLs on PATH but lost the directory. Off-cloud uv
+cache and venv settings recur too. Let an operator and a model find and
+reuse the intended environment without disclosing secrets or widening
+execution authority.
+
+## Sequence
+
+1. Session declarations and continuation.
+   Start with the first restoration command and the next ordinary step.
+2. Reuse `EnvironmentProfile` (variables, path_prepend, path_append) and
+   the existing exact/family bindings. Make named environments composable
+   and selectable in session, workspace and user scopes. Define precedence,
+   merge/replace, Windows path identity, redacted provenance and how active
+   selections travel through continuation. Defer a checked-in repo layer
+   until a repo-relative use case exists.
+3. Give the model a way to inspect and propose discovered settings. The
+   intake proposes autonomous redacted list/show, session use/unuse of
+   predefined profiles and non-sensitive session variables or in-workspace
+   PATH additions. Require approval through policy or a decision pause for
+   external paths, loader, interpreter or proxy variables and workspace
+   definitions or saves. Reserve user/global writes for the operator.
+   Before enabling this, check actual profile contents, indirect PATH and
+   variable effects, policy at launch and the exact payload on resume.
+
+## Exit
+
+Verify a fresh successor can run with the intended DLL directory or cache
+and can show the winning scope without values. Demonstrate that a model
+proposal survives review and that a denied or altered proposal cannot
+silently change the next launch. Keep operator approvals explicit.
