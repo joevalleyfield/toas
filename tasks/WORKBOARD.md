@@ -7,14 +7,16 @@
 
 ### Current focus — 2026-12-30
 
-- **MCP inspection.** [Workspace inspection](closed/261230-mcp-workspace-inspection.md)
-  landed in `1696bceb`. The client can inspect saved transcripts, agreed
-  claims, outlines and the board. [Bounded dispatch](open/261230-mcp-bounded-dispatch.md)
-  remains open for authority and cancellation.
-- **Next.** Resolve [standalone async ownership](open/261230-standalone-async-run-ownership.md).
-  A fresh CLI loses the run after reporting success. The daemon trial
-  completed once. Check owner lifetime and fresh-process watch and cancel
-  before relying on that path for external dispatch.
+- **Standalone async ownership.** [Keep a standalone async run observable after the CLI exits](closed/261230-standalone-async-run-ownership.md)
+  landed in `c6ebbb9b`. Default local `toas step --async` now provisions or
+  reuses a detached local IPC session host (`toas host serve --endpoint ... --detached`),
+  keeping `toas watch`, `toas cancel`, `toas board --local`, and `toas recover`
+  coherent across fresh processes.
+- **Next.** Advance [bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md)
+  under [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md)
+  (authority, `.toas/policy.py` fail-closed gating, and cancellation), or take a
+  bounded debt burn-down slice on top debt files
+  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
