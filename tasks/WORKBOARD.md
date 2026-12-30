@@ -7,20 +7,23 @@
 
 ### Current focus — 2026-12-30
 
-- **Session environments.** [Carry declarations through handoff](closed/261230-env-handoff.md)
-  landed in `c95e6861`. The [operator workflow](../docs/compaction-projections.md#session-environments)
-  keeps PATH edits and unsets in the successor and binds raw values to the
-  local journal. A trimmed successor retained the setting on its second
-  historical continuation even when the overlay was adopted without a step.
-- **Next.** Follow [scoped named environments](open/261230-scoped-named-environments.md)
-  through a real Boost directory and uv cache profile. Check composition
-  against executable bindings and carry the selection into restoration.
-  Settle what an agent may activate before exposing an env tool.
-  [Bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md) remains queued.
+- **Scoped named environments.** [Composable and selectable named environment profiles](closed/261230-scoped-env-profiles.md)
+  landed in `1b8185a6` (`feat(env)`), completing Sequence 2 of
+  [scoped named environments](open/261230-scoped-named-environments.md). Named
+  `EnvironmentProfile`s and bindings compose across config layers without
+  clobbering, `/env use|unuse|list|show` select and inspect redacted scopes, and
+  `toas session continue` carries active session profile selections across
+  restoration. Sequence 1 ([session declarations](closed/261230-env-handoff.md))
+  and Sequence 2 are done.
+- **Next.** Settle agent activation authority and approval boundaries for
+  Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
+  (inspecting actual profile contents, indirect PATH/variable effects, policy at
+  launch, and resume payload) before exposing an env tool, or advance
+  [bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `221.32`).
+  Next review at 20 closures (`9` closed) or seven days with a feature or fix.
+  Debt target `<= 214.56` (currently `220.88`, shed `6.32` more).
 
 ### Queue reading
 
