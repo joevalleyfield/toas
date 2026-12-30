@@ -197,7 +197,7 @@ def test_stream_bridge_transport_failure_matrix_reports_loss_without_recovery(fa
                 else {"ok": False, "error": {"message": "boom"}}
             )
 
-    frames, _debug_events = _run_bridge(_request(), handler)
+    frames, _debug_events = _run_bridge(_request(), handler, deadline_cap_s_fn=lambda: 1.0)
     summary = frames[-1]["payload"]["observer"]["transition_summary"]
     assert frames[-1]["payload"]["reason"] == failure_reason
     assert summary["transport_loss_count"] == 1
