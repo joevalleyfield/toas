@@ -116,6 +116,9 @@ Neither dated vote is a literal current queue.
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
+- **[T261229-branch-prefix-eval-loop-and-retroactive-journal-miner]** Branch-prefix eval loop and retroactive journal miner
+- **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
+- **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
