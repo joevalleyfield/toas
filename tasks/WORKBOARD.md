@@ -7,19 +7,18 @@
 
 ### Current focus — 2026-12-29
 
-- **Vim recovery and outline.** [Recovery](closed/261229-route-toasrecoverystate-over-warm-host-daemon-rpc.md)
-  and [outline](closed/261229-route-toasoutline-over-warm-host-daemon-rpc.md)
-  use the persistent host or daemon. A reopened command with a completed
-  result is guarded even when a draft below the cursor hides the match.
-  [Interactive parallelism](closed/260626-transcript-parallelism-design-pressures.md)
-  is complete through independent cancellation, recovery and continuation.
-- **Next.** Review the release candidate before selecting work. Then reconcile
-  the [architecture ledger](open/260614-architecture-follow-through-coordination.md)
-  with current ownership and retire the coordination task once each question
-  has a durable home.
-- **Release.** [0.0.15.0](../docs/releases/0.0.15.0.md) is the current baseline.
-  The twentieth closure triggers review. Debt is 222.13 against 233.26.
-  The candidate needs Linux, macOS and Windows verification including MSYS Vim.
+- **Release cut (`0.0.16.0`).** Cut [0.0.16.0](../docs/releases/0.0.16.0.md)
+  ([review](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md))
+  with green checks across macOS, Linux, and Windows (including native Windows
+  Vim and MSYS Vim smoke), reducing design-metric debt by `8.02%` against
+  `0.0.15.0` (`222.11` vs `233.26` gate). Included final cancel-completion and
+  `:ToasBoard` Ex-mode/waiting poll fixes from cross-platform verification.
+- **Next.** Reconcile the [architecture ledger](open/260614-architecture-follow-through-coordination.md)
+  with current ownership (especially host supervision and activity terminality)
+  and retire the coordination task once each remaining question has a durable
+  home.
+- **Cadence.** Next release review opens at `>= 20` closed tasks or `>= 7`
+  days with `>= 1` `feat`/`fix` commit after `0.0.16.0` (debt target `<= 214.56`).
 
 ### Queue reading
 
@@ -158,17 +157,17 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** The [0.0.15.0 release review](recurring/runs/2026-12-28-release-review-weekly-tagged-lane.md)
-  records `6,073` passes, `9` skips, `100.00%` coverage (`41,281` statements),
+- **macOS:** The [0.0.16.0 release review](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md)
+  records `6,054` passes, `9` skips, `100.00%` coverage (`41,353` statements),
   `18` acceptance passes (`1` skipped), timing ratchet, Ruff, Mypy, workboard
-  invariants, metrics ratchet (`241.47`), and VS Code extension tests passing.
-- **Windows:** Hosted CI (`52314765782` on `850d5a64`) passed `6,014` tests
-  (`68` skipped, `19` deselected, `100.00%` coverage), `19` acceptance scenarios,
-  the MSYS Vim acceptance smoke, Ruff, Mypy, workboard, metrics, and wheel
-  smoke. Earlier gVim real-host smoke also passed.
-- **Linux:** Hosted CI (`52314765782` on `850d5a64`) passed `6,067` tests
-  (`15` skipped, `19` deselected, `100.00%` coverage), `18` acceptance scenarios
-  (`1` skipped), Ruff, Mypy, workboard, metrics, and wheel smoke.
+  invariants, metrics ratchet (`222.11`), and VS Code extension tests passing.
+- **Windows:** A Windows host check on `cc383f14` passed `6,036` tests
+  (`27` skipped, `100.00%` coverage), `19` acceptance scenarios, the MSYS Vim
+  acceptance smoke, Ruff, Mypy, workboard invariants, metrics (`222.11`), and
+  wheel build/install smoke.
+- **Linux:** A Linux host check on `cc383f14` passed `6,047` tests (`16`
+  skipped, `100.00%` coverage), `18` acceptance scenarios (`1` skipped), Ruff,
+  Mypy, workboard invariants, metrics (`222.11`), and wheel build/install smoke.
 - **Check policy:** `docs/checks.md` owns the gated local spine. Ruff and mypy
   are gates, not advisory. Hosted cross-platform CI is implemented; see
   `docs/checks.md` for its contract.
