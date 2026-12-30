@@ -60,6 +60,9 @@ class AsyncRun:
     meta: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def is_cancel_requested(self) -> bool:
+        return self.cancel_requested or bool(self.meta.get("cancel_closing"))
+
 
 def register_cancel_closer(run: AsyncRun, closer) -> None:
     with run.lock:
@@ -652,13 +655,11 @@ async def _kill_process_async(proc) -> None:
     await asyncio.to_thread(proc.kill)
 
 
-def _force_cancel_run(
-    run: AsyncRun,
-    *,
-    write_run_event_fn=None,
-    reason: str,
-) -> None:
+def _force_cancel_run(run: AsyncRun, *, write_run_event_fn=None, reason: str) -> None:
     with run.lock:
+        if run.status in {"succeeded", "failed"}:
+            return
+        run.meta["cancel_closing"] = True
         proc = run.process
         cancel_closer = run.meta.get("cancel_closer")
     if callable(cancel_closer):
@@ -676,7 +677,7 @@ def _force_cancel_run(
         except Exception:
             pass
     with run.lock:
-        if run.status == "cancelled":
+        if run.status in TERMINAL_RUN_STATUSES:
             return
         run.cancel_requested = True
         run.status = "cancelled"
@@ -688,13 +689,11 @@ def _force_cancel_run(
             _finalize_terminal_state_once(run, write_run_event_fn=write_run_event_fn)
 
 
-def _close_cancel_observed_run(
-    run: AsyncRun,
-    *,
-    write_run_event_fn=None,
-    reason: str,
-) -> None:
+def _close_cancel_observed_run(run: AsyncRun, *, write_run_event_fn=None, reason: str) -> None:
     with run.lock:
+        if run.status in TERMINAL_RUN_STATUSES:
+            return
+        run.meta["cancel_closing"] = True
         cancel_closer = run.meta.get("cancel_closer")
     if callable(cancel_closer):
         try:
@@ -702,7 +701,7 @@ def _close_cancel_observed_run(
         except Exception:
             pass
     with run.lock:
-        if run.status == "cancelled":
+        if run.status in TERMINAL_RUN_STATUSES:
             return
         run.cancel_requested = True
         run.cancel_requested_at = time.time()
@@ -770,6 +769,26 @@ def _apply_cancellation_terminality_policy(run: AsyncRun, *, write_run_event_fn=
                 _finalize_terminal_state_once(run, write_run_event_fn=write_run_event_fn)
 
 
+def _escalate_cancelling_run(run_id: str, run: AsyncRun) -> dict:
+    if _supports_cancel_observation_stage(run) and _cancel_observation_intent_at(run) is not None:
+        reason = "cancel escalated by operator; close sent immediately"
+        _close_cancel_observed_run(run, write_run_event_fn=None, reason=reason)
+    else:
+        reason = "cancel escalated by operator; forced termination"
+        _force_cancel_run(run, write_run_event_fn=None, reason=reason)
+    with run.lock:
+        final_status = run.status
+    if final_status != "cancelled":
+        return add_lifecycle_envelope(
+            {"run_id": run_id, "status": final_status, "already_terminal": True},
+            kind="cancelled",
+        )
+    return add_lifecycle_envelope(
+        {"run_id": run_id, "status": "cancelled", "forced": True, "error": reason},
+        kind="cancelled",
+    )
+
+
 def cancel_async_step(payload: dict) -> dict:
     run_id = str(payload.get("run_id", "")).strip()
     if not run_id:
@@ -783,38 +802,7 @@ def cancel_async_step(payload: dict) -> dict:
             {"run_id": run_id, "status": current, "already_terminal": True}, kind="cancelled"
         )
     if current == "cancelling":
-        if (
-            _supports_cancel_observation_stage(run)
-            and _cancel_observation_intent_at(run) is not None
-        ):
-            _close_cancel_observed_run(
-                run,
-                write_run_event_fn=None,
-                reason="cancel escalated by operator; close sent immediately",
-            )
-            return add_lifecycle_envelope(
-                {
-                    "run_id": run_id,
-                    "status": "cancelled",
-                    "forced": True,
-                    "error": "cancel escalated by operator; close sent immediately",
-                },
-                kind="cancelled",
-            )
-        _force_cancel_run(
-            run,
-            write_run_event_fn=None,
-            reason="cancel escalated by operator; forced termination",
-        )
-        return add_lifecycle_envelope(
-            {
-                "run_id": run_id,
-                "status": "cancelled",
-                "forced": True,
-                "error": "cancel escalated by operator; forced termination",
-            },
-            kind="cancelled",
-        )
+        return _escalate_cancelling_run(run_id, run)
 
     supports_observation = _supports_cancel_observation_stage(run)
     with run.lock:

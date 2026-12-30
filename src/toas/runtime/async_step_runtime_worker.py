@@ -74,7 +74,7 @@ class AsyncStepStartOptions:
 
 def _raise_if_cancel_requested(run: AsyncRun) -> None:
     with run.lock:
-        if run.cancel_requested:
+        if run.is_cancel_requested():
             raise _RunCancelledBrokenPipe("run cancelled by user")
 
 
@@ -246,7 +246,7 @@ def wait_for_process(run: AsyncRun, *, write_run_event_fn) -> None:
         reader.join(timeout=1.0)
     with run.lock:
         run.returncode = code
-        if run.cancel_requested:
+        if run.is_cancel_requested():
             run.status = "cancelled"
         elif code == 0:
             run.status = "succeeded"
@@ -463,7 +463,7 @@ def _run_in_process_worker(
                 outcome = runtime_step_fn()
         with run.lock:
             run.updated_at, run.returncode = time.time(), 0
-            run.status = "cancelled" if run.cancel_requested else "succeeded"
+            run.status = "cancelled" if run.is_cancel_requested() else "succeeded"
             _debug_log(
                 kind="prompt_progress_summary",
                 run_id=run.run_id,
@@ -503,7 +503,7 @@ def _dispatch_runtime_step(run: AsyncRun, options: StepRunOptions) -> dict | Non
 
     api = importlib.import_module("toas.operator_api")
     if hasattr(api, "step_bounded"):
-        outcome = api.step_bounded(options=options, is_cancelled=lambda: run.cancel_requested)
+        outcome = api.step_bounded(options=options, is_cancelled=run.is_cancel_requested)
         # A single cancellable step also uses step_bounded internally.
         if options.max_turns and options.max_turns > 1 and outcome.stop_reason == "turn_limit":
             with run.lock:

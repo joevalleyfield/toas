@@ -1073,6 +1073,51 @@ def test_force_cancel_run_returns_early_when_already_cancelled():
     assert done_events == []
 
 
+def test_cancel_helpers_never_overwrite_succeeded_run():
+    closer_calls = {"count": 0}
+    run = drs.AsyncRun(run_id="r-already-succeeded", workdir="/tmp", process=None)
+    run.status = "succeeded"
+    run.meta["cancel_closer"] = lambda: closer_calls.__setitem__("count", closer_calls["count"] + 1)
+    drs._close_cancel_observed_run(run, reason="unused")
+    drs._force_cancel_run(run, reason="unused")
+    assert run.status == "succeeded"
+    assert closer_calls["count"] == 0
+
+
+def test_cancel_escalation_returns_already_terminal_when_closer_finishes_succeeded():
+    run = drs.AsyncRun(run_id="r-escalate-race-succeeded", workdir="/tmp", process=None)
+    run.status = "cancelling"
+    run.meta["cancel_intent_at"] = time.time()
+
+    def close_and_succeed():
+        assert run.meta.get("cancel_closing") is True
+        run.status = "succeeded"
+
+    run.meta["cancel_closer"] = close_and_succeed
+    drs.register_run(run)
+
+    out = drs.cancel_async_step({"run_id": run.run_id})
+    assert out["status"] == "succeeded"
+    assert out["already_terminal"] is True
+
+
+def test_worker_respects_cancel_closing_flag_when_stream_ends_before_cancel_requested(tmp_path):
+    from toas.runtime import async_step_runtime_worker as worker_mod
+
+    run = drs.AsyncRun(run_id="r-worker-cancel-closing", workdir=str(tmp_path), process=None)
+
+    def step_fn():
+        run.meta["cancel_closing"] = True
+        return None
+
+    worker_mod._run_in_process_worker(
+        run,
+        write_run_event_fn=lambda *_args, **_kwargs: None,
+        runtime_step_fn=step_fn,
+    )
+    assert run.status == "cancelled"
+
+
 def test_watch_async_step_forces_cancel_after_timeout(monkeypatch):
     class _Proc:
         def __init__(self):

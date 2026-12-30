@@ -169,19 +169,23 @@ function! toas#board#refresh(board_buf, ...) abort
           \ get(l:counts, 'attention', 0),
           \ get(l:counts, 'ready', 0),
           \ ))
-    let l:has_cancelling = 0
+    let l:needs_poll = 0
     for l:row in get(l:snapshot, 'surfaces', [])
       let l:run = get(l:row, 'run', v:null)
-      if type(l:run) == type({}) && get(l:run, 'status', '') ==# 'cancelling'
-        let l:has_cancelling = 1
-        break
+      if type(l:run) == type({})
+        let l:run_status = get(l:run, 'status', '')
+        let l:exec_state = get(l:run, 'execution_state', '')
+        if l:run_status ==# 'cancelling' || (l:run_status ==# 'running' && l:exec_state ==# '')
+          let l:needs_poll = 1
+          break
+        endif
       endif
     endfor
-    if l:has_cancelling && !exists('g:ToasBoardFetchFn') && s:refresh_timer == -1 && s:cancelling_polls < 40 && exists('*timer_start')
+    if l:needs_poll && !exists('g:ToasBoardFetchFn') && s:refresh_timer == -1 && s:cancelling_polls < 40 && exists('*timer_start')
       let s:cancelling_polls += 1
       let l:poll_delay = max([80, get(g:, 'toas_board_debounce_ms', 150)])
       let s:refresh_timer = timer_start(l:poll_delay, function('s:refresh_timer_cb'))
-    elseif !l:has_cancelling
+    elseif !l:needs_poll
       let s:cancelling_polls = 0
     endif
   endif
