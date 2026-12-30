@@ -81,16 +81,18 @@ overrides and missing observations.
 
 - [x] Define the Tier 1 contract, deliver the matrix runner and exercise
       the six-case public qualification pack on two lanes.
-- [ ] Build the retroactive journal miner (`evals/mine.py`) over logical
+- [x] Build the retroactive journal miner (`evals/mine.py`) over logical
       history, including rolled segments. Rank structural signals and preview
       the selected branch and cut point before exporting a trusted private
       case. Keep candidate review and the explicit choice of export location
       local. A frozen case should rerun through the same runner.
 
-Remaining decisions are ranking and preview of ingress faults, tool-error loops,
-cancellations and abandoned siblings, plus the private export destination.
-Use the existing runner contract to determine which prefixes can be exported
-without changing their meaning.
+Decided (cycle): `evals/mine.py` scans logical history via `read_logical_history`,
+ranks candidates by structural signal strength and diversity (`ingress_fault`,
+`abandoned_branch`, `tool_error_retry`, `llm_empty`, `cancelled`, `llm_error`,
+`turn_limit`), previews candidate lineages without writing files, validates
+prefixes against `evals/run.py`'s `check_frontier`, and writes self-contained
+`case.yaml` + `session.md` + `events.jsonl` only to an explicit `--export <dir>`.
 
 ## Out of Scope
 
@@ -103,6 +105,12 @@ without changing their meaning.
 
 1. Delivered. A user can run the public pack against a configured endpoint
    to compare lanes and settings with a mechanical A/B scorecard.
-2. Remaining. A user can mine an existing journal for failure prefixes,
-   inspect candidates and freeze selected prefixes into a private corpus
-   without touching the public repo.
+2. Delivered. `evals/mine.py` mines existing journals across rolled segments,
+   previews ranked candidates with Tier-1 checks, and exports leak-free frozen
+   prefixes to an explicit private destination for `evals/run.py`.
+
+## Release Note
+
+Use `evals/mine.py` to scan `.toas/events.jsonl` (and rolled `.toas/segments/`)
+for failure and recovery branch points, preview ranked prefixes locally, and
+export leak-free Tier-1 cases to an explicit private directory for `evals/run.py`.

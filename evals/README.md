@@ -117,3 +117,47 @@ completed comparisons, one for invalid trials, and two for setup errors.
 
 To exercise the runner with a deterministic loopback fixture instead of
 a configured endpoint, run `uv run python -m unittest discover evals -v`.
+
+## Mine failed prefixes from journals
+
+`evals/mine.py` retroactively scans an existing `.toas/events.jsonl` journal
+(and any rolled `.toas/segments/*.jsonl` or `.jsonl.gz` segments in source order)
+to surface high-value generation frontiers without disturbing live sessions.
+
+```sh
+# Preview ranked failure/recovery candidates (reads only; writes nothing)
+uv run python evals/mine.py /path/to/workspace
+
+# Inspect a specific rank or message ID with full transcript turns
+uv run python evals/mine.py /path/to/workspace --select 2 --full-preview
+
+# Export a Tier-1 candidate to an explicit private directory
+uv run python evals/mine.py /path/to/workspace --select 1 --export ~/.local/share/toas/evals/case-01
+```
+
+Candidates are ranked by structural signal strength and diversity:
+
+- `ingress_fault` (40): malformed, mixed native/text, unadvertised, or wrong-lane actions.
+- `abandoned_branch` (35): abandoned assistant turns, resteps, user corrections, or rewrites.
+- `tool_error_retry` (30): failed `tool_result`s leading to a retry or follow-up frontier.
+- `llm_empty` (25): empty generation responses without an error.
+- `cancelled` (20): mid-run cancellations (`cancel_requested` or `cancelled` runs/calls).
+- `llm_error` (18): failed `llm_call` records.
+- `turn_limit` (15): bounded runs that stopped on `turn_limit`.
+
+Multiple distinct signals on the same cut point add a +15 diversity bonus per
+additional signal kind, plus a bounded recurrence bonus. Each candidate is
+checked against `evals/run.py`'s Tier-1 frontier contract (`check_frontier`,
+no channels, no callable frontier, no `state` turns) and flagged as `tier1` or
+`non-tier1` with the blocking reason.
+
+Export always requires an explicit `--export <dir>` destination outside the
+public checkout and refuses to overwrite existing files without `--overwrite`
+or to export non-Tier-1 prefixes. The exported `session.md` and self-contained
+`events.jsonl` include only the root-to-cut-point prefix and its branch-local
+records, excluding post-cut turns, error audits, and corrected sibling branches.
+Run exported cases with `uv run python evals/run.py --cases <dir>`, and review
+the generated `case.yaml` `expect:` block (defaulting to `forbid: ["[ERROR]"]`
+or an inferred single tool) before relying on pass/fail scores. Private mined
+journals and exported cases stay on your local machine—never commit private
+transcripts to the public repository.
