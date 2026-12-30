@@ -7,14 +7,15 @@
 
 ### Current focus — 2026-12-30
 
-- **Branch-prefix evaluation.** [Tier 1 qualification](closed/261230-tier1-branch-prefix-evals.md)
-  closed in `235d2109`. The [runner](../evals/README.md) compares six public
-  cases or trusted private prefixes. It flags masked overrides, checks
-  advertised tools before submission and stops after one generation.
-- **Next.** The [eval parent](open/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
-  needs a local miner. Use a branched journal with a failed call and a
-  corrected sibling to check that the selected prefix reproduces the original
-  decision without later evidence. Preview before explicit private export.
+- **Retroactive journal mining.** [Branch-prefix eval loop and miner](closed/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
+  closed in `7f67ce01`. `evals/mine.py` scans logical history across rolled
+  segments, ranks structural failure/recovery signals, previews prefixes without
+  writing, and exports leak-free Tier-1 cases to explicit private directories
+  for `evals/run.py` ([guide](../evals/README.md)).
+- **Next.** Settle design decisions and split bounded follow-ons in
+  [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md),
+  or take a bounded debt burn-down slice on top debt files
+  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
