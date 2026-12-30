@@ -82,6 +82,18 @@ refer to these as **branch-prefix evals** (or **frontier probes**).
 
 ## In Scope (Requirements Parent)
 
+- Decided (cycle) for Tier 1. One trusted case directory contains
+  `case.yaml`, the exact submitted `session.md` and optional frozen
+  `events.jsonl` up to the selected user frontier. Use the same contract
+  for both corpora. Run explicit `toas step 1` in a disposable copy.
+  Grade fresh evidence against deterministic lane, tool and content
+  expectations. Report effective settings and masked overrides. Use
+  explicit `--cases` for private inputs and keep raw trials temporary.
+  The runner and pack share one acceptance path in
+  [Tier 1 qualification](261230-tier1-branch-prefix-evals.md). Mining remains separate
+  because selecting and exporting sensitive branches requires an explicit
+  operator choice.
+
 - [ ] Define the Tier-1 `case.yaml` + mechanical grader contract and split
       implementation into bounded follow-ons.
 - [ ] Follow-on 1: Matrix runner (`evals/run.py`) over `toas step` +
