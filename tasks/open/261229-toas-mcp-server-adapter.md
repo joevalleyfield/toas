@@ -49,29 +49,24 @@ already exist and require no prompt-budget or tool-rendering changes.
 - **Clean lifecycle:** Support stdio MCP transport first with deterministic
   owner-PID / EOF host teardown (matching `toas lsp`).
 
-## Open Design Decisions
+## Decisions (cycle)
 
-1. **Workspace scoping:** Single `--workdir` per MCP server process vs.
-   explicit `workdir` parameter per tool/resource call (or `--workdir` default
-   with explicit override).
-2. **Exact v1 tool/resource subset:** Confirm the minimal first slice (e.g.,
-   read-only board/session/claims inspection + `offline_run` / `delegate_skill`
-   / `cancel`) before expanding.
-3. **Packaging & dependency boundary:** Whether to use the official Python
-   `mcp` SDK (optional extra or core dependency) or minimal JSON-RPC framing
-   reusing `src/toas/lsp/framing.py` patterns, and whether to expose via
-   `toas mcp serve`.
+1. Pin one trusted workspace per `toas mcp serve` process (`--workdir`,
+   default current directory). Launch grants the client read access to
+   the advertised material. Keep workspace selection out of requests.
+2. Start with board, saved session, outline and branch claims. Use TOAS
+   inspection APIs directly and the normal board observer selection.
+   A newly spawned private host would see its own live runs. The client
+   needs the workspace's existing observer and its visibility limits.
+3. Use a small dependency-free MCP stdio adapter for this subset. MCP
+   uses newline-delimited UTF-8 JSON-RPC, while LSP uses Content-Length.
+   Revisit SDK packaging when actions need concurrent cancellation.
 
 ## In Scope (Requirements Parent)
 
-- [ ] Settle open design decisions (1–3) and split into bounded implementation
-      follow-ons.
-- [ ] Follow-on 1: Minimal stdio MCP server (`toas mcp serve`) over
-      `SubprocessHostBridge` / `operator_api` with read-only resources
-      (`board`, `session`, `claims`, `outline`).
-- [ ] Follow-on 2: Policy-gated action tools (`offline_run` / `delegate_skill`
-      / `step` / `cancel`) with explicit authority tests proving `.toas/policy.py`
-      cannot be bypassed by MCP callers.
+- [x] Settle design decisions and split bounded follow-ons.
+- [ ] [Workspace inspection](261230-mcp-workspace-inspection.md).
+- [ ] [Policy-gated dispatch](261230-mcp-bounded-dispatch.md).
 
 ## Out of Scope
 
