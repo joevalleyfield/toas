@@ -26,6 +26,7 @@ Cross-platform verification of the `0.0.16.0` candidate on a Linux host surfaced
 - `src/toas/runtime/async_step_runtime_worker.py`: checked `run.is_cancel_requested()` consistently across cancellation checks, worker completion status, and `step_bounded(..., is_cancelled=...)`.
 - `vim/autoload/toas/board.vim`: extended `toas#board#refresh` bounded self-polling to cover transient `running` rows whose `execution_state` is still empty alongside `cancelling` rows.
 - `tests/test_daemon_run_store.py`: added regression tests covering terminal preservation in `_close_cancel_observed_run` / `_force_cancel_run`, `already_terminal` escalation when `cancel_closer` completes `succeeded`, and worker `cancel_closing` completion.
+- `tests/test_vim_plugin_local_host_projection_cases.py`: gave the 33-scenario Windows `vim.EXE` projection batch `45.0s` headroom (`20.0s` on POSIX) to match `-o timeout=60` under Windows process startup overhead.
 - Updated `scripts/metrics_baseline.json` via `scripts/check_metrics.py --update-ratchet` (1 entry lowered; debt reduced to `222.11`).
 
 ## Release Note

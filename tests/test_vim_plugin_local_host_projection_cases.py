@@ -63,7 +63,9 @@ def _load_projection_cases_module():
 @pytest.fixture(scope="module")
 def projection_results() -> dict[str, dict]:
     mod = _load_projection_cases_module()
-    raw = mod.run_scenarios("vim", _ALL_SCENARIOS, timeout_s=20.0)
+    raw = mod.run_scenarios(
+        "vim", _ALL_SCENARIOS, timeout_s=45.0 if sys.platform == "win32" else 20.0
+    )
     failures = {name: entry for name, entry in raw.items() if not entry.get("ok")}
     assert not failures, failures
     return {name: entry["result"] for name, entry in raw.items()}
