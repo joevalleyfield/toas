@@ -7,18 +7,20 @@
 
 ### Current focus — 2026-12-29
 
-- **Recovery after host loss.** [Architecture review](closed/260614-architecture-follow-through-coordination.md)
-  closed in `e9488131`. CLI, Vim and LSP now point to the board and effect
-  checks. In a real Vim trial a shell append survived host exit with only
-  a start record. The completed sibling recovered independently.
-- **Next.** [Preserve the backend status fingerprint](open/261229-preserve-backend-status-fingerprint.md).
-  After editing the managed command, daemon status still said `running`
-  while a repeated start said `stale` for the same PID. Check the retained
-  stdio host and daemon together.
+- **Backend status fingerprint.** [Preserve backend status fingerprint](closed/261229-preserve-backend-status-fingerprint.md)
+  closed in `2c8eda44`. Both `toas daemon` and the stdio session host now
+  forward the full backend status payload (including `fingerprint`) to
+  `ModelBackendLifecycle.status`, reporting `status=stale` with restart
+  guidance and the original PID when managed startup configuration changes.
+- **Next.** Settle design decisions and split bounded follow-ons in either
+  [the branch-prefix eval loop](open/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
+  or [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md),
+  or take a bounded debt burn-down slice on top debt files
+  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
-  Debt target `<= 214.56`.
+  Debt target `<= 214.56` (currently `222.11`).
 
 ### Queue reading
 
