@@ -47,10 +47,8 @@ def _host_request_handler(request: dict) -> dict:
     if _HOST_REQUEST_RUNTIME is None:
         _HOST_REQUEST_RUNTIME = build_request_handler_runtime(
             cli_module=cli_commands,
-            managed_backend_status_fn=lambda *, mode, workdir: result_to_dict(
-                _HOST_BACKEND_LIFECYCLE.status(
-                    request_from_payload({"mode": mode, "workdir": workdir})
-                )
+            managed_backend_status_fn=lambda payload: result_to_dict(
+                _HOST_BACKEND_LIFECYCLE.status(request_from_payload(payload))
             ),
             managed_backend_start_fn=lambda payload: result_to_dict(
                 _HOST_BACKEND_LIFECYCLE.start(request_from_payload(payload))

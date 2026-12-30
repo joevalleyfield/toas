@@ -63,3 +63,16 @@ owning host's response. Verify envelope precedence, legacy requests
 without a fingerprint, external mode, explicit stop and restart.
 Status must remain read-only. A fresh local CLI instance has no shared
 process registry. Cross-process discovery is outside this task.
+
+## Release Note
+
+`toas backend status` and the stdio host's `backend_status` handler now forward the resolved startup configuration fingerprint to `ModelBackendLifecycle.status`, reporting `status=stale` with restart guidance and the running PID when `[backend.managed_local]` settings change.
+
+## Resolution: 2026-12-30
+
+- Updated `handle_backend_status` in `src/toas/runtime/request_handlers.py` (and `Callable[[dict], dict]` annotations in `src/toas/runtime/request_handler_edges.py` and `src/toas/runtime/request_handler_assembly.py`) to forward the full request payload to `managed_backend_status_fn`, matching `backend_start`/`backend_stop`/`backend_restart`.
+- Updated `src/toas/daemon/__init__.py` (`_managed_backend_status`) and `src/toas/cli_host_commands.py` (`managed_backend_status_fn`) to construct `BackendLifecycleRequest` via `request_from_payload(payload)`, preserving `fingerprint` and startup identity fields.
+- Added optional string validation for `fingerprint` in `src/toas/runtime/request_contract.py` (`validate_backend_payload`).
+- Updated `docs/runtime-ownership.md` to mark the adapter gap resolved.
+- Added/updated tests in `tests/test_daemon_handlers.py`, `tests/test_runtime_request_handler_edges.py`, `tests/test_daemon.py`, `tests/test_cli_host_commands.py`, `tests/test_daemon_request_contract.py`, and `tests/test_cli_async_commands.py`.
+- Verified via live CLI daemon reproduction (`toas backend status` after editing `toas.toml` returns `status=stale` with original PID and `detail: configuration mismatch (restart required)`), live stdio host protocol v1 reproduction (`toas host serve --stdio-json`), and full `./scripts/check.sh`.

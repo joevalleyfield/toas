@@ -110,6 +110,8 @@ def validate_backend_payload(payload: object) -> dict:
         raise RuntimeError("health_url must be string")
     if "health_timeout_s" in out and not isinstance(out.get("health_timeout_s"), (int, float)):
         raise RuntimeError("health_timeout_s must be number")
+    if "fingerprint" in out and not isinstance(out.get("fingerprint"), str):
+        raise RuntimeError("fingerprint must be string")
     return out
 
 

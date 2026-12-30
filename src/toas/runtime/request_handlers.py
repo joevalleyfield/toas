@@ -77,9 +77,7 @@ def handle_cancel(payload: dict, *, cancel_async_step_fn) -> dict:
 
 
 def handle_backend_status(payload: dict, *, managed_backend_status_fn) -> dict:
-    mode = str(payload.get("mode", "external")).strip() or "external"
-    workdir = str(host_directory() / normalize_workdir(str(payload.get("workdir", "."))))
-    return add_status_envelope(managed_backend_status_fn(mode=mode, workdir=workdir))
+    return add_status_envelope(managed_backend_status_fn(payload))
 
 
 def handle_backend_start(payload: dict, *, managed_backend_start_fn) -> dict:

@@ -115,8 +115,8 @@ def test_step_async_threads_local_runtime_dependencies():
 def test_backend_handlers_delegate_to_injected_lifecycle_functions(tmp_path):
     calls = []
     parts = _parts(
-        managed_backend_status_fn=lambda **kwargs: (
-            calls.append(("status", kwargs)) or {"status": "external"}
+        managed_backend_status_fn=lambda payload: (
+            calls.append(("status", payload)) or {"status": "external"}
         ),
         managed_backend_start_fn=lambda payload: (
             calls.append(("start", payload)) or {"status": "started"}
@@ -130,15 +130,13 @@ def test_backend_handlers_delegate_to_injected_lifecycle_functions(tmp_path):
     )
 
     workdir = str(tmp_path)
-    assert (
-        parts["handle_backend_status_fn"]({"mode": "external", "workdir": workdir})["status"]
-        == "external"
-    )
+    status_payload = {"mode": "external", "workdir": workdir, "fingerprint": "fp-1"}
+    assert parts["handle_backend_status_fn"](status_payload)["status"] == "external"
     assert parts["handle_backend_start_fn"]({"mode": "managed-local"})["status"] == "started"
     assert parts["handle_backend_stop_fn"]({"mode": "managed-local"})["status"] == "stopped"
     assert parts["handle_backend_restart_fn"]({"mode": "managed-local"})["status"] == "restarted"
     assert calls == [
-        ("status", {"mode": "external", "workdir": workdir}),
+        ("status", status_payload),
         ("start", {"mode": "managed-local"}),
         ("stop", {"mode": "managed-local"}),
         ("restart", {"mode": "managed-local"}),

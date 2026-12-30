@@ -424,7 +424,7 @@ def test_daemon_process_and_backend_delegate_wrappers(monkeypatch, tmp_path):
     assert daemon._read_pid() == 17
     assert daemon._is_pid_running(17) is True
     assert daemon._run_step_healthcheck() is True
-    assert daemon._managed_backend_status(mode="managed", workdir="/tmp") == {
+    assert daemon._managed_backend_status({"mode": "managed", "workdir": "/tmp"}) == {
         "wrapped": {
             "kind": "status",
             "request": {"request": {"mode": "managed", "workdir": "/tmp"}},
@@ -484,3 +484,75 @@ def test_handle_request_control_plane_snapshot_tags_daemon_observer(tmp_path):
     assert observer["scope"] == "daemon_rpc"
     assert observer["attached"] is True
     assert observer["live_runs_source"] == "daemon"
+
+
+def test_handle_request_backend_status_preserves_fingerprint_and_contracts(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from toas.runtime.model_backend_lifecycle import ModelBackendLifecycle
+
+    procs = []
+    for pid in (101, 202):
+        proc = MagicMock()
+        proc.pid = pid
+        proc.poll.return_value = None
+        procs.append(proc)
+    spawned = iter(procs)
+    lc = ModelBackendLifecycle(
+        spawn_fn=lambda *a, **k: next(spawned),
+        health_probe_fn=lambda *_a: True,
+        event_writer_fn=lambda *_a, **_k: None,
+        active_runs_fn=lambda: False,
+    )
+    monkeypatch.setattr(daemon, "_BACKEND_LIFECYCLE", lc)
+    monkeypatch.setattr(daemon, "_REQUEST_HANDLER_RUNTIME", None)
+
+    base = {"mode": "managed-local", "workdir": str(tmp_path), "command": ["sleep", "15"]}
+
+    def call(op: str, payload: dict) -> dict:
+        resp = handle_request(
+            {"protocol_version": 1, "request_id": op, "op": op, "payload": payload}
+        )
+        assert resp["ok"] is True
+        return resp["payload"]
+
+    started = call("backend_start", {**base, "fingerprint": "fp-a"})
+    assert started["status"] == "running"
+    assert started["pid"] == 101
+
+    same = call("backend_status", {**base, "fingerprint": "fp-a"})
+    assert same["status"] == "running"
+    assert same["envelope"]["payload"]["status"] == "running"
+    assert same["pid"] == 101
+
+    stale = call("backend_status", {**base, "fingerprint": "fp-b"})
+    assert stale["status"] == "stale"
+    assert stale["envelope"]["payload"]["status"] == "stale"
+    assert stale["pid"] == 101
+    assert "restart required" in stale["detail"]
+
+    # Read-only status must not mutate running process or stored fingerprint.
+    reverted = call("backend_status", {**base, "fingerprint": "fp-a"})
+    assert reverted["status"] == "running"
+    assert reverted["pid"] == 101
+
+    # Legacy status request without fingerprint keeps returning running.
+    legacy = call("backend_status", {"mode": "managed-local", "workdir": str(tmp_path)})
+    assert legacy["status"] == "running"
+    assert legacy["pid"] == 101
+
+    ext = call("backend_status", {"mode": "external", "workdir": str(tmp_path)})
+    assert ext["status"] == "external"
+    assert ext["envelope"]["payload"]["status"] == "external"
+
+    restarted = call("backend_restart", {**base, "fingerprint": "fp-b"})
+    assert restarted["status"] == "running"
+    assert restarted["pid"] == 202
+
+    after_restart = call("backend_status", {**base, "fingerprint": "fp-b"})
+    assert after_restart["status"] == "running"
+    assert after_restart["pid"] == 202
+
+    stopped = call("backend_stop", {"mode": "managed-local", "workdir": str(tmp_path)})
+    assert stopped["status"] == "stopped"
+    assert call("backend_status", {**base, "fingerprint": "fp-b"})["status"] == "stopped"

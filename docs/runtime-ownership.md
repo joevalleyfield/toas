@@ -188,9 +188,9 @@ Backend lifecycle contribution guidance:
 - The daemon and stdio host each retain an instance. The local CLI builds
   a fresh one per invocation. Lifecycle records provide audit history.
   Cross-process discovery would require a separate identity contract.
-- The shared `request_handlers.py` status path forwards mode and workdir
-  only. A running response can hide a changed fingerprint. See
-  `261229-preserve-backend-status-fingerprint` for this adapter gap.
+- The shared `request_handlers.py` status path and daemon/host adapters forward
+  the full backend status payload (including `fingerprint`) to
+  `ModelBackendLifecycle.status` without duplicating identity logic.
 - block stop/restart from active-run evidence without making backend lifecycle
   own activity terminality
 

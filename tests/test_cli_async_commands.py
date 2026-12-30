@@ -841,6 +841,41 @@ def test_run_backend_prefers_envelope_status_and_detail():
     assert out == ["backend mode=managed-local status=accepted pid=42\n", "detail: from-envelope\n"]
 
 
+def test_run_backend_status_forwards_fingerprint_and_prints_stale_detail():
+    out = []
+    seen = {}
+
+    def _rpc(op, payload=None):
+        seen["op"] = op
+        seen["payload"] = payload
+        return {
+            "mode": "managed-local",
+            "status": "stale",
+            "pid": 42,
+            "detail": "configuration mismatch (restart required)",
+            "envelope": {
+                "session_id": "daemon-status",
+                "activity_id": "daemon-status",
+                "event_id": 0,
+                "kind": "status",
+                "ts": "2026-05-16T00:00:00Z",
+                "payload": {"status": "stale"},
+                "final": False,
+                "cancel_of": None,
+            },
+        }
+
+    run_backend("status", _deps(rpc=_rpc, out=out))
+
+    assert seen["op"] == "backend_status"
+    assert isinstance(seen["payload"]["fingerprint"], str)
+    assert len(seen["payload"]["fingerprint"]) == 64
+    assert out == [
+        "backend mode=managed-local status=stale pid=42\n",
+        "detail: configuration mismatch (restart required)\n",
+    ]
+
+
 def test_run_backend_happy_path_without_pid():
     out = []
 

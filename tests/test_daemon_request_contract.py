@@ -71,6 +71,8 @@ def test_validate_backend_payload_rejects_bad_types():
         validate_backend_payload({"health_url": 123})
     with pytest.raises(RuntimeError, match="health_timeout_s must be number"):
         validate_backend_payload({"health_timeout_s": "slow"})
+    with pytest.raises(RuntimeError, match="fingerprint must be string"):
+        validate_backend_payload({"fingerprint": 123})
     assert validate_backend_payload(
         {
             "mode": "managed-local",
@@ -80,6 +82,7 @@ def test_validate_backend_payload_rejects_bad_types():
             "env": {"A": "1"},
             "health_url": "http://127.0.0.1:1/health",
             "health_timeout_s": 1.5,
+            "fingerprint": "abc",
         }
     ) == {
         "mode": "managed-local",
@@ -89,6 +92,7 @@ def test_validate_backend_payload_rejects_bad_types():
         "env": {"A": "1"},
         "health_url": "http://127.0.0.1:1/health",
         "health_timeout_s": 1.5,
+        "fingerprint": "abc",
     }
 
 

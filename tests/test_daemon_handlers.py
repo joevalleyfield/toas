@@ -81,19 +81,25 @@ def test_handle_stream_subscribe_delegates_to_stream_read_surface():
     assert out == {"stream_subscribe": True}
 
 
-def test_handle_backend_status_normalizes_defaults(tmp_path):
-    out = dh.handle_backend_status({}, managed_backend_status_fn=lambda **kwargs: kwargs)
-    assert out["mode"] == "external"
-    assert isinstance(out["workdir"], str)
+def test_handle_backend_status_delegates_payload_and_adds_status_envelope(tmp_path):
+    out = dh.handle_backend_status({}, managed_backend_status_fn=lambda payload: dict(payload))
     assert out["envelope"]["kind"] == "status"
 
+    payload = {
+        "mode": " managed-local ",
+        "workdir": str(tmp_path),
+        "fingerprint": "fp-123",
+    }
     out2 = dh.handle_backend_status(
-        {"mode": " managed-local ", "workdir": str(tmp_path)},
-        managed_backend_status_fn=lambda **kwargs: kwargs,
+        payload,
+        managed_backend_status_fn=lambda received: {**received, "status": "stale", "pid": 77},
     )
-    assert out2["mode"] == "managed-local"
+    assert out2["mode"] == " managed-local "
     assert out2["workdir"] == str(tmp_path)
+    assert out2["fingerprint"] == "fp-123"
+    assert out2["status"] == "stale"
     assert out2["envelope"]["kind"] == "status"
+    assert out2["envelope"]["payload"]["status"] == "stale"
 
 
 def test_build_op_handlers_contains_expected_keys():

@@ -104,7 +104,7 @@ def test_host_backend_lifecycle_wired_into_runtime(monkeypatch):
     chc._host_request_handler({"request_id": "x"})
 
     assert "managed_backend_status_fn" in seen_kwargs
-    result = seen_kwargs["managed_backend_status_fn"](mode="external", workdir="/tmp")
+    result = seen_kwargs["managed_backend_status_fn"]({"mode": "external", "workdir": "/tmp"})
     assert result["mode"] == "external"
     assert result["status"] == "external"
 
@@ -443,3 +443,72 @@ def test_run_host_serve_explicit_owner_pid_one_passes_through(monkeypatch):
     )
     chc.run_host(["serve", "--owner-pid", "1"])
     assert called == [1]
+
+
+def test_host_request_handler_backend_status_preserves_fingerprint(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from toas.runtime.model_backend_lifecycle import ModelBackendLifecycle
+
+    procs = []
+    for pid in (301, 402):
+        proc = MagicMock()
+        proc.pid = pid
+        proc.poll.return_value = None
+        procs.append(proc)
+    spawned = iter(procs)
+    lc = ModelBackendLifecycle(
+        spawn_fn=lambda *a, **k: next(spawned),
+        health_probe_fn=lambda *_a: True,
+        event_writer_fn=lambda *_a, **_k: None,
+        active_runs_fn=lambda: False,
+    )
+    monkeypatch.setattr(chc, "_HOST_BACKEND_LIFECYCLE", lc)
+    monkeypatch.setattr(chc, "_HOST_REQUEST_RUNTIME", None)
+
+    base = {"mode": "managed-local", "workdir": str(tmp_path), "command": ["sleep", "15"]}
+
+    def call(op: str, payload: dict) -> dict:
+        resp = chc._host_request_handler(
+            {"protocol_version": 1, "request_id": op, "op": op, "payload": payload}
+        )
+        assert resp["ok"] is True
+        return resp["payload"]
+
+    started = call("backend_start", {**base, "fingerprint": "fp-a"})
+    assert started["status"] == "running"
+    assert started["pid"] == 301
+
+    unchanged = call("backend_status", {**base, "fingerprint": "fp-a"})
+    assert unchanged["status"] == "running"
+    assert unchanged["envelope"]["payload"]["status"] == "running"
+    assert unchanged["pid"] == 301
+
+    changed = call("backend_status", {**base, "fingerprint": "fp-b"})
+    assert changed["status"] == "stale"
+    assert changed["envelope"]["payload"]["status"] == "stale"
+    assert changed["pid"] == 301
+    assert "restart required" in changed["detail"]
+
+    repeated_start = call("backend_start", {**base, "fingerprint": "fp-b"})
+    assert repeated_start["status"] == "stale"
+    assert repeated_start["pid"] == 301
+
+    # Read-only status keeps original running state when queried with original or legacy payload.
+    assert call("backend_status", {**base, "fingerprint": "fp-a"})["status"] == "running"
+    assert (
+        call("backend_status", {"mode": "managed-local", "workdir": str(tmp_path)})["status"]
+        == "running"
+    )
+    assert call("backend_status", {"mode": "external", "workdir": str(tmp_path)})["status"] == (
+        "external"
+    )
+
+    restarted = call("backend_restart", {**base, "fingerprint": "fp-b"})
+    assert restarted["status"] == "running"
+    assert restarted["pid"] == 402
+    assert call("backend_status", {**base, "fingerprint": "fp-b"})["status"] == "running"
+
+    stopped = call("backend_stop", {"mode": "managed-local", "workdir": str(tmp_path)})
+    assert stopped["status"] == "stopped"
+    assert call("backend_status", {**base, "fingerprint": "fp-b"})["status"] == "stopped"

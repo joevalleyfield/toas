@@ -39,7 +39,7 @@ def backend_lifecycle_unavailable(*_args, **_kwargs) -> dict:
 def build_request_handler_parts(  # noqa: PLR0913
     *,
     cli_module,
-    managed_backend_status_fn: Callable[..., dict] = backend_lifecycle_unavailable,
+    managed_backend_status_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
     managed_backend_start_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
     managed_backend_stop_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,
     managed_backend_restart_fn: Callable[[dict], dict] = backend_lifecycle_unavailable,

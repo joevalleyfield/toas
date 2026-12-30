@@ -90,10 +90,8 @@ def _run_step_healthcheck() -> bool:
     return run_step_healthcheck_impl(rpc_request_fn=rpc_request)
 
 
-def _managed_backend_status(*, mode: str, workdir: str) -> dict:
-    return result_to_dict(
-        _BACKEND_LIFECYCLE.status(request_from_payload({"mode": mode, "workdir": workdir}))
-    )
+def _managed_backend_status(payload: dict) -> dict:
+    return result_to_dict(_BACKEND_LIFECYCLE.status(request_from_payload(payload)))
 
 
 def _managed_backend_start(payload: dict) -> dict:
