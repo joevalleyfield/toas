@@ -5,18 +5,16 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-29
+### Current focus — 2026-12-30
 
-- **Backend status fingerprint.** [Preserve backend status fingerprint](closed/261229-preserve-backend-status-fingerprint.md)
-  closed in `2c8eda44`. Both `toas daemon` and the stdio session host now
-  forward the full backend status payload (including `fingerprint`) to
-  `ModelBackendLifecycle.status`, reporting `status=stale` with restart
-  guidance and the original PID when managed startup configuration changes.
-- **Next.** Settle design decisions and split bounded follow-ons in either
-  [the branch-prefix eval loop](open/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
-  or [the outbound MCP server adapter](open/261229-toas-mcp-server-adapter.md),
-  or take a bounded debt burn-down slice on top debt files
-  (`apply_patch_ops.py`, `tasks.py`, `operator_command_config_help.py`).
+- **Branch-prefix evaluation.** [Tier 1 qualification](closed/261230-tier1-branch-prefix-evals.md)
+  closed in `235d2109`. The [runner](../evals/README.md) compares six public
+  cases or trusted private prefixes. It flags masked overrides, checks
+  advertised tools before submission and stops after one generation.
+- **Next.** The [eval parent](open/261229-branch-prefix-eval-loop-and-retroactive-journal-miner.md)
+  needs a local miner. Use a branched journal with a failed call and a
+  corrected sibling to check that the selected prefix reproduces the original
+  decision without later evidence. Preview before explicit private export.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   Next review at 20 closures or seven days with a feature or fix.
