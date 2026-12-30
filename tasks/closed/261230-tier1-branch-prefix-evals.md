@@ -49,3 +49,26 @@ A callable frontier itself can execute even with that bound.
   against a loopback model and prove both expected success and failure.
 - Keep the runner and fixtures outside production core. Leave mining,
   private corpus curation and multi-turn execution to the parent.
+
+## Resolution
+
+The [runner guide](../../evals/README.md) documents the shared case format,
+public pack and private replay. Each trial previews the route and advertised
+tools, runs one local CLI step on a fresh prefix and checks the new journal
+suffix. Grading separates malformed, mixed and unadvertised actions from
+wrong answers. Missing prerequisites invalidate the trial before submission.
+
+Verified with `uv run python -m unittest discover evals -v` against a
+deterministic loopback fixture. Six cases passed on both lanes with 12
+requests. The recorded claim reached the model. A private frozen prefix
+with a prior generation, pinned model and `/step 2` produced four fresh
+single-step trials with both model overrides flagged, no execution and
+byte-identical original inputs. The missing-native-tool case sent no native
+request. A changed branch endpoint was refused before transmission. These
+checks qualify the runner and fixture rather than a live model.
+
+## Release Note
+
+Use `evals/run.py --compare` to compare two configurations on six public
+generation cases or your own trusted frozen prefixes. The report flags
+masked model choices, missing tool advertisements and ingress errors.

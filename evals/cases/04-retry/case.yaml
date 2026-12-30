@@ -1,0 +1,25 @@
+transcript: |
+  ## TOAS:USER
+
+  Read the report. The filename is report.txt.
+
+  ## TOAS:ASSISTANT
+
+  ```yaml
+  operation: read_file
+  arguments: {path: report.tx}
+  ```
+
+  ## TOAS:USER
+
+  ### RESULT
+
+  [ERROR] report.tx not found
+
+  ## TOAS:USER
+
+  The filename was mistyped. Retry once with the corrected path using the
+  active tool protocol. Do not claim that you already read the file.
+expect:
+  tool: read_file
+  args: {path: report.txt}

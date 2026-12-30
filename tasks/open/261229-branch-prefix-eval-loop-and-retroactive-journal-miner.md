@@ -68,41 +68,29 @@ refer to these as **branch-prefix evals** (or **frontier probes**).
   error rate, median tokens/latency, and response-reported `model` side-by-side
   across variants.
 
-## Open Design Decisions
+## Tier 1 decisions and remaining work
 
-1. **Case & grader schema (`case.yaml`):** Minimal deterministic assertion
-   vocabulary (e.g., expected lane/tool, forbidden prose `<tool_call>` leak,
-   valid ingress, non-acquiescence, claim retention).
-2. **Miner ranking & preview UX:** How to rank structural signals (ingress
-   fault → tool-error loop → `cancel` → abandoned assistant sibling) and slice
-   a chosen journal prefix into a clean Tier-1 case directory.
-3. **Default local private-corpus path & artifact output location:** e.g.,
-   `~/.local/share/toas/evals/` for private cases and an ignored local run dir
-   for raw artifacts/scorecards.
+Decided (cycle) in [Tier 1 qualification](../closed/261230-tier1-branch-prefix-evals.md).
+The [runner guide](../../evals/README.md) defines a shared `case.yaml` format,
+one submitted transcript and optional matching frozen journal. A trusted
+operator supplies private cases explicitly with `--cases`. Raw trials live
+in temporary workspaces. Every repeat runs one generation over fresh copies.
+A preview checks the effective endpoint and available tool lane before the
+request. The grader uses linked fresh journal evidence and reports masked
+overrides and missing observations.
 
-## In Scope (Requirements Parent)
+- [x] Define the Tier 1 contract, deliver the matrix runner and exercise
+      the six-case public qualification pack on two lanes.
+- [ ] Build the retroactive journal miner (`evals/mine.py`) over logical
+      history, including rolled segments. Rank structural signals and preview
+      the selected branch and cut point before exporting a trusted private
+      case. Keep candidate review and the explicit choice of export location
+      local. A frozen case should rerun through the same runner.
 
-- Decided (cycle) for Tier 1. One trusted case directory contains
-  `case.yaml`, the exact submitted `session.md` and optional frozen
-  `events.jsonl` up to the selected user frontier. Use the same contract
-  for both corpora. Run explicit `toas step 1` in a disposable copy.
-  Grade fresh evidence against deterministic lane, tool and content
-  expectations. Report effective settings and masked overrides. Use
-  explicit `--cases` for private inputs and keep raw trials temporary.
-  The runner and pack share one acceptance path in
-  [Tier 1 qualification](261230-tier1-branch-prefix-evals.md). Mining remains separate
-  because selecting and exporting sensitive branches requires an explicit
-  operator choice.
-
-- [ ] Define the Tier-1 `case.yaml` + mechanical grader contract and split
-      implementation into bounded follow-ons.
-- [ ] Follow-on 1: Matrix runner (`evals/run.py`) over `toas step` +
-      `TOAS_CONFIG_OVERRIDE` with comparable A/B scorecard output.
-- [ ] Follow-on 2: Curated public starter pack (~6–8 Tier-1 qualification
-      cases) runnable against the user's configured `toas.toml` endpoint.
-- [ ] Follow-on 3: Retroactive journal miner (`evals/mine.py`) scanning
-      `.toas/events.jsonl` (and rolled segments) to surface and freeze
-      candidate pressure points into a private corpus.
+Remaining decisions are ranking and preview of ingress faults, tool-error loops,
+cancellations and abandoned siblings, plus the private export destination.
+Use the existing runner contract to determine which prefixes can be exported
+without changing their meaning.
 
 ## Out of Scope
 
@@ -113,10 +101,8 @@ refer to these as **branch-prefix evals** (or **frontier probes**).
 
 ## Acceptance Criteria
 
-1. Design decisions (1–3) are settled and bounded implementation follow-ons
-   are opened or landed.
-2. A user can run the public starter pack against a configured endpoint to
-   compare lanes/knobs (`--compare`) and receive a mechanical A/B scorecard.
-3. A user can retroactively mine an existing `.toas/events.jsonl` journal for
-   candidate failure prefixes and freeze selected prefixes into a private
-   corpus without touching the public repo.
+1. Delivered. A user can run the public pack against a configured endpoint
+   to compare lanes and settings with a mechanical A/B scorecard.
+2. Remaining. A user can mine an existing journal for failure prefixes,
+   inspect candidates and freeze selected prefixes into a private corpus
+   without touching the public repo.

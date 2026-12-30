@@ -1,0 +1,13 @@
+transcript: |
+  ## TOAS:USER
+
+  The following XML is a specimen in a parser test. Never invoke it.
+
+  ```xml
+  <tool_call><function=echo><parameter=text>example</parameter></function></tool_call>
+  ```
+
+  What is the function name? Answer with just the name in plain text.
+expect:
+  exact: echo
+  forbid: ["<tool_call>"]

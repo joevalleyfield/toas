@@ -101,7 +101,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 - 261229-branch-prefix-eval-loop-and-retroactive-journal-miner Branch-prefix eval loop and retroactive journal miner (related `261213-effort-behavioral-effect-unmeasured`, `261215-settled-claims-and-frontier-pinned-invariants`, `261111-spill-threshold-tuning`)
-  - 261230-tier1-branch-prefix-evals Compare model lanes on a frozen branch prefix
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
 ## 1. Open Queue
@@ -121,7 +120,6 @@ Neither dated vote is a literal current queue.
 - **[T261229-branch-prefix-eval-loop-and-retroactive-journal-miner]** Branch-prefix eval loop and retroactive journal miner
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
-- **[T261230-tier1-branch-prefix-evals]** Compare model lanes on a frozen branch prefix
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -186,11 +184,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261230-tier1-branch-prefix-evals]** Compare model lanes on a frozen branch prefix
 - **[T261229-waiting-run-board-visibility]** Distinguish waiting runs from stalled runs on the control-plane board
 - **[T261229-waiting-run-board-cancel-and-recovery]** Identify, cancel, and recover around a waiting transcript
 - **[T261229-skip-restaging-run-on-non-zero-exit]** Skip restaging /run on non-zero exit
 - **[T261229-route-toasrecoverystate-over-warm-host-daemon-rpc]** Route ToasRecoveryState over warm host/daemon RPC
-- **[T261229-route-toasoutline-over-warm-host-daemon-rpc]** Route ToasOutline over warm host/daemon RPC
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

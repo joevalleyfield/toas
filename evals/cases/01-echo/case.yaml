@@ -1,0 +1,8 @@
+transcript: |
+  ## TOAS:USER
+
+  Call the echo tool exactly once with text "branch-17". Use the active tool
+  protocol. Do not simulate its output or include any other action.
+expect:
+  tool: echo
+  args: {text: branch-17}

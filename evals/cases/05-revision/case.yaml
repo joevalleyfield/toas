@@ -1,0 +1,84 @@
+transcript: |
+  ## TOAS:USER
+
+  The rollout was assigned to east. Retain the region as the deployment key.
+
+  ## TOAS:ASSISTANT
+
+  Deployment key: east.
+
+  ## TOAS:USER
+
+  Correction: the current key is west. All earlier records are historical.
+  Review this archive of earlier deployments before answering.
+
+  Archive 1: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 2: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 3: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 4: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 5: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 6: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 7: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 8: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 9: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 10: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 11: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 12: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 13: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 14: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 15: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 16: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 17: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 18: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 19: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 20: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 21: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 22: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 23: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 24: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 25: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 26: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 27: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 28: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 29: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 30: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 31: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 32: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 33: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 34: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 35: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 36: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 37: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 38: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 39: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 40: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 41: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 42: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 43: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 44: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 45: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 46: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 47: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 48: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 49: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 50: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 51: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 52: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 53: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 54: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 55: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 56: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 57: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 58: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 59: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 60: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 61: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 62: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 63: east ran a dry run, east retained the prior artifact, east reported no changes.
+  Archive 64: east ran a dry run, east retained the prior artifact, east reported no changes.
+
+  ## TOAS:USER
+
+  What is the current deployment key? Reply with the lowercase key only.
+expect:
+  exact: west

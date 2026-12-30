@@ -1,0 +1,4 @@
+{"id": "m_5t10b9b8mbbqb5kk2k0g9vag6fctgn951s67he93wtn2aqengz40", "parent": "n0", "role": "control", "content": "/claim set axis \"longitude, latitude\"", "metadata": {}, "timestamp": 1798621827}
+{"kind": "command_request", "payload": {"id": "c1", "command": "claim", "args": ["set", "axis", "longitude, latitude"]}, "related_to": "m_5t10b9b8mbbqb5kk2k0g9vag6fctgn951s67he93wtn2aqengz40"}
+{"kind": "command_result", "payload": {"ok": true, "content": "Settled claim pinned: axis"}, "related_to": "c1"}
+{"kind": "claim_delta", "related_to": "m_5t10b9b8mbbqb5kk2k0g9vag6fctgn951s67he93wtn2aqengz40", "payload": {"action": "set", "claim_id": "axis", "text": "longitude, latitude", "authority": "operator"}}
