@@ -80,7 +80,7 @@ async def recover_document(ctx: StreamContext, doc: DocumentState) -> None:
         )
         return
     if state == "diverged":
-        await ctx.rpc.show_error(f"Buffer differs. Inspect with toas recover {match.run_id}")
+        await ctx.rpc.show_error(f"Buffer differs. Inspect with toas recover {match.run_id} --diff")
         return
     status = await apply_versioned_edit(
         ctx,

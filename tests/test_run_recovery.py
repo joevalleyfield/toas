@@ -651,3 +651,83 @@ def test_async_abridge_recovery_preserves_submission_rewrite_channels_and_diverg
     unsaved_json = json.loads(capsys.readouterr().out)
     assert unsaved_json["run_id"] == run_unsaved and unsaved_json["state"] == "ready"
     assert "[RESULT: 14 chars, collapsed]" in unsaved_json["transcript"]
+
+
+def test_cli_reconfigures_non_utf8_stdio_for_unicode_recovery(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas/session.md"
+    session.parent.mkdir()
+    session.write_text("## TOAS:USER\n\n\U0001f6a8 alert\n\n$ echo ok\n", encoding="utf-8")
+    run_id = complete(tmp_path, session_path=str(session))
+
+    raw = io.BytesIO()
+    cp1252_stdout = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stdout", cp1252_stdout)
+    recover(monkeypatch, run_id)
+    cp1252_stdout.flush()
+
+    assert cp1252_stdout.encoding.lower() == "utf-8"
+    output = raw.getvalue().decode("utf-8")
+    assert "\U0001f6a8 alert" in output and "### RESULT" in output
+
+    # UTF-8 bytes for U+1F6A8 (F0 9F 9A A8) are all valid cp1252; without UTF-8 stdin
+    # reconfiguration, --json --stdin silently mojibaked them and reported "diverged".
+    cp1252_stdin = io.TextIOWrapper(io.BytesIO(output.encode("utf-8")), encoding="cp1252")
+    raw_json = io.BytesIO()
+    cp1252_json_stdout = io.TextIOWrapper(raw_json, encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stdin", cp1252_stdin)
+    monkeypatch.setattr(sys, "stdout", cp1252_json_stdout)
+    recover(monkeypatch, "--session", str(session), "--json", "--stdin")
+    cp1252_json_stdout.flush()
+    assert cp1252_stdin.encoding.lower() == "utf-8"
+    assert json.loads(raw_json.getvalue().decode("utf-8"))["state"] == "adopted"
+
+
+def test_recover_diff_shows_unified_diff_no_diff_stdin_and_missing_file(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas/session.md"
+    session.parent.mkdir()
+    submitted = "## TOAS:USER\n\n$ echo diff-check\n"
+    session.write_text(submitted, encoding="utf-8")
+    run_id = complete(tmp_path, session_path=str(session))
+
+    capsys.readouterr()
+    recover(monkeypatch, run_id, "--diff")
+    diff_out = capsys.readouterr().out
+    assert "--- .toas/session.md" in diff_out
+    assert f"+++ recovered:{run_id}" in diff_out
+    assert "+### RESULT" in diff_out
+
+    recover(monkeypatch, run_id)
+    recovered = capsys.readouterr().out
+
+    # Missing trailing newline on disk is surfaced cleanly without gluing lines.
+    session.write_text(recovered.rstrip("\n"), encoding="utf-8")
+    recover(monkeypatch, run_id, "--session", str(session), "--diff")
+    no_nl_out = capsys.readouterr().out
+    assert "\\ No newline at end of file" in no_nl_out
+
+    # Identical disk file reports a clear status line.
+    session.write_text(recovered, encoding="utf-8")
+    recover(monkeypatch, run_id, "--diff")
+    assert (
+        capsys.readouterr().out
+        == f"No differences between .toas/session.md and recovered:{run_id} (state: adopted).\n"
+    )
+
+    # --diff --stdin compares stdin (including CRLF) against the recovered transcript.
+    monkeypatch.setattr(sys, "stdin", io.StringIO(submitted.replace("\n", "\r\n")))
+    recover(monkeypatch, run_id, "--diff", "--stdin")
+    stdin_diff = capsys.readouterr().out
+    assert "--- <stdin>" in stdin_diff and "+### RESULT" in stdin_diff
+
+    # Missing session file raises a clear error, and --json --diff is rejected.
+    session.unlink()
+    with pytest.raises(SystemExit, match="Session file not found"):
+        recover(monkeypatch, run_id, "--diff")
+    with pytest.raises(SystemExit):
+        recover(monkeypatch, run_id, "--json", "--diff")

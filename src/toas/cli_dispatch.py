@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -460,11 +461,19 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
 }
 
 
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8")
+
+
 def dispatch_main(
     cmd: list[str],
     *,
     deps: DispatchDeps,
 ) -> None:
+    _ensure_utf8_stdio()
     if os.environ.get("TOAS_DELEGATED_WORKER") == "1":
         raise SystemExit("TOAS CLI invocation is prohibited inside a delegated worker")
     argv = cmd or ["step"]

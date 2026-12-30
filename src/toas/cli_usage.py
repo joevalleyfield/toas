@@ -282,9 +282,10 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "lsp": LSP_USAGE,
     "board": BOARD_USAGE,
     "recover": (
-        "usage: toas recover [<run_id>] [--session <path>] [--json [--stdin]]\n"
+        "usage: toas recover [<run_id>] [--session <path>] [--diff | --json] [--stdin]\n"
         "Print the completed transcript for a background run or the latest run on a surface. "
-        "Use --json to compare with a transcript supplied by --session or --stdin."
+        "Use --diff for a unified diff or --json to compare with a transcript supplied by "
+        "--session or --stdin."
     ),
 }
 

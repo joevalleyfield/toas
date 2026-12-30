@@ -6003,7 +6003,7 @@ function! ToasRecoveryState(...) abort
   if l:match.state ==# 'ready'
     echomsg 'TOAS: completed step ' . l:match.run_id . ' available. Use :ToasRecover'
   elseif l:match.state ==# 'diverged'
-    echomsg 'TOAS: buffer differs. Inspect with toas recover ' . l:match.run_id
+    echomsg 'TOAS: buffer differs. Inspect with toas recover ' . l:match.run_id . ' --diff'
   endif
   return l:match
 endfunction
