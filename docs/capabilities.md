@@ -733,11 +733,15 @@ Async primary-surface ownership and cutover controls:
   - `--stdin` and `--control` always execute locally (never daemon-routed)
 - `step --async`, `watch`, `cancel`:
   - local-first lifecycle surfaces in current architecture
-  - For separate shell commands, use a running workspace daemon and set
-    `TOAS_ASYNC_BACKEND_MODE=rpc` for each command. A standalone local
-    `step --async` can report a running job and exit before its worker
-    finishes. Check `toas board --local --json` and verify effects before
-    retrying.
+  - In default `local` mode, `toas step --async` provisions or reuses a detached
+    local session host (`toas host serve --endpoint ... --detached`, recorded in
+    `.toas/session-host.json` while refusing shell attach if an active
+    editor-owned host holds the workspace) so the run survives the launching CLI
+    process, records its live `host_pid` in `events.jsonl`, and remains
+    reachable for fresh `toas watch <run_id>` and `toas cancel <run_id>`
+    commands (with durable journal fallback once the host exits after idle
+    timeout, or explicit orphaned-run diagnostics if the host died mid-run). Use
+    `toas host stop` to stop a shell host explicitly.
   - rationale: the default async path uses the local host. RPC remains an explicit transport choice.
   - backend mode selector:
     - `TOAS_ASYNC_BACKEND_MODE` (env) overrides config

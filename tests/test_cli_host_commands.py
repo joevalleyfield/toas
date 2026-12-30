@@ -512,3 +512,53 @@ def test_host_request_handler_backend_status_preserves_fingerprint(monkeypatch, 
     stopped = call("backend_stop", {"mode": "managed-local", "workdir": str(tmp_path)})
     assert stopped["status"] == "stopped"
     assert call("backend_status", {**base, "fingerprint": "fp-b"})["status"] == "stopped"
+
+
+def test_run_host_serve_ipc_options_and_validation(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit, match="usage: toas host serve --endpoint <endpoint>"):
+        chc.run_host(["serve", "--endpoint"])
+    with pytest.raises(SystemExit, match="usage: toas host serve --idle-timeout <seconds>"):
+        chc.run_host(["serve", "--idle-timeout"])
+    with pytest.raises(SystemExit, match="idle timeout must be >= 0"):
+        chc.run_host(["serve", "--idle-timeout", "bad"])
+    with pytest.raises(SystemExit, match="idle timeout must be >= 0"):
+        chc.run_host(["serve", "--idle-timeout", "-1"])
+    with pytest.raises(SystemExit, match="require --endpoint"):
+        chc.run_host(["serve", "--detached"])
+    with pytest.raises(SystemExit, match="cannot combine --stdio-json and --endpoint"):
+        chc.run_host(["serve", "--endpoint", str(tmp_path / "h.sock"), "--stdio-json"])
+
+    seen = {}
+
+    def _fake_serve_ipc(**kwargs):
+        seen.update(kwargs)
+        seen["rpc_mode_during_serve"] = chc.os.environ.get("TOAS_RPC_MODE")
+        seen["stdio_during_serve"] = chc.os.environ.get("TOAS_HOST_STDIO_JSON")
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "auto")
+    monkeypatch.setenv("TOAS_HOST_STDIO_JSON", "1")
+    monkeypatch.setattr(chc, "serve_session_host_ipc", _fake_serve_ipc)
+    chc.run_host(
+        [
+            "serve",
+            "--endpoint",
+            str(tmp_path / "h.sock"),
+            "--detached",
+            "--idle-timeout",
+            "1.5",
+            "--session",
+            ".toas/other.md",
+        ]
+    )
+    assert seen["endpoint"] == tmp_path / "h.sock"
+    assert seen["owner_pid"] is None
+    assert seen["idle_timeout_s"] == 1.5
+    assert seen["rpc_mode_during_serve"] == "off"
+    assert seen["stdio_during_serve"] is None
+    assert chc.os.environ.get("TOAS_RPC_MODE") == "auto"
+    assert chc.os.environ.get("TOAS_HOST_STDIO_JSON") == "1"
+
+    monkeypatch.delenv("TOAS_RPC_MODE", raising=False)
+    chc.run_host(["serve", "--endpoint", str(tmp_path / "h2.sock"), "--owner-pid", "99"])
+    assert seen["owner_pid"] == 99
+    assert "TOAS_RPC_MODE" not in chc.os.environ

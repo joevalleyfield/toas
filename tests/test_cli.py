@@ -247,9 +247,42 @@ def test_run_step_control_mode_never_attempts_rpc_even_when_preferred(monkeypatc
 
 
 def test_cli_async_local_mode_routes_step_watch_cancel_without_rpc(monkeypatch, tmp_path, capsys):
+    from toas.runtime.session_host_state import SessionHostRecord
+
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_ASYNC_BACKEND_MODE", "local")
     monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
+
+    host = SessionHostRecord(
+        host_id="h-local",
+        pid=12345,
+        owner_pid=12345,
+        started_at=1.0,
+        transport="unix",
+        endpoint=str(tmp_path / ".toas" / "host.sock"),
+    )
+    state = {"ensured": False}
+
+    def _read_record(*, workdir):
+        return host if state["ensured"] else None
+
+    def _ensure_record(*, workdir, owner_kind="shell", owner_id=""):
+        state["ensured"] = True
+        return host
+
+    def _host_rpc(endpoint, op, payload):
+        assert str(endpoint) == host.endpoint
+        if op == "step_async":
+            return {"run_id": "r-local", "status": "running"}
+        if op == "watch":
+            return {
+                "status": "running",
+                "next_offset": payload.get("offset", 0),
+                "next_seq": payload.get("since_seq", 0),
+            }
+        if op == "cancel":
+            return {"status": "cancelling"}
+        raise AssertionError(f"unexpected op: {op}")
 
     monkeypatch.setattr(
         cli,
@@ -258,30 +291,20 @@ def test_cli_async_local_mode_routes_step_watch_cancel_without_rpc(monkeypatch, 
             AssertionError("rpc should not be called in local mode")
         ),
     )
-    monkeypatch.setattr(
-        "toas.cli_async_commands._start_async_step",
-        lambda _payload: {"run_id": "r-local", "status": "running"},
-    )
-    monkeypatch.setattr(
-        "toas.cli_async_commands._watch_async_step",
-        lambda payload: {
-            "status": "running",
-            "next_offset": payload.get("offset", 0),
-            "next_seq": payload.get("since_seq", 0),
-        },
-    )
-    monkeypatch.setattr(
-        "toas.cli_async_commands._cancel_async_step", lambda _payload: {"status": "cancelling"}
-    )
+    monkeypatch.setattr("toas.cli_async_commands.read_session_host_record", _read_record)
+    monkeypatch.setattr("toas.cli_async_commands.ensure_local_ipc_host_record", _ensure_record)
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    monkeypatch.setattr("toas.cli_async_commands._probe_local_host", lambda _ep: True)
+    monkeypatch.setattr("toas.cli_async_commands._host_rpc_request", _host_rpc)
 
     cli.run_step_async()
     cli.run_watch("r-local", offset=0, follow=False)
     cli.run_cancel("r-local")
 
     out = capsys.readouterr().out
-    assert "run_id=r-local status=running backend=local host=" in out
+    assert "run_id=r-local status=running backend=local host=h-local" in out
     assert "[run running] offset=0 backend=local\n" in out
-    assert "run_id=r-local status=cancelling backend=local host=" in out
+    assert "run_id=r-local status=cancelling backend=local host=h-local" in out
 
 
 def test_run_step_local_appends_stdin_and_control_to_transcript(monkeypatch, tmp_path):

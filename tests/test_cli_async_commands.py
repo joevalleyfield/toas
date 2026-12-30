@@ -1,5 +1,3 @@
-import sys
-import types
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,10 +6,7 @@ import pytest
 from toas.cli_async_commands import (
     AsyncCommandDeps,
     _async_backend_mode,
-    _cancel_async_step,
-    _start_async_step,
     _strict_local_backend_guard_enabled,
-    _watch_async_step,
     backend_payload_from_config,
     build_deps,
     run_backend,
@@ -169,28 +164,61 @@ def test_run_step_async_local_backend_placeholder_rejects_when_strict_guard_enab
         run_step_async(deps)
 
 
-def test_run_step_async_local_backend_falls_back_to_rpc_when_strict_guard_disabled(monkeypatch):
+def test_run_step_async_local_backend_refuses_when_no_surviving_host(monkeypatch):
     monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
     cfg = _config()
     cfg.runtime.async_backend_mode = "local"
-    out = []
-    monkeypatch.setattr(
-        "toas.cli_async_commands._start_async_step",
-        lambda _payload: {"run_id": "r1", "status": "running"},
+    with pytest.raises(SystemExit, match="no surviving owner process"):
+        run_step_async(_deps(config=cfg))
+
+
+def test_run_step_async_local_backend_refuses_when_ensure_host_raises(monkeypatch):
+    monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
+    cfg = _config()
+    cfg.runtime.async_backend_mode = "local"
+    deps = _deps(config=cfg)
+    deps = AsyncCommandDeps(
+        **{
+            **deps.__dict__,
+            "ensure_session_host_record": lambda _cwd: (_ for _ in ()).throw(
+                RuntimeError("failed to start surviving local session host")
+            ),
+        },  # type: ignore[arg-type]
     )
-    run_step_async(_deps(config=cfg, out=out))
-    assert out == ["run_id=r1 status=running backend=local\n"]
+    with pytest.raises(SystemExit, match="failed to start surviving local session host"):
+        run_step_async(deps)
 
 
-def test_run_step_async_local_backend_ensures_host_when_missing():
+def test_run_step_async_local_backend_refuses_non_ipc_host(monkeypatch):
+    monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
+    host = SessionHostRecord(
+        host_id="stdio-only",
+        pid=1,
+        owner_pid=1,
+        started_at=0.0,
+        transport="stdio",
+        endpoint="pipe://stdio",
+    )
+    cfg = _config()
+    cfg.runtime.async_backend_mode = "local"
+    deps = _deps(config=cfg)
+    deps = AsyncCommandDeps(
+        **{**deps.__dict__, "ensure_session_host_record": lambda _cwd: host},  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    with pytest.raises(SystemExit, match="no surviving owner process"):
+        run_step_async(deps)
+
+
+def test_run_step_async_local_backend_ensures_host_when_missing(monkeypatch):
     out = []
     host = SessionHostRecord(
         host_id="ensured-1",
         pid=1,
         owner_pid=1,
         started_at=0.0,
-        transport="stdio",
-        endpoint="pipe://stdio",
+        transport="unix",
+        endpoint="/tmp/host.sock",
     )
     seen = {}
     cfg = _config()
@@ -208,18 +236,83 @@ def test_run_step_async_local_backend_ensures_host_when_missing():
             "ensure_session_host_record": lambda _cwd: host,
         },  # type: ignore[arg-type]
     )
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
 
-    def _start_local(payload):
+    def _host_rpc(endpoint, op, payload):
+        seen["endpoint"] = str(endpoint)
+        seen["op"] = op
         seen["payload"] = dict(payload)
         return {"run_id": "r1", "status": "running"}
 
-    monkeypatch.setattr("toas.cli_async_commands._start_async_step", _start_local)
+    monkeypatch.setattr("toas.cli_async_commands._host_rpc_request", _host_rpc)
     run_step_async(deps)
-    monkeypatch.undo()
+    assert seen["op"] == "step_async"
+    assert seen["endpoint"] == "/tmp/host.sock"
     assert seen["payload"]["session_host_id"] == "ensured-1"
     assert out == ["run_id=r1 status=running backend=local host=ensured-1\n"]
+
+
+def test_run_step_async_local_backend_replaces_unhealthy_existing_host(monkeypatch):
+    stale_ipc = SessionHostRecord(
+        host_id="old-1",
+        pid=1,
+        owner_pid=1,
+        started_at=0.0,
+        transport="unix",
+        endpoint="/tmp/old.sock",
+    )
+    fresh_ipc = SessionHostRecord(
+        host_id="new-1",
+        pid=2,
+        owner_pid=2,
+        started_at=0.0,
+        transport="unix",
+        endpoint="/tmp/new.sock",
+    )
+    cleared = []
+    out = []
+    cfg = _config()
+    cfg.runtime.async_backend_mode = "local"
+    deps = AsyncCommandDeps(
+        **{
+            **_deps(config=cfg, out=out).__dict__,
+            "resolve_session_host_record": lambda _cwd: stale_ipc,
+            "clear_session_host_record": lambda cwd: cleared.append(str(cwd)),
+            "ensure_session_host_record": lambda _cwd: fresh_ipc,
+        },  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    monkeypatch.setattr("toas.cli_async_commands._probe_local_host", lambda _ep: False)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda _ep, _op, _pl: {"run_id": "r2", "status": "running"},
+    )
+    run_step_async(deps)
+    assert cleared == [str(deps.cwd_resolver())]
+    assert out == ["run_id=r2 status=running backend=local host=new-1\n"]
+
+
+def test_run_step_async_local_backend_does_not_fallback_after_dispatch_error(monkeypatch):
+    host = SessionHostRecord(
+        host_id="ensured-1",
+        pid=1,
+        owner_pid=1,
+        started_at=0.0,
+        transport="unix",
+        endpoint="/tmp/host.sock",
+    )
+    cfg = _config()
+    cfg.runtime.async_backend_mode = "local"
+    deps = AsyncCommandDeps(
+        **{**_deps(config=cfg).__dict__, "ensure_session_host_record": lambda _cwd: host},  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda *_args: (_ for _ in ()).throw(RpcClientError("surface already has active run")),
+    )
+    with pytest.raises(SystemExit, match="step --async failed: surface already has active run"):
+        run_step_async(deps)
 
 
 def test_run_step_async_shell_refuses_editor_owned_host():
@@ -570,26 +663,82 @@ def test_run_watch_local_backend_placeholder_rejects_when_strict_guard_enabled(m
         run_watch("r1", deps=_deps(config=cfg, rpc=lambda *_args, **_kwargs: {}))
 
 
-def test_run_watch_local_backend_falls_back_to_rpc_when_strict_guard_disabled(monkeypatch):
+def test_run_watch_local_backend_routes_to_active_host_and_falls_back_to_journal(monkeypatch):
     monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
     cfg = _config()
     cfg.runtime.async_backend_mode = "local"
-    out = []
-    monkeypatch.setattr(
-        "toas.cli_async_commands._watch_async_step",
-        lambda _payload: {"status": "running", "next_offset": 5, "next_seq": 0},
+    host = SessionHostRecord(
+        host_id="h-watch",
+        pid=1,
+        owner_pid=1,
+        started_at=0.0,
+        transport="unix",
+        endpoint="/tmp/watch.sock",
     )
-    run_watch(
-        "r1",
-        deps=_deps(
-            config=cfg,
-            rpc=lambda _op, _payload=None: (_ for _ in ()).throw(
-                AssertionError("rpc should not be called")
-            ),
-            out=out,
+    out = []
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    monkeypatch.setattr("toas.cli_async_commands._probe_local_host", lambda _ep: True)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda ep, op, pl: (
+            {"status": "running", "next_offset": 5, "next_seq": 0}
+            if str(ep) == "/tmp/watch.sock" and op == "watch"
+            else {}
         ),
     )
+    deps = AsyncCommandDeps(
+        **{
+            **_deps(
+                config=cfg,
+                rpc=lambda _op, _payload=None: (_ for _ in ()).throw(
+                    AssertionError("rpc should not be called")
+                ),
+                out=out,
+            ).__dict__,
+            "resolve_session_host_record": lambda _cwd: host,
+        },  # type: ignore[arg-type]
+    )
+    run_watch("r1", deps=deps)
     assert out == ["[run running] offset=5 backend=local\n"]
+
+    out.clear()
+    cleared = []
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: True)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda *_args: (_ for _ in ()).throw(RpcClientError("transport_error: gone")),
+    )
+    monkeypatch.setattr(
+        "toas.cli_async_commands.journal_watch_response",
+        lambda _cwd, run_id, *, offset: {
+            "status": "succeeded",
+            "next_offset": offset,
+            "next_seq": 1,
+            "events": [{"type": "projection_delta", "payload": {"text": f"done:{run_id}\n"}}],
+        },
+    )
+    # First check clears stale record on resolve; also test race where stale happens mid-watch.
+    monkeypatch.setattr(
+        "toas.cli_async_commands.record_is_stale",
+        lambda _rec: bool(cleared),
+    )
+    deps2 = AsyncCommandDeps(
+        **{
+            **deps.__dict__,
+            "clear_session_host_record": lambda cwd: cleared.append(str(cwd)),
+        },  # type: ignore[arg-type]
+    )
+    # Force stale check after RpcClientError
+    calls = {"n": 0}
+
+    def _stale_on_second(_rec):
+        calls["n"] += 1
+        return calls["n"] > 1
+
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", _stale_on_second)
+    run_watch("r1", deps=deps2)
+    assert cleared == [str(deps.cwd_resolver())]
+    assert out == ["done:r1\n"]
 
 
 def test_run_cancel_happy_path_prints_status():
@@ -695,26 +844,68 @@ def test_run_cancel_local_backend_placeholder_rejects_when_strict_guard_enabled(
         run_cancel("r1", _deps(config=cfg, rpc=lambda *_args, **_kwargs: {}))
 
 
-def test_run_cancel_local_backend_falls_back_to_rpc_when_strict_guard_disabled(monkeypatch):
+def test_run_cancel_local_backend_routes_to_host_and_falls_back_to_journal(monkeypatch):
     monkeypatch.delenv("TOAS_ASYNC_LOCAL_STRICT_GUARD", raising=False)
     cfg = _config()
     cfg.runtime.async_backend_mode = "local"
-    out = []
-    monkeypatch.setattr(
-        "toas.cli_async_commands._cancel_async_step",
-        lambda _payload: {"status": "cancelling"},
+    host = SessionHostRecord(
+        host_id="h-cancel",
+        pid=1,
+        owner_pid=1,
+        started_at=0.0,
+        transport="unix",
+        endpoint="/tmp/cancel.sock",
     )
-    run_cancel(
-        "r1",
-        _deps(
-            config=cfg,
-            rpc=lambda *_args, **_kwargs: (_ for _ in ()).throw(
-                AssertionError("rpc should not be called")
-            ),
-            out=out,
+    out = []
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: False)
+    monkeypatch.setattr("toas.cli_async_commands._probe_local_host", lambda _ep: True)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda ep, op, _pl: (
+            {"status": "cancelling"} if str(ep) == "/tmp/cancel.sock" and op == "cancel" else {}
         ),
     )
-    assert out == ["run_id=r1 status=cancelling backend=local\n"]
+    deps = AsyncCommandDeps(
+        **{
+            **_deps(
+                config=cfg,
+                rpc=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    AssertionError("rpc should not be called")
+                ),
+                out=out,
+            ).__dict__,
+            "resolve_session_host_record": lambda _cwd: host,
+        },  # type: ignore[arg-type]
+    )
+    run_cancel("r1", deps)
+    assert out == ["run_id=r1 status=cancelling backend=local host=h-cancel\n"]
+
+    out.clear()
+    cleared = []
+    calls = {"n": 0}
+
+    def _stale_on_second(_rec):
+        calls["n"] += 1
+        return calls["n"] > 1
+
+    monkeypatch.setattr("toas.cli_async_commands.record_is_stale", _stale_on_second)
+    monkeypatch.setattr(
+        "toas.cli_async_commands._host_rpc_request",
+        lambda *_args: (_ for _ in ()).throw(RpcClientError("transport_error: gone")),
+    )
+    monkeypatch.setattr(
+        "toas.cli_async_commands.journal_cancel_response",
+        lambda _cwd, run_id: {"run_id": run_id, "status": "cancelled", "already_terminal": True},
+    )
+    deps2 = AsyncCommandDeps(
+        **{
+            **deps.__dict__,
+            "clear_session_host_record": lambda cwd: cleared.append(str(cwd)),
+        },  # type: ignore[arg-type]
+    )
+    run_cancel("r1", deps2)
+    assert cleared == [str(deps.cwd_resolver())]
+    assert out == ["run_id=r1 status=cancelled backend=local\n"]
 
 
 def test_run_step_async_clears_stale_session_host_record():
@@ -745,19 +936,18 @@ def test_run_step_async_clears_stale_session_host_record():
 
 
 def test_run_step_async_clears_stale_ensured_session_host_record():
-    out = []
     host = SessionHostRecord(
         host_id="stale-ensured",
         pid=1,
         owner_pid=1,
         started_at=0.0,
-        transport="stdio",
-        endpoint="pipe://stdio",
+        transport="unix",
+        endpoint="/tmp/stale.sock",
     )
     cleared = []
     cfg = _config()
     cfg.runtime.async_backend_mode = "local"
-    deps = _deps(config=cfg, out=out)
+    deps = _deps(config=cfg)
     deps = AsyncCommandDeps(
         **{
             **deps.__dict__,
@@ -767,14 +957,10 @@ def test_run_step_async_clears_stale_ensured_session_host_record():
     )
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr("toas.cli_async_commands.record_is_stale", lambda _rec: True)
-    monkeypatch.setattr(
-        "toas.cli_async_commands._start_async_step",
-        lambda _payload: {"run_id": "r1", "status": "running"},
-    )
-    run_step_async(deps)
+    with pytest.raises(SystemExit, match="no surviving owner process"):
+        run_step_async(deps)
     monkeypatch.undo()
     assert cleared == [str(deps.cwd_resolver())]
-    assert out == ["run_id=r1 status=running backend=local\n"]
 
 
 def test_run_watch_follow_exits_on_terminal_cancelled_status():
@@ -924,6 +1110,18 @@ def test_build_deps_wires_default_cwd_and_sleep(monkeypatch, tmp_path):
         print_fn=lambda *args, **kwargs: None,
     )
 
+    expected_host = SessionHostRecord(
+        host_id="h-built",
+        pid=123,
+        owner_pid=123,
+        started_at=1.0,
+        transport="unix",
+        endpoint=str(tmp_path / ".toas" / "host.sock"),
+    )
+    monkeypatch.setattr(
+        "toas.cli_async_commands.ensure_local_ipc_host_record",
+        lambda **kwargs: expected_host,
+    )
     assert str(deps.cwd_resolver()) == str(tmp_path)
     deps.sleep_fn(0.1)
     assert marker == [0.1]
@@ -931,8 +1129,7 @@ def test_build_deps_wires_default_cwd_and_sleep(monkeypatch, tmp_path):
     assert deps.resolve_session_host_record(workdir) is None
     deps.clear_session_host_record(workdir)
     host = deps.ensure_session_host_record(workdir)
-    assert host is not None
-    assert host.host_id.startswith("h-")
+    assert host == expected_host
 
 
 def test_async_backend_mode_defaults_to_local(monkeypatch):
@@ -961,49 +1158,19 @@ def test_strict_local_backend_guard_enabled_flag(monkeypatch):
     assert _strict_local_backend_guard_enabled() is True
 
 
-def test_start_async_step_uses_runtime_adapter(monkeypatch):
-    calls = {}
+def test_host_rpc_and_probe_helpers_delegate(monkeypatch, tmp_path):
+    from toas.cli_async_commands import _host_rpc_request, _probe_local_host
 
-    runtime_adapter = types.ModuleType("toas.runtime.async_start_adapter")
-
-    def _adapter_start_async_step(payload):
-        calls["payload"] = payload
-        return {"run_id": "loc1", "status": "running"}
-
-    runtime_adapter.start_async_step = _adapter_start_async_step
-    monkeypatch.setitem(sys.modules, "toas.runtime.async_start_adapter", runtime_adapter)
-    monkeypatch.setitem(sys.modules, "toas.daemon.facade_async_ops", None)
-
-    out = _start_async_step({"workdir": "/tmp"})
-    assert out == {"run_id": "loc1", "status": "running"}
-    assert calls["payload"] == {"workdir": "/tmp"}
-
-
-def test_watch_async_step_wires_activity_store_call(monkeypatch):
-    activity_store = types.ModuleType("toas.runtime.async_activity_store_api")
-    activity_store.watch_async_step = lambda payload: {
-        "status": "running",
-        "next_offset": payload["offset"],
-        "next_seq": 0,
-    }
-    monkeypatch.setitem(sys.modules, "toas.runtime.async_activity_store_api", activity_store)
-
-    out = _watch_async_step({"run_id": "r1", "offset": 2, "since_seq": 0, "workdir": "/tmp"})
-    assert out["status"] == "running"
-    assert out["next_offset"] == 2
-
-
-def test_cancel_async_step_wires_activity_store_call(monkeypatch):
-    activity_store = types.ModuleType("toas.runtime.async_activity_store_api")
-    activity_store.cancel_async_step = lambda payload: {
-        "status": "cancelling",
-        "run_id": payload["run_id"],
-    }
-    monkeypatch.setitem(sys.modules, "toas.runtime.async_activity_store_api", activity_store)
-
-    out = _cancel_async_step({"run_id": "r1", "workdir": "/tmp"})
-    assert out["status"] == "cancelling"
-    assert out["run_id"] == "r1"
+    monkeypatch.setattr(
+        "toas.cli_async_commands.rpc_request",
+        lambda op, payload, *, endpoint=None: {"op": op, "payload": payload, "endpoint": endpoint},
+    )
+    monkeypatch.setattr(
+        "toas.cli_async_commands.probe_host_endpoint",
+        lambda endpoint: str(endpoint) == str(tmp_path / "h.sock"),
+    )
+    assert _host_rpc_request(tmp_path / "h.sock", "status", {})["op"] == "status"
+    assert _probe_local_host(tmp_path / "h.sock") is True
 
 
 def test_watch_event_text_early_return_non_dict_payload():

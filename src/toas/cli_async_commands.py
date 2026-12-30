@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .rpc_client import RpcClientError, rpc_request
 from .runtime.event_classification import (
     TERMINAL_RUN_STATUSES,
     event_policy,
@@ -17,10 +18,16 @@ from .runtime.rendering_edges import (
     stream_event_delta_text as _watch_event_text,  # noqa: F401
 )
 from .runtime.rpc_edges import require_rpc_enabled, rpc_request_or_exit
+from .runtime.session_host_ipc import (
+    endpoint_target,
+    ensure_local_ipc_host_record,
+    journal_cancel_response,
+    journal_watch_response,
+    probe_host_endpoint,
+)
 from .runtime.session_host_state import (
     SessionHostRecord,
     clear_session_host_record,
-    ensure_session_host_record,
     read_session_host_record,
     record_is_stale,
 )
@@ -57,13 +64,23 @@ def run_step_async(
         payload["session_path"] = session_path.strip()
     if isinstance(max_turns, int) and max_turns > 0:
         payload["max_turns"] = max_turns
+    if backend_mode == "local" and _strict_local_backend_guard_enabled():
+        raise SystemExit("step --async local backend not implemented yet")
     host_record = _resolve_or_ensure_session_host_record(deps, cwd, backend_mode=backend_mode)
     if host_record is not None:
         payload["session_host_id"] = host_record.host_id
     if backend_mode == "local":
-        if _strict_local_backend_guard_enabled():
-            raise SystemExit("step --async local backend not implemented yet")
-        response = _start_async_step(payload)
+        target = endpoint_target(host_record) if host_record is not None else None
+        if host_record is None or target is None:
+            raise SystemExit(
+                "step --async failed: local async host unavailable (no surviving owner process)"
+            )
+        response = rpc_request_or_exit(
+            "step_async",
+            payload,
+            error_prefix="step --async failed",
+            request=lambda op, pl: _host_rpc_request(target, op, pl),
+        )
     else:
         require_rpc_enabled(
             enabled=deps.rpc_enabled_for_call(), message="step --async requires daemon rpc mode"
@@ -87,10 +104,11 @@ def run_watch(
     if operator_config.runtime.streaming_mode == "disabled":
         raise SystemExit("watch disabled by runtime.streaming_mode policy")
     backend_mode = _async_backend_mode(operator_config)
+    cwd = deps.cwd_resolver()
     if backend_mode == "local":
         if _strict_local_backend_guard_enabled():
             raise SystemExit("watch local backend not implemented yet")
-        watch_request = _watch_async_step
+        watch_request = lambda req: _watch_local_run(deps, cwd, req)
     else:
         require_rpc_enabled(
             enabled=deps.rpc_enabled_for_call(), message="watch requires daemon rpc mode"
@@ -102,7 +120,7 @@ def run_watch(
         "run_id": run_id,
         "offset": offset,
         "since_seq": 0,
-        "workdir": str(deps.cwd_resolver()),
+        "workdir": str(cwd),
     }
     display = StreamDisplay()
     while True:
@@ -173,13 +191,17 @@ def run_cancel(run_id: str, deps: AsyncCommandDeps) -> None:
     backend_mode = _async_backend_mode(operator_config)
     cwd = deps.cwd_resolver()
     payload = {"run_id": run_id, "workdir": str(cwd)}
-    host_record = _resolve_or_ensure_session_host_record(deps, cwd, backend_mode=backend_mode)
+    host_record = _resolve_or_ensure_session_host_record(
+        deps, cwd, backend_mode=backend_mode, allow_ensure=False
+    )
     if host_record is not None:
         payload["session_host_id"] = host_record.host_id
     if backend_mode == "local":
         if _strict_local_backend_guard_enabled():
             raise SystemExit("cancel local backend not implemented yet")
-        response = _cancel_async_step(payload)
+        response, host_record = _cancel_local_run(
+            deps, cwd, run_id, payload, host_record=host_record
+        )
     else:
         require_rpc_enabled(
             enabled=deps.rpc_enabled_for_call(), message="cancel requires daemon rpc mode"
@@ -206,7 +228,7 @@ def _resolve_active_session_host_record(
 
 
 def _resolve_or_ensure_session_host_record(
-    deps: AsyncCommandDeps, cwd: Path, *, backend_mode: str
+    deps: AsyncCommandDeps, cwd: Path, *, backend_mode: str, allow_ensure: bool = True
 ) -> SessionHostRecord | None:
     record = _resolve_active_session_host_record(deps, cwd)
     if record is not None:
@@ -215,10 +237,18 @@ def _resolve_or_ensure_session_host_record(
                 f"async lifecycle host is editor-owned (host={record.host_id}, owner={record.owner_id or 'editor'}); "
                 "shell attach is refused while editor owner is active"
             )
-        return record
-    if backend_mode != "local":
+        if backend_mode != "local":
+            return record
+        target = endpoint_target(record)
+        if target is not None and _probe_local_host(target):
+            return record
+        deps.clear_session_host_record(cwd)
+    if backend_mode != "local" or not allow_ensure:
         return None
-    ensured = deps.ensure_session_host_record(cwd)
+    try:
+        ensured = deps.ensure_session_host_record(cwd)
+    except (RuntimeError, OSError) as exc:
+        raise SystemExit(f"step --async failed: {exc}") from exc
     if ensured is None:
         return None
     if record_is_stale(ensured):
@@ -257,22 +287,44 @@ def _strict_local_backend_guard_enabled() -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
-def _start_async_step(payload: dict) -> dict:
-    from .runtime.async_start_adapter import start_async_step
-
-    return start_async_step(payload)
+def _host_rpc_request(endpoint: str | Path, op: str, payload: dict) -> dict:
+    return rpc_request(op, payload, endpoint=endpoint)
 
 
-def _watch_async_step(payload: dict) -> dict:
-    from .runtime.async_activity_store_api import watch_async_step
-
-    return watch_async_step(payload)
+def _probe_local_host(endpoint: str | Path) -> bool:
+    return probe_host_endpoint(endpoint)
 
 
-def _cancel_async_step(payload: dict) -> dict:
-    from .runtime.async_activity_store_api import cancel_async_step
+def _watch_local_run(deps: AsyncCommandDeps, cwd: Path, payload: dict) -> dict:
+    run_id = str(payload["run_id"])
+    offset = int(payload.get("offset", 0))
+    record = _resolve_active_session_host_record(deps, cwd)
+    target = endpoint_target(record) if record is not None else None
+    if record is not None and target is not None:
+        try:
+            return _host_rpc_request(target, "watch", payload)
+        except RpcClientError as exc:
+            if "unknown run_id" not in str(exc) and record_is_stale(record):
+                deps.clear_session_host_record(cwd)
+    return journal_watch_response(cwd, run_id, offset=offset)
 
-    return cancel_async_step(payload)
+
+def _cancel_local_run(
+    deps: AsyncCommandDeps,
+    cwd: Path,
+    run_id: str,
+    payload: dict,
+    *,
+    host_record: SessionHostRecord | None,
+) -> tuple[dict, SessionHostRecord | None]:
+    target = endpoint_target(host_record) if host_record is not None else None
+    if host_record is not None and target is not None:
+        try:
+            return _host_rpc_request(target, "cancel", payload), host_record
+        except RpcClientError as exc:
+            if "unknown run_id" not in str(exc) and record_is_stale(host_record):
+                deps.clear_session_host_record(cwd)
+    return journal_cancel_response(cwd, run_id), None
 
 
 def backend_payload_from_config(operator_config: Any, cwd: Path) -> dict:
@@ -360,6 +412,8 @@ def build_deps(
     rpc_request: Callable[[str, dict | None], dict],
     print_fn: Callable[..., None],
 ) -> AsyncCommandDeps:
+    owner_kind = os.environ.get("TOAS_OWNER_KIND", "shell").strip().lower() or "shell"
+    owner_id = os.environ.get("TOAS_OWNER_ID", "").strip()
     return AsyncCommandDeps(
         load_operator_config_for_cwd=load_operator_config_for_cwd,
         rpc_enabled_for_call=rpc_enabled_for_call,
@@ -369,15 +423,11 @@ def build_deps(
         sleep_fn=time.sleep,
         resolve_session_host_record=lambda cwd: read_session_host_record(workdir=cwd),
         clear_session_host_record=lambda cwd: clear_session_host_record(workdir=cwd),
-        ensure_session_host_record=lambda cwd: ensure_session_host_record(
+        ensure_session_host_record=lambda cwd: ensure_local_ipc_host_record(
             workdir=cwd,
-            pid=os.getpid(),
-            owner_pid=os.getpid(),
-            require_owner_pid_match=True,
-            require_owner_identity_match=True,
-            owner_kind=os.environ.get("TOAS_OWNER_KIND", "shell").strip().lower() or "shell",
-            owner_id=os.environ.get("TOAS_OWNER_ID", "").strip(),
+            owner_kind=owner_kind,
+            owner_id=owner_id,
         ),
-        owner_kind=os.environ.get("TOAS_OWNER_KIND", "shell").strip().lower() or "shell",
-        owner_id=os.environ.get("TOAS_OWNER_ID", "").strip(),
+        owner_kind=owner_kind,
+        owner_id=owner_id,
     )

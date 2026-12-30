@@ -380,6 +380,9 @@ def when_run_local_first_async_lifecycle_pass(acceptance_state: dict) -> None:
         run_watch(run_id, offset=0, follow=False, deps=deps)
         watch_after_done = "".join(out)
     finally:
+        from toas.cli_host_commands import _stop_host_recorded_for_workdir
+
+        _stop_host_recorded_for_workdir(repo)
         os.chdir(cwd)
         if prev_rpc_mode is None:
             os.environ.pop("TOAS_RPC_MODE", None)
@@ -416,6 +419,23 @@ def then_local_first_async_lifecycle_contract_holds(acceptance_state: dict) -> N
 @when("the operator runs a local-first async cancel pass")
 def when_run_local_first_async_cancel_pass(acceptance_state: dict) -> None:
     repo = acceptance_state["repo"]
+    (repo / "toas.toml").write_text(
+        (
+            "[runtime]\n"
+            'async_runs = "enabled"\n'
+            'streaming_mode = "enabled"\n'
+            'cancellation_mode = "enabled"\n'
+        ),
+        encoding="utf-8",
+    )
+    session_path = _session_path(repo)
+    session_path.write_text(
+        (
+            "## TOAS:USER\n\nacceptance local-first async cancel\n"
+            "$ python -c \"import time; print('cancel-ready', flush=True); time.sleep(30)\"\n"
+        ),
+        encoding="utf-8",
+    )
     prev_rpc_mode = os.environ.get("TOAS_RPC_MODE")
     prev_backend_mode = os.environ.get("TOAS_ASYNC_BACKEND_MODE")
     cwd = Path.cwd()
@@ -431,24 +451,23 @@ def when_run_local_first_async_cancel_pass(acceptance_state: dict) -> None:
                 str(args[0]) + ("" if kwargs.get("end", "\n") == "" else "\n")
             ),
         )
-        run_id = "acceptance-local-cancel"
-        project_root = repo
-        from toas.runtime import async_activity_store_impl as drs
-
-        run = drs.AsyncRun(run_id=run_id, workdir=str(project_root), process=None)  # type: ignore[attr-defined]
-        run.status = "running"
-        drs.register_run(run)
-
         os.chdir(repo)
+        run_step_async(deps)
+        line = "".join(out).strip()
+        match = re.search(r"run_id=([^\s]+)\s+status=([^\s]+)", line)
+        assert match is not None, line
+        run_id = match.group(1)
+        out.clear()
+        time.sleep(0.2)
         run_cancel(run_id, deps=deps)
         cancel_out = "".join(out)
-        run.cancel_requested = True
-        run.cancel_requested_at = time.time() - 11.0
-        run.status = "cancelling"
-        out = []
-        run_watch(run_id, offset=0, follow=False, deps=deps)
+        out.clear()
+        run_watch(run_id, offset=0, follow=True, deps=deps)
         watch_after_cancel = "".join(out)
     finally:
+        from toas.cli_host_commands import _stop_host_recorded_for_workdir
+
+        _stop_host_recorded_for_workdir(repo)
         os.chdir(cwd)
         if prev_rpc_mode is None:
             os.environ.pop("TOAS_RPC_MODE", None)
@@ -475,7 +494,6 @@ def then_local_first_async_cancel_contract_holds(acceptance_state: dict) -> None
     watch_after_cancel = str(observed.get("watch_after_cancel", ""))
     assert f"run_id={run_id} status=cancelling" in cancel_out
     assert "[run cancelled]" in watch_after_cancel
-    assert "cancel timed out" in watch_after_cancel
 
 
 def _session_path(repo: Path) -> Path:
