@@ -4,10 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from toas.tools_cluster.apply_patch_matching import find_unique_stripped_match
 from toas.tools_cluster.apply_patch_ops import (
-    _normalize_add_lines,
-    _normalize_chunk_diff_lines,
-    find_unique_stripped_match,
     parse_apply_patch_hunks,
     render_apply_patch_hunks,
     run_apply_patch,
@@ -17,6 +15,8 @@ from toas.tools_cluster.apply_patch_ops import (
 def test_parse_apply_patch_hunks_requires_envelope():
     with pytest.raises(RuntimeError, match="must start with"):
         parse_apply_patch_hunks("nope")
+    with pytest.raises(RuntimeError, match="must end with"):
+        parse_apply_patch_hunks("*** Begin Patch\n*** Delete File: a.txt")
 
 
 def test_run_apply_patch_update_hunk(tmp_path, monkeypatch):
@@ -274,7 +274,7 @@ def test_run_apply_patch_invalid_hunk_lines(tmp_path, monkeypatch):
 
 
 def test_run_apply_patch_noop_and_helpers(tmp_path, monkeypatch):
-    from toas.tools_cluster.apply_patch_ops import (
+    from toas.tools_cluster.apply_patch_matching import (
         apply_update_change_lines,
         find_chunk_start,
         format_change_chunk_preview,
@@ -321,8 +321,8 @@ def test_run_apply_patch_move_success(tmp_path, monkeypatch):
 
 
 def test_apply_patch_helpers_edge_cases(tmp_path, monkeypatch):
-    from toas.tools_cluster.apply_patch_ops import (
-        _shift_indent,
+    from toas.tools_cluster.apply_patch_matching import (
+        apply_update_change_lines,
         find_unique_indent_shifted_chunk,
         format_change_chunk_preview,
         format_chunk_mismatch_diff,
@@ -338,11 +338,19 @@ def test_apply_patch_helpers_edge_cases(tmp_path, monkeypatch):
     preview = format_change_chunk_preview(["a", "b", "c", "d", "e"], max_lines=3)
     assert "..." in preview
 
-    # _shift_indent with blank lines and negative delta
-    shifted_pos = _shift_indent(["", "  code"], 2)
-    assert shifted_pos == ["", "    code"]
-    shifted_neg = _shift_indent(["", "    code"], -2)
-    assert shifted_neg == ["", "  code"]
+    # find_unique_indent_shifted_chunk with blank lines, positive and negative shifts
+    shifted_pos = find_unique_indent_shifted_chunk(
+        ["", "    code"], ["", "  code"], ["", "  updated"]
+    )
+    assert shifted_pos == (0, ["", "    code"], ["", "    updated"])
+    shifted_neg = find_unique_indent_shifted_chunk(
+        ["", "  code"], ["", "    code"], ["", "    updated"]
+    )
+    assert shifted_neg == (0, ["", "  code"], ["", "  updated"])
+    assert apply_update_change_lines(["", "    code"], ["", "-  code", "+  next"], "t.py") == [
+        "",
+        "    next",
+    ]
 
     # find_unique_indent_shifted_chunk edge cases
     assert find_unique_indent_shifted_chunk(["a"], [], []) is None
@@ -360,9 +368,14 @@ def test_apply_patch_helpers_edge_cases(tmp_path, monkeypatch):
         is None
     )
 
-    # format_chunk_mismatch_diff empty inputs
+    # format_chunk_mismatch_diff empty and multi-line window inputs
     assert format_chunk_mismatch_diff([], ["x"]) == ""
     assert format_chunk_mismatch_diff(["x"], []) == ""
+    diff = format_chunk_mismatch_diff(
+        ["header", "alpha", "actual", "omega", "footer"], ["alpha", "wanted", "omega"]
+    )
+    assert "--- actual\n+++ expected" in diff
+    assert "-actual\n+wanted" in diff
 
 
 def test_run_apply_patch_invalid_hunk_kind(tmp_path, monkeypatch):
@@ -403,25 +416,39 @@ def test_render_apply_patch_hunks_and_normalization():
     with pytest.raises(RuntimeError, match="invalid apply_patch hunk kind"):
         render_apply_patch_hunks([{"kind": "unsupported", "path": "foo"}])
 
-    # Test _normalize_add_lines and _normalize_chunk_diff_lines edge cases
-    assert _normalize_add_lines([]) == []
-    assert _normalize_add_lines(["", "  "]) == ["", "  "]
-    assert _normalize_add_lines(["+already"]) == ["+already"]
-    assert _normalize_add_lines(["  +first", "  +second"]) == ["+first", "+second"]
+    # Parse normalization edge cases via public parse_apply_patch_hunks seam
+    assert parse_apply_patch_hunks("*** Begin Patch\n*** Add File: empty.txt\n*** End Patch") == [
+        {"kind": "add", "path": "empty.txt", "lines": []}
+    ]
+    with pytest.raises(RuntimeError, match="expected '\\+' lines only"):
+        parse_apply_patch_hunks("*** Begin Patch\n*** Add File: bad.txt\n  \n*** End Patch")
+    with pytest.raises(RuntimeError, match="expected '\\+' lines only"):
+        parse_apply_patch_hunks(
+            "*** Begin Patch\n*** Add File: bad2.txt\n  bad\n  +ok\n*** End Patch"
+        )
+    assert parse_apply_patch_hunks(
+        "*** Begin Patch\n*** Add File: shifted.txt\n  +first\n  +second\n*** End Patch"
+    )[0]["lines"] == ["first", "second"]
 
-    assert _normalize_chunk_diff_lines([]) == []
-    assert _normalize_chunk_diff_lines(["", "   "]) == ["", "   "]
-    assert _normalize_chunk_diff_lines(["-already"]) == ["-already"]
-    assert _normalize_chunk_diff_lines(["  -first", "  +second"]) == ["-first", "+second"]
-    assert _normalize_chunk_diff_lines(["   context", "  -first", "  +second"]) == [
-        " context",
-        "-first",
-        "+second",
-    ]
-    assert _normalize_chunk_diff_lines(["  no_marker_1", "  no_marker_2"]) == [
-        "  no_marker_1",
-        "  no_marker_2",
-    ]
+    blank_chunk = parse_apply_patch_hunks(
+        "*** Begin Patch\n*** Update File: u.txt\n@@\n  \n*** End Patch"
+    )
+    assert blank_chunk[0]["change_chunks"] == [["  "]]
+
+    shifted_chunk = parse_apply_patch_hunks(
+        "*** Begin Patch\n*** Update File: u.txt\n@@\n   context\n  -first\n  +second\n*** End Patch"
+    )
+    assert shifted_chunk[0]["change_chunks"] == [[" context", "-first", "+second"]]
+
+    no_marker_chunk = parse_apply_patch_hunks(
+        "*** Begin Patch\n*** Update File: u.txt\n@@\n  no_marker_1\n  no_marker_2\n*** End Patch"
+    )
+    assert no_marker_chunk[0]["change_chunks"] == [["  no_marker_1", "  no_marker_2"]]
+
+    multi_chunk = parse_apply_patch_hunks(
+        "*** Begin Patch\n*** Update File: u.txt\n@@\n-a\n+b\n@@\n-c\n+d\n*** End Patch"
+    )
+    assert multi_chunk[0]["change_chunks"] == [["-a", "+b"], ["-c", "+d"]]
 
 
 def test_parse_apply_patch_hunks_healing_indentation_and_blank_lines():

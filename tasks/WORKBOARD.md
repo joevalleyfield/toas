@@ -120,7 +120,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
-- **[T261230-decompose-apply-patch-ops]** Decompose apply_patch_ops.py and unify atomic/non-atomic execution
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
 <!-- WORKBOARD:NOW:END -->
 
