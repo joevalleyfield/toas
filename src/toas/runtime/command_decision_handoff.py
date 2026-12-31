@@ -13,10 +13,16 @@ from ..decision_messages import DecisionMessage, DecisionTransport
 from ..graph import journal_write_lock
 from ..operator_api import StepOutcome, publish_command_decision, step_bounded
 from ..transcript import parse_transcript, render_transcript
+from .command_decision_evidence import (
+    claim_decision,
+    decision_operation,
+    decision_record,
+    decision_reply_bodies,
+    launch_evidence,
+)
 from .executable_grants import ExecutableGrantPolicy, ExecutionRequest
 from .operator_command_registry import OperatorCommandDescriptor
-from .rendering_edges import apply_newline_style, detect_newline_style
-from .session_file_edges import read_text_preserve_newlines
+from .session_file_edges import append_transcript, read_text_preserve_newlines
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 
 if TYPE_CHECKING:
@@ -27,19 +33,6 @@ _DECISION_USAGE = "usage: /decision allow <id>"
 
 def _pause_marker(decision_id: str) -> str:
     return f"<!-- toas-command-decision: {decision_id} -->"
-
-
-def _append(path: Path, before: str, addition: str) -> None:
-    if read_text_preserve_newlines(path) != before:
-        raise ValueError("transcript changed before adoption; inspect it before continuing")
-    newline = detect_newline_style(before)
-    separator = (
-        ""
-        if not before or before.endswith(newline * 2)
-        else (newline if before.endswith(newline) else newline * 2)
-    )
-    with path.open("a", encoding="utf-8", newline="") as transcript:
-        transcript.write(separator + apply_newline_style(addition, newline))
 
 
 def start_command_decision(*, session: Path, max_turns: int) -> StepOutcome:
@@ -68,7 +61,7 @@ def start_command_decision(*, session: Path, max_turns: int) -> StepOutcome:
                 addition = (
                     addition.rstrip() + "\n\n" + _pause_marker(outcome.command_decision_id) + "\n"
                 )
-            _append(session, before, addition)
+            append_transcript(session, before, addition)
         return outcome
 
 
@@ -98,13 +91,6 @@ def publish_transcript_decision(
     )
 
 
-def _decision_reply_bodies(decision_id: str) -> dict[str, str]:
-    return {
-        "deny": f"Operator decision for request {decision_id}: deny. Stop the current plan.",
-        "allow": f"Operator decision for request {decision_id}: allow.\n/decision allow {decision_id}",
-    }
-
-
 def adopt_decision_reply(
     *,
     session: Path,
@@ -113,7 +99,7 @@ def adopt_decision_reply(
 ) -> Literal["pending", "adopted", "already adopted"]:
     """Append the selected allow or deny reply as ordinary user text without launching an operation."""
     session = session.resolve()
-    bodies = _decision_reply_bodies(decision_id)
+    bodies = decision_reply_bodies(decision_id)
     accepted_bodies = set(bodies.values())
     with journal_write_lock(session):
         before = read_text_preserve_newlines(session)
@@ -130,30 +116,34 @@ def adopt_decision_reply(
             raise ValueError(
                 f"cannot adopt {choice!r} for {decision_id}; take over in the transcript"
             )
-        _append(
+        append_transcript(
             session, before, render_transcript([{"role": "user", "content": body}], spaced=True)
         )
     return "adopted"
 
 
-def _find_recorded_command_decision(events: list[dict], decision_id: str) -> tuple[dict, dict]:
-    for record in events:
-        if record.get("kind") != "tool_result":
-            continue
-        metadata = record.get("metadata", {})
-        operation = metadata.get("command_decision")
-        if metadata.get("execution_id") == decision_id and isinstance(operation, dict):
-            return operation, record.get("payload", {})
-    raise ValueError(f"no recorded command decision: {decision_id}")
-
-
-def _decision_already_applied(events: list[dict], decision_id: str) -> bool:
-    return any(
-        record.get("kind") == "command_request"
-        and record.get("payload", {}).get("command") == "decision"
-        and record.get("payload", {}).get("args") == ["allow", decision_id]
-        for record in events
-    )
+def _check_submitted_pause(
+    context: OperatorCommandContext, decision_id: str, source_id: str
+) -> None:
+    # A standalone /decision allow can explicitly select a historical request.
+    # A submitted pause must still contain its original blocked assistant turn.
+    source = next((event for event in context.events if event.get("id") == source_id), None)
+    if any(
+        turn.get("id") == source_id and source and turn["content"] == source["content"]
+        for turn in context.working
+    ):
+        return
+    if (
+        any(
+            turn["role"] == "assistant"
+            or _pause_marker_from_turn(turn) == _pause_marker(decision_id)
+            for turn in context.working
+        )
+        or context.working[-1]["content"] == decision_reply_bodies(decision_id)["allow"]
+    ):
+        raise ValueError(
+            f"command decision {decision_id} source changed. Resubmit the intended command for a fresh decision"
+        )
 
 
 def _one_shot_grant_policy(*, decision_id: str, payload: dict) -> ExecutableGrantPolicy:
@@ -163,6 +153,15 @@ def _one_shot_grant_policy(*, decision_id: str, payload: dict) -> ExecutableGran
     recorded_executable = payload.get("grant_denial_executable")
     if not isinstance(recorded_executable, str) or not recorded_executable:
         raise ValueError(f"command decision {decision_id} is missing recorded executable")
+    evidence = payload.get("grant_denial_environment")
+    if (
+        not isinstance(evidence, dict)
+        or not isinstance(evidence.get("salt"), str)
+        or not evidence["salt"]
+    ):
+        raise ValueError(
+            f"command decision {decision_id} is missing recorded environment. Resubmit the intended command for a fresh decision"
+        )
     expected_cwd = os.path.normcase(str(Path(recorded_cwd).resolve()))
     expected_executable = os.path.normcase(str(Path(recorded_executable).resolve()))
     expected_argv = tuple(payload["grant_denial"]["argv"])
@@ -178,6 +177,10 @@ def _one_shot_grant_policy(*, decision_id: str, payload: dict) -> ExecutableGran
             != expected_executable
         ):
             raise RuntimeError(f"command decision {decision_id} executable changed since denial")
+        if launch_evidence(request, salt=evidence["salt"]) != evidence:
+            raise RuntimeError(
+                f"command decision {decision_id} launch environment changed. Resubmit the intended command for a fresh decision"
+            )
         return request.tool_name == "exec" and request.argv == expected_argv
 
     return ExecutableGrantPolicy(default=False, payload_hook=_authorize)
@@ -191,11 +194,14 @@ def handle_decision_command(
     """Execute one previously blocked assistant shell operation after explicit approval."""
     if len(args) != 2 or args[0] != "allow" or not args[1].strip():
         raise ValueError(_DECISION_USAGE)
+    if context.frontier_role != "user":
+        raise ValueError("only a user can approve a command decision")
     decision_id = args[1].strip()
-    operation, payload = _find_recorded_command_decision(context.events, decision_id)
-    if _decision_already_applied(context.events, decision_id):
-        raise ValueError(f"command decision {decision_id} was already applied")
-    one_shot_policy = _one_shot_grant_policy(decision_id=decision_id, payload=payload)
+    record = decision_record(context.events, decision_id)
+    claim_decision(context.events, decision_id)
+    one_shot_policy = _one_shot_grant_policy(decision_id=decision_id, payload=record["payload"])
+    _check_submitted_pause(context, decision_id, record["related_to"])
+    operation = decision_operation(context.events, record)
     return step_mod._execute_plan(
         [operation],
         origin_role="assistant",

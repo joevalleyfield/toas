@@ -15,6 +15,7 @@ from typing import Any
 
 from ..runtime.async_activity_store_impl import error_log
 from ..runtime.environment_policy import (
+    RuntimeEnvironmentBinding,
     SessionOverrides,
     active_environment_overrides,
     apply_env_overrides,
@@ -135,14 +136,10 @@ def _validate_workspace_exec_args(
     if cwd == Path("/"):
         raise RuntimeError(f"tool {tool_name} disallows cwd outside workspace")
 
-    env_map = _validate_env_mapping(
+    # prepare_launch supplies the host baseline and Toas provenance once.
+    env = _validate_env_mapping(
         args.get("env"), error_prefix=f"invalid arguments for tool {tool_name}"
     )
-    env: dict[str, str] | None = None
-    if env_map is not None:
-        env = dict(os.environ)
-        env.update(env_map)
-
     return cwd, timeout_s, env
 
 
@@ -268,6 +265,7 @@ class PreparedLaunch:
     argv: tuple[str, ...]
     cwd: Path
     env: dict[str, str]
+    bindings: tuple[RuntimeEnvironmentBinding, ...] = ()
 
 
 ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
@@ -291,14 +289,16 @@ def prepare_launch(
             inherited_env, env, windows=sys.platform.startswith("win") or is_windows_env()
         )
     effective_env = _normalize_windows_shell_env(inherited_env, argv=argv)
+    bindings: list[RuntimeEnvironmentBinding] = []
     effective_argv, effective_env = apply_environment_policy(
         effective_env,
         argv,
         policy=current_environment_policy(),
         cwd=cwd if resolve_from_cwd else None,
         session_overrides=session_overrides,
+        applied_bindings=bindings,
     )
-    return PreparedLaunch(tuple(argv), tuple(effective_argv), cwd, effective_env)
+    return PreparedLaunch(tuple(argv), tuple(effective_argv), cwd, effective_env, tuple(bindings))
 
 
 def run_subprocess(
@@ -590,12 +590,10 @@ def execute_shell_call(
             workspace_path_fn=workspace_path_fn,
             effective_shell_allowed=effective_shell_allowed,
         )
-        launch: list[str] | PreparedLaunch
+        launch: list[str] | PreparedLaunch = argv
         if authorize_launch is not None:
             launch = prepare_launch(argv, cwd=cwd, env=env)
             authorize_launch(launch)
-        else:
-            launch = argv
         try:
             result = run_subprocess(launch, cwd=cwd, timeout_s=timeout_s, env=env)
             _append_shell_diag(

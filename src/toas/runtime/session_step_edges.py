@@ -25,6 +25,7 @@ from ..graph import (
     write_workspace_scope_record,
 )
 from ..graph_message_edges import redact_command_args
+from .command_decision_evidence import review_operation
 from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
@@ -68,13 +69,12 @@ def _selected_plan_payload(
         yaml_position=operator_config.extraction.yaml_position,
         include_shell_candidates=False,
     )
-    plans = [candidate["value"] for candidate in candidates if candidate.get("kind") == "plan"]
+    plan_candidates = [candidate for candidate in candidates if candidate.get("kind") == "plan"]
+    plans = [candidate["value"] for candidate in plan_candidates]
     if not plans:
         return None
     payload = plans[0] if len(plans) == 1 else {"plans": [{"requests": plan} for plan in plans]}
-    toolsets = {
-        candidate.get("toolset") for candidate in candidates if candidate.get("kind") == "plan"
-    }
+    toolsets = {candidate.get("toolset") for candidate in plan_candidates}
     return payload, next(iter(toolsets)) if len(toolsets) == 1 else None
 
 
@@ -242,7 +242,7 @@ def _write_plan_records(
         payload = node.get("payload", {"content": node["content"]})
         operation = recorded_command_decision(persisted_plan, payload.get("grant_denial"))
         if operation is not None:
-            occurrence["command_decision"] = operation
+            occurrence["command_decision"] = review_operation(operation)
             node["_command_decision_id"] = execution_id
         write_tool_result_record(
             str(events_path),

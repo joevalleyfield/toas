@@ -303,13 +303,12 @@ def _matching_bindings(
 
 def _apply_bindings(
     effective: dict[str, str],
-    resolved: str,
-    policy: EnvironmentPolicy,
+    bindings: list[RuntimeEnvironmentBinding],
     profiles_by_name: dict[str, EnvironmentProfile],
     *,
     windows: bool,
 ) -> dict[str, str]:
-    for binding in _matching_bindings(policy.bindings, resolved):
+    for binding in bindings:
         if binding.mode not in _VALID_MODES:
             raise RuntimeError(f"invalid environment mode: {binding.mode}")
         if binding.mode == "replace":
@@ -327,6 +326,7 @@ def apply_environment_policy(
     policy: EnvironmentPolicy | None = None,
     cwd: Path | None = None,
     session_overrides: Mapping[str, str | None] | None = None,
+    applied_bindings: list[RuntimeEnvironmentBinding] | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     from .delegation_guard import delegated_worker_active
 
@@ -356,7 +356,10 @@ def apply_environment_policy(
         apply_env_overrides(effective, session_overrides, windows=windows)
 
     resolved = resolve_executable(argv[0], env=effective, cwd=cwd)
-    effective = _apply_bindings(effective, resolved, policy, profiles_by_name, windows=windows)
+    bindings = _matching_bindings(policy.bindings, resolved)
+    effective = _apply_bindings(effective, bindings, profiles_by_name, windows=windows)
+    if applied_bindings is not None:
+        applied_bindings.extend(bindings)
 
     if cwd is not None and not os.path.isabs(resolved):
         resolved = resolve_executable(resolved, env=effective, cwd=cwd)

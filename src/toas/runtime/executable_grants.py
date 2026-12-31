@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
 
+from .command_decision_evidence import launch_evidence
+from .environment_policy import RuntimeEnvironmentBinding
+
 Matcher = Callable[[Sequence[str]], bool | None]
 PayloadHook = Callable[["ExecutionRequest"], bool | None]
 
@@ -59,6 +62,8 @@ class ExecutionRequest(_ExecutionRequestCore):
     launch_argv: tuple[str, ...] = ()
     env: Mapping[str, str] | None = None
     workspace_mode: str = "strict"
+    environment_bindings: tuple[RuntimeEnvironmentBinding, ...] = ()
+    call_env_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +94,7 @@ class ExecutableGrantDenied(RuntimeError):
         decision: ExecutableGrantDecision,
         *,
         resolved_executable: str | None = None,
+        environment: dict | None = None,
     ):
         super().__init__(
             f"tool {tool_name} disallows runtime: {' '.join(argv)} (grant policy {decision.source})"
@@ -97,6 +103,7 @@ class ExecutableGrantDenied(RuntimeError):
         self.argv = tuple(argv)
         self.decision = decision
         self.resolved_executable = resolved_executable
+        self.environment = environment
 
     def details(self, operation_index: int) -> ExecutableGrantDenial:
         return {
@@ -158,6 +165,20 @@ class ExecutableGrantPolicy:
     def evaluate_request(self, request: ExecutionRequest) -> ExecutableGrantDecision:
         """Evaluate payload hook first, then fall back to prefix_matchers/default."""
         return self.evaluate_payload_hook(request) or self.evaluate(list(request.argv))
+
+    def authorize(self, request: ExecutionRequest) -> None:
+        """Enforce the policy on this prepared launch, retaining only safe pause evidence."""
+        decision = self.evaluate_request(request)
+        if not decision.allowed:
+            raise ExecutableGrantDenied(
+                request.tool_name,
+                request.argv,
+                decision,
+                resolved_executable=request.resolved_executable,
+                environment=launch_evidence(request)
+                if request.tool_name == "exec" and pauses_on_executable_grant_denial()
+                else None,
+            )
 
     def merge(self, other: ExecutableGrantPolicy) -> ExecutableGrantPolicy:
         """Combine two policies, letting other's matchers and hook take precedence."""

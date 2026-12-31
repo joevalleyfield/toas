@@ -294,8 +294,9 @@ def test_authorization_block_uses_free_text_resume(offline_env):
         '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch"]\n',
         encoding="utf-8",
     )
+    long_text = "x" * 600
     transcript.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n"
+        f"## TOAS:ASSISTANT\n\n{long_text}\n\n```yaml\n"
         "- tool_name: shell\n  args: {argv: [mkdir, forbidden-dir]}\n"
         "```\n",
         encoding="utf-8",
@@ -308,6 +309,7 @@ def test_authorization_block_uses_free_text_resume(offline_env):
     )
     assert blocked.status == "blocked" and blocked.block is not None
     assert blocked.block.block_kind == "authorization"
+    assert any(item["content"].endswith("...") for item in blocked.block.context)
     assert blocked.block.response_shape == "free_text"
     assert '"<reply>"' in blocked.block.notification_payload()["resume_hint"]
 
@@ -493,10 +495,8 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     assert emit_block_notification(pkt, emit_stdout=True, stream=buf) is None
     assert '"block_id": "blk_1"' in buf.getvalue()
 
-    # Long transcript turn triggers context truncation in block packet
-    long_text = "x" * 600
+    # Approval packets keep the launch review instead of the raw transcript tail.
     transcript.write_text(
-        f"## TOAS:USER\n\n{long_text}\n\n"
         "## TOAS:ASSISTANT\n\n```yaml\n"
         "- tool_name: shell\n  args: {argv: [mkdir, denied-marker]}\n"
         "```\n",
@@ -508,7 +508,11 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
         options=OfflineRunOptions(max_turns=2, emit_stdout=False),
     )
     assert blocked.block is not None
-    assert any(item["content"].endswith("...") for item in blocked.block.context)
+    assert blocked.block.context == ()
+    assert blocked.block.decision["launch"]["operation"]["args"]["argv"] == [
+        "mkdir",
+        "denied-marker",
+    ]
     found_pkt, found_resolved = find_block_record(
         read_logical_history(str(events)), blocked.block.block_id
     )
@@ -1429,3 +1433,50 @@ def test_cli_offline_fresh_process_missing_session_replay(
     assert "[OK] exec: exit=0" in user_payload
     assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_payload
     assert reply in user_payload
+
+
+@pytest.mark.parametrize("change", ["profile", "call"])
+def test_offline_allow_rechecks_launch_even_with_force(offline_env, change):
+    run, workspace, transcript, events = offline_env
+    config = workspace / "config.toml"
+    config.write_text(
+        config.read_text()
+        + """
+[[shell.environment.profiles]]
+name = "bound"
+variables = { PRIVATE = "profile-canary" }
+[[shell.environment.bindings]]
+selector = "family:mkdir"
+profile = "bound"
+"""
+    )
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: exec\n  args: {argv: [mkdir, marker], env: {LOCAL: call-canary}}\n"
+        "```\n"
+    )
+    blocked = run_offline(
+        session_path=transcript,
+        events_path=events,
+        options=OfflineRunOptions(max_turns=1, emit_stdout=False),
+    )
+    review = json.dumps(blocked.block.notification_payload())
+    assert "canary" not in review
+    assert "PRIVATE" in review and "LOCAL" in review
+    prefix = events.read_bytes()
+    assert b"profile-canary" not in prefix
+    assert b"call-canary" not in prefix.split(b'"kind": "tool_result"', 1)[1]
+    if change == "profile":
+        config.write_text(config.read_text().replace("profile-canary", "changed"))
+    else:
+        transcript.write_text(transcript.read_text().replace("call-canary", "changed"))
+    resume_offline(
+        events_path=events,
+        block_id=blocked.block.block_id,
+        reply="allow",
+        force=True,
+        options=OfflineRunOptions(max_turns=1, emit_stdout=False),
+    )
+    assert "fresh decision" in transcript.read_text()
+    assert events.read_bytes().startswith(prefix)
+    assert not Path("marker").exists()

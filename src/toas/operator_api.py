@@ -44,6 +44,7 @@ from .projection_selection import (
 )
 from .prompts import PromptRenderOptions, list_prompt_assets, load_prompt_ref
 from .runtime.channel_step import build_channel_projection
+from .runtime.command_decision_evidence import decision_record, decision_review
 from .runtime.context_assembly import build_context_packet, shape_messages_for_packet
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
 from .runtime.executable_grants import ExecutableGrantDenial
@@ -115,33 +116,27 @@ def publish_command_decision(
     transport: DecisionTransport,
 ) -> DecisionMessage:
     """Publish or retry delivery of a recorded direct-shell block."""
-    for record in read_logical_history(str(events_path)):
-        if record.get("kind") != "tool_result":
-            continue
-        metadata = record.get("metadata", {})
-        operation = metadata.get("command_decision")
-        if metadata.get("execution_id") != decision_id or operation is None:
-            continue
-        payload = record.get("payload", {})
-        context = "".join(
-            f"\n{label}: {json.dumps(payload[key])}"
-            for key, label in (
-                ("grant_denial_cwd", "Working directory at denial"),
-                ("grant_denial_executable", "Executable at denial"),
-            )
-            if payload.get(key) is not None
+    record = decision_record(read_logical_history(str(events_path)), decision_id)
+    review = decision_review(record)
+    context = "".join(
+        f"\n{label}: {json.dumps(review[key])}"
+        for key, label in (
+            ("cwd", "Working directory at denial"),
+            ("executable", "Executable at denial"),
+            ("environment", "Environment at denial (values hidden)"),
         )
-        message = DecisionMessage(
-            id=decision_id,
-            subject="Executable grant decision",
-            what_happened=f"Assistant shell operation blocked by executable grant policy:\n{json.dumps(operation)}{context}",
-            question="Should TOAS attempt this operation once?",
-            choices=("allow", "deny"),
-            source=f"{Path(events_path).resolve()}#{record['related_to']}/{decision_id}",
-        )
-        transport.publish(message)
-        return message
-    raise ValueError(f"no recorded command decision: {decision_id}")
+        if review[key] is not None
+    )
+    message = DecisionMessage(
+        id=decision_id,
+        subject="Executable grant decision",
+        what_happened=f"Assistant shell operation blocked by executable grant policy:\n{json.dumps(review['operation'])}{context}",
+        question="Should TOAS attempt this operation once?",
+        choices=("allow", "deny"),
+        source=f"{Path(events_path).resolve()}#{record['related_to']}/{decision_id}",
+    )
+    transport.publish(message)
+    return message
 
 
 def step_state_once(

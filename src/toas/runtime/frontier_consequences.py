@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
+from .command_decision_evidence import active_command_decisions
 from .delegated_skill_worker import delegation_runtime_context
 from .environment_policy import (
     EnvironmentPolicy,
@@ -265,6 +266,7 @@ def execute_frontier_consequences(
             env.working, env.config.shell.environment, config_sources=env.config_sources
         )[0]
     with (
+        active_command_decisions(),
         active_environment_policy(env_policy),
         active_shell_runtime(env.config.runtime.shell_runtime),
         active_spill_policy(env.config.spill),

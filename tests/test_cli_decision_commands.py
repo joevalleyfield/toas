@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import toas.cli as cli
+from toas.decision_messages import LocalDecisionInbox
 from toas.graph import append_nodes, read_logical_history
 from toas.operator_api import step_bounded
 from toas.runtime import step_generation_runtime
@@ -457,7 +459,7 @@ def test_allow_rejects_missing_denial_metadata(decision_cli, tmp_path):
     )
     assert "missing recorded executable" in (res_no_exe.rendered_text or "")
 
-    # Legacy denial record without grant_denial_cwd is also refused.
+    # Records missing required evidence cannot be approved.
     missing_cwd = step_bounded(
         max_turns=1,
         pause_on_grant_denial=True,
@@ -467,14 +469,38 @@ def test_allow_rejects_missing_denial_metadata(decision_cli, tmp_path):
         ),
     )
     assert missing_cwd.command_decision_id is not None
+    missing_env = step_bounded(
+        max_turns=1,
+        pause_on_grant_denial=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: exec\n  args: {argv: [mkdir, old-dir]}\n```\n",
+    )
+    missing_request = step_bounded(
+        max_turns=1,
+        pause_on_grant_denial=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: exec\n  args: {argv: [mkdir, no-request]}\n```\n",
+    )
     journal = workspace / "events.jsonl"
     records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+    records = [
+        record
+        for record in records
+        if not (
+            record.get("kind") == "tool_request"
+            and record.get("metadata", {}).get("execution_id")
+            == missing_request.command_decision_id
+        )
+    ]
     for rec in records:
         if (
             rec.get("kind") == "tool_result"
             and rec.get("metadata", {}).get("execution_id") == missing_cwd.command_decision_id
         ):
             rec["payload"].pop("grant_denial_cwd", None)
+        if (
+            rec.get("metadata", {}).get("execution_id") == missing_env.command_decision_id
+            and rec.get("kind") == "tool_result"
+        ):
+            rec["payload"].pop("grant_denial_environment")
     journal.write_text("\n".join(json.dumps(rec) for rec in records) + "\n", encoding="utf-8")
     res_no_cwd = step_bounded(
         max_turns=1,
@@ -482,6 +508,18 @@ def test_allow_rejects_missing_denial_metadata(decision_cli, tmp_path):
     )
     assert "missing recorded working directory" in (res_no_cwd.rendered_text or "")
     assert not Path("legacy-dir").exists()
+    res_no_env = step_bounded(
+        max_turns=1,
+        session_text=f"## TOAS:USER\n\n/decision allow {missing_env.command_decision_id}\n",
+    )
+    assert "missing recorded environment" in res_no_env.rendered_text
+    assert not Path("old-dir").exists()
+    res_no_request = step_bounded(
+        max_turns=1,
+        session_text=f"## TOAS:USER\n\n/decision allow {missing_request.command_decision_id}\n",
+    )
+    assert "missing or inconsistent command request" in res_no_request.rendered_text
+    assert not Path("no-request").exists()
 
 
 def test_allow_rejects_retargeted_working_directory_symlink(decision_cli, tmp_path):
@@ -512,3 +550,121 @@ def test_allow_rejects_retargeted_working_directory_symlink(decision_cli, tmp_pa
     assert "working directory changed since denial" in (outcome.rendered_text or "")
     assert not (original / "target-dir").exists()
     assert not (replacement / "target-dir").exists()
+
+
+@pytest.mark.parametrize("alias", ["exec", "shell"])
+@pytest.mark.parametrize(
+    "change", ["none", "profile", "binding", "path", "session", "call", "host"]
+)
+def test_allow_binds_environment_and_submitted_pause(decision_cli, monkeypatch, change, alias):
+    run, workspace, transcript = decision_cli
+    monkeypatch.setenv("HOST_SETTING", "one")
+    monkeypatch.setenv("DROP_ME", "hidden")
+    config = workspace / "config.toml"
+    config.write_text(
+        config.read_text()
+        + """
+[[shell.environment.profiles]]
+name = "boost"
+variables = { BOOST_ROOT = "one", PRIVATE = "profile-canary" }
+[[shell.environment.profiles]]
+name = "bound"
+variables = { BOUND = "one" }
+[[shell.environment.bindings]]
+selector = "family:mkdir"
+profile = "bound"
+"""
+    )
+    transcript.write_text(
+        "## TOAS:USER\n\n/env use boost\n/env set LOCAL one\n/env unset DROP_ME\n\n"
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        f"- tool_name: {alias}\n  args: {{argv: [mkdir, marker], env: {{CALL: call-canary}}}}\n"
+        "```\n"
+    )
+    decision_id = run("start", "1").split(":", 1)[0]
+    review = LocalDecisionInbox(Path("inbox")).read(decision_id).what_happened
+    assert all(name in review for name in ("boost", "BOUND", "LOCAL", "CALL", "PRIVATE"))
+    assert "canary" not in review
+    assert "bound" in review and "values hidden" in review
+    assert '"unset": ["DROP_ME"]' in review
+    journal = workspace / "events.jsonl"
+    prefix = journal.read_bytes()
+    assert b"profile-canary" not in prefix
+    denial = read_logical_history(str(journal))[-1]
+    assert "call-canary" not in json.dumps(denial)
+    assert "TOAS_HEAD_MESSAGE_ID" not in review
+    if change == "profile":
+        config.write_text(config.read_text().replace("profile-canary", "changed"))
+    if change == "binding":
+        config.write_text(config.read_text().replace('BOUND = "one"', 'BOUND = "two"'))
+    if change == "path":
+        monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(workspace))
+    if change == "session":
+        transcript.write_text(transcript.read_text().replace("LOCAL one", "LOCAL two"))
+    if change == "call":
+        transcript.write_text(transcript.read_text().replace("call-canary", "other"))
+    if change == "host":
+        monkeypatch.setenv("HOST_SETTING", "two")
+    run("reply", decision_id, "allow")
+    run("adopt", decision_id)
+    result = step_bounded(max_turns=1)
+    assert journal.read_bytes().startswith(prefix)
+    assert b"profile-canary" not in journal.read_bytes()
+    if change == "none":
+        assert "[OK] exec" in result.rendered_text
+        assert Path("marker").is_dir()
+    else:
+        assert "fresh decision" in result.rendered_text
+        assert not Path("marker").exists()
+        if change == "profile":
+            retry = step_bounded(
+                max_turns=1, session_text=f"## TOAS:USER\n\n/decision allow {decision_id}\n"
+            )
+            assert "already applied" in retry.rendered_text
+            assert not Path("marker").exists()
+            fresh = _block_mkdir(transcript, run, name="marker")
+            assert fresh != decision_id
+            assert "[OK] exec" in step_bounded(max_turns=1).rendered_text
+            assert Path("marker").is_dir()
+
+
+def test_allow_once_even_with_repeated_intent_in_one_turn(decision_cli):
+    run, _, transcript = decision_cli
+    decision_id = _block_mkdir(transcript, run)
+    with transcript.open("a") as stream:
+        stream.write(f"/decision allow {decision_id}\n")
+    outcome = step_bounded(max_turns=1)
+    assert outcome.rendered_text.count("[OK] exec") == 1
+    assert "already applied" in outcome.rendered_text
+    assert Path("denied-marker").is_dir()
+
+
+def test_standalone_approval_does_not_authorize_control_turn(decision_cli):
+    run, _, transcript = decision_cli
+    decision_id = _block_mkdir(transcript, run)
+    outcome = step_bounded(
+        max_turns=1, session_text=f"## TOAS:CONTROL\n\n/decision allow {decision_id}\n"
+    )
+    assert "only a user" in outcome.rendered_text
+    assert not Path("denied-marker").exists()
+
+
+def test_approval_checks_explicit_override_of_turn_provenance(decision_cli):
+    run, workspace, transcript = decision_cli
+    config = workspace / "config.toml"
+    config.write_text(
+        config.read_text()
+        + """
+[[shell.environment.profiles]]
+name = "bound"
+variables = { TOAS_HEAD_MESSAGE_ID = "one" }
+[[shell.environment.bindings]]
+selector = "family:mkdir"
+profile = "bound"
+"""
+    )
+    _block_mkdir(transcript, run)
+    config.write_text(config.read_text().replace('"one"', '"two"'))
+    outcome = step_bounded(max_turns=1)
+    assert "launch environment changed" in outcome.rendered_text
+    assert not Path("denied-marker").exists()

@@ -24,11 +24,11 @@ from ..graph import (
 )
 from ..operator_api import StepError, StepOutcome, step_bounded
 from ..transcript import parse_transcript, render_transcript
+from .command_decision_evidence import decision_record, decision_reply_bodies, decision_review
 from .control_plane_journal import write_surface_run_record
 from .offline_replay_edges import reconstruct_paused_transcript
-from .rendering_edges import apply_newline_style, detect_newline_style
 from .request_ops import resolve_events_path, resolve_session_path
-from .session_file_edges import read_text_preserve_newlines
+from .session_file_edges import append_transcript, read_text_preserve_newlines
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 
 _CONTEXT_TURNS, _CONTEXT_CHAR_LIMIT = 3, 500
@@ -414,19 +414,6 @@ def _transcript_tail(transcript_text: str) -> tuple[dict[str, str], ...]:
     return tuple(tail)
 
 
-def _append_transcript(path: Path, before: str, addition: str) -> None:
-    if read_text_preserve_newlines(path) != before:
-        raise ValueError("transcript changed before adoption; inspect it before continuing")
-    newline = detect_newline_style(before)
-    separator = (
-        ""
-        if not before or before.endswith(newline * 2)
-        else (newline if before.endswith(newline) else newline * 2)
-    )
-    with path.open("a", encoding="utf-8", newline="") as handle:
-        handle.write(separator + apply_newline_style(addition, newline))
-
-
 def _map_non_block_status(outcome: StepOutcome) -> OfflineStatus:
     mapping: dict[str | None, OfflineStatus] = {
         "quiescent": "quiescent",
@@ -485,12 +472,16 @@ def _record_and_emit_block(
     opts: OfflineRunOptions,
     classification: tuple[str, str, dict[str, Any], str],
 ) -> OfflineRunOutcome:
-    lineage = message_lineage(
-        read_logical_history(str(events_file)) if events_file.exists() else []
-    )
+    events = read_logical_history(str(events_file)) if events_file.exists() else []
+    lineage = message_lineage(events)
     now = (opts.clock or time.time)()
     expires_at = round(now + opts.expire_after_s, 6) if opts.expire_after_s is not None else None
     transcript_text = read_text_preserve_newlines(session)
+    if outcome.command_decision_id:
+        # The raw transcript tail can include env values from the command or its session.
+        classification[2]["launch"] = decision_review(
+            decision_record(events, outcome.command_decision_id)
+        )
     packet = BlockPacket(
         outcome.command_decision_id or f"blk_{uuid4().hex[:12]}",
         run_id,
@@ -499,7 +490,7 @@ def _record_and_emit_block(
         classification[1],
         classification[3],
         classification[2],
-        _transcript_tail(transcript_text),
+        () if outcome.command_decision_id else _transcript_tail(transcript_text),
         str(session),
         expires_at,
     )
@@ -541,7 +532,7 @@ def run_offline(
         )
         outcome = step_bounded(options=step_opts, is_cancelled=opts.is_cancelled)
         if outcome.rendered_text:
-            _append_transcript(session, before, outcome.rendered_text)
+            append_transcript(session, before, outcome.rendered_text)
         classification = classify_layer3_block(outcome)
         if classification is not None:
             return _record_and_emit_block(
@@ -568,10 +559,7 @@ def _format_reply_body(packet: BlockPacket, reply: str) -> str:
     if packet.response_shape == "allow_deny":
         if cleaned not in {"allow", "deny"}:
             raise ValueError(f"block {packet.block_id} requires 'allow' or 'deny', got {cleaned!r}")
-        decision_id = packet.decision.get("command_decision_id")
-        if cleaned == "allow":
-            return f"Operator decision for request {decision_id}: allow.\n/decision allow {decision_id}"
-        return f"Operator decision for request {decision_id}: deny. Stop the current plan."
+        return decision_reply_bodies(packet.decision["command_decision_id"])[cleaned]
     return cleaned
 
 
@@ -627,7 +615,7 @@ def resume_offline(
         before, edited = _load_or_replay_session(
             session_path, events, packet, transcript_sha256=sha, force=force
         )
-        _append_transcript(
+        append_transcript(
             session_path,
             before,
             render_transcript([{"role": "user", "content": reply_body}], spaced=True),

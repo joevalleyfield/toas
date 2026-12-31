@@ -675,6 +675,35 @@ tables with `llm.endpoints.__replace__ = true`, preserving its previous snapshot
 meaning. `/config save` also emits keyed tables with that full-snapshot marker;
 ordinary new configuration files can omit the marker to inherit other endpoints.
 
+## One-shot executable decisions
+
+Run `toas decision --state-dir inbox start 1` to adopt a blocked assistant
+`exec` (also spelled `shell`) and publish its review. Retry delivery with
+`toas decision --state-dir inbox publish ID`. Reply with
+`toas decision --state-dir inbox reply ID allow` or `deny`, then use
+`toas decision --state-dir inbox adopt ID` and `toas step`. A USER turn can
+also explicitly select a recorded operation with `/decision allow ID`.
+
+The inbox and the offline packet's `decision.launch` show the selected
+operation, working directory, resolved executable, profile names, matched
+bindings, session keys and effective changes relative to the host. The
+review hides environment values. Direct approval packets omit the raw
+transcript tail. Authored text, tool requests, arguments and program output
+can still contain sensitive data.
+
+An approval attempts the selected operation once. TOAS compares the
+prepared child environment and policy-visible overrides, including inherited
+variables, unsets and PATH, using a salted digest in the denial record.
+Only automatically injected `TOAS_HEAD_MESSAGE_ID` and `TOAS_TURN_ID`
+vary with turn adoption. Explicit assignments to those keys are checked.
+Changing the host or transport can change inherited settings. An adopted
+reply also requires the original blocked assistant turn in the submitted
+branch. `--force` cannot waive these checks.
+
+If the launch changed or the record lacks evidence, submit the intended
+assistant operation again and start a fresh decision. Review the new ID.
+Reusing a failed or previously applied approval cannot launch it again.
+
 ## Offline Block and Resume
 
 `toas offline run` drives bounded steps and adopts the resulting transcript.

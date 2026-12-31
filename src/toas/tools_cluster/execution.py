@@ -243,8 +243,12 @@ def _attach_grant_denial_metadata(
         if default_shell_cwd is not None:
             # The adapter resolved the path before the policy check.
             error_result["grant_denial_cwd"] = call["args"]["cwd"]
-        if isinstance(exc, ExecutableGrantDenied) and exc.resolved_executable is not None:
-            error_result["grant_denial_executable"] = str(Path(exc.resolved_executable).resolve())
+        if isinstance(exc, ExecutableGrantDenied):
+            error_result["grant_denial_environment"] = exc.environment
+            if exc.resolved_executable is not None:
+                error_result["grant_denial_executable"] = str(
+                    Path(exc.resolved_executable).resolve()
+                )
 
 
 @active_output_watch()

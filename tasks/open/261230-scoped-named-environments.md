@@ -34,8 +34,13 @@ execution authority.
    definitions or saves. Reserve user/global writes for the operator.
    Before enabling this, check actual profile contents, indirect PATH and
    variable effects, policy at launch and the exact payload on resume.
-   [Bind one-shot approval to the reviewed environment](261230-bind-approval-to-launch-env.md)
-   first. An unchanged executable can see changed settings between pause and allow.
+   [One-shot command approval](../closed/261230-bind-approval-to-launch-env.md)
+   now checks the prepared environment, including binding effects, on resume.
+   A proposal to activate a profile is a separate authority decision. Decide
+   whether approval covers one profile definition or future edits to the
+   same name. A name-only grant would let a later config edit add a loader
+   variable or external directory to an already-approved session. Require
+   an explicit policy for that case before exposing model activation.
 
 ## Exit
 

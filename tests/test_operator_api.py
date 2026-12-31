@@ -972,6 +972,7 @@ def test_command_decision_publishes_the_working_directory_at_denial(tmp_path, mo
 
     del denial["payload"]["grant_denial_cwd"]
     del denial["payload"]["grant_denial_executable"]
+    del denial["payload"]["grant_denial_environment"]
     legacy = workspace / "legacy.jsonl"
     _write_events(legacy, [json.dumps(event) for event in events])
     legacy_inbox = LocalDecisionInbox(workspace / "legacy-inbox")

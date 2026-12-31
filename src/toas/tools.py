@@ -383,7 +383,7 @@ def _build_execution_request(
     script: str | None = None,
     stdin: str | None = None,
     runtime_source: str | None = None,
-    script_operand: bool = False,
+    call_env_keys: tuple[str, ...] = (),
 ) -> ExecutionRequest:
     base = (_WORKSPACE_BASE or Path.cwd()).resolve()
     roots = tuple(Path(r).resolve() for r in (_WORKSPACE_ROOTS or [base]))
@@ -401,7 +401,7 @@ def _build_execution_request(
     )
     return ExecutionRequest(
         tool_name=tool_name,
-        argv=launch.requested_argv[:-1] if script_operand else launch.requested_argv,
+        argv=launch.requested_argv[:-1] if script is not None else launch.requested_argv,
         cwd=launch.cwd,
         env_overrides=MappingProxyType(env_overrides),
         workspace_roots=roots,
@@ -414,6 +414,8 @@ def _build_execution_request(
         session_path=session.path if session is not None else None,
         launch_argv=launch.argv,
         env=MappingProxyType(launch.env),
+        environment_bindings=launch.bindings,
+        call_env_keys=call_env_keys,
         workspace_mode=_WORKSPACE_MODE,
     )
 
@@ -430,11 +432,8 @@ def _script_launch_authorizer(tool_name: str, runtime_source: str) -> ScriptLaun
             script=script,
             stdin=stdin,
             runtime_source=runtime_source,
-            script_operand=True,
         )
-        decision = policy.evaluate_request(request)
-        if not decision.allowed:
-            raise ExecutableGrantDenied(tool_name, request.argv, decision)
+        policy.authorize(request)
 
     return authorize
 
@@ -555,7 +554,6 @@ def _run_shell_script(args: dict) -> dict:
                 script=script,
                 stdin=stdin,
                 runtime_source=runtime_source,
-                script_operand=True,
             )
             hook_decision = policy.evaluate_payload_hook(request)
             if hook_decision is not None and not hook_decision.allowed:
@@ -667,12 +665,11 @@ def execute_shell_call(
 
     def authorize(launch: PreparedLaunch) -> None:
         assert policy is not None
-        request = _build_execution_request(launch, tool_name="exec")
-        decision = policy.evaluate_request(request)
-        if not decision.allowed:
-            raise ExecutableGrantDenied(
-                "exec", request.argv, decision, resolved_executable=request.resolved_executable
+        policy.authorize(
+            _build_execution_request(
+                launch, tool_name="exec", call_env_keys=tuple(args.get("env") or ())
             )
+        )
 
     return execute_shell_call_cluster(
         args,

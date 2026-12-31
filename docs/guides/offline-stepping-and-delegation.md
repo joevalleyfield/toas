@@ -184,20 +184,7 @@ When the model calls `exec` with `["mkdir", "reports"]`, `.toas/policy.py` denie
 {
   "block_id": "8b0f24d3497045b094b848501e109612",
   "block_kind": "permission",
-  "context": [
-    {
-      "content": "Use `exec` to run `mkdir reports`, then run `ls -d reports` and report the result.",
-      "role": "user"
-    },
-    {
-      "content": "[READY] native tool calls: 1 request(s) staged for the next step.\n\n```json exec\n[\n  {\n    \"tool_name\": \"exec\",\n    \"args\": {\n      \"argv\": [\n        \"mkdir\",\n        \"reports\"\n      ],\n      \"cwd\": \"/private/tmp/toas-offline-demo\"\n    }\n  }\n]\n```",
-      "role": "assistant"
-    },
-    {
-      "content": "### RESULT [hotel.p1.o1 BLOCKED exec 14:35:57 1ms 1.5k]\n\n[BLOCKED] exec: tool exec disallows runtime: mkdir reports (grant policy default)",
-      "role": "user"
-    }
-  ],
+  "context": [],
   "decision": {
     "command_decision_id": "8b0f24d3497045b094b848501e109612",
     "error": "tool exec disallows runtime: mkdir reports (grant policy default)",
@@ -212,6 +199,31 @@ When the model calls `exec` with `["mkdir", "reports"]`, `.toas/policy.py` denie
       "prefix": "mkdir",
       "source": "default",
       "tool_name": "exec"
+    },
+    "launch": {
+      "cwd": "/private/tmp/toas-offline-demo",
+      "environment": {
+        "bindings": [],
+        "mode": "inherit",
+        "profiles": [],
+        "session_keys": [],
+        "set": [
+          "TOAS_EVENTS_PATH",
+          "TOAS_SESSION_PATH"
+        ],
+        "unset": []
+      },
+      "executable": "/bin/mkdir",
+      "operation": {
+        "args": {
+          "argv": [
+            "mkdir",
+            "reports"
+          ],
+          "cwd": "/private/tmp/toas-offline-demo"
+        },
+        "tool_name": "exec"
+      }
     }
   },
   "head_id": "m_sb4mdpzsay66wdbdbaz0aa2wf5genxd2p2vzbvahc50xkp150xn0",
@@ -224,7 +236,13 @@ When the model calls `exec` with `["mkdir", "reports"]`, `.toas/policy.py` denie
 }
 ```
 
-From a fresh shell (or a notification script triggered by `--notify-cmd`), inspect pending blocks and deliver your decision:
+Review `decision.launch` before replying. Here the child inherits its
+environment, with only the TOAS session and journal paths added. Active
+profiles, matched executable bindings, session keys and effective changes
+appear by name. The review hides environment values and omits the raw
+transcript tail. Check the exact operation, executable and directory.
+
+From a fresh shell, inspect pending blocks and deliver your decision:
 
 ```bash
 toas offline status
@@ -281,6 +299,13 @@ offline block 4a52403df67347bda9bf5e56d4516de2 has expired; pass --force to resu
 ```
 
 Passing `--reply deny --force` appends `Operator decision for request ...: deny. Stop the current plan.`, leaves the blocked action unexecuted, and lets the model stop cleanly (`quiescent`). Editing the paused transcript while a block is pending triggers the same `--force` guard.
+
+`--force` lets you resume an expired or edited pause. The launch must still
+match the approved request. If you edited the blocked assistant turn or
+changed the environment, an allow reply is consumed and the command is
+refused before execution. Append the intended assistant operation to
+`$SESSION` and run `toas offline run` again. Inspect the new packet and reply
+using its new block ID.
 
 ---
 
