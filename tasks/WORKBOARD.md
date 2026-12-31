@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-30
+> **Last Sync:** 2026-12-31
 
 ## 0. Manual Triage
 
@@ -119,6 +119,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
+- **[T261231-decompose-tasks-capture]** Decompose tasks.py and eliminate task-capture duplication
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
