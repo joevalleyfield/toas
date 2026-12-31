@@ -247,31 +247,109 @@ def test_mcp_denied_policy_fails_closed_for_human_review_and_cli_resume(tmp_path
             assert block["response_shape"] == "allow_deny"
             assert not (root / "blocked-dir").exists()
             board = client.read_resource("toas://board")
-            assert board["counts"]["attention"] >= 1
+            assert board["counts"]["attention"] == 1
+            assert block["block_id"] in board["surfaces"][0]["detail"]
 
-        offline_status = subprocess.check_output(
-            [sys.executable, "-m", "toas", "offline", "status"], cwd=root, text=True, timeout=10
-        )
-        assert block["block_id"] in offline_status
-        # Human operator explicitly approves via CLI `toas offline resume` in the same launch env.
-        subprocess.check_call(
-            [
-                sys.executable,
-                "-m",
-                "toas",
-                "offline",
-                "resume",
-                block["block_id"],
-                "--reply",
-                "allow",
-                "--quiet",
-            ],
-            cwd=root,
-            env={**os.environ, "TOAS_RPC_MODE": "off"},
-            timeout=10,
-        )
-        assert (root / "blocked-dir").is_dir()
-        assert len(calls) == 2
+            offline_status = subprocess.check_output(
+                [sys.executable, "-m", "toas", "offline", "status"], cwd=root, text=True, timeout=10
+            )
+            assert block["block_id"] in offline_status
+            journal = root / ".toas/events.jsonl"
+            before = journal.read_bytes()
+            with _resume(block["block_id"], "allow", root) as resume:
+                assert resume.wait(timeout=10) == 0
+            assert (root / "blocked-dir").is_dir()
+            assert len(calls) == 2
+            assert journal.read_bytes().startswith(before)
+            after = journal.read_bytes()
+            with connect_mcp(root) as (fresh, _):
+                for observer in (client, fresh):
+                    done = _observe_resume(observer, run_id, "succeeded", "ready")
+                    assert done["assistant_summary"] == "Completed after approval."
+            assert journal.read_bytes() == after
+
+
+def _resume(block_id: str, reply: str, root: Path) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-m", "toas", "offline", "resume", block_id, "--reply", reply, "--quiet"],
+        cwd=root,
+        env={**os.environ, "TOAS_RPC_MODE": "off"},
+    )
+
+
+def _observe_resume(client: McpStdioClient, run_id: str, status: str, tier: str) -> dict:
+    view = client.call_tool("toas_run_status", run_id=run_id)["result"]["structuredContent"]
+    assert view["status"] == status
+    assert {"turns_executed", "stop_reason", "error"}.isdisjoint(view)
+    board = client.read_resource("toas://board")
+    assert board["counts"][tier] == 1
+    [row] = board["surfaces"]
+    assert row["tier"] == tier
+    run = row["run"]
+    assert run["run_id"] == run_id
+    assert run["status"] == ("running" if status == "started" else status)
+    assert run["source"] == "journal"
+    assert run["error"] is None
+    assert "health" not in run
+    if status == "blocked":
+        assert view["block"]["block_id"] in row["detail"]
+    else:
+        assert "block" not in view
+        assert "blk_" not in row["detail"]
+        assert "blk_" not in view.get("detail", "")
+    return view
+
+
+def test_mcp_resume_while_connected_then_second_review(tmp_path):
+    root = tmp_path / "ws"
+    _write_policy(
+        root,
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False)\n",
+    )
+    entered = threading.Event()
+
+    def respond(index, _body, release):
+        if index == 2:
+            return "Reports ready. Notes skipped."
+        if index == 1:
+            entered.set()
+            release.wait(timeout=10)
+        directory = ("reports", "notes")[index]
+        return f"```yaml\n- tool_name: exec\n  args:\n    argv: [mkdir, {directory}]\n```"
+
+    with sse_llm_server(respond) as (url, calls, release):
+        _write_config(root, url)
+        with connect_mcp(root) as (client, _):
+            run_id = client.call_tool("toas_offline_run", task="Create reports and notes")[
+                "result"
+            ]["structuredContent"]["run_id"]
+            first = _wait_for_status(client, run_id, {"blocked"})["block"]["block_id"]
+            with _resume(first, "allow", root) as resume:
+                try:
+                    assert entered.wait(timeout=5)
+                    with connect_mcp(root) as (fresh, _):
+                        assert fresh.call_tool("toas_cancel", run_id=run_id)["result"]["isError"]
+                        for observer in (client, fresh):
+                            running = _observe_resume(observer, run_id, "started", "active")
+                            assert "assistant_summary" not in running
+                finally:
+                    release.set()
+                assert resume.wait(timeout=10) == 2
+            with connect_mcp(root) as (fresh, _):
+                view = _observe_resume(client, run_id, "blocked", "attention")
+                second = view["block"]["block_id"]
+                assert second != first
+                assert "notes" in view["assistant_summary"]
+                assert view == _observe_resume(fresh, run_id, "blocked", "attention")
+                with _resume(second, "deny", root) as resume:
+                    assert resume.wait(timeout=10) == 0
+                for observer in (client, fresh):
+                    done = _observe_resume(observer, run_id, "succeeded", "ready")
+                    assert done["assistant_summary"] == "Reports ready. Notes skipped."
+            assert (root / "reports").is_dir()
+            assert not (root / "notes").exists()
+            assert len(calls) == 3
 
 
 def test_mcp_missing_or_invalid_policy_fails_closed_without_calling_model(tmp_path):

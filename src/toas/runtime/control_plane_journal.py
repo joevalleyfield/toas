@@ -62,24 +62,34 @@ def _update_folded_entry(
             entry["started_at"] = ts_f
         entry["updated_at"] = ts_f
     detail = payload.get("detail")
-    if isinstance(detail, str) and detail.strip():
-        entry["detail"] = detail.strip()
+    entry["detail"] = detail.strip() if isinstance(detail, str) else ""
+    if entry["resumed"] and entry["status"] in _JOURNAL_ACTIVE_STATUSES:
+        entry["detail"] = ""
 
 
-def _fold_journal_runs(
+def fold_journal_runs(
     workdir: str,
     events: list[dict[str, Any]],
     normalize_path_fn: Callable[[str | Path, str | Path], str],
 ) -> dict[str, dict[str, Any]]:
     folded: dict[str, dict[str, Any]] = {}
     for idx, record in enumerate(events):
-        if record.get("kind") != "run":
+        kind = record.get("kind")
+        if kind not in {"run", "block_resolution"}:
             continue
         payload = record.get("payload")
         if not isinstance(payload, dict):
             continue
         run_id, status = payload.get("run_id"), payload.get("status")
-        if not isinstance(run_id, str) or not run_id or not isinstance(status, str):
+        if (
+            not isinstance(run_id, str)
+            or not run_id
+            or (kind == "run" and not isinstance(status, str))
+        ):
+            continue
+        if kind == "block_resolution":
+            if run_id in folded:
+                folded[run_id].update(resumed=True, detail="")
             continue
         rec_wd = payload.get("workdir")
         if isinstance(rec_wd, str) and rec_wd:
@@ -94,7 +104,7 @@ def _fold_journal_runs(
                 "started_at": 0.0,
                 "updated_at": 0.0,
                 "status": status,
-                "detail": "",
+                "resumed": False,
                 "order": idx,
             },
         )
@@ -105,6 +115,15 @@ def _fold_journal_runs(
             order=idx,
         )
     return folded
+
+
+def live_run_is_current(live: dict[str, Any], journal: dict[str, Any] | None) -> bool:
+    """A blocked worker has finished. A continuation can reuse its run ID in another process."""
+    return (
+        live["status"] != "blocked"
+        or journal is None
+        or (journal["status"] == "blocked" and not journal["resumed"])
+    )
 
 
 def _project_entry(
@@ -258,17 +277,15 @@ def run_with_journal_record(
 
 
 def project_journal_runs(
-    workdir: str,
-    events: list[dict[str, Any]],
+    folded: dict[str, dict[str, Any]],
     *,
     now: float,
     live_ids: set[str],
-    normalize_path_fn: Callable[[str | Path, str | Path], str],
 ) -> list[dict[str, Any]]:
     """Return projected cross-process run rows from hot events.jsonl excluding live_ids."""
     entries = [
         entry
-        for run_id, entry in _fold_journal_runs(workdir, events, normalize_path_fn).items()
+        for run_id, entry in folded.items()
         if run_id not in live_ids and entry["session_path"]
     ]
     pid_counts: dict[int, int] = {}

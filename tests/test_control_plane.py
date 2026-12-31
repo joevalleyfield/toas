@@ -600,6 +600,57 @@ def test_cli_board_attaches_to_daemon_rpc_and_falls_back_cleanly(
     assert f"endpoint={outside_sock}" in render_control_plane_snapshot(snap_outside)
 
 
+def test_board_follows_resolved_block_past_finished_worker(tmp_path: Path):
+    from toas.runtime.control_plane_journal import write_surface_run_record
+    from toas.runtime.offline_runner import (
+        BlockPacket,
+        write_block_record,
+        write_block_resolution_record,
+    )
+
+    session = tmp_path / ".toas/session.md"
+    session.parent.mkdir()
+    journal = session.with_name("events.jsonl")
+    packet = BlockPacket(
+        "blk_1", "run-1", None, "authorization", "free_text", "review", {}, (), str(session)
+    )
+    write_block_record(journal, packet)
+    worker = store.AsyncRun(
+        run_id=packet.run_id,
+        workdir=str(tmp_path.resolve()),
+        process=None,
+        status="blocked",
+        meta={"session_path": ".toas/session.md"},
+        error="review required",
+    )
+    store.register_run(worker)
+
+    def row():
+        [surface] = build_control_plane_snapshot(workdir=tmp_path)["surfaces"]
+        return surface
+
+    assert row()["detail"] == "blk_1: review"
+    write_block_resolution_record(journal, packet=packet, answer="continue")
+    write_surface_run_record(
+        journal,
+        run_id=packet.run_id,
+        status="running",
+        session_path=session,
+        detail="resumed blk_1",
+    )
+    active = row()
+    assert active["tier"] == "active"
+    assert active["run"]["source"] == "journal"
+    assert active["run"]["error"] is None
+    assert "health" not in active["run"]
+    assert "blk_1" not in active["detail"]
+    write_surface_run_record(
+        journal, run_id=packet.run_id, status="succeeded", session_path=session
+    )
+    assert row()["tier"] == "ready"
+    assert worker.status == "blocked"
+
+
 def test_journal_runs_projection_liveness_orphans_and_superseding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

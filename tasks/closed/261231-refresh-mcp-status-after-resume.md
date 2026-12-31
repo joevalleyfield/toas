@@ -16,7 +16,8 @@ the same run ID, including a new block if review is needed again.
 ## Reproduction
 
 On d5e0493f with the project environment installed, run this from the
-repository root. The local SSE fixture supplies a single mkdir request
+repository root using `TOAS_RPC_MODE=off uv run python -` with the code
+on stdin. The local SSE fixture supplies a single mkdir request
 and a final assistant reply. The workspace policy requires review.
 
 ```python
@@ -56,3 +57,46 @@ showed `succeeded`, no block and one ready surface.
 Compare both readers during and after resume, including a second pause.
 Preserve live progress, cancellation ownership, observer scope and
 read-only observation. Check the journal prefix and visible output.
+
+## Resolution
+
+An MCP worker publishes a blocked snapshot and stops. The CLI records
+a resolution and reuses the same run ID. Both readers now recognize the
+resolution in the shared run fold and follow subsequent journal records.
+The worker still owns its original cancellation handle. Active workers
+keep their live progress. Each record supplies its own detail, so an
+earlier review cannot leak into a later start.
+
+## Verification
+
+`uv run pytest tests/test_mcp_dispatch.py --no-cov -k "denied_policy or resume_while"`
+failed on the original connection before the fix and passed afterward.
+With real stdio and a separate CLI process, both clients showed
+`succeeded`, “Reports created.” and one ready surface. The journal prefix
+was byte-identical. During a second trial, the model paused on
+`mkdir notes` after approval of `mkdir reports`. Both boards showed the
+new ID in attention. Denial left only `reports` and both views showed
+“Reports ready. Notes skipped.” with no pending block. The tests also
+hold the model reply open to inspect the active board, absence of stale
+review data and ownership of cancellation.
+
+The scratch workspace passed 46 focused tests with 100% statement
+coverage across the three changed runtime modules, 18 acceptance scenarios
+with one skipped, Ruff, formatting, mypy and the design ratchet. The
+full sweep remains for primary verification. Scratch lacks Git tags
+(`git tag` exited 128 in `test_validate_all_releases_passes_on_real_repo`).
+The parallel host integration also timed out and the timing gate exceeded
+its budget under load.
+
+On the primary checkout with `247453d4`, the original and reopened
+clients agreed on the second block ID, then reported success with no
+pending block. Only `reports` was created. Both trials preserved the
+journal prefix. The full macOS check passed with 10 workers, including
+6,138 tests, 100% coverage, timing, 18 acceptance tests, lint, types,
+workboard and metrics. The six-worker run exceeded the timing budget.
+
+## Release Note
+
+After `toas offline resume`, the original MCP client can poll the same
+run ID and read the board to follow the continuation, including a new
+review request or the final result.

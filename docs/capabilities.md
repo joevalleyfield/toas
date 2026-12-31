@@ -172,7 +172,7 @@ the read-only resources:
 | Tool | Role | Notes |
 | --- | --- | --- |
 | `toas_offline_run` | Submit one bounded local model run (`task`, optional `session_path`, optional `max_turns` in `1..8`, default `4`) | Requires valid `.toas/policy.py` (or workspace-confined `runtime.policy_module`) before execution |
-| `toas_run_status` | Poll live or durable journal state for a `run_id` | Returns run status, turn count, assistant summary, and any Layer-3 human-review `block` payload |
+| `toas_run_status` | Poll live or durable journal state for a `run_id` | Returns run status, live worker turn count when available, assistant summary and any pending Layer-3 human-review `block` payload |
 | `toas_cancel` | Cancel an active run owned by the current `toas mcp serve` session | Refuses to cancel unowned runs started by CLI, daemon, or other processes |
 
 Admission and execution fail closed when human authority would otherwise be
@@ -196,6 +196,10 @@ bypassed:
   on the CLI. Resuming a policy-gated block preserves `policy_gated=True` and
   `pinned_workdir` confinement across subsequent turns, authorizing only the
   single explicitly approved command decision when `--reply allow` is used.
+  Keep polling the same run ID and reading `toas://board` on the original
+  connection. Both views follow the journal after resume. A second pause
+  supplies its own block ID. The CLI owns the continuation and the MCP
+  worker's turn count applies only to its own attempt.
 - **Bounds and clean teardown**: `session_path`, when given, must name a clean,
   unblocked, non-symlink `.toas/<name>.md` file (otherwise a fresh
   `.toas/mcp-<run_id>.md` file is created). Closing stdin triggers server

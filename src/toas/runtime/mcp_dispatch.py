@@ -15,7 +15,7 @@ from ..transcript import parse_transcript_document
 from .async_activity_store_api import AsyncRun, clear_cancel_closer, register_cancel_closer
 from .async_activity_store_impl import _RUNS, _RUNS_LOCK
 from .control_plane import create_and_register_surface_run, normalize_surface_path
-from .control_plane_journal import _fold_journal_runs, write_surface_run_record
+from .control_plane_journal import fold_journal_runs, live_run_is_current, write_surface_run_record
 from .event_classification import TERMINAL_RUN_STATUSES
 from .mcp_dispatch_admission import (
     MAX_MCP_DISPATCH_TURNS,
@@ -28,7 +28,7 @@ from .mcp_dispatch_admission import (
 from .offline_runner import (
     OfflineRunOptions,
     OfflineRunOutcome,
-    _pending_block_entries,
+    list_pending_blocks,
     run_offline,
 )
 from .policy_loader import resolve_strict_executable_grant_policy
@@ -110,6 +110,23 @@ def _latest_assistant_excerpt(session_file: Path) -> str | None:
             text = str(turn.get("content", "")).strip()
             return text[:800] if text else None
     return None
+
+
+def _journal_status(entry: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
+    status = entry["status"]
+    result = {
+        "ok": status not in {"failed", "error", "generation_error"},
+        "run_id": entry["run_id"],
+        "status": status,
+        "session_path": entry["session_path"],
+    }
+    if entry["detail"]:
+        result["detail"] = entry["detail"]
+    if status == "blocked":
+        for packet in list_pending_blocks(events):
+            if packet.run_id == entry["run_id"]:
+                result["block"] = packet.notification_payload()
+    return result
 
 
 def _raise_if_cancelled(run: AsyncRun) -> None:
@@ -338,13 +355,6 @@ class McpDispatchManager:
                 payload["block"] = dict(live.meta["block"])
             if live.error:
                 payload["error"] = live.error
-            rel = live.meta.get("session_path")
-        if isinstance(rel, str) and payload["status"] in TERMINAL_RUN_STATUSES | {
-            "blocked",
-            "turn_limit",
-        }:
-            if excerpt := _latest_assistant_excerpt(self.root / rel):
-                payload["assistant_summary"] = excerpt
         return payload
 
     def run_status(self, *, run_id: Any) -> dict[str, Any]:
@@ -352,31 +362,24 @@ class McpDispatchManager:
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("run_id must be a non-empty string")
         target_id = run_id.strip()
-        if (live_payload := self._live_status(target_id)) is not None:
-            return live_payload
-
-        events_path = inspection_journal(self.root)
-        events = read_logical_history(str(events_path)) if events_path.exists() else []
-        entry = _fold_journal_runs(str(self.root), events, normalize_surface_path).get(target_id)
-        if entry is None:
-            raise ValueError(f"unknown run_id: {target_id}")
-        pending = [
-            pkt.notification_payload()
-            for pkt, _sha in _pending_block_entries(events)
-            if pkt.run_id == target_id
-        ]
-        result: dict[str, Any] = {
-            "ok": entry["status"] not in {"failed", "error", "generation_error"},
-            "run_id": target_id,
-            "status": entry["status"],
-            "session_path": entry["session_path"],
-        }
-        if entry["detail"]:
-            result["detail"] = entry["detail"]
-        if pending:
-            result["block"] = pending[-1]
-        if isinstance(entry["session_path"], str):
-            if excerpt := _latest_assistant_excerpt(self.root / entry["session_path"]):
+        result = self._live_status(target_id)
+        if result is None or result["status"] == "blocked":
+            events_path = inspection_journal(self.root)
+            events = read_logical_history(str(events_path))
+            entry = fold_journal_runs(str(self.root), events, normalize_surface_path).get(target_id)
+            if result is None or not live_run_is_current(result, entry):
+                if entry is None:
+                    raise ValueError(f"unknown run_id: {target_id}")
+                result = _journal_status(entry, events)
+        rel = result["session_path"]
+        if isinstance(rel, str) and result["status"] in TERMINAL_RUN_STATUSES | {
+            "blocked",
+            "turn_limit",
+            "interrupted",
+            "error",
+            "generation_error",
+        }:
+            if excerpt := _latest_assistant_excerpt(self.root / rel):
                 result["assistant_summary"] = excerpt
         return result
 

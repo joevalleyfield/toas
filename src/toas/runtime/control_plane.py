@@ -13,7 +13,12 @@ from ..graph import latest_coordination_states, read_log, surface_bindings
 from . import async_activity_store_impl as _store
 from .activity_health import build_activity_health
 from .async_start_adapter import normalize_workdir
-from .control_plane_journal import project_journal_runs, turn_limit_detail
+from .control_plane_journal import (
+    fold_journal_runs,
+    live_run_is_current,
+    project_journal_runs,
+    turn_limit_detail,
+)
 from .control_plane_render import (
     ACTIVE_RUN_STATUSES as _ACTIVE_RUN_STATUSES,
 )
@@ -210,7 +215,13 @@ def _runs_by_surface(
     fallback_path: str | None = None
     live_ids: set[str] = set()
     self_pid = os.getpid()
+    folded = fold_journal_runs(workdir, events, normalize_surface_path)
     for run in snapshot_runs(workdir=workdir, now=now):
+        journal = folded.get(run["run_id"])
+        if not live_run_is_current(run, journal):
+            continue
+        if run["status"] == "blocked" and journal is not None:
+            run["phase"] = journal["detail"]
         run["source"] = "live"
         run["host_pid"] = self_pid
         live_ids.add(run["run_id"])
@@ -222,9 +233,7 @@ def _runs_by_surface(
         prev = chosen.get(session_path)
         if prev is None or _run_sort_key(run) >= _run_sort_key(prev):
             chosen[session_path] = run
-    for projected in project_journal_runs(
-        workdir, events, now=now, live_ids=live_ids, normalize_path_fn=normalize_surface_path
-    ):
+    for projected in project_journal_runs(folded, now=now, live_ids=live_ids):
         session_path = projected["session_path"]
         prev = chosen.get(session_path)
         if prev is None or _run_sort_key(projected) >= _run_sort_key(prev):
