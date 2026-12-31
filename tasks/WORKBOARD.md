@@ -7,20 +7,21 @@
 
 ### Current focus — 2026-12-31
 
-- **Model calls.** [Shared model call options and stream recovery](closed/261231-unify-model-call-and-stream-options.md)
-  landed in `d399f667`. Both attempts now respect callback cancellation and
-  close their streams. The local CLI and host fixtures checked final turns against
-  the journal, including native result correlation and a narrower delegated budget.
+- **Graph & control state.** [Graph and control-state decomposition](closed/261231-decompose-graph-and-control-state.md)
+  landed in `4f794c1d`. `graph.py` (`1,597 -> 354` lines) and `graph_control_state_edges.py`
+  (`440 -> 193` lines) now split across acyclic `<= 500`-line modules with zero pass-through
+  wrappers, shared lineage filtering and policy-domain mapping, and `0` remaining metric
+  entries (`173.52 -> 155.00` total repo debt).
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
   awaits a decision on activation for one reviewed definition or future edits
   to that name. Select a concrete consumer before implementing
   [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
-  If neither is ready, follow a real journal read across `graph.py` and
-  `graph_control_state_edges.py` to identify shared work before the release review.
+  Otherwise, `cli_dispatch_ops.py` (`14` entries) and `experiments/state_execution.py`
+  (`11` entries) lead the remaining metric backlog after the upcoming release review.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`19` closed) or seven days with a feature or fix.
-  Debt gate READY: `173.52 <= 214.56` (`21.88%` reduction vs `0.0.16.0`).
+  At `20` closed tasks since `0.0.16.0`, the release-review volume tripwire is now due for
+  the next cycle. Debt gate READY: `155.00 <= 214.56`.
 
 ### Queue reading
 
