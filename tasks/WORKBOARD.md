@@ -7,22 +7,23 @@
 
 ### Current focus — 2026-12-31
 
-- **MCP resume.** [Policy and workspace confinement](closed/261231-preserve-policy-gated-confinement-across-offline-resume.md)
-  landed in `247453d4`. [Status and board refresh](closed/261231-refresh-mcp-status-after-resume.md)
-  landed in `54328919`. The original connection now follows the CLI
-  continuation through a second review and completion. Both clients showed
-  the same new block ID and final ready state. Full macOS checks passed.
+- **Config-help decomposition.** [operator_command_config_help.py decomposition](closed/261231-decompose-operator-command-config-help.md)
+  landed in `61dca8df`, splitting the 1,375-line module into four `<= 500`-line
+  modules (`operator_command_config_help.py`, `operator_config_overviews.py`,
+  `operator_config_show.py`, `operator_config_target_ops.py`) and eliminating
+  all 19 baseline metric entries (`10.46` debt -> `0.00`). Full macOS checks
+  passed (`6,138` passed, `100.00%` coverage).
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
   still needs an operator decision on whether model profile activation covers one
   reviewed definition or future edits to the same name. While awaiting that
   decision, either select a concrete external MCP server consumer for
   [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md)
   or continue design-metric burn-down on top debt files
-  (`operator_command_config_help.py` `10.46`, `llm.py` `10.46`, `graph.py` `9.27`).
+  (`llm.py` `10.46`, `graph.py` `9.27`, `graph_control_state_edges.py` `8.91`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`17` closed) or seven days with a feature or fix.
-  Debt gate READY: `194.64 <= 214.56` (`12.37%` reduction vs `0.0.16.0`).
+  Next review at 20 closures (`18` closed) or seven days with a feature or fix.
+  Debt gate READY: `184.19 <= 214.56` (`17.07%` reduction vs `0.0.16.0`).
 
 ### Queue reading
 
