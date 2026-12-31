@@ -7,21 +7,24 @@
 
 ### Current focus — 2026-12-30
 
-- **One-shot approval.** [Launch review](closed/261230-bind-approval-to-launch-env.md)
-  landed in `59518595`. Changes to the prepared environment or the blocked
-  assistant turn require a fresh decision. A repeated approval in the same
-  USER turn launches once. The inbox and offline packet show keys, profiles
-  and bindings with values hidden.
+- **Bounded MCP dispatch.** [Policy-gated MCP dispatch](closed/261230-mcp-bounded-dispatch.md)
+  landed in `2f2646a4`, closing the [MCP server adapter](closed/261229-toas-mcp-server-adapter.md)
+  parent. `toas mcp serve` now exposes `toas_offline_run`, `toas_run_status`,
+  and `toas_cancel` with mandatory workspace `.toas/policy.py`, human-authority
+  bypass resistance, durable Layer-3 blocks for CLI `toas offline resume`, and
+  EOF process-group teardown.
 - **Next.** Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
-  needs a decision on what a model may activate after a profile definition
-  changes. A name alone can acquire an external PATH or loader setting.
-  Exercise a reviewed proposal through continuation and a changed definition
-  before exposing activation, or advance
-  [bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md).
+  needs an operator decision on whether model profile activation covers one
+  reviewed definition or future edits to the same name. While awaiting that
+  decision, either schedule a bounded design-metric burn-down slice on top debt
+  files (`apply_patch_ops.py` 14.64, `tasks.py` 11.24,
+  `operator_command_config_help.py` 10.46) to clear the 3.4% release gate
+  (shed `6.24` more), or select a concrete external MCP server consumer for
+  [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`10` closed) or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `220.83`, shed `6.27` more).
+  Next review at 20 closures (`12` closed) or seven days with a feature or fix.
+  Debt target `<= 214.56` (currently `220.80`, shed `6.24` more).
 
 ### Queue reading
 
@@ -107,17 +110,16 @@ Neither dated vote is a literal current queue.
 *Generated inventory. Read Manual Triage for readiness and sequencing.*
 
 <!-- WORKBOARD:NOW:START -->
-- **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
-- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
+- **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants. ⚠️ Stale
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
+- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
-- **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
 <!-- WORKBOARD:NOW:END -->
 

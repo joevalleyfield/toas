@@ -3,7 +3,7 @@ FKA:
 AKA: toas mcp server adapter
 Legacy index:
 
-keywords: active, feature, transport, implementation, contract, mcp, server, host-bridge
+keywords: historical, feature, transport, implementation, contract, mcp, server, host-bridge
 
 Related: `260509-alternative-operator-frontends`; `260626-transcript-parallelism-design-pressures`; `261204-skill-delegated-isolated-inference`; `261126-toas-offline-runner`
 
@@ -65,8 +65,8 @@ already exist and require no prompt-budget or tool-rendering changes.
 ## In Scope (Requirements Parent)
 
 - [x] Settle design decisions and split bounded follow-ons.
-- [x] [Workspace inspection](../closed/261230-mcp-workspace-inspection.md).
-- [x] [Policy-gated dispatch](../closed/261230-mcp-bounded-dispatch.md).
+- [x] [Workspace inspection](261230-mcp-workspace-inspection.md).
+- [x] [Policy-gated dispatch](261230-mcp-bounded-dispatch.md).
 
 The [stdio resource and dispatch contract](../../docs/capabilities.md#inspect-a-workspace-over-mcp)
 now covers board, saved transcripts, outline, agreed branch claims, and
@@ -90,3 +90,7 @@ dispatch with explicit human-review blocks and fail-closed `.toas/policy.py` enf
    `events.jsonl` recording and clean process teardown.
 3. Tests verify authority separation (`.toas/policy.py` fail-closed behavior)
    and preserve `./scripts/check.sh` invariants.
+
+## Release Note
+
+none
