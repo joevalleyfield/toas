@@ -7,23 +7,21 @@
 
 ### Current focus — 2026-12-30
 
-- **Scoped named environments.** [Composable and selectable named environment profiles](closed/261230-scoped-env-profiles.md)
-  landed in `1b8185a6` (`feat(env)`), completing Sequence 2 of
-  [scoped named environments](open/261230-scoped-named-environments.md). Named
-  `EnvironmentProfile`s and bindings compose across config layers without
-  clobbering, `/env use|unuse|list|show` select and inspect redacted scopes, and
-  `toas session continue` carries active session profile selections across
-  restoration. Sequence 1 ([session declarations](closed/261230-env-handoff.md))
-  and Sequence 2 are done.
-- **Next.** Settle agent activation authority and approval boundaries for
-  Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
-  (inspecting actual profile contents, indirect PATH/variable effects, policy at
-  launch, and resume payload) before exposing an env tool, or advance
+- **One-shot approval.** [Launch review](closed/261230-bind-approval-to-launch-env.md)
+  landed in `59518595`. Changes to the prepared environment or the blocked
+  assistant turn require a fresh decision. A repeated approval in the same
+  USER turn launches once. The inbox and offline packet show keys, profiles
+  and bindings with values hidden.
+- **Next.** Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
+  needs a decision on what a model may activate after a profile definition
+  changes. A name alone can acquire an external PATH or loader setting.
+  Exercise a reviewed proposal through continuation and a changed definition
+  before exposing activation, or advance
   [bounded MCP dispatch](open/261230-mcp-bounded-dispatch.md).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`9` closed) or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `220.88`, shed `6.32` more).
+  Next review at 20 closures (`10` closed) or seven days with a feature or fix.
+  Debt target `<= 214.56` (currently `220.83`, shed `6.27` more).
 
 ### Queue reading
 
