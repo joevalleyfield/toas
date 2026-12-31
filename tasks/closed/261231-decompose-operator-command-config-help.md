@@ -3,7 +3,7 @@ FKA:
 AKA: decompose operator_command_config_help; config help burn-down
 Legacy index:
 
-keywords: runtime, decomp, active, maintainability, config, decomposition
+keywords: runtime, decomp, historical, maintainability, config, decomposition
 
 Related: `260627-release-process-and-weekly-release-lane`
 
@@ -24,10 +24,10 @@ Decompose `src/toas/runtime/operator_command_config_help.py` (1,375 lines, `10.4
 
 ## In Scope
 
-- [ ] Split `src/toas/runtime/operator_command_config_help.py` into cohesive `<= 500`-line module(s) under `src/toas/runtime/` (keeping `operator_command_config_help.py` as the public `/config` & `/help` command facade and preserving imports used by `operator_command_registry.py`, `model_setup.py`, and existing tests).
-- [ ] Extract shared helpers to eliminate duplicated branch-model invocation resolution (`_config_overview` / `_config_models_overview`), `__migration__` / `__diagnostics__` notice formatting, and bulk target promotion (`_config_endpoint_bootstrap_result` / `_config_target_bulk_add_result`), and use tabular/focused parsing for `_parse_target_field`, `_config_endpoint_bootstrap_result`, `_config_target_result`, and `_config_show_result`.
-- [ ] Preserve all `/config` and `/help` outputs, error messages, `policy_update` / `config_update` / `secret_update` / `config_save` / `config_load_resolution` payloads, and `100.00%` statement coverage across `operator_command_config_help.py` and any extracted modules.
-- [ ] Run `uv run python scripts/check_metrics.py --update-ratchet` and verify `scripts/check_metrics.py` and the full `./scripts/check.sh` suite pass.
+- [x] Split `src/toas/runtime/operator_command_config_help.py` into cohesive `<= 500`-line module(s) under `src/toas/runtime/` (keeping `operator_command_config_help.py` as the public `/config` & `/help` command facade and preserving imports used by `operator_command_registry.py`, `model_setup.py`, and existing tests).
+- [x] Extract shared helpers to eliminate duplicated branch-model invocation resolution (`_config_overview` / `_config_models_overview`), `__migration__` / `__diagnostics__` notice formatting, and bulk target promotion (`_config_endpoint_bootstrap_result` / `_config_target_bulk_add_result`), and use tabular/focused parsing for `_parse_target_field`, `_config_endpoint_bootstrap_result`, `_config_target_result`, and `_config_show_result`.
+- [x] Preserve all `/config` and `/help` outputs, error messages, `policy_update` / `config_update` / `secret_update` / `config_save` / `config_load_resolution` payloads, and `100.00%` statement coverage across `operator_command_config_help.py` and any extracted modules.
+- [x] Run `uv run python scripts/check_metrics.py --update-ratchet` and verify `scripts/check_metrics.py` and the full `./scripts/check.sh` suite pass.
 
 ## Out of Scope
 
@@ -40,3 +40,14 @@ Decompose `src/toas/runtime/operator_command_config_help.py` (1,375 lines, `10.4
 2. `scripts/metrics_baseline.json` is monotonically lowered via `uv run python scripts/check_metrics.py --update-ratchet`.
 3. All existing `/config` and `/help` operator commands remain intact, pass targeted and full tests at `100.00%` coverage, and are verified end-to-end via live `toas step` output inspection.
 4. `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh` passes completely.
+
+## Completion
+
+- Extracted `src/toas/runtime/operator_config_overviews.py` (305 lines), `src/toas/runtime/operator_config_show.py` (285 lines), and `src/toas/runtime/operator_config_target_ops.py` (454 lines), reducing `src/toas/runtime/operator_command_config_help.py` from 1,375 to 436 lines while keeping its public facade and re-exports intact.
+- Unified branch-model invocation resolution (`_resolve_active_model_view`), `__migration__` / `__diagnostics__` notice rendering (`prepend_diagnostic_notice`, `append_config_notices`), bulk target promotion (`_promote_endpoint_targets`), and tabular dispatch/parsing (`_TARGET_FIELD_PARSERS`, `_TARGET_ACTIONS`, `_parse_bootstrap_args`).
+- Burned down all 19 baseline design-metric entries (`10.46` debt -> `0.00`; total repo debt `194.64` -> `184.19`, `390` -> `371` entries) via `scripts/check_metrics.py --update-ratchet`.
+- Verified `100.00%` statement coverage across all four modules, `ruff check`/`ruff format --check`/`mypy`, fast pytest sweep, and live E2E `toas step --offline` outputs.
+
+## Release Note
+
+none

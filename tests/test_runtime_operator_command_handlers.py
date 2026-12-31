@@ -3380,6 +3380,17 @@ def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
     }
     assert selected["config_update"]["llm"]["target"] == "remote-qwen3.6"
 
+    bare = handle_config_help_commands(
+        "config",
+        ["endpoint", "bootstrap", "bare", "http://bare/v1"],
+        step_mod=step_mod,
+        context=_ctx(),
+    )[0]
+    assert "endpoint bootstrap complete" in bare["content"]
+    assert "active selection: unchanged" in bare["content"]
+    assert bare["config_update"]["llm"]["endpoints"]["bare"]["base_url"] == "http://bare/v1"
+    assert "targets" not in bare["config_update"]["llm"]
+
 
 def test_config_endpoint_bootstrap_failure_is_atomic_and_requires_explicit_phases(monkeypatch):
     import toas.llm_harness as harness
