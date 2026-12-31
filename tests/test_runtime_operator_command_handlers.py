@@ -4174,7 +4174,8 @@ def test_prompt_workspace_env_profiles_list_show_use_unuse_and_scopes(monkeypatc
         step_mod=step_mod,
         context=_ctx(config=path_only_cfg, command_cwd=str(workdir), working=[]),
     )[0]["content"]
-    assert "PATH: profile p-path (config)" in shown_path
+    assert "PATH: profile p-var-path (config)" in shown_path
+    assert "PATH: profile p-path (config)" not in shown_path
 
     var_path_cfg = apply_overrides(
         OperatorConfig(),

@@ -192,16 +192,29 @@ deduplicates PATH entries case-insensitively. Use single quotes for literal
 backslashes in `/env set` values. Each declaration applies to subsequent
 commands in order. Fenced examples are inert.
 
-`/env show` lists active profiles, their winning scopes/sources, session
-changes, and executable bindings without revealing raw variable values. Subprocess
-precedence runs from host and call-local environment through user, workspace,
-and session selected profiles, then session `/env` variable and PATH edits, and
-finally matching `[[shell.environment.bindings]]` (`family:<stem>` then
-`exact:<path>`). A profile or binding using `mode = "replace"` discards earlier
-settings from lower layers while preserving `TOAS_DELEGATED_WORKER`. Automatic
-inline shells use non-login `-c` mode when an active profile or session edit
-changes PATH so startup files cannot overwrite it. Explicit runtime settings
-retain their selected flags.
+`/env show` reports active profiles, session changes and winning scopes before
+executable bindings. It hides variable values and displays directory additions.
+The default launch order starts with host and call-local settings, then user,
+workspace and session profiles, followed by session `/env` variable and PATH
+edits. A later PATH assignment drops earlier PATH entries before applying
+its own additions. With `[shell.environment] mode = "replace"`, TOAS starts
+with an empty environment, applies the selected profiles and ignores session
+variable and PATH edits. Session profile selection still applies.
+
+`[[shell.environment.bindings]]` are candidates until launch. TOAS matches
+the outer executable, such as the shell for a script or the first argument of
+direct `exec`. Matching `family:<stem>` then `exact:<path>` bindings apply last.
+A binding with `mode = "replace"` clears earlier settings before applying its
+profile. TOAS preserves `TOAS_DELEGATED_WORKER` for delegated workers.
+Automatic inline shells use non-login `-c` mode when a profile or session edit
+changes PATH. Explicit runtime settings retain their selected flags.
+
+The read-only model tool `env` accepts only `action: list` or `action: show`.
+It hides paths, values and source locations. Use `list` to find available
+profiles and `show` to see the effective settings for the current execution
+scope. The view follows the same selection and accepted changes as the
+next launch. Policy-gated execution and contexts without a resolved scope
+refuse inspection. Profile activation stays in USER turns.
 
 Continue after adopting `/compact`. The successor puts active session profile
 choices (`/env use` and `/env unuse`), effective PATH edits, and unsets in the

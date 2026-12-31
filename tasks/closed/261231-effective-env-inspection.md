@@ -53,3 +53,38 @@ also resets earlier PATH contributions.
   gated and accepted state. Leave activation and grants to the parent.
 - Inspect live output, journal and follow-on launch after unuse, edits
   and continuation. Verify rejection of writes and the full check.
+
+## Resolution
+
+The view uses the launch selection order and session override rule.
+A later PATH assignment resets earlier contributors. Replace mode ignores
+session variable and PATH edits, retaining profile selection. The view
+identifies bindings as conditional on the outer executable and explains
+the effect of a matching replace binding.
+
+The read-only `env` tool takes `action: list` or `action: show`. It uses
+the runtime's scoped policy and accepted action names, with values, paths,
+source locations and transcript content omitted. It refuses mutation,
+redirection, hidden execution and contexts without resolved scope, including
+policy-gated execution. State and channel inspection follow their actual
+execution scope. Profile activation stays with the operator.
+
+## Closure evidence
+
+Fresh offline CLI steps confirmed profile selection and PATH resets,
+session unuse and unset, branch edits and the successor's inherited key.
+A direct bounded `printenv ONLY` matched an exact replacement binding.
+The loopback native request advertised only list and show, and tool results
+and the next request omitted configured canaries. Policy-gated inspection
+returned unavailable. Submitted files and journal prefixes were preserved.
+
+Public regression tests cover mixed-turn failure, Windows key identity,
+channel and state execution, visibility, mutation and redirection.
+The scratch workspace lacks Git tags for release validation. The primary
+checkout owns that final check.
+
+## Release Note
+
+Use the read-only `env` tool to inspect profiles and effective settings
+without exposing paths or values. `/env show` now reports PATH resets,
+ignored session overrides and conditional executable bindings.

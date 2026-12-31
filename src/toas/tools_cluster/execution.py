@@ -50,6 +50,15 @@ def _redirect_path(base: Path, target: str, protected_paths: tuple[Path, ...]) -
     return check_delegated_write_path(path)
 
 
+def _validate_destinations(
+    tool_name: str, destinations: dict[str, str], base: Path, protected_paths: tuple[Path, ...]
+) -> None:
+    if tool_name == "env" and destinations:
+        raise RuntimeError("invalid arguments for tool env: output redirection is unavailable")
+    for target in destinations.values():
+        _redirect_path(base, ".toas/scratch" if target == "scratch" else target, protected_paths)
+
+
 def apply_io_redirection(
     output: dict,
     call: dict,
@@ -302,12 +311,7 @@ def execute_plan_calls(
             emit_tool_start(operation=tool_name, index=idx, total=total)
             try:
                 destinations = io_destinations(call)
-                for target in destinations.values():
-                    _redirect_path(
-                        workspace_root,
-                        ".toas/scratch" if target == "scratch" else target,
-                        protected_paths,
-                    )
+                _validate_destinations(tool_name, destinations, workspace_root, protected_paths)
                 with redirect_tool_streams(frozenset(destinations)):
                     output = execute_call(call)
                 if isinstance(output, dict):

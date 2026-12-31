@@ -19,6 +19,7 @@ CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
         "exec",
         "shell_script",
         "procedure",
+        "env",
         "claim",
     ),
     "editing": (
@@ -121,6 +122,7 @@ TOOL_EXAMPLES: dict[str, str] = {
     "get_structure": "- operation: get_structure\n  arguments:\n    path: src",
     "code_survey": ("- operation: code_survey\n  arguments:\n    path: src/toas\n    top_n: 15"),
     "capability_help": "- operation: capability_help\n  arguments:\n    topic: core",
+    "env": "- operation: env\n  arguments:\n    action: show",
     "claim": (
         "- operation: claim\n"
         "  arguments:\n"
@@ -174,6 +176,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "capability_help": "return capability/tool detail by topic or tool name",
     "procedure": "load and execute a named reusable procedure asset",
     "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "env": "inspect redacted environment profiles (action: list) or effective settings before executable bindings (action: show)",
     "claim": "propose, update, or retire a model-attributed branch claim (action: set or retire)",
     "python_script": "run Python scripts inside the workspace",
     "powershell_script": "run PowerShell scripts inside the workspace",
@@ -200,6 +203,9 @@ _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
     "interpreter_script": (
         '  runtime: fence `<lang> exec runtime="..."`; explicit `runtime` is required (no default)',
         "  argv shape: stages to a scratch file and runs `[*runtime, <path>]` (include any file-execution flag the interpreter needs)",
+    ),
+    "env": (
+        "  callable shape: use `arguments.action` (`list` or `show`), without values, paths or mutations",
     ),
     "claim": (
         "  callable shape: use `arguments.action` (`set` or `retire`), `arguments.claim_id`, and `arguments.text` (required for `set`)",

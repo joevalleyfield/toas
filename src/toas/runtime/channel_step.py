@@ -32,9 +32,9 @@ from ..transcript import (
     _lcp,
     render_transcript,
 )
-from .environment_policy import active_environment_policy, current_environment_policy
 from .model_targets import resolve_branch_native_lane
 from .rendering_edges import append_rendered_to_transcript, resolve_step_transcript
+from .session_environment import active_config_environment
 from .shell_runtime import active_shell_runtime
 from .step_context_runtime import (
     pin_active_run_health_timing,
@@ -287,9 +287,7 @@ def _persist_channel_frontier_consequences(
 ) -> None:
     result_nodes = [node for node in consequences if node.get("role") == "result"]
     with journal_write_lock(str(request.files.events_path)):
-        _, tip_id = _persist_channel_turns_locked(
-            request.files.events_path, projection=projection, generated_node=None
-        )
+        _, tip_id = _persist_channel_turns_locked(request.files.events_path, projection=projection)
         side_lineage = _lineage(read_log(str(request.files.events_path)), head_id=tip_id)
         frontier_record = {**projection.authored_turns[-1], "id": tip_id}
         request.deps.stitch_frontier_records(
@@ -396,7 +394,7 @@ def _try_channel_frontier_intents(
     )
     consequences: list[dict] = []
     with (
-        active_environment_policy(current_environment_policy() or config.shell.environment),
+        active_config_environment(config.shell.environment, context.config_sources, inherit=True),
         active_shell_runtime(config.runtime.shell_runtime),
         active_spill_policy(config.spill),
         active_tool_visibility(capability=config.capability_advertisement),

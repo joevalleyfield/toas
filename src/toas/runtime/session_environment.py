@@ -21,7 +21,9 @@ from .environment_policy import (
     EnvironmentPolicy,
     EnvironmentProfile,
     SessionOverrides,
+    active_environment_policy,
     compose_path,
+    current_environment_policy,
     get_env_value,
     is_windows_env,
 )
@@ -299,6 +301,44 @@ def _fold_profile_entries(
     return entries, list(deactivated.values())
 
 
+@dataclass(frozen=True)
+class ScopedEnvironmentPolicy(EnvironmentPolicy):
+    """Runtime-only scope metadata for the same profile selection used at launch."""
+
+    selection_scopes: tuple[str, ...] = ()
+    definition_scopes: tuple[str, ...] = ()
+
+
+def _scoped_policy(
+    policy: EnvironmentPolicy, entries: list[ActiveProfileEntry], sources: dict[str, str]
+) -> ScopedEnvironmentPolicy:
+    return ScopedEnvironmentPolicy(
+        mode=policy.mode,
+        profiles=policy.profiles,
+        bindings=policy.bindings,
+        active=tuple(entry.name for entry in entries),
+        selection_scopes=tuple(entry.scope for entry in entries),
+        definition_scopes=tuple(
+            sources.get(f"env.profile.{p.name}", "config") for p in policy.profiles
+        ),
+    )
+
+
+@contextmanager
+def active_config_environment(
+    policy: EnvironmentPolicy, sources: dict[str, str] | None = None, *, inherit: bool = False
+) -> Iterator[None]:
+    """Keep an enclosing channel policy when present, otherwise use config selections."""
+    if inherit and (enclosing := current_environment_policy()) is not None:
+        policy = enclosing
+    else:
+        sources = sources or {}
+        entries, _ = _fold_profile_entries(policy, [], sources=sources, allow_missing=True)
+        policy = _scoped_policy(policy, entries, sources)
+    with active_environment_policy(policy):
+        yield
+
+
 def resolve_effective_environment_policy(
     working: list[dict],
     policy: EnvironmentPolicy,
@@ -310,13 +350,14 @@ def resolve_effective_environment_policy(
     _, profile_edits = _fold_declarations(working, accepted)
     sources = _resolve_env_sources(config_sources)
     entries, _ = _fold_profile_entries(policy, profile_edits, sources=sources, allow_missing=False)
-    return replace(policy, active=tuple(entry.name for entry in entries)), tuple(entries)
+    return _scoped_policy(policy, entries, sources), tuple(entries)
 
 
 def resolve_effective_env_modifiers(working: list[dict]) -> dict[str, str | None]:
     env = SessionOverrides()
     windows = is_windows_env()
     for key, edits in _effective_edits(working).items():
+        env.actions[key] = tuple(edit.action for edit in edits)
         for edit in edits:
             if edit.action == "inherit":
                 active = _ACTIVE.get()

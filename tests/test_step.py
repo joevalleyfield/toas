@@ -1474,7 +1474,7 @@ please run this
         "[ERROR] missing:\n"
         "```text toas-output kind=result source=tool.missing potency=inert status=error\n"
         "unknown tool: missing\n"
-        "available tools: read_file, search, find, write_file, replace_block, apply_patch, exec, shell_script, capability_help, capture_task_thread, claim, skill\n"
+        "available tools: read_file, search, find, write_file, replace_block, apply_patch, exec, shell_script, capability_help, capture_task_thread, env, claim, skill\n"
         "hint: call capability_help (topic: core or <tool_name>) for tool schemas\n"
         "next valid shape:\n"
         "- operation: capability_help\n"

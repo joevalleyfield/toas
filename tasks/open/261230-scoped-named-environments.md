@@ -27,8 +27,10 @@ execution authority.
    and how active selections travel through continuation. Defer a checked-in
    repo layer until a repo-relative use case exists.
 3. Give the model a way to inspect and propose discovered settings. The
-   intake proposes autonomous redacted list/show, session use/unuse of
-   predefined profiles and non-sensitive session variables or in-workspace
+   [Read-only list/show](../closed/261231-effective-env-inspection.md) now
+   exposes resolved profiles and winning scopes through the `env` tool.
+   The remaining proposal covers session use/unuse of predefined profiles
+   and non-sensitive session variables or in-workspace
    PATH additions. Require approval through policy or a decision pause for
    external paths, loader, interpreter or proxy variables and workspace
    definitions or saves. Reserve user/global writes for the operator.

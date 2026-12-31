@@ -485,6 +485,10 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
     a USER turn runs with direct user authority.
 - file and search/edit helpers (`read_file`, `search`, `find`, `replace_block`, `apply_patch`, `write_file`, `replace_range`)
 - structure and echo helpers (`get_structure`, `code_survey`, `echo_block`)
+- read-only `env` inspection with `action: list` for profile names and selection
+  scopes or `action: show` for effective settings before executable bindings.
+  The model view omits values and paths, follows active visibility and requires
+  a resolved execution scope. See [session environments](compaction-projections.md#session-environments).
 - capability introspection (`capability_help`) for compact topic/tool detail during active runs
 - procedure invocation (`procedure`) for reusable named multi-step repo workflows
 - executable Markdown fences (`bash exec`, `python exec`, `replace`, with `cwd=`, `stdin=`, `out=`, `err=`, `append_out=`, `append_err=`, `timeout_s=`, `continue_on_error=`, and `max_lines`/`max_bytes`/`max_line_length` bounds)

@@ -75,6 +75,7 @@ class SessionOverrides(dict[str, str | None]):
     def __init__(self) -> None:
         super().__init__()
         self.path_edits: list[EnvironmentProfile] = []
+        self.actions: dict[str, tuple[str, ...]] = {}
 
     def for_launch(self, lower: Mapping[str, str]) -> dict[str, str | None]:
         overrides = dict(self)
@@ -99,6 +100,19 @@ class EnvironmentPolicy:
     profiles: tuple[EnvironmentProfile, ...] = ()
     bindings: tuple[RuntimeEnvironmentBinding, ...] = ()
     active: tuple[str, ...] = ()
+
+    @property
+    def applies_session_overrides(self) -> bool:
+        return self.mode != "replace"
+
+    def selected_profiles(self) -> list[EnvironmentProfile]:
+        profiles = {item.name: item for item in self.profiles}
+        selected = []
+        for name in self.active:
+            if name not in profiles:
+                raise RuntimeError(f"unknown environment profile: {name}")
+            selected.append(profiles[name])
+        return selected
 
 
 _ACTIVE_POLICY: ContextVar[EnvironmentPolicy | None] = ContextVar(
@@ -345,18 +359,15 @@ def apply_environment_policy(
     if policy.mode == "replace":
         effective = {}
 
-    profiles_by_name = {item.name: item for item in policy.profiles}
-    for name in policy.active:
-        profile = profiles_by_name.get(name)
-        if profile is None:
-            raise RuntimeError(f"unknown environment profile: {name}")
+    for profile in policy.selected_profiles():
         apply_profile(effective, profile, windows=windows)
 
-    if policy.mode != "replace":
+    if policy.applies_session_overrides:
         apply_env_overrides(effective, session_overrides, windows=windows)
 
     resolved = resolve_executable(argv[0], env=effective, cwd=cwd)
     bindings = _matching_bindings(policy.bindings, resolved)
+    profiles_by_name = {item.name: item for item in policy.profiles}
     effective = _apply_bindings(effective, bindings, profiles_by_name, windows=windows)
     if applied_bindings is not None:
         applied_bindings.extend(bindings)

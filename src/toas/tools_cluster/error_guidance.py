@@ -79,6 +79,7 @@ _EXAMPLE_TOOL_ARGS: dict[str, dict[str, Any]] = {
     "capability_help": {"topic": "core"},
     "find": {"pattern": "*"},
     "code_survey": {"path": "."},
+    "env": {"action": "show"},
     "claim": {"action": "set", "claim_id": "<value>", "text": "<value>"},
     "apply_patch": {
         "patch": "*** Begin Patch\n*** Update File: <path>\n@@\n-old\n+new\n*** End Patch"

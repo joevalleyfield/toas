@@ -1,27 +1,39 @@
-"""Redacted operator inspection views for environment profiles and session overrides."""
+"""Environment inspection over the same profile order and session actions used at launch."""
 
 from __future__ import annotations
 
-from .environment_policy import EnvironmentPolicy, EnvironmentProfile
+import re
+from dataclasses import dataclass
+
+from .environment_policy import EnvironmentPolicy, EnvironmentProfile, is_windows_env
 from .session_environment import (
     _PATH_ACTIONS,
     ActiveProfileEntry,
     EnvironmentEdit,
+    ScopedEnvironmentPolicy,
     _fold_declarations,
     _fold_profile_entries,
     _resolve_env_sources,
+    _scoped_policy,
 )
 
 
-def _describe_profile_actions(profile: EnvironmentProfile) -> str:
+def _label(name: str, *, operator_view: bool) -> str:
+    if operator_view or re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name):
+        return name
+    return "[hidden]"
+
+
+def _describe_profile_actions(profile: EnvironmentProfile, *, operator_view: bool) -> str:
     parts: list[str] = []
     if profile.variables:
-        keys = ", ".join(key for key, _ in profile.variables)
+        keys = ", ".join(_label(key, operator_view=operator_view) for key, _ in profile.variables)
         parts.append(f"keys: {keys}")
-    if profile.path_prepend:
-        parts.append(f"PATH prepend {', '.join(profile.path_prepend)}")
-    if profile.path_append:
-        parts.append(f"PATH append {', '.join(profile.path_append)}")
+    for action, paths in (("prepend", profile.path_prepend), ("append", profile.path_append)):
+        if paths:
+            count = f"{len(paths)} " + ("entry" if len(paths) == 1 else "entries")
+            detail = ", ".join(paths) if operator_view else count
+            parts.append(f"PATH {action} {detail}")
     return "; ".join(parts) if parts else "empty"
 
 
@@ -29,126 +41,168 @@ def _source_label(scope: str, source: str) -> str:
     return f"scope: {scope}, source: {source}" if source and source != scope else f"scope: {scope}"
 
 
-def _winning_scope_lines(
-    entries: list[ActiveProfileEntry], var_edits: dict[str, list[EnvironmentEdit]]
-) -> list[str]:
-    winners: dict[str, str] = {}
-    path_sources: list[str] = []
-    for entry in entries:
-        src = f"profile {entry.name} ({entry.scope})"
-        for key, _ in entry.profile.variables:
-            winners[key] = src
-        if entry.profile.path_prepend or entry.profile.path_append:
-            path_sources.append(src)
-    for key, edits in var_edits.items():
-        for edit in edits:
-            origin = (
-                f"handoff {edit.source}"
-                if edit.action == "inherit"
-                else f"transcript turn {edit.turn}"
-            )
-            src = f"session ({origin})"
-            if edit.action in _PATH_ACTIONS:
-                path_sources.append(f"session {edit.action} (turn {edit.turn})")
-            else:
-                if key == "PATH":
-                    path_sources = [f"{edit.action} ({src})"]
-                winners[key] = f"{edit.action} via {src}"
-    lines = [f"  {key}: {origin}" for key, origin in winners.items() if key != "PATH"]
-    if path_sources:
-        lines.append(f"  PATH: {' -> '.join(path_sources)}")
-    elif "PATH" in winners:
-        lines.append(f"  PATH: {winners['PATH']}")
-    return lines
+def _key(name: str) -> str:
+    return name.upper() if is_windows_env() else name
 
 
-def _append_binding_lines(lines: list[str], policy: EnvironmentPolicy) -> None:
-    if policy.bindings:
-        lines.append("Executable bindings:")
-        for binding in policy.bindings:
-            lines.append(f"  {binding.selector} -> {binding.profile} ({binding.mode})")
+@dataclass(frozen=True)
+class _OperatorDetails:
+    entries: list[ActiveProfileEntry]
+    deactivated: list[EnvironmentEdit]
+    edits: dict[str, list[EnvironmentEdit]]
 
 
-def _append_profile_and_declaration_lines(
-    lines: list[str],
-    entries: list[ActiveProfileEntry],
-    deactivated: list[EnvironmentEdit],
-    var_edits: dict[str, list[EnvironmentEdit]],
-) -> None:
-    if entries:
-        lines.append("Active profiles:")
-        for entry in entries:
-            status = (
-                "[missing from config]"
-                if entry.missing
-                else _describe_profile_actions(entry.profile)
-            )
-            lines.append(f"  {entry.name} ({_source_label(entry.scope, entry.source)}; {status})")
-    if deactivated:
-        lines.append("Deactivated in session:")
-        lines.extend(f"  {edit.key} unuse (transcript turn {edit.turn})" for edit in deactivated)
-    if var_edits:
-        lines.append("Session declarations:")
-        for key, edits in var_edits.items():
-            for edit in edits:
-                src = (
-                    f"handoff {edit.source}"
-                    if edit.action == "inherit"
-                    else f"transcript turn {edit.turn}"
+@dataclass(frozen=True)
+class EnvironmentView:
+    policy: ScopedEnvironmentPolicy
+    actions: dict[str, tuple[str, ...]]
+    operator: _OperatorDetails | None = None
+
+    @property
+    def operator_view(self) -> bool:
+        return self.operator is not None
+
+    def _label(self, name: str) -> str:
+        return _label(name, operator_view=self.operator_view)
+
+    def _active_profiles(self) -> list[EnvironmentProfile]:
+        if self.operator:
+            return [entry.profile for entry in self.operator.entries]
+        return self.policy.selected_profiles()
+
+    def _binding_lines(self) -> list[str]:
+        if not self.policy.bindings:
+            return []
+        lines = [
+            "Executable bindings:",
+            "  Candidates only. Match the outer executable (the launcher for scripts).",
+            "  Family then exact bindings apply last. Replace clears earlier settings.",
+        ]
+        for binding in self.policy.bindings:
+            selector = binding.selector
+            if not self.operator_view:
+                selector = (
+                    "exact (path hidden)"
+                    if selector.startswith("exact:")
+                    else ("family:" + self._label(selector.removeprefix("family:")))
                 )
-                detail = f" {edit.value}" if edit.action in _PATH_ACTIONS else ""
-                lines.append(f"  {key} {edit.action}{detail} ({src})")
+            lines.append(f"  {selector} -> {self._label(binding.profile)} ({binding.mode})")
+        return lines
+
+    def list_profiles(self) -> str:
+        if not self.policy.profiles:
+            return "\n".join(["No environment profiles configured.", *self._binding_lines()])
+        selected = dict(zip(self.policy.active, self.policy.selection_scopes, strict=True))
+        lines = ["Environment profiles (values hidden):"]
+        for profile, scope in zip(self.policy.profiles, self.policy.definition_scopes, strict=True):
+            status = f"active: {selected[profile.name]}" if profile.name in selected else "inactive"
+            actions = _describe_profile_actions(profile, operator_view=self.operator_view)
+            lines.append(
+                f"  {self._label(profile.name)} [{status}] (defined in: {scope}; {actions})"
+            )
+        return "\n".join([*lines, *self._binding_lines()])
+
+    def _profile_lines(self) -> list[str]:
+        if not self.policy.active:
+            return []
+        lines = ["Active profiles:"]
+        for index, profile in enumerate(self._active_profiles()):
+            scope = self.policy.selection_scopes[index]
+            detail = _describe_profile_actions(profile, operator_view=self.operator_view)
+            if self.operator:
+                entry = self.operator.entries[index]
+                source = _source_label(scope, entry.source)
+                if entry.missing:
+                    detail = "[missing from config]"
+            else:
+                source = f"scope: {scope}"
+            lines.append(f"  {self._label(profile.name)} ({source}; {detail})")
+        return lines
+
+    def _declaration_lines(self) -> list[str]:
+        lines = []
+        if self.operator and self.operator.deactivated:
+            lines.append("Deactivated in session:")
+            lines.extend(
+                f"  {edit.key} unuse (transcript turn {edit.turn})"
+                for edit in self.operator.deactivated
+            )
+        if self.actions:
+            lines.append("Session declarations:")
+            if not self.policy.applies_session_overrides:
+                lines.append("  All variable and PATH edits ignored in replace mode.")
+            for key, actions in self.actions.items():
+                if self.operator:
+                    lines.extend(_edit_line(edit) for edit in self.operator.edits[key])
+                else:
+                    lines.append(f"  {self._label(key)} {', '.join(actions)}")
+        return lines
+
+    def _winning_scope_lines(self) -> list[str]:
+        winners: dict[str, str] = {}
+        path_sources: list[str] = []
+        for profile, scope in zip(
+            self._active_profiles(), self.policy.selection_scopes, strict=True
+        ):
+            src = f"profile {self._label(profile.name)} ({scope})"
+            keys = {_key(key) for key, _ in profile.variables}
+            winners.update(dict.fromkeys(keys - {"PATH"}, src))
+            if "PATH" in keys:
+                path_sources.clear()
+            if "PATH" in keys or profile.path_prepend or profile.path_append:
+                path_sources.append(src)
+        if self.policy.applies_session_overrides:
+            for key, actions in self.actions.items():
+                for index, action in enumerate(actions):
+                    src = "session"
+                    if self.operator:
+                        edit = self.operator.edits[key][index]
+                        src = f"session ({_edit_source(edit)})"
+                    if action in _PATH_ACTIONS:
+                        path_sources.append(f"{src} {action}")
+                    elif _key(key) == "PATH":
+                        path_sources = [f"{action} ({src})"]
+                    else:
+                        winners[_key(key)] = f"{action} via {src}"
+        lines = [f"  {self._label(key)}: {origin}" for key, origin in sorted(winners.items())]
+        if path_sources:
+            lines.append(f"  PATH: {' -> '.join(path_sources)}")
+        return lines
+
+    def show(self) -> str:
+        lines = ["Session environment (values hidden)"]
+        if not self.policy.applies_session_overrides:
+            lines.append("Replace mode: host and call-local settings discarded.")
+        lines.extend(self._profile_lines())
+        lines.extend(self._declaration_lines())
+        if winners := self._winning_scope_lines():
+            lines.extend(["Winning scopes:", *winners])
+        lines.extend(self._binding_lines())
+        if len(lines) == 1:
+            lines.append("No session changes.")
+        return "\n".join(lines)
 
 
-def show_environment(
+def _edit_source(edit: EnvironmentEdit) -> str:
+    return f"handoff {edit.source}" if edit.action == "inherit" else f"transcript turn {edit.turn}"
+
+
+def _edit_line(edit: EnvironmentEdit) -> str:
+    detail = f" {edit.value}" if edit.action in _PATH_ACTIONS else ""
+    return f"  {edit.key} {edit.action}{detail} ({_edit_source(edit)})"
+
+
+def operator_environment_view(
     working: list[dict],
     *,
-    policy: EnvironmentPolicy | None = None,
-    config_sources: dict[str, str] | None = None,
-) -> str:
-    """Render redacted effective profiles, winning scopes, and session declarations."""
-    active_policy = policy or EnvironmentPolicy()
-    var_edits, profile_edits = _fold_declarations(working)
-    entries, deactivated = _fold_profile_entries(
-        active_policy,
-        profile_edits,
-        sources=_resolve_env_sources(config_sources),
-        allow_missing=True,
-    )
-    lines = ["Session environment (values hidden)"]
-    _append_profile_and_declaration_lines(lines, entries, deactivated, var_edits)
-    if winners := _winning_scope_lines(entries, var_edits):
-        lines.append("Winning scopes:")
-        lines.extend(winners)
-    _append_binding_lines(lines, active_policy)
-    if len(lines) == 1:
-        lines.append("No session changes.")
-    return "\n".join(lines)
-
-
-def list_environment_profiles(
-    working: list[dict],
-    *,
-    policy: EnvironmentPolicy | None = None,
-    config_sources: dict[str, str] | None = None,
-) -> str:
-    """List configured environment profiles and active status without exposing variable values."""
-    active_policy = policy or EnvironmentPolicy()
-    if not active_policy.profiles:
-        return "No environment profiles configured."
-    _, profile_edits = _fold_declarations(working)
+    policy: EnvironmentPolicy,
+    config_sources: dict[str, str] | None,
+) -> EnvironmentView:
+    edits, profile_edits = _fold_declarations(working)
     sources = _resolve_env_sources(config_sources)
-    entries, _ = _fold_profile_entries(
-        active_policy, profile_edits, sources=sources, allow_missing=True
+    entries, deactivated = _fold_profile_entries(
+        policy, profile_edits, sources=sources, allow_missing=True
     )
-    active_by_name = {entry.name: entry for entry in entries}
-    lines = ["Environment profiles (values hidden):"]
-    for prof in active_policy.profiles:
-        active_entry = active_by_name.get(prof.name)
-        status = f"active: {active_entry.scope}" if active_entry is not None else "inactive"
-        def_scope = sources.get(f"env.profile.{prof.name}", "config")
-        lines.append(
-            f"  {prof.name} [{status}] (defined in: {def_scope}; {_describe_profile_actions(prof)})"
-        )
-    _append_binding_lines(lines, active_policy)
-    return "\n".join(lines)
+    scoped = _scoped_policy(policy, entries, sources)
+    actions = {key: tuple(edit.action for edit in values) for key, values in edits.items()}
+    return EnvironmentView(scoped, actions, _OperatorDetails(entries, deactivated, edits))

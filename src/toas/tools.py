@@ -1,11 +1,10 @@
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any
 
 from .config import config_from_discovered_paths
 from .procedures import load_procedure
@@ -37,6 +36,7 @@ from .tools_cluster.basic_ops import run_write_file as run_cluster_write_file
 from .tools_cluster.capability_help_ops import CapabilityHelpDeps, OperatorCommandEntry
 from .tools_cluster.capability_help_ops import run_capability_help as run_cluster_capability_help
 from .tools_cluster.capability_help_ops import tool_definitions as cluster_tool_definitions
+from .tools_cluster.environment_ops import run_env
 from .tools_cluster.execution import execute_plan_calls
 from .tools_cluster.file_match_ops import REPLACE_BLOCK_MATCH_MODES
 from .tools_cluster.file_ops import run_replace_block as _run_replace_block
@@ -44,7 +44,7 @@ from .tools_cluster.file_ops import run_replace_range as _run_replace_range
 from .tools_cluster.interpreter_ops import run_interpreter_script as run_interpreter_script_cluster
 from .tools_cluster.powershell_ops import run_powershell_script as run_powershell_script_cluster
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
-from .tools_cluster.registry import ToolSpec
+from .tools_cluster.registry import ToolSpec as Tool
 from .tools_cluster.registry import execute_call as execute_registered_call
 from .tools_cluster.registry import get_tool as get_registered_tool
 from .tools_cluster.registry import validate_call as validate_registered_call
@@ -70,18 +70,6 @@ from .tools_cluster.shell_ops import (
     validate_shell_script_args as validate_shell_script_args_cluster,
 )
 from .tools_cluster.survey_ops import run_code_survey as run_cluster_code_survey
-
-
-@dataclass(frozen=True)
-class Tool:
-    name: str
-    required_args: tuple[str, ...]
-    runner: Callable[[dict], dict]
-    optional_args: tuple[str, ...] = ()
-    default_args: tuple[str, ...] = ()
-    arg_types: dict[str, str] = field(default_factory=dict)
-    arg_enums: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    spill_controls: bool = False
 
 
 def _run_echo(args: dict) -> dict:
@@ -999,6 +987,13 @@ REGISTRY = {
             "capture_id": "str",
         },
     ),
+    "env": Tool(
+        "env",
+        ("action",),
+        run_env,
+        arg_types={"action": "str"},
+        arg_enums={"action": ("list", "show")},
+    ),
     "claim": Tool(
         "claim",
         ("action", "claim_id"),
@@ -1055,13 +1050,11 @@ REGISTRY = {
 
 
 def get_tool(name: str) -> Tool:
-    registry = cast(Mapping[str, ToolSpec], REGISTRY)
-    return cast(Tool, get_registered_tool(registry, name))
+    return get_registered_tool(REGISTRY, name)
 
 
 def validate_call(call: dict) -> tuple[Tool, dict[str, Any]]:
-    registry = cast(Mapping[str, ToolSpec], REGISTRY)
-    return cast(tuple[Tool, dict[str, Any]], validate_registered_call(registry, call))
+    return validate_registered_call(REGISTRY, call)
 
 
 def execute_call(call: dict) -> dict:
@@ -1074,8 +1067,7 @@ def execute_call(call: dict) -> dict:
         raw_intent.strip() if isinstance(raw_intent, str) and raw_intent.strip() else None
     )
     try:
-        registry = cast(Mapping[str, ToolSpec], REGISTRY)
-        return standalone_result(execute_registered_call(registry, call))
+        return standalone_result(execute_registered_call(REGISTRY, call))
     finally:
         _ACTIVE_CALL_INTENT = previous_intent
 

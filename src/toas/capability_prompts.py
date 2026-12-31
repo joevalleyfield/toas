@@ -17,6 +17,7 @@ _CORE_TOOLS = (
     "shell_script",
     "capability_help",
     "capture_task_thread",
+    "env",
     "claim",
     "skill",
 )
@@ -37,6 +38,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "replace_block": "replace a block of text in a workspace file; writes obey tool_writes.newline_style",
     "apply_patch": "apply structured multi-file patches with strict context matching; add/update writes obey tool_writes.newline_style",
     "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "env": "inspect redacted environment profiles (action: list) or effective settings before executable bindings (action: show)",
     "claim": "propose, update, or retire a model-attributed branch claim (action: set or retire)",
     "skill": "activate an agent skill on-demand to load its instructions and companion scripts",
     "activate_skill": "activate an agent skill on-demand to load its instructions and companion scripts",
@@ -139,6 +141,7 @@ _TOOL_SHAPE_HINTS: dict[str, str] = {
         "    active_task_id: 677\n"
         '    scope_hint: "micro"'
     ),
+    "env": "- operation: env\n  arguments:\n    action: show",
     "claim": (
         "- operation: claim\n"
         "  arguments:\n"
@@ -441,6 +444,12 @@ _REPO_WORK_CAPABILITY_LINES: tuple[tuple[frozenset[str], tuple[str, ...]], ...] 
         frozenset({"capture_task_thread"}),
         (
             "- `capture_task_thread` for synchronously deferring side threads, cleanup, blockers, or missing tests (`arguments.title`, `arguments.kind`).",
+        ),
+    ),
+    (
+        frozenset({"env"}),
+        (
+            "- `env` for read-only inspection of environment profiles (`arguments.action` `list`) or effective settings before executable bindings (`show`), without values or paths.",
         ),
     ),
     (

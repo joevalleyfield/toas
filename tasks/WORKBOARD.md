@@ -119,7 +119,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
-- **[T261231-effective-env-inspection]** Inspect the effective environment before launching a command
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -184,11 +183,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261231-effective-env-inspection]** Inspect the effective environment before launching a command
 - **[T261231-decompose-tasks-capture]** Decompose tasks.py and eliminate task-capture duplication
 - **[T261230-tier1-branch-prefix-evals]** Compare model lanes on a frozen branch prefix
 - **[T261230-standalone-async-run-ownership]** Keep a standalone async run observable after the CLI exits
 - **[T261230-scoped-env-profiles]** Composable and selectable named environment profiles
-- **[T261230-mcp-workspace-inspection]** Inspect a TOAS workspace over MCP
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..assets.presentation_loader import render_template
 from ..graph_control_state_edges import POLICY_SCOPES
-from .environment_presentation import list_environment_profiles, show_environment
+from .environment_presentation import operator_environment_view
 from .operator_command_registry import OperatorCommandDescriptor
 from .scoped_config import write_scoped_env_profile_selection
 from .scoped_shell_config import write_scoped_shell_grants
@@ -56,14 +56,11 @@ def handle_env_command(
     if not args:
         return render_template("shell", "env_help")
     policy = context.config.shell.environment
-    if args == ["show"]:
-        return show_environment(
+    if args in (["show"], ["list"], ["profiles"]):
+        view = operator_environment_view(
             context.working, policy=policy, config_sources=context.config_sources
         )
-    if args in (["list"], ["profiles"]):
-        return list_environment_profiles(
-            context.working, policy=policy, config_sources=context.config_sources
-        )
+        return view.show() if args == ["show"] else view.list_profiles()
     if context.frontier_role != "user":
         raise ValueError("use a USER turn for /env declarations")
     edit = parse_edit(args)

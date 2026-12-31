@@ -20,12 +20,12 @@ from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
 from .runtime.delegated_skill_worker import delegation_runtime_context
-from .runtime.environment_policy import active_environment_policy
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.model_targets import resolve_branch_native_lane
 from .runtime.policy_edges import load_operator_config_for_workdir
 from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.presentation_edges import preview_request_display
+from .runtime.session_environment import active_config_environment
 from .runtime.state_step import (
     ToolOutcomeError,
     _merge_patch,
@@ -411,7 +411,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
             events=env.events,
         )
         with (
-            active_environment_policy(env.operator_config.shell.environment),
+            active_config_environment(env.operator_config.shell.environment),
             active_spill_policy(env.operator_config.spill),
             active_tool_visibility(capability=effective_config.capability_advertisement),
             active_shell_sections_policy(
