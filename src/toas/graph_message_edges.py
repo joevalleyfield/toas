@@ -1,7 +1,15 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from .transcript import STATE_DONE_DIRECTIVE_RE, transcript_directive_matches
+
+_VIRTUAL_ROOT_SENTINEL_ID = "n0"
 
 POLICY_OVERLAY_START = "<!-- TOAS:POLICY -->"
 POLICY_OVERLAY_END = "<!-- /TOAS:POLICY -->"
@@ -13,6 +21,10 @@ POLICY_OVERLAY_RE = re.compile(
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _STATE_ENTRY_TAIL_RE = re.compile(r"(?m)^/[ \t]*state(?:[ \t]+[^\r\n]*)?\s*\Z")
 _SHORT_MSG_ID_MARKER_RE = re.compile(r"\b(m_[0-9a-z]+\*[0-9a-z]+)\b")
+_CROCKFORD_BASE32_TABLE = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyz234567",
+    "0123456789abcdefghjkmnpqrstvwxyz",
+)
 
 
 def format_short_message_id(
@@ -84,18 +96,162 @@ def message_event_map(events: list[dict]) -> dict[str, dict]:
     return {event["id"]: event for event in message_events(events) if "id" in event}
 
 
+def message_id_for(
+    *,
+    parent: str | None,
+    role: str,
+    content: str,
+    channel: str | None = None,
+) -> str:
+    """Return the deterministic SHA-256 Crockford Base32 ID for a message event."""
+    normalized_parent = parent if parent is not None else _VIRTUAL_ROOT_SENTINEL_ID
+    payload: dict[str, Any] = {
+        "parent": normalized_parent,
+        "role": role,
+        "content": content,
+    }
+    if channel is not None:
+        payload["channel"] = channel
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    b32 = base64.b32encode(hashlib.sha256(encoded).digest()).decode("ascii").rstrip("=").lower()
+    return f"m_{b32.translate(_CROCKFORD_BASE32_TABLE)}"
+
+
+def resolve_message_id_matches(events: list[dict], ref: str) -> list[str]:
+    """Return matching message IDs in events for an exact ID or (optionally '*'-hinted) prefix."""
+    event_map = message_event_map(events)
+    clean = ref.replace("*", "")
+    if not clean:
+        return []
+    if clean in event_map:
+        return [clean]
+    if clean.startswith("m_"):
+        return [eid for eid in event_map if eid.startswith(clean)]
+    return [eid for eid in event_map if eid.startswith(clean) or eid.startswith(f"m_{clean}")]
+
+
+def _default_parent(events: list[dict]) -> str:
+    return next(
+        (
+            event["id"]
+            for event in reversed(message_events(events))
+            if message_channel(event) is None
+        ),
+        _VIRTUAL_ROOT_SENTINEL_ID,
+    )
+
+
+def _resolve_head_by_turn_handle(
+    events: list[dict], event_map: dict[str, dict], head_id: str
+) -> dict | None:
+    from .runtime import turn_telemetry as tt
+
+    for ev in event_map.values():
+        if message_channel(ev) is None and isinstance((meta := ev.get("metadata")), dict):
+            stamp = tt.extract_turn_id(meta.get("marker"), meta.get("telemetry_comment"))
+            if head_id in {meta.get("turn_id"), meta.get("handle"), stamp}:
+                return ev
+    actual_idx = 0
+    for ev in message_events(events):
+        if message_channel(ev) is not None or not tt.is_actual_turn(ev):
+            continue
+        if tt.allocate_turn_handle(actual_idx) == head_id:
+            return ev
+        actual_idx += 1
+    return None
+
+
+def _resolve_lineage_head(
+    events: list[dict], event_map: dict[str, dict], head_id: str | None
+) -> dict | None:
+    if head_id is None:
+        return next(
+            (
+                event
+                for event in reversed(message_events(events))
+                if "id" in event and message_channel(event) is None
+            ),
+            None,
+        )
+    if (head := event_map.get(head_id)) is not None:
+        return head
+    matches = resolve_message_id_matches(events, head_id)
+    if len(matches) > 1:
+        raise ValueError(f"ambiguous message id prefix: {head_id}")
+    if len(matches) == 1:
+        return event_map[matches[0]]
+    return _resolve_head_by_turn_handle(events, event_map, head_id)
+
+
+def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
+    event_map = message_event_map(events)
+    if not event_map:
+        return []
+    head = _resolve_lineage_head(events, event_map, head_id)
+    if head is None:
+        return []
+    lineage: list[dict] = []
+    current: dict | None = head
+    while current is not None:
+        lineage.append(current)
+        parent_id = current.get("parent")
+        current = event_map.get(parent_id) if isinstance(parent_id, str) else None
+    lineage.reverse()
+    return lineage
+
+
+def _lineage_position_map(events: list[dict], head_id: str | None = None) -> dict[str, int]:
+    return {event["id"]: index for index, event in enumerate(_lineage(events, head_id=head_id))}
+
+
+def _message_id_sort_key(message_id: str) -> tuple[int, int | str]:
+    if len(message_id) > 1 and message_id[0] == "n" and message_id[1:].isdigit():
+        return (0, int(message_id[1:]))
+    return (1, message_id)
+
+
+def list_heads(events: list[dict], *, channel: str | None = None) -> list[dict]:
+    msgs = [
+        event
+        for event in message_events(events)
+        if "id" in event and message_channel(event) == channel
+    ]
+    if not msgs:
+        return []
+    parent_ids = {event["parent"] for event in msgs if event.get("parent") is not None}
+    heads = [event for event in msgs if event["id"] not in parent_ids]
+    heads.sort(key=lambda event: _message_id_sort_key(event["id"]))
+    return heads
+
+
 def lineage_or_message_events(
     events: list[dict],
     *,
-    head_id: str | None,
-    lineage_fn,
+    head_id: str | None = None,
+    lineage_fn: Callable[..., list[dict]] | None = None,
 ) -> list[dict]:
     events_only = message_events(events)
     if not events_only:
         return []
     if all("id" in event for event in events_only):
-        return lineage_fn(events, head_id=head_id)
+        return (lineage_fn or _lineage)(events, head_id=head_id)
     return events_only
+
+
+def bind_parent_id(
+    events: list[dict], bind_index: int | None, head_id: str | None = None
+) -> str | None:
+    msgs = [event for event in lineage_or_message_events(events, head_id=head_id) if "id" in event]
+    if not msgs or (bind_index is not None and bind_index - 1 >= len(msgs)):
+        return None
+    if bind_index is None:
+        return msgs[-1]["id"]
+    if bind_index <= 0:
+        first_parent = msgs[0].get("parent")
+        return first_parent if isinstance(first_parent, str) and first_parent else msgs[0]["id"]
+    return msgs[bind_index - 1]["id"]
 
 
 def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
@@ -191,18 +347,38 @@ def project_llm_input_from_messages(
     return projected
 
 
-def message_view(events: list[dict], *, head_id: str | None, lineage_fn) -> list[dict]:
-    messages = []
-    for event in lineage_or_message_events(events, head_id=head_id, lineage_fn=lineage_fn):
-        if "role" not in event or "content" not in event:
-            continue
-        messages.append({"role": event["role"], "content": event["content"]})
-    return messages
+def message_view(
+    events: list[dict],
+    head_id: str | None = None,
+    *,
+    lineage_fn: Callable[..., list[dict]] | None = None,
+) -> list[dict]:
+    return [
+        {"role": event["role"], "content": event["content"]}
+        for event in lineage_or_message_events(events, head_id=head_id, lineage_fn=lineage_fn)
+        if "role" in event and "content" in event
+    ]
 
 
-def message_lineage(events: list[dict], *, head_id: str | None, lineage_fn) -> list[dict]:
+def message_lineage(
+    events: list[dict],
+    head_id: str | None = None,
+    *,
+    lineage_fn: Callable[..., list[dict]] | None = None,
+) -> list[dict]:
     return [
         event
         for event in lineage_or_message_events(events, head_id=head_id, lineage_fn=lineage_fn)
         if "id" in event and "role" in event and "content" in event
     ]
+
+
+def lineage_messages(events: list[dict], head_id: str | None = None) -> list[dict]:
+    return [
+        {"role": event["role"], "content": event["content"]}
+        for event in _lineage(events, head_id=head_id)
+    ]
+
+
+def project_llm_input(events: list[dict], head_id: str | None = None) -> list[dict]:
+    return project_llm_input_from_messages(lineage_messages(events, head_id=head_id))

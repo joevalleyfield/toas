@@ -155,7 +155,7 @@ def _drop_non_message_records(
 def _resolve_focus_lineage(
     events: list[dict], focus_head: str | None
 ) -> tuple[str | None, list[dict]]:
-    from .graph import message_lineage
+    from .graph_message_edges import message_lineage
 
     if focus_head is not None:
         lineage = message_lineage(events, head_id=focus_head)

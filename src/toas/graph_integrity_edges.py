@@ -7,9 +7,13 @@ from dataclasses import dataclass
 from gzip import open as gzip_open
 from pathlib import Path
 
-from .graph_message_edges import message_channel as _message_channel
+from .graph_message_edges import (
+    _VIRTUAL_ROOT_SENTINEL_ID as _VIRTUAL_ROOT_SENTINEL_ID,
+)
+from .graph_message_edges import (
+    message_channel as _message_channel,
+)
 
-_VIRTUAL_ROOT_SENTINEL_ID = "n0"
 _REPAIR_ROTATE_HINT = (
     "rotate to a fresh journal or repair with 'toas stitch --in-place' before continuing"
 )

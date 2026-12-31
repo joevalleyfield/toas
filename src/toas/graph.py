@@ -1,87 +1,76 @@
-import base64
-import hashlib
-import json
-import re
+from __future__ import annotations
+
 import subprocess
-import time
-from collections.abc import Callable
-from gzip import open as gzip_open
 from pathlib import Path
-from typing import Any
 
 from .graph_control_state_edges import (
-    POLICY_SCOPES,  # noqa: F401 - compatibility export from the graph facade
+    POLICY_SCOPES as POLICY_SCOPES,
 )
 from .graph_control_state_edges import (
-    active_command_context as _active_command_context_core,
+    active_command_context as active_command_context,
 )
 from .graph_control_state_edges import (
-    active_config_overrides as _active_config_overrides_core,
+    active_config_overrides as active_config_overrides,
 )
 from .graph_control_state_edges import (
-    active_policy_state as _active_policy_state_core,
+    active_policy_state as active_policy_state,
 )
 from .graph_control_state_edges import (
-    active_shell_scope_grants as _active_shell_scope_grants_core,
+    active_shell_scope_grants as active_shell_scope_grants,
 )
 from .graph_control_state_edges import (
-    active_surface_id as _active_surface_id_core,
+    active_surface_id as active_surface_id,
 )
 from .graph_control_state_edges import (
-    active_target_selection as _active_target_selection_core,
+    active_target_selection as active_target_selection,
 )
 from .graph_control_state_edges import (
-    active_workspace_scope as _active_workspace_scope_core,
+    active_workspace_scope as active_workspace_scope,
 )
 from .graph_control_state_edges import (
-    surface_bindings as _surface_bindings_core,
+    branch_policy_provenance as branch_policy_provenance,
+)
+from .graph_control_state_edges import (
+    branch_policy_records as branch_policy_records,
+)
+from .graph_control_state_edges import (
+    surface_bindings as surface_bindings,
 )
 from .graph_control_state_edges import (
     write_session_successor_record as write_session_successor_record,
 )
 from .graph_index_edges import (
-    INDEX_RECORD_SIZE,  # noqa: F401 - compatibility export from the graph facade
-    LogicalIndexRecord,
+    INDEX_RECORD_SIZE as INDEX_RECORD_SIZE,
 )
 from .graph_index_edges import (
-    append_index_records as _append_index_records,
+    LogicalIndexRecord as LogicalIndexRecord,
 )
 from .graph_index_edges import (
-    find_index_by_id as _find_index_by_id,
+    find_index_by_id as find_index_by_id,
 )
 from .graph_index_edges import (
-    find_logical_index_by_id as _find_logical_index_by_id,
+    find_logical_index_by_id as find_logical_index_by_id,
 )
 from .graph_index_edges import (
-    find_logical_indexes_by_id as _find_logical_indexes_by_id,
+    find_logical_indexes_by_id as find_logical_indexes_by_id,
 )
 from .graph_index_edges import (
-    index_path_for as _index_path_for,
+    read_index as read_index,
 )
 from .graph_index_edges import (
-    read_index as _read_index,
+    read_logical_index as read_logical_index,
 )
 from .graph_index_edges import (
-    read_logical_index as _read_logical_index,
+    rebuild_index as rebuild_index,
 )
 from .graph_index_edges import (
-    rebuild_index as _rebuild_index,
+    rebuild_logical_index as rebuild_logical_index,
 )
 from .graph_index_edges import (
-    rebuild_logical_index as _rebuild_logical_index,
+    seek_index_by_position as seek_index_by_position,
 )
 from .graph_index_edges import (
-    refresh_index_meta as _refresh_index_meta,
-)
-from .graph_index_edges import (
-    seek_index_by_position as _seek_index_by_position,
-)
-from .graph_index_edges import (
-    seek_logical_index_by_position as _seek_logical_index_by_position,
-)
-from .graph_integrity_edges import (
-    _VIRTUAL_ROOT_SENTINEL_ID,
-    _logical_history_segment_paths,
+    seek_logical_index_by_position as seek_logical_index_by_position,
 )
 from .graph_integrity_edges import (
     HistoryIntegrityIssue as HistoryIntegrityIssue,
@@ -98,95 +87,204 @@ from .graph_integrity_edges import (
 from .graph_integrity_edges import (
     fsck_logical_history as fsck_logical_history,
 )
-from .graph_journal_lock_edges import journal_write_lock
+from .graph_io_edges import (
+    _read_jsonl_records as _read_jsonl_records,
+)
+from .graph_io_edges import (
+    _segment_source_id as _segment_source_id,
+)
+from .graph_io_edges import (
+    append_nodes as append_nodes,
+)
+from .graph_io_edges import (
+    read_log as read_log,
+)
+from .graph_io_edges import (
+    read_logical_history as read_logical_history,
+)
+from .graph_io_edges import (
+    selected_history_sources as selected_history_sources,
+)
+from .graph_io_edges import (
+    utc_epoch_seconds as utc_epoch_seconds,
+)
+from .graph_journal_lock_edges import journal_write_lock as journal_write_lock
+from .graph_message_edges import (
+    _VIRTUAL_ROOT_SENTINEL_ID as _VIRTUAL_ROOT_SENTINEL_ID,
+)
+from .graph_message_edges import (
+    _default_parent as _default_parent,
+)
+from .graph_message_edges import (
+    _lineage as _lineage,
+)
+from .graph_message_edges import (
+    _lineage_position_map as _lineage_position_map,
+)
+from .graph_message_edges import (
+    _message_id_sort_key as _message_id_sort_key,
+)
+from .graph_message_edges import (
+    bind_parent_id as bind_parent_id,
+)
 from .graph_message_edges import (
     format_short_message_id as format_short_message_id,
 )
 from .graph_message_edges import (
-    has_reasoning_blocks as _has_reasoning_blocks,
+    has_reasoning_blocks as has_reasoning_blocks,
 )
 from .graph_message_edges import (
-    lineage_or_message_events as _lineage_or_message_events_core,
+    lineage_messages as lineage_messages,
 )
 from .graph_message_edges import (
-    message_channel as _message_channel,
+    list_heads as list_heads,
 )
 from .graph_message_edges import (
-    message_event_map as _message_event_map_core,
+    message_id_for as message_id_for,
 )
 from .graph_message_edges import (
-    message_events as _message_events_core,
+    message_lineage as message_lineage,
 )
 from .graph_message_edges import (
-    message_lineage as _message_lineage_core,
+    message_view as message_view,
 )
 from .graph_message_edges import (
-    message_view as _message_view_core,
+    project_llm_input as project_llm_input,
 )
 from .graph_message_edges import (
-    project_llm_input_from_messages as _project_llm_input_from_messages_core,
+    project_llm_input_from_messages as project_llm_input_from_messages,
 )
 from .graph_message_edges import (
-    strip_reasoning_blocks as _strip_reasoning_blocks,
+    resolve_message_id_matches as resolve_message_id_matches,
+)
+from .graph_message_edges import (
+    strip_reasoning_blocks as strip_reasoning_blocks,
+)
+from .graph_message_writers import (
+    write_message_events as write_message_events,
+)
+from .graph_message_writers import (
+    write_projected_channel_turns as write_projected_channel_turns,
+)
+from .graph_projection_writers import (
+    active_compaction_projection as active_compaction_projection,
+)
+from .graph_projection_writers import (
+    coordination_state_records as coordination_state_records,
+)
+from .graph_projection_writers import (
+    latest_coordination_states as latest_coordination_states,
+)
+from .graph_projection_writers import (
+    write_compaction_projection_record as write_compaction_projection_record,
+)
+from .graph_projection_writers import (
+    write_concept_graph_projection_record as write_concept_graph_projection_record,
+)
+from .graph_projection_writers import (
+    write_coordination_state_record as write_coordination_state_record,
+)
+from .graph_projection_writers import (
+    write_llm_call_record as write_llm_call_record,
 )
 from .graph_record_writers import (
-    write_anchor_record as _write_anchor_record_core,
+    append_state_step_records as append_state_step_records,
+)
+from .graph_record_writers import (
+    ensure_anchor_record as ensure_anchor_record,
+)
+from .graph_record_writers import (
+    state_step_records as state_step_records,
+)
+from .graph_record_writers import (
+    write_anchor_record as write_anchor_record,
 )
 from .graph_record_writers import (
     write_backend_lifecycle_record as write_backend_lifecycle_record,
 )
 from .graph_record_writers import (
-    write_command_context_record as _write_command_context_record_core,
+    write_command_context_record as write_command_context_record,
 )
 from .graph_record_writers import (
-    write_config_load_resolution_record as _write_config_load_resolution_record_core,
+    write_command_request_record as write_command_request_record,
 )
 from .graph_record_writers import (
-    write_config_override_record as _write_config_override_record_core,
+    write_command_result_record as write_command_result_record,
 )
 from .graph_record_writers import (
-    write_policy_override_record as _write_policy_override_record_core,
+    write_config_load_resolution_record as write_config_load_resolution_record,
+)
+from .graph_record_writers import (
+    write_config_override_record as write_config_override_record,
+)
+from .graph_record_writers import (
+    write_lens_artifact_record as write_lens_artifact_record,
+)
+from .graph_record_writers import (
+    write_policy_override_record as write_policy_override_record,
 )
 from .graph_record_writers import (
     write_run_record as write_run_record,
 )
 from .graph_record_writers import (
-    write_surface_bind_record as _write_surface_bind_record_core,
+    write_staged_recovery_record as write_staged_recovery_record,
 )
 from .graph_record_writers import (
-    write_surface_guardrail_record as _write_surface_guardrail_record_core,
+    write_surface_bind_record as write_surface_bind_record,
 )
 from .graph_record_writers import (
-    write_surface_rebind_record as _write_surface_rebind_record_core,
+    write_surface_guardrail_record as write_surface_guardrail_record,
 )
 from .graph_record_writers import (
-    write_surface_select_record as _write_surface_select_record_core,
+    write_surface_rebind_record as write_surface_rebind_record,
 )
 from .graph_record_writers import (
-    write_workspace_scope_record as _write_workspace_scope_record_core,
+    write_surface_select_record as write_surface_select_record,
+)
+from .graph_record_writers import (
+    write_tool_request_record as write_tool_request_record,
+)
+from .graph_record_writers import (
+    write_tool_result_record as write_tool_result_record,
+)
+from .graph_record_writers import (
+    write_workspace_scope_record as write_workspace_scope_record,
 )
 from .graph_rotation_edges import (
-    HotLogRotationPressure,
-    recover_staged_rollover_carryover,
+    HotLogRotationPressure as HotLogRotationPressure,
 )
 from .graph_rotation_edges import (
-    evaluate_hot_log_rotation_pressure as _evaluate_hot_log_rotation_pressure,
+    evaluate_hot_log_rotation_pressure as evaluate_hot_log_rotation_pressure,
 )
 from .graph_rotation_edges import (
-    maybe_seal_hot_journal as _maybe_seal_hot_journal,
+    maybe_seal_hot_journal as maybe_seal_hot_journal,
+)
+from .graph_rotation_edges import (
+    recover_staged_rollover_carryover as recover_staged_rollover_carryover,
 )
 from .graph_stitch_edges import (
-    RootPrefixStitchProof,
-    SelectedScopeLcpStitch,
+    RootPrefixStitchProof as RootPrefixStitchProof,
 )
 from .graph_stitch_edges import (
-    cold_enrichment_records_for_hot_message as _cold_enrichment_records_for_hot_message,
+    SelectedScopeLcpStitch as SelectedScopeLcpStitch,
 )
 from .graph_stitch_edges import (
-    prove_root_prefix_stitch as _prove_root_prefix_stitch,
+    cold_enrichment_records_for_hot_message as cold_enrichment_records_for_hot_message,
 )
 from .graph_stitch_edges import (
-    selected_scope_lcp_stitch as _selected_scope_lcp_stitch,
+    prove_root_prefix_stitch as prove_root_prefix_stitch,
+)
+from .graph_stitch_edges import (
+    selected_scope_lcp_stitch as selected_scope_lcp_stitch,
+)
+from .graph_transcript_edges import (
+    alignment_anchor_index as alignment_anchor_index,
+)
+from .graph_transcript_edges import (
+    project_transcript as project_transcript,
+)
+from .graph_transcript_edges import (
+    summarize_event as summarize_event,
 )
 from .runtime.tool_plan_normalization import (
     _YAML_BLOCK_RE as _YAML_BLOCK_RE,
@@ -212,149 +310,8 @@ from .runtime.tool_plan_normalization import (
 from .runtime.tool_plan_normalization import (
     normalize_tool_plan as normalize_tool_plan,
 )
-from .transcript import _lcp, render_transcript
 
 _AUTO_GIT_SHA = object()
-
-
-def strip_reasoning_blocks(content: str) -> str:
-    return _strip_reasoning_blocks(content)
-
-
-def has_reasoning_blocks(content: str) -> bool:
-    return _has_reasoning_blocks(content)
-
-
-def read_log(path: str, *, recover: bool = True) -> list[dict]:
-    if recover:
-        recover_staged_rollover_carryover(path)
-    p = Path(path)
-    if not p.exists():
-        return []
-    return _read_jsonl_records(p)
-
-
-def evaluate_hot_log_rotation_pressure(
-    path: str,
-    *,
-    soft_limit_bytes: int | None = None,
-    previous_size_bytes: int | None = None,
-    explicit_request: bool = False,
-) -> HotLogRotationPressure:
-    return _evaluate_hot_log_rotation_pressure(
-        path,
-        soft_limit_bytes=soft_limit_bytes,
-        previous_size_bytes=previous_size_bytes,
-        explicit_request=explicit_request,
-    )
-
-
-def maybe_seal_hot_journal(
-    path: str,
-    *,
-    configured_limit_mb: int,
-    events: list[dict],
-    head_id: str | None = None,
-    carryover_records: list[dict] | None = None,
-):
-    return _maybe_seal_hot_journal(
-        path,
-        configured_limit_mb=configured_limit_mb,
-        events=events,
-        head_id=head_id,
-        carryover_records=carryover_records,
-    )
-
-
-def prove_root_prefix_stitch(
-    cold_lineage: list[dict], hot_lineage: list[dict]
-) -> RootPrefixStitchProof:
-    return _prove_root_prefix_stitch(cold_lineage, hot_lineage)
-
-
-def cold_enrichment_records_for_hot_message(
-    cold_events: list[dict],
-    proof: RootPrefixStitchProof,
-    hot_message_id: str,
-) -> list[dict]:
-    return _cold_enrichment_records_for_hot_message(cold_events, proof, hot_message_id)
-
-
-def selected_scope_lcp_stitch(
-    selected_histories: list[tuple[str, list[dict]]],
-) -> SelectedScopeLcpStitch:
-    return _selected_scope_lcp_stitch(selected_histories)
-
-
-def selected_history_sources(
-    path: str,
-    source_tokens: list[str] | None,
-) -> list[tuple[str, list[dict]]]:
-    hot_path = Path(path)
-    tokens = source_tokens or ["hot"]
-    selected_paths: list[tuple[str, Path]] = []
-    for token in tokens:
-        if token == "hot":
-            selected_paths.append(("hot", hot_path))
-        elif token == "segments":
-            selected_paths.extend(
-                (_segment_source_id(segment_path), segment_path)
-                for segment_path in _logical_history_segment_paths(hot_path)
-            )
-        elif token in {"all", "cold", "local", "workspace"}:
-            raise ValueError(f"reserved source selector {token!r}")
-        else:
-            source_path = Path(token)
-            if not source_path.exists():
-                raise ValueError(f"source path does not exist: {token}")
-            selected_paths.append((str(source_path.resolve()), source_path))
-
-    seen_paths: set[Path] = set()
-    selected_histories: list[tuple[str, list[dict]]] = []
-    for source_id, source_path in selected_paths:
-        resolved = source_path.resolve()
-        if resolved in seen_paths:
-            raise ValueError(f"duplicate source path: {source_path}")
-        seen_paths.add(resolved)
-        selected_histories.append((source_id, _read_jsonl_records(source_path)))
-    return selected_histories
-
-
-def read_logical_history(path: str) -> list[dict]:
-    hot_path = Path(path)
-    sources = _logical_history_segment_paths(hot_path)
-    if hot_path.exists():
-        sources.append(hot_path)
-
-    events: list[dict] = []
-    for ordinal, source_path in enumerate(sources):
-        source_events: list[dict] = []
-        for record in _read_jsonl_records(source_path):
-            if record.get("kind") == "rollover_carryover":
-                # The writer places this boundary after a copy of records from
-                # the preceding source. Retain that prefix if this is the only
-                # surviving start of history.
-                if ordinal > 0:
-                    source_events.clear()
-            else:
-                source_events.append(record)
-        events.extend(source_events)
-    return events
-
-
-def _read_jsonl_records(path: Path) -> list[dict]:
-    open_fn = gzip_open if path.suffix == ".gz" else open
-    with open_fn(str(path), "rt", encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
-def _segment_source_id(segment_path: Path) -> str:
-    match = re.fullmatch(r"(\d+)-events\.jsonl(\.gz)?", segment_path.name)
-    return match.group(1) if match is not None else str(segment_path.resolve())
-
-
-def utc_epoch_seconds() -> int:
-    return int(time.time())
 
 
 def _toas_git_sha(cwd: Path | None = None) -> str | None:
@@ -395,1203 +352,3 @@ def write_toas_provenance_record(
     }
     append_nodes(path, [record])
     return record
-
-
-def read_index(index_path: str) -> list[tuple[int, int, str]]:
-    return _read_index(index_path)
-
-
-def seek_index_by_position(index_path: str, n: int) -> tuple[int, int, str] | None:
-    return _seek_index_by_position(index_path, n)
-
-
-def find_index_by_id(index_path: str, message_id: str) -> tuple[int, int, int] | None:
-    return _find_index_by_id(index_path, message_id)
-
-
-def rebuild_index(events_path: str, index_path: str | None = None) -> str:
-    return _rebuild_index(events_path, index_path)
-
-
-def read_logical_index(events_path: str) -> list[LogicalIndexRecord]:
-    return _read_logical_index(events_path)
-
-
-def seek_logical_index_by_position(events_path: str, n: int) -> LogicalIndexRecord | None:
-    return _seek_logical_index_by_position(events_path, n)
-
-
-def find_logical_index_by_id(events_path: str, message_id: str) -> LogicalIndexRecord | None:
-    return _find_logical_index_by_id(events_path, message_id)
-
-
-def find_logical_indexes_by_id(events_path: str, message_id: str) -> list[LogicalIndexRecord]:
-    return _find_logical_indexes_by_id(events_path, message_id)
-
-
-def rebuild_logical_index(events_path: str) -> list[str]:
-    return _rebuild_logical_index(events_path)
-
-
-def project_llm_input_from_messages(
-    messages: list[dict],
-    *,
-    model_turn_ids: str = "off",
-    reasoning_by_id: dict[str, str] | None = None,
-) -> list[dict]:
-    return _project_llm_input_from_messages_core(
-        messages, model_turn_ids=model_turn_ids, reasoning_by_id=reasoning_by_id
-    )
-
-
-def message_view(events: list[dict], head_id: str | None = None) -> list[dict]:
-    return _message_view_core(events, head_id=head_id, lineage_fn=_lineage)
-
-
-def message_lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
-    return _message_lineage_core(events, head_id=head_id, lineage_fn=_lineage)
-
-
-def branch_policy_records(
-    events: list[dict], *, head_id: str | None = None
-) -> dict[str, list[dict]]:
-    """Partition policy records into selected-lineage evidence and legacy fallback."""
-    lineage_ids = {event.get("id") for event in message_lineage(events, head_id=head_id)}
-    supported = {
-        "policy_override",
-        "config_override",
-        "config_load_resolution",
-        "shell_scope_grant",
-        "target_selection",
-        "command_context",
-        "workspace_scope",
-    }
-    visible: list[dict] = []
-    fallback: list[dict] = []
-    for event in events:
-        if event.get("kind") not in supported:
-            continue
-        source_id = event.get("related_to")
-        if isinstance(source_id, str):
-            if source_id in lineage_ids:
-                visible.append(event)
-        else:
-            fallback.append(event)
-    return {"visible": visible, "legacy_fallback": fallback}
-
-
-def branch_policy_provenance(
-    events: list[dict], *, head_id: str | None = None
-) -> dict[str, object]:
-    """Present selected branch policy evidence by domain without reducing fallback."""
-    records = branch_policy_records(events, head_id=head_id)
-    domain_for_kind: dict[object, str] = {
-        "config_override": "config",
-        "config_load_resolution": "config",
-        "shell_scope_grant": "shell_grants",
-        "target_selection": "target",
-        "command_context": "command_context",
-        "workspace_scope": "workspace_scope",
-    }
-    domains: dict[str, list[dict]] = {}
-    for event in records["visible"]:
-        kind = event.get("kind")
-        payload = event.get("payload")
-        source_id = event.get("related_to")
-        if not isinstance(payload, dict) or not isinstance(source_id, str):
-            continue
-        if kind == "policy_override":
-            key = payload.get("key", "")
-            if key in {"shell.allowed", "shell.allowed_commands"}:
-                domain = "shell_grants"
-            elif key == "llm.target":
-                domain = "target"
-            else:
-                domain = "config"
-        else:
-            domain = domain_for_kind[kind]
-        domains.setdefault(domain, []).append(
-            {"kind": kind, "source_message_id": source_id, "payload": payload}
-        )
-    return {
-        "head_id": head_id,
-        "domains": domains,
-        "legacy_fallback": records["legacy_fallback"],
-    }
-
-
-def active_command_context(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> tuple[str, str | None]:
-    return _active_command_context_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def active_workspace_scope(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> tuple[str, list[str]]:
-    return _active_workspace_scope_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def bind_parent_id(
-    events: list[dict], bind_index: int | None, head_id: str | None = None
-) -> str | None:
-    message_events = [
-        event
-        for event in _lineage_or_message_events_core(events, head_id=head_id, lineage_fn=_lineage)
-        if "id" in event
-    ]
-    if bind_index is None:
-        if not message_events:
-            return None
-        return message_events[-1]["id"]
-
-    if bind_index <= 0:
-        if not message_events:
-            return None
-        first_parent = message_events[0].get("parent")
-        if isinstance(first_parent, str) and first_parent:
-            return first_parent
-        return message_events[0]["id"]
-
-    if bind_index - 1 >= len(message_events):
-        return None
-    return message_events[bind_index - 1]["id"]
-
-
-def write_anchor_record(path: str, *, offset: int, node_id: str) -> dict:
-    return _write_anchor_record_core(
-        path, offset=offset, node_id=node_id, append_nodes_fn=append_nodes
-    )
-
-
-def write_command_context_record(
-    path: str,
-    *,
-    cwd: str,
-    previous_cwd: str | None = None,
-    source_message_id: str | None = None,
-) -> dict:
-    return _write_command_context_record_core(
-        path,
-        cwd=cwd,
-        previous_cwd=previous_cwd,
-        source_message_id=source_message_id,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_workspace_scope_record(
-    path: str,
-    *,
-    mode: str,
-    roots: list[str],
-    source_message_id: str | None = None,
-) -> dict:
-    return _write_workspace_scope_record_core(
-        path,
-        mode=mode,
-        roots=roots,
-        source_message_id=source_message_id,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_config_override_record(
-    path: str, nested: dict, *, source_message_id: str | None = None
-) -> dict:
-    return _write_config_override_record_core(
-        path, nested, source_message_id=source_message_id, append_nodes_fn=append_nodes
-    )
-
-
-def write_config_load_resolution_record(
-    path: str, payload: dict, *, source_message_id: str | None = None
-) -> dict:
-    return _write_config_load_resolution_record_core(
-        path,
-        payload,
-        source_message_id=source_message_id,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_policy_override_record(
-    path: str,
-    *,
-    key: str,
-    scope: str,
-    action: str,
-    value: object = None,
-    source_message_id: str | None = None,
-) -> dict:
-    return _write_policy_override_record_core(
-        path,
-        key=key,
-        scope=scope,
-        action=action,
-        value=value,
-        source_message_id=source_message_id,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def active_policy_state(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> dict[str, Any]:
-    return _active_policy_state_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def active_shell_scope_grants(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> dict[str, dict[str, set[str]]]:
-    return _active_shell_scope_grants_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def active_config_overrides(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> dict:
-    """Return accumulated nested config overrides from all config_override records."""
-    return _active_config_overrides_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def active_target_selection(
-    events: list[dict],
-    *,
-    head_id: str | None = None,
-    lineage_ids: set[str] | None = None,
-) -> str | None:
-    return _active_target_selection_core(events, head_id=head_id, lineage_ids=lineage_ids)
-
-
-def surface_bindings(events: list[dict]) -> dict[str, str]:
-    return _surface_bindings_core(events)
-
-
-def active_surface_id(events: list[dict]) -> str | None:
-    return _active_surface_id_core(events)
-
-
-def write_surface_bind_record(
-    path: str, *, surface_id: str, transcript_path: str, reason: str | None = None
-) -> dict:
-    return _write_surface_bind_record_core(
-        path,
-        surface_id=surface_id,
-        transcript_path=transcript_path,
-        reason=reason,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_surface_select_record(path: str, *, surface_id: str) -> dict:
-    return _write_surface_select_record_core(
-        path, surface_id=surface_id, append_nodes_fn=append_nodes
-    )
-
-
-def write_surface_rebind_record(
-    path: str,
-    *,
-    surface_id: str,
-    from_head_id: str,
-    to_head_id: str,
-    reason: str,
-) -> dict:
-    return _write_surface_rebind_record_core(
-        path,
-        surface_id=surface_id,
-        from_head_id=from_head_id,
-        to_head_id=to_head_id,
-        reason=reason,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_surface_guardrail_record(
-    path: str,
-    *,
-    surface_id: str,
-    candidate_parent_id: str,
-    decision: str,
-    reason: str,
-    override: bool,
-) -> dict:
-    return _write_surface_guardrail_record_core(
-        path,
-        surface_id=surface_id,
-        candidate_parent_id=candidate_parent_id,
-        decision=decision,
-        reason=reason,
-        override=override,
-        append_nodes_fn=append_nodes,
-    )
-
-
-def write_command_request_record(
-    path: str,
-    *,
-    command: str,
-    args: list[str],
-    related_to: str | None = None,
-    target_head_id: str | None = None,
-    details: dict | None = None,
-) -> dict:
-    request_id = f"c{len(read_log(path))}"
-    payload: dict = {"id": request_id, "command": command, "args": args}
-    if target_head_id is not None:
-        payload["target_head_id"] = target_head_id
-    payload.update(details or {})
-    record = {"kind": "command_request", "payload": payload}
-    if related_to is not None:
-        record["related_to"] = related_to
-    append_nodes(path, [record])
-    return record
-
-
-def write_command_result_record(
-    path: str,
-    *,
-    request_id: str,
-    ok: bool,
-    content: str,
-    context_update: dict | None = None,
-    workspace_update: dict | None = None,
-    spill_telemetry: list[dict] | None = None,
-) -> dict:
-    payload: dict = {"ok": ok, "content": content}
-    if context_update is not None:
-        payload["context_update"] = context_update
-    if workspace_update is not None:
-        payload["workspace_update"] = workspace_update
-    record = {"kind": "command_result", "payload": payload}
-    if spill_telemetry is not None:
-        record["spill_telemetry"] = spill_telemetry
-    record["related_to"] = request_id
-    append_nodes(path, [record])
-    return record
-
-
-def write_staged_recovery_record(
-    path: str,
-    *,
-    related_to: str,
-    role: str,
-    content: str,
-) -> dict:
-    """Persist a non-authoritative staged recovery projection for rebuild."""
-    record = {
-        "kind": "staged_recovery",
-        "related_to": related_to,
-        "payload": {"role": role, "content": content},
-    }
-    append_nodes(path, [record])
-    return record
-
-
-def write_lens_artifact_record(
-    path: str,
-    *,
-    action: str,
-    title: str | None = None,
-    distillation: str | None = None,
-    source_pointers: list[str] | None = None,
-    use_when: str | None = None,
-) -> dict:
-    payload: dict = {"action": action}
-    if title is not None:
-        payload["title"] = title
-    if distillation is not None:
-        payload["distillation"] = distillation
-    if source_pointers is not None:
-        payload["source_pointers"] = source_pointers
-    if use_when is not None:
-        payload["use_when"] = use_when
-    record = {"kind": "lens_artifact", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-_COORDINATION_STATUSES = {"in_progress", "reached_barrier", "blocked", "off_track"}
-
-
-def coordination_state_records(events: list[dict]) -> list[dict]:
-    records: list[dict] = []
-    for event in events:
-        if event.get("kind") != "coordination_state":
-            continue
-        payload = event.get("payload")
-        if not isinstance(payload, dict):
-            continue
-        required = ("id", "procedure_id", "step_id", "subject_surface_id", "status", "summary")
-        if not all(isinstance(payload.get(key), str) and payload[key] for key in required):
-            continue
-        status = payload["status"]
-        if status not in _COORDINATION_STATUSES:
-            continue
-        if status == "reached_barrier" and not (
-            payload.get("evidence_refs") or payload.get("operator_attested")
-        ):
-            continue
-        if status == "blocked" and not (payload.get("needs") or payload.get("blocked_by")):
-            continue
-        if status == "off_track" and not payload.get("exception_reason"):
-            continue
-        if status not in {"in_progress", "reached_barrier"} and payload.get("cohort_key"):
-            continue
-        records.append(event)
-    return records
-
-
-def latest_coordination_states(events: list[dict]) -> list[dict]:
-    latest: dict[tuple[str, str, str], dict] = {}
-    for event in coordination_state_records(events):
-        payload = event["payload"]
-        key = (payload["procedure_id"], payload["step_id"], payload["subject_surface_id"])
-        latest[key] = event
-    return list(latest.values())
-
-
-def write_coordination_state_record(path: str, *, payload: dict) -> dict:
-    event = {"kind": "coordination_state", "payload": dict(payload)}
-    if len(coordination_state_records([event])) != 1:
-        raise ValueError("invalid coordination state")
-    append_nodes(path, [event])
-    return event
-
-
-def ensure_anchor_record(path: str, *, offset: int, node_id: str) -> dict | None:
-    events = read_log(path)
-    for event in reversed(events):
-        if event.get("kind") != "anchor":
-            continue
-        payload = event["payload"]
-        if payload["offset"] == offset and payload["node_id"] == node_id:
-            return None
-        break
-    return write_anchor_record(path, offset=offset, node_id=node_id)
-
-
-def write_tool_request_record(
-    path: str, *, message_id: str, plan: list[dict] | dict, metadata: dict | None = None
-) -> dict:
-    record = {"kind": "tool_request", "related_to": message_id, "payload": plan}
-    if metadata:
-        record["metadata"] = metadata
-    append_nodes(path, [record])
-    return record
-
-
-def write_tool_result_record(
-    path: str,
-    *,
-    message_id: str,
-    payload: dict,
-    spill_telemetry: list[dict] | None = None,
-    metadata: dict | None = None,
-) -> dict:
-    record = {
-        "kind": "tool_result",
-        "related_to": message_id,
-        "payload": payload,
-    }
-    if spill_telemetry is not None:
-        record["spill_telemetry"] = spill_telemetry
-    if metadata:
-        record["metadata"] = metadata
-    append_nodes(path, [record])
-    return record
-
-
-def append_state_step_records(path: str, records: list[dict]) -> None:
-    """Append typed state-step facts without allocating message-event IDs."""
-    allowed = {
-        "state_transition",
-        "state_diff",
-        "state_snapshot",
-        "state_observation",
-        "state_tool_request",
-        "state_tool_result",
-        "state_projection_selection",
-        "state_key_designation",
-    }
-    if any(record.get("kind") not in allowed for record in records):
-        raise ValueError("state-step record batch contains an unsupported record kind")
-    append_nodes(path, records)
-
-
-def state_step_records(path: str) -> list[dict]:
-    """Return state-step facts in durable append order."""
-    allowed = {
-        "state_transition",
-        "state_diff",
-        "state_snapshot",
-        "state_observation",
-        "state_tool_request",
-        "state_tool_result",
-        "state_projection_selection",
-        "state_key_designation",
-    }
-    return [record for record in read_log(path) if record.get("kind") in allowed]
-
-
-def _apply_llm_call_response(
-    payload: dict,
-    *,
-    response_content: str | None,
-    response_tool_calls: list[dict] | None,
-    reasoning_content: str | None,
-    reasoning_items: object,
-    effective_retention: str,
-) -> None:
-    if response_content is not None:
-        response_payload: dict[str, object] = {"content": response_content}
-        if effective_retention == "full" and reasoning_content is not None:
-            response_payload["reasoning_content"] = reasoning_content
-        response_payload["has_reasoning_blocks"] = has_reasoning_blocks(response_content)
-        payload["response"] = response_payload
-    if response_tool_calls is not None:
-        payload.setdefault("response", {})["tool_calls"] = response_tool_calls
-    if isinstance(reasoning_items, list) and reasoning_items and effective_retention == "full":
-        payload.setdefault("response", {})["reasoning_items"] = reasoning_items
-    if (reasoning_content is not None or bool(reasoning_items)) and effective_retention != "none":
-        payload["response_has_reasoning_content"] = True
-
-
-def write_llm_call_record(
-    path: str,
-    *,
-    request_messages: list[dict],
-    requested_model: str,
-    response_model: str | None = None,
-    response_content: str | None = None,
-    response_tool_calls: list[dict] | None = None,
-    native_tool_advertisement: dict | None = None,
-    reasoning_content: str | None = None,
-    content_origin: str | None = None,
-    error: str | None = None,
-    error_class: str | None = None,
-    duration_ms: int | None = None,
-    usage: dict | None = None,
-    attempt: int | None = None,
-    max_attempts: int | None = None,
-    trace_mode: str = "minimal",
-    reasoning_retention: str | None = None,
-    transport_mode: str | None = None,
-    effort: str | None = None,
-    target: str | None = None,
-    endpoint_id: str | None = None,
-    endpoint_base_url: str | None = None,
-    api_protocol: str | None = None,
-    message_id: str | None = None,
-    transition_id: str | None = None,
-    **_extra: Any,
-) -> dict:
-    payload: dict = {
-        "requested_model": requested_model,
-        "trace_mode": trace_mode,
-        "input_count": len(request_messages),
-    }
-    if trace_mode == "full":
-        payload["messages"] = request_messages
-    payload.update(
-        {
-            k: _extra[k]
-            for k in ("tool_acceptance", "continuation", "recovery")
-            if _extra.get(k) is not None
-        }
-    )
-    if native_tool_advertisement is not None:
-        payload["native_tool_advertisement"] = native_tool_advertisement
-    if response_model is not None:
-        payload["response_model"] = response_model
-    effective_retention = (
-        reasoning_retention
-        if reasoning_retention is not None
-        else ("full" if trace_mode == "full" else "presence")
-    )
-    _apply_llm_call_response(
-        payload,
-        response_content=response_content,
-        response_tool_calls=response_tool_calls,
-        reasoning_content=reasoning_content,
-        reasoning_items=_extra.get("reasoning_items"),
-        effective_retention=effective_retention,
-    )
-    if isinstance(content_origin, str) and content_origin and content_origin != "answer":
-        payload["response_content_origin"] = content_origin
-    payload.update(
-        {k: v for k, v in (("error", error), ("error_class", error_class)) if v is not None}
-    )
-    payload.update(
-        {
-            k: v
-            for k, v in (
-                ("duration_ms", duration_ms),
-                ("usage", usage),
-                ("attempt", attempt),
-                ("max_attempts", max_attempts),
-            )
-            if (v is not None if k == "usage" else isinstance(v, int))
-        }
-    )
-    payload.update(
-        {
-            k: v
-            for k, v in (
-                ("transport_mode", transport_mode),
-                ("effort", effort),
-                ("target", target),
-                ("endpoint_id", endpoint_id),
-                ("endpoint_base_url", endpoint_base_url),
-                ("api_protocol", api_protocol),
-            )
-            if isinstance(v, str) and v and not (k == "effort" and v == "unset")
-        }
-    )
-    payload.update(
-        {
-            k: v
-            for k, v in (("message_id", message_id), ("transition_id", transition_id))
-            if v is not None
-        }
-    )
-
-    record = {"kind": "llm_call", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def write_compaction_projection_record(
-    path: str,
-    *,
-    projection_message_id: str,
-    source_message_ids: list[str],
-    source_head_id: str | None,
-    prompt_ref: str,
-) -> dict:
-    payload: dict = {
-        "projection_message_id": projection_message_id,
-        "source_message_ids": list(source_message_ids),
-        "prompt_ref": prompt_ref,
-        "selected": True,
-    }
-    if source_head_id is not None:
-        payload["source_head_id"] = source_head_id
-    record = {"kind": "compaction_projection", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def write_concept_graph_projection_record(
-    path: str,
-    *,
-    projection_message_id: str,
-    source_message_ids: list[str],
-    source_head_id: str | None,
-    prompt_ref: str,
-    artifact_path: str | None = None,
-    content_digest: str | None = None,
-) -> dict:
-    payload: dict = {
-        "projection_message_id": projection_message_id,
-        "source_message_ids": list(source_message_ids),
-        "prompt_ref": prompt_ref,
-        "selected": True,
-    }
-    if source_head_id is not None:
-        payload["source_head_id"] = source_head_id
-    if isinstance(artifact_path, str) and artifact_path:
-        payload["artifact_path"] = artifact_path
-    if isinstance(content_digest, str) and content_digest:
-        payload["content_digest"] = content_digest
-    record = {"kind": "concept_graph_projection", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def active_compaction_projection(events: list[dict], *, head_id: str | None = None) -> dict | None:
-    lineage_ids = {event["id"] for event in message_lineage(events, head_id=head_id)}
-    for event in reversed(events):
-        if event.get("kind") != "compaction_projection":
-            continue
-        payload = event.get("payload")
-        if not isinstance(payload, dict) or payload.get("selected") is not True:
-            continue
-        projection_message_id = payload.get("projection_message_id")
-        if isinstance(projection_message_id, str) and projection_message_id in lineage_ids:
-            return event
-    return None
-
-
-def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
-    event_map = _message_event_map_core(events)
-    if not event_map:
-        return []
-
-    if head_id is None:
-        head = next(
-            (
-                event
-                for event in reversed(_message_events_core(events))
-                if "id" in event and _message_channel(event) is None
-            ),
-            None,
-        )
-    else:
-        head = event_map.get(head_id)
-        if head is None:
-            matches = resolve_message_id_matches(events, head_id)
-            if len(matches) > 1:
-                raise ValueError(f"ambiguous message id prefix: {head_id}")
-            if len(matches) == 1:
-                head = event_map[matches[0]]
-        if head is None:
-            from .runtime import turn_telemetry as tt
-
-            for ev in event_map.values():
-                if _message_channel(ev) is None and isinstance((meta := ev.get("metadata")), dict):
-                    stamp = tt.extract_turn_id(meta.get("marker"), meta.get("telemetry_comment"))
-                    if head_id in {meta.get("turn_id"), meta.get("handle"), stamp}:
-                        head = ev
-                        break
-            if head is None:
-                actual_idx = 0
-                for ev in _message_events_core(events):
-                    if _message_channel(ev) is not None or not tt.is_actual_turn(ev):
-                        continue
-                    if tt.allocate_turn_handle(actual_idx) == head_id:
-                        head = ev
-                        break
-                    actual_idx += 1
-
-    if head is None:
-        return []
-
-    lineage = []
-    current: dict | None = head
-    while current is not None:
-        lineage.append(current)
-        parent_id = current.get("parent")
-        current = event_map.get(parent_id) if isinstance(parent_id, str) else None
-
-    lineage.reverse()
-    return lineage
-
-
-def _lineage_position_map(events: list[dict], head_id: str | None = None) -> dict[str, int]:
-    return {event["id"]: index for index, event in enumerate(_lineage(events, head_id=head_id))}
-
-
-def list_heads(events: list[dict], *, channel: str | None = None) -> list[dict]:
-    message_events = [
-        event
-        for event in _message_events_core(events)
-        if "id" in event and _message_channel(event) == channel
-    ]
-    if not message_events:
-        return []
-
-    parent_ids = {event["parent"] for event in message_events if event.get("parent") is not None}
-    heads = [event for event in message_events if event["id"] not in parent_ids]
-    heads.sort(key=lambda event: _message_id_sort_key(event["id"]))
-    return heads
-
-
-def _message_id_sort_key(message_id: str) -> tuple[int, int | str]:
-    if len(message_id) > 1 and message_id[0] == "n" and message_id[1:].isdigit():
-        return (0, int(message_id[1:]))
-    return (1, message_id)
-
-
-def _summarize_message_event(event: dict) -> str:
-    first_line = event["content"].splitlines()[0] if event["content"] else ""
-    annotations: list[str] = []
-    metadata = event.get("metadata")
-    if isinstance(metadata, dict):
-        for meta_key, prefix in (("intent_execution", "intent"), ("queue_update", "queue")):
-            entry = metadata.get(meta_key)
-            if isinstance(entry, dict):
-                entry_id = entry.get("id")
-                if isinstance(entry_id, str) and entry_id:
-                    annotations.append(f"{prefix}:{entry_id}")
-    suffix = f" [{' '.join(annotations)}]" if annotations else ""
-    return f"{event['id']} {event['role']}: {first_line}{suffix}"
-
-
-def _optional_title_suffix(payload: dict) -> str:
-    title = payload.get("title")
-    return f" title={title}" if isinstance(title, str) and title else ""
-
-
-def _summarize_llm_call(_event: dict, payload: dict) -> str:
-    status = "error" if "error" in payload else "ok"
-    model = payload.get("response_model") or payload.get("requested_model") or payload.get("model")
-    extras: list[str] = []
-    if isinstance(duration := payload.get("duration_ms"), int):
-        extras.append(f"duration_ms={duration}")
-    usage = payload.get("usage")
-    if isinstance(usage, dict) and isinstance(usage.get("total_tokens"), int):
-        extras.append(f"tokens={usage['total_tokens']}")
-    suffix = f" {' '.join(extras)}" if extras else ""
-    return f"llm_call model={model} {status}{suffix}"
-
-
-_EVENT_SUMMARIZERS: dict[str, Callable[[dict, dict], str]] = {
-    "anchor": lambda _e, p: f"anchor node_id={p['node_id']} offset={p['offset']}",
-    "command_context": lambda _e, p: (
-        f"command_context cwd={p['cwd']} previous_cwd={p['previous_cwd']}"
-        if p.get("previous_cwd")
-        else f"command_context cwd={p['cwd']}"
-    ),
-    "workspace_scope": lambda _e, p: (
-        f"workspace_scope mode={p.get('mode')} roots={len(p.get('roots', []))}"
-    ),
-    "command_request": lambda _e, p: f"command_request /{p.get('command')}",
-    "command_result": lambda e, p: (
-        f"command_result related_to={e.get('related_to', '-')} {'ok' if p.get('ok', True) else 'error'}"
-    ),
-    "execution_queue": lambda _e, p: (
-        f"execution_queue id={p.get('id', '-')} status={p.get('status', 'unknown')}"
-    ),
-    "lens_artifact": lambda _e, p: (
-        f"lens_artifact action={p.get('action', 'unknown')}{_optional_title_suffix(p)}"
-    ),
-    "intent": lambda _e, p: (
-        f"intent id={p.get('intent_id', '-')} status={p.get('status', 'unknown')}{_optional_title_suffix(p)}"
-    ),
-    "coordination_state": lambda _e, p: (
-        f"coordination_state id={p.get('id', '-')} "
-        f"{p.get('procedure_id', '-')}/{p.get('step_id', '-')} "
-        f"{p.get('subject_surface_id', '-')} [{p.get('status', 'unknown')}]"
-    ),
-    "tool_request": lambda e, _p: f"tool_request related_to={e['related_to']}",
-    "tool_result": lambda e, p: (
-        f"tool_result related_to={e['related_to']} {'ok' if p.get('ok', True) else 'error'}"
-    ),
-    "llm_call": _summarize_llm_call,
-    "run": lambda _e, p: f"run id={p.get('run_id', '-')} status={p.get('status', 'unknown')}",
-    "backend_lifecycle": lambda _e, p: (
-        f"backend_lifecycle action={p.get('action', '?')} "
-        f"status={p.get('status', 'unknown')} mode={p.get('mode', '?')}"
-    ),
-}
-
-
-def summarize_event(event: dict) -> str:
-    if "role" in event and "content" in event:
-        return _summarize_message_event(event)
-    kind = event.get("kind", "unknown")
-    summarizer = _EVENT_SUMMARIZERS.get(kind)
-    if summarizer is None:
-        return kind
-    return summarizer(event, event.get("payload", {}))
-
-
-def alignment_anchor_index(
-    events: list[dict],
-    transcript: str,
-    *,
-    head_id: str | None = None,
-) -> int:
-    lineage_positions = _lineage_position_map(events, head_id=head_id)
-    if not lineage_positions:
-        return 0
-
-    anchors = [event for event in events if event.get("kind") == "anchor"]
-    anchors.sort(key=lambda event: event["payload"]["offset"], reverse=True)
-
-    for anchor in anchors:
-        payload = anchor["payload"]
-        node_id = payload["node_id"]
-        if node_id not in lineage_positions:
-            continue
-
-        messages = [
-            {"role": event["role"], "content": event["content"]}
-            for event in _lineage(events, head_id=node_id)
-        ]
-        for spaced in (False, True):
-            prefix = render_transcript(messages, spaced=spaced)
-            if payload["offset"] != len(prefix):
-                continue
-            if transcript.startswith(prefix):
-                return lineage_positions[node_id] + 1
-
-    return 0
-
-
-def project_transcript(events: list[dict], head_id: str | None = None) -> str:
-    overlay_requests: dict[str, str] = {}
-    overlay_results: dict[str, list[dict]] = {}
-    staged_recoveries: dict[str, dict[str, str]] = {}
-    for record in events:
-        payload = record.get("payload", {})
-        related_to = record.get("related_to")
-        if record.get("kind") == "command_request" and payload.get("policy_overlay") and related_to:
-            overlay_requests[payload["id"]] = related_to
-        if record.get("kind") == "command_result" and related_to in overlay_requests:
-            overlay_results.setdefault(overlay_requests[related_to], []).append(
-                {"role": "result", "marker": "### RESULT", "content": payload["content"]},
-            )
-        if (
-            record.get("kind") == "staged_recovery"
-            and isinstance(related_to, str)
-            and isinstance(payload, dict)
-        ):
-            staged_recoveries[related_to] = {
-                "role": str(payload.get("role", "user")),
-                "content": str(payload.get("content", "")),
-            }
-    lineage = _lineage(events, head_id=head_id)
-    messages = []
-    for event in lineage:
-        msg: dict[str, Any] = {"role": event["role"], "content": event["content"]}
-        metadata = event.get("metadata")
-        if isinstance(metadata, dict):
-            if "marker" in metadata:
-                msg["marker"] = metadata["marker"]
-            if "telemetry_comment" in metadata:
-                msg["telemetry_comment"] = metadata["telemetry_comment"]
-        messages.append(msg)
-        if isinstance(event_id := event.get("id"), str):
-            messages.extend(overlay_results.get(event_id, []))
-    if lineage and isinstance(tip_id := lineage[-1].get("id"), str) and tip_id in staged_recoveries:
-        messages.append(staged_recoveries[tip_id])
-    return render_transcript(messages, spaced=True)
-
-
-def lineage_messages(events: list[dict], head_id: str | None = None) -> list[dict]:
-    return [
-        {"role": event["role"], "content": event["content"]}
-        for event in _lineage(events, head_id=head_id)
-    ]
-
-
-def project_llm_input(events: list[dict], head_id: str | None = None) -> list[dict]:
-    return project_llm_input_from_messages(lineage_messages(events, head_id=head_id))
-
-
-_CROCKFORD_BASE32_TABLE = str.maketrans(
-    "abcdefghijklmnopqrstuvwxyz234567",
-    "0123456789abcdefghjkmnpqrstvwxyz",
-)
-
-
-def message_id_for(
-    *,
-    parent: str | None,
-    role: str,
-    content: str,
-    channel: str | None = None,
-) -> str:
-    """Return the deterministic SHA-256 Crockford Base32 ID for a message event."""
-    normalized_parent = parent if parent is not None else _VIRTUAL_ROOT_SENTINEL_ID
-    payload: dict[str, Any] = {
-        "parent": normalized_parent,
-        "role": role,
-        "content": content,
-    }
-    if channel is not None:
-        payload["channel"] = channel
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    b32 = base64.b32encode(hashlib.sha256(encoded).digest()).decode("ascii").rstrip("=").lower()
-    return f"m_{b32.translate(_CROCKFORD_BASE32_TABLE)}"
-
-
-def resolve_message_id_matches(events: list[dict], ref: str) -> list[str]:
-    """Return matching message IDs in events for an exact ID or (optionally '*'-hinted) prefix."""
-    event_map = _message_event_map_core(events)
-    clean = ref.replace("*", "")
-    if not clean:
-        return []
-    if clean in event_map:
-        return [clean]
-    if clean.startswith("m_"):
-        return [eid for eid in event_map if eid.startswith(clean)]
-    return [eid for eid in event_map if eid.startswith(clean) or eid.startswith(f"m_{clean}")]
-
-
-def _default_parent(events: list[dict]) -> str:
-    return next(
-        (
-            event["id"]
-            for event in reversed(_message_events_core(events))
-            if _message_channel(event) is None
-        ),
-        _VIRTUAL_ROOT_SENTINEL_ID,
-    )
-
-
-def write_message_events(
-    path: str, nodes: list[dict], *, timestamp_fn=utc_epoch_seconds
-) -> list[dict]:
-    if not nodes:
-        return []
-
-    with journal_write_lock(path):
-        events = read_log(path)
-        existing_by_id = {
-            event["id"]: event
-            for event in _message_events_core(events)
-            if isinstance(event.get("id"), str)
-        }
-        resolved: list[dict] = []
-        to_write: list[dict] = []
-        for node in nodes:
-            metadata = dict(node.get("metadata", {}))
-            if "marker" in node and "marker" not in metadata:
-                metadata["marker"] = node["marker"]
-            if "telemetry_comment" in node and "telemetry_comment" not in metadata:
-                metadata["telemetry_comment"] = node["telemetry_comment"]
-            if "duration_ms" in node and "duration_ms" not in metadata:
-                metadata["duration_ms"] = node["duration_ms"]
-            if "tokens" in node and "tokens" not in metadata:
-                metadata["tokens"] = node["tokens"]
-            channel = _message_channel(node)
-            if "parent" in node:
-                parent = node["parent"]
-            elif channel is None:
-                parent = _default_parent(events + resolved)
-            elif resolved and _message_channel(resolved[-1]) == channel:
-                parent = resolved[-1]["id"]
-            else:
-                raise ValueError("first channel turn in a batch requires an explicit parent")
-            node_id = (
-                node["id"]
-                if "id" in node
-                else message_id_for(
-                    parent=parent,
-                    role=node["role"],
-                    content=node["content"],
-                    channel=channel,
-                )
-            )
-            if node_id in existing_by_id:
-                resolved.append(existing_by_id[node_id])
-                continue
-            event = {
-                "id": node_id,
-                "parent": parent,
-                "role": node["role"],
-                "content": node["content"],
-                "metadata": metadata,
-                "timestamp": node.get("timestamp", timestamp_fn()),
-            }
-            if "turn_id" in node:
-                event["turn_id"] = node["turn_id"]
-            if "provenance" in node:
-                event["provenance"] = node["provenance"]
-            existing_by_id[node_id] = event
-            resolved.append(event)
-            to_write.append(event)
-
-        if to_write:
-            encoded_lines = [
-                json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\n" for e in to_write
-            ]
-            try:
-                current_size = Path(path).stat().st_size
-            except FileNotFoundError:
-                current_size = 0
-            current_line_count = len(events)
-            pos = current_size
-            index_records = []
-            for idx, (event, line) in enumerate(zip(to_write, encoded_lines, strict=False)):
-                if "id" in event:
-                    index_records.append((current_line_count + idx, pos, event["id"]))
-                pos += len(line)
-
-            with open(path, "ab") as f:
-                for line in encoded_lines:
-                    f.write(line)
-
-            if index_records:
-                _append_index_records(_index_path_for(path), index_records)
-                _refresh_index_meta(path, _index_path_for(path))
-
-    return resolved
-
-
-def append_nodes(path: str, nodes: list[dict]) -> None:
-    if not nodes:
-        return
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with journal_write_lock(path):
-        with open(path, "a", encoding="utf-8") as f:
-            for n in nodes:
-                f.write(json.dumps(n, ensure_ascii=False) + "\n")
-
-
-def write_projected_channel_turns(
-    path: str,
-    *,
-    channel: str,
-    kind: str,
-    projected_turns: list[dict],
-    main_head_id: str | None = None,
-    continue_from: str | None = None,
-) -> list[dict]:
-    """Append the unmatched suffix of the ordered turns supplied for inference.
-
-    For resumption, pass the channel head ID observed when preparing the
-    projection. The writer rechecks that head under the journal lock.
-    """
-    if not channel or not kind:
-        raise ValueError("channel ID and kind must be nonempty")
-    if continue_from is not None and main_head_id is not None:
-        raise ValueError("channel continuation cannot select a main head")
-
-    with journal_write_lock(path):
-        events = read_log(path)
-        heads = list_heads(events, channel=channel)
-        head_id = main_head_id
-        if continue_from is not None:
-            if not heads:
-                raise ValueError(f"channel not found: {channel}")
-            if len(heads) != 1:
-                raise ValueError(f"channel has multiple heads: {channel}")
-            head = heads[0]
-            if head["metadata"].get("channel_kind") != kind:
-                raise ValueError(f"channel kind does not match: {channel}")
-            if head["id"] != continue_from:
-                raise ValueError(f"channel head changed: {channel}")
-            head_id = continue_from
-        elif heads:
-            raise ValueError(f"channel already exists: {channel}")
-        elif main_head_id is not None:
-            main_head = _message_event_map_core(events).get(main_head_id)
-            if main_head is None or _message_channel(main_head) is not None:
-                raise ValueError(f"main head not found: {main_head_id}")
-
-        lineage = []
-        if head_id is not None:
-            lineage = _lineage(events, head_id=head_id)
-        prefix = _lcp(projected_turns, lineage)
-        nodes = [
-            {
-                "role": t["role"],
-                "content": t["content"],
-                "metadata": {"channel": channel, "channel_kind": kind},
-            }
-            for t in projected_turns[prefix:]
-        ]
-        if nodes:
-            nodes[0]["parent"] = lineage[prefix - 1]["id"] if prefix else _VIRTUAL_ROOT_SENTINEL_ID
-        return write_message_events(path, nodes)

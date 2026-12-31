@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .graph import read_log
+from .graph_io_edges import read_log
 
 _TAIL_BYTES = 256
 _FileKey = tuple[int, int, int, int, int]
