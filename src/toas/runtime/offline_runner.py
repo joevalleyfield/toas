@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import subprocess
@@ -24,11 +23,17 @@ from ..graph import (
 )
 from ..operator_api import StepError, StepOutcome, step_bounded
 from ..transcript import parse_transcript, render_transcript
-from .command_decision_evidence import decision_record, decision_reply_bodies, decision_review
+from .command_decision_evidence import decision_record, decision_review
 from .control_plane_journal import write_surface_run_record
+from .delegation_guard import approved_policy_gated_decision
 from .offline_replay_edges import (
+    attach_block_confinement,
     finish_cli_outcome,
+    format_resume_reply,
+    is_transcript_edited,
     load_or_replay_session,
+    resume_confinement,
+    sha256_text,
     validate_run_offline_opts,
 )
 from .request_ops import resolve_events_path, resolve_session_path
@@ -159,18 +164,6 @@ class OfflineRunOutcome:
     block: BlockPacket | None = None
     sink_path: str | None = None
     notification: NotificationOutcome | None = None
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _is_transcript_edited(session: Path, transcript_sha256: str | None) -> bool:
-    return (
-        transcript_sha256 is not None
-        and session.exists()
-        and _sha256_text(read_text_preserve_newlines(session)) != transcript_sha256
-    )
 
 
 def is_block_expired(packet: BlockPacket, *, now: float | None = None) -> bool:
@@ -441,7 +434,7 @@ def _ensure_session_unblocked(events_file: Path, session: Path, *, now: float) -
                 raise ValueError(
                     f"session has expired block {pending.block_id}; resume with --force before starting a new run"
                 )
-            if _is_transcript_edited(session, transcript_sha256):
+            if is_transcript_edited(session, transcript_sha256):
                 raise ValueError(
                     f"session is blocked on {pending.block_id} (paused transcript was edited); resume with --force before starting a new run"
                 )
@@ -498,7 +491,7 @@ def _record_and_emit_block(
         str(session),
         expires_at,
     )
-    write_block_record(events_file, packet, transcript_sha256=_sha256_text(transcript_text))
+    write_block_record(events_file, packet, transcript_sha256=sha256_text(transcript_text))
     sink = emit_block_notification(
         packet, sink_path=opts.sink_path, emit_stdout=opts.emit_stdout, now=now
     )
@@ -540,13 +533,14 @@ def run_offline(
         _ensure_session_unblocked(events_file, session, now=(opts.clock or time.time)())
         before = read_text_preserve_newlines(session)
         write_surface_run_record(events_file, run_id=run_id, status="started", session_path=session)
+        pinned_str = str(pinned_workdir.resolve()) if pinned_workdir else None
         outcome = step_bounded(
             options=StepRunOptions(
                 target=StepTargetOptions(
                     session_path=str(session),
                     session_text=before,
                     policy_gated=policy_gated,
-                    pinned_workdir=str(pinned_workdir.resolve()) if pinned_workdir else None,
+                    pinned_workdir=pinned_str,
                 ),
                 callbacks=replace(
                     callbacks or StreamCallbacks(), on_projection_delta=lambda _d: None
@@ -562,6 +556,9 @@ def run_offline(
         if outcome.rendered_text:
             append_transcript(session, before, outcome.rendered_text)
         if (classification := classify_layer3_block(outcome)) is not None:
+            attach_block_confinement(
+                classification[2], policy_gated=policy_gated, pinned_workdir=pinned_str
+            )
             return _record_and_emit_block(
                 run_id=run_id,
                 session=session,
@@ -573,17 +570,6 @@ def run_offline(
         return _finish_non_block_run(
             run_id=run_id, session=session, events_file=events_file, outcome=outcome
         )
-
-
-def _format_reply_body(packet: BlockPacket, reply: str) -> str:
-    cleaned = reply.strip()
-    if not cleaned:
-        raise ValueError("resume reply must not be empty")
-    if packet.response_shape == "allow_deny":
-        if cleaned not in {"allow", "deny"}:
-            raise ValueError(f"block {packet.block_id} requires 'allow' or 'deny', got {cleaned!r}")
-        return decision_reply_bodies(packet.decision["command_decision_id"])[cleaned]
-    return cleaned
 
 
 def resume_offline(
@@ -611,7 +597,7 @@ def resume_offline(
             raise ValueError(
                 f"offline block {packet.block_id} has expired; pass --force to resume anyway"
             )
-        reply_body = _format_reply_body(packet, reply)
+        reply_body = format_resume_reply(packet, reply)
         before, edited = load_or_replay_session(
             session_path, events, packet, transcript_sha256=sha, force=force
         )
@@ -634,11 +620,15 @@ def resume_offline(
             session_path=session_path,
             detail=f"resumed {packet.block_id}",
         )
-    return run_offline(
-        session_path=session_path,
-        events_path=events_path,
-        options=replace(options, run_id=packet.run_id),
-    )
+    confinement = resume_confinement(packet, reply)
+    with approved_policy_gated_decision(confinement.approved_decision_id):
+        return run_offline(
+            session_path=session_path,
+            events_path=events_path,
+            options=replace(options, run_id=packet.run_id),
+            policy_gated=confinement.policy_gated,
+            pinned_workdir=confinement.pinned_workdir,
+        )
 
 
 def _add_run_args(subparser: argparse.ArgumentParser) -> None:
@@ -685,7 +675,7 @@ def run_cli_offline(argv: list[str]) -> None:
             now = time.time()
             items = [
                 p.notification_payload(
-                    now=now, transcript_edited=_is_transcript_edited(Path(p.session_path), sha)
+                    now=now, transcript_edited=is_transcript_edited(Path(p.session_path), sha)
                 )
                 for p, sha in pending
             ]

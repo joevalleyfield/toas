@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from ..graph_message_edges import POLICY_OVERLAY_RE
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
+from .delegation_guard import current_approved_policy_gated_decision
 from .environment_policy import (
     EnvironmentPolicy,
     active_environment_policy,
@@ -307,10 +308,27 @@ def _run_materialized(env: FrontierRunEnv, frontier: dict, candidates: list[dict
         ]
 
 
+def _is_approved_policy_gated_decision(
+    frontier: dict, candidates: list[dict], intents: FrontierIntents
+) -> bool:
+    decision_id = current_approved_policy_gated_decision()
+    return bool(
+        decision_id
+        and frontier["role"] == "user"
+        and not intents.staged_plan
+        and not (not intents.turn_inert and materialized_reference(frontier["content"]))
+        and len(candidates) == 1
+        and candidates[0]["kind"] == "operator"
+        and candidates[0]["value"] == ("decision", ["allow", decision_id])
+    )
+
+
 def _is_blocked_policy_gated_frontier(
     env: FrontierRunEnv, frontier: dict, candidates: list[dict], intents: FrontierIntents
 ) -> bool:
     if not env.workspace.policy_gated:
+        return False
+    if _is_approved_policy_gated_decision(frontier, candidates, intents):
         return False
     return bool(
         frontier["role"] == "control"

@@ -162,7 +162,7 @@ class McpDispatchManager:
             return record_policy_unavailable_block(
                 events_path=events_path,
                 session_file=session_file,
-                rel_path=rel_path,
+                root=self.root,
                 run_id=run_id,
                 task=validated_task,
                 reason=str(exc),

@@ -19,6 +19,27 @@ class _PolicyGatedWriteScope:
 _POLICY_GATED_SCOPE: ContextVar[_PolicyGatedWriteScope | None] = ContextVar(
     "policy_gated_write_scope", default=None
 )
+_APPROVED_POLICY_GATED_DECISION: ContextVar[str | None] = ContextVar(
+    "approved_policy_gated_decision", default=None
+)
+
+
+@contextmanager
+def approved_policy_gated_decision(decision_id: str | None) -> Iterator[None]:
+    """Allow one human-approved `/decision allow <id>` during a policy-gated resume."""
+    if not decision_id:
+        yield
+        return
+    token = _APPROVED_POLICY_GATED_DECISION.set(decision_id)
+    try:
+        yield
+    finally:
+        _APPROVED_POLICY_GATED_DECISION.reset(token)
+
+
+def current_approved_policy_gated_decision() -> str | None:
+    """Return the active human-approved command decision ID for policy-gated resume, if any."""
+    return _APPROVED_POLICY_GATED_DECISION.get()
 
 
 @contextmanager

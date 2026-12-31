@@ -149,12 +149,14 @@ def record_policy_unavailable_block(
     *,
     events_path: Path,
     session_file: Path,
-    rel_path: str,
+    root: Path,
     run_id: str,
     task: str,
     reason: str,
 ) -> dict[str, Any]:
     """Fail closed by persisting a Layer-3 authorization block when policy is unavailable."""
+    resolved_root = root.resolve()
+    rel_path = session_file.resolve().relative_to(resolved_root).as_posix()
     transcript = append_user_task(session_file, task)
     events = read_logical_history(str(events_path)) if events_path.exists() else []
     lineage = message_lineage(events)
@@ -168,7 +170,12 @@ def record_policy_unavailable_block(
         block_kind="authorization",
         response_shape="free_text",
         summary=f"Policy gate unavailable: {reason}",
-        decision={"error": reason, "error_kind": "policy_unavailable"},
+        decision={
+            "error": reason,
+            "error_kind": "policy_unavailable",
+            "policy_gated": True,
+            "pinned_workdir": str(resolved_root),
+        },
         context=_transcript_tail(transcript),
         session_path=str(session_file.resolve()),
     )

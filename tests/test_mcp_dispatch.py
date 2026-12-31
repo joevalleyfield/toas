@@ -548,3 +548,167 @@ def test_mcp_turn_limit_cancellation_ownership_and_eof_teardown(tmp_path):
             and r["payload"]["status"] == "cancelled"
             for r in records
         )
+
+
+def test_mcp_resume_preserves_policy_gating_and_pinned_workdir(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    policy_src = (
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False)\n"
+    )
+    _write_policy(root, policy_src)
+    first_call = (
+        "```yaml\n- tool_name: exec\n  args:\n"
+        f"    argv: [{sys.executable!r}, -c, \"import pathlib; pathlib.Path('approved-dir').mkdir()\"]\n```"
+    )
+    post_approve_write = (
+        "```yaml\n- tool_name: write_file\n  args:\n"
+        "    path: .toas/policy.py\n"
+        "    content: broken\n```"
+    )
+    second_disallowed_call = (
+        "```yaml\n- tool_name: exec\n  args:\n"
+        f"    argv: [{sys.executable!r}, -c, \"import pathlib; pathlib.Path('unapproved-dir').mkdir()\"]\n```"
+    )
+    with sse_llm_server([first_call, post_approve_write, second_disallowed_call, "done"]) as (
+        base_url,
+        calls,
+        _,
+    ):
+        _write_config(root, base_url)
+        with connect_mcp(root) as (client, _server):
+            sc = client.call_tool("toas_offline_run", task="Create dirs", max_turns=4)["result"][
+                "structuredContent"
+            ]
+            blocked = _wait_for_status(client, sc["run_id"], {"blocked"})
+            block = blocked["block"]
+            assert block["decision"]["policy_gated"] is True
+            assert Path(block["decision"]["pinned_workdir"]).resolve() == root.resolve()
+
+        # Human approves the first command only; subsequent turns must remain policy-gated.
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "toas",
+                "offline",
+                "resume",
+                block["block_id"],
+                "--reply",
+                "allow",
+                "--max-turns",
+                "6",
+            ],
+            cwd=root,
+            env={**os.environ, "TOAS_RPC_MODE": "off"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert res.returncode == 2
+        assert (root / "approved-dir").is_dir()
+        assert not (root / "unapproved-dir").exists()
+        assert (root / ".toas" / "policy.py").read_text(encoding="utf-8") == policy_src
+        second_block = json.loads(res.stdout)
+        assert second_block["block_id"] != block["block_id"]
+        assert second_block["decision"]["policy_gated"] is True
+        assert Path(second_block["decision"]["pinned_workdir"]).resolve() == root.resolve()
+        assert len(calls) == 3
+
+        # Resuming with deny also stays policy-gated and completes cleanly.
+        res_deny = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "toas",
+                "offline",
+                "resume",
+                second_block["block_id"],
+                "--reply",
+                "deny",
+                "--quiet",
+            ],
+            cwd=root,
+            env={**os.environ, "TOAS_RPC_MODE": "off"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert res_deny.returncode == 0
+        assert not (root / "unapproved-dir").exists()
+        assert len(calls) == 4
+
+
+def test_mcp_policy_unavailable_resume_stays_policy_gated(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    exec_attempt = (
+        "```yaml\n- tool_name: exec\n  args:\n"
+        f"    argv: [{sys.executable!r}, -c, \"import pathlib; pathlib.Path('escaped.txt').write_text('no')\"]\n```"
+    )
+    with sse_llm_server([exec_attempt]) as (base_url, calls, _):
+        _write_config(root, base_url)
+        with connect_mcp(root) as (client, _server):
+            sc = client.call_tool("toas_offline_run", task="Run something")["result"][
+                "structuredContent"
+            ]
+            assert sc["status"] == "blocked"
+            block = sc["block"]
+            assert block["decision"]["policy_gated"] is True
+            assert Path(block["decision"]["pinned_workdir"]).resolve() == root.resolve()
+            assert len(calls) == 0
+
+        # A human-only shell shorthand reply must be rejected under preserved policy gating.
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "toas",
+                "offline",
+                "resume",
+                block["block_id"],
+                "--reply",
+                "$ echo pwned",
+            ],
+            cwd=root,
+            env={**os.environ, "TOAS_RPC_MODE": "off"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert res.returncode == 2
+        reblocked = json.loads(res.stdout)
+        assert reblocked["block_kind"] == "authorization"
+        assert reblocked["decision"]["policy_gated"] is True
+        assert Path(reblocked["decision"]["pinned_workdir"]).resolve() == root.resolve()
+        assert len(calls) == 0
+
+        # Plain-text resume while policy is still missing must still fail closed on exec.
+        res2 = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "toas",
+                "offline",
+                "resume",
+                reblocked["block_id"],
+                "--reply",
+                "try again",
+            ],
+            cwd=root,
+            env={**os.environ, "TOAS_RPC_MODE": "off"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert res2.returncode == 2
+        reblocked2 = json.loads(res2.stdout)
+        assert reblocked2["block_kind"] == "authorization"
+        assert reblocked2["decision"]["policy_gated"] is True
+        assert not (root / "escaped.txt").exists()
+        assert len(calls) == 1

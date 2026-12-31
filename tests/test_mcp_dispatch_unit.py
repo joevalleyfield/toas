@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +36,7 @@ from toas.runtime.offline_runner import (
     BlockPacket,
     OfflineRunOptions,
     OfflineRunOutcome,
+    resume_offline,
     run_offline,
 )
 from toas.runtime.policy_loader import (
@@ -702,3 +704,61 @@ def test_policy_gated_frontier_and_workspace_inspection_unit(tmp_path, monkeypat
         list(saved_sessions(unresolved_root))
     with pytest.raises(FileNotFoundError):
         inspection_journal(unresolved_root)
+
+
+def test_policy_gated_resume_offline_in_process(tmp_path, monkeypatch):
+    root = tmp_path / "resume_ws"
+    state = root / ".toas"
+    state.mkdir(parents=True)
+    events = state / "events.jsonl"
+    events.write_text("", encoding="utf-8")
+    (state / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False)\n",
+        encoding="utf-8",
+    )
+    sess = state / "run.md"
+    sess.write_text("## TOAS:USER\n\nRun two commands\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+
+    first_cmd = (
+        f"```yaml\n- tool_name: exec\n  args:\n"
+        f"    argv: [{sys.executable!r}, -c, \"import pathlib; pathlib.Path('ok.txt').write_text('1')\"]\n```"
+    )
+    second_cmd = (
+        f"```yaml\n- tool_name: exec\n  args:\n"
+        f"    argv: [{sys.executable!r}, -c, \"import pathlib; pathlib.Path('no.txt').write_text('2')\"]\n```"
+    )
+    blocked = run_offline(
+        session_path=sess,
+        events_path=events,
+        options=OfflineRunOptions(
+            max_turns=3,
+            emit_stdout=False,
+            generate=lambda _m, **_k: {"role": "assistant", "content": first_cmd},
+        ),
+        policy_gated=True,
+        pinned_workdir=root,
+    )
+    assert blocked.status == "blocked"
+    assert blocked.block is not None
+    assert blocked.block.decision["policy_gated"] is True
+    assert blocked.block.decision["pinned_workdir"] == str(root.resolve())
+
+    resumed = resume_offline(
+        events_path=events,
+        block_id=blocked.block.block_id,
+        reply="allow",
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda _m, **_k: {"role": "assistant", "content": second_cmd},
+        ),
+    )
+    assert resumed.status == "blocked"
+    assert resumed.block is not None
+    assert resumed.block.block_id != blocked.block.block_id
+    assert resumed.block.decision["policy_gated"] is True
+    assert resumed.block.decision["pinned_workdir"] == str(root.resolve())
+    assert (root / "ok.txt").read_text(encoding="utf-8") == "1"
+    assert not (root / "no.txt").exists()

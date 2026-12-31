@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..graph import message_lineage, project_transcript
 from ..tools_cluster.rendering import shape_result_content
 from ..transcript import render_transcript
+from .command_decision_evidence import decision_reply_bodies
 from .result_nodes import projection_lane_for_result_origin
 from .session_file_edges import read_text_preserve_newlines
 
@@ -149,6 +151,20 @@ def reconstruct_paused_transcript(events: list[dict[str, Any]], packet: Any) -> 
     return f"{prefix_text}\n{suffix_text}"
 
 
+def sha256_text(text: str) -> str:
+    """Return the UTF-8 SHA-256 hex digest of transcript text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def is_transcript_edited(session: Path, transcript_sha256: str | None) -> bool:
+    """Return True when an existing session file differs from its recorded digest."""
+    return (
+        transcript_sha256 is not None
+        and session.exists()
+        and sha256_text(read_text_preserve_newlines(session)) != transcript_sha256
+    )
+
+
 def load_or_replay_session(
     session: Path,
     events: list[dict[str, Any]],
@@ -160,10 +176,7 @@ def load_or_replay_session(
     """Load paused transcript text or reconstruct it from durable history if missing."""
     if session.exists():
         before = read_text_preserve_newlines(session)
-        edited = (
-            transcript_sha256 is not None
-            and hashlib.sha256(before.encode("utf-8")).hexdigest() != transcript_sha256
-        )
+        edited = transcript_sha256 is not None and sha256_text(before) != transcript_sha256
         if edited and not force:
             raise ValueError(
                 f"paused transcript {session} was edited since block {packet.block_id}; "
@@ -195,3 +208,53 @@ def finish_cli_outcome(outcome: Any, *, quiet: bool) -> None:
         raise SystemExit(str(outcome.step_outcome.error or outcome.status))
     if not quiet:
         print(f"{outcome.run_id}: {outcome.status} ({outcome.turns_executed} turn(s))")
+
+
+@dataclass(frozen=True)
+class ResumeConfinement:
+    """Policy-gated confinement and one-shot approval carried across offline resume."""
+
+    policy_gated: bool
+    pinned_workdir: Path | None
+    approved_decision_id: str | None
+
+
+def attach_block_confinement(
+    decision: dict[str, Any], *, policy_gated: bool, pinned_workdir: str | None
+) -> None:
+    """Record policy-gated confinement metadata on a Layer-3 block decision payload."""
+    if policy_gated:
+        decision["policy_gated"] = True
+    if pinned_workdir:
+        decision["pinned_workdir"] = pinned_workdir
+
+
+def resume_confinement(packet: Any, reply: str) -> ResumeConfinement:
+    """Recover policy-gated confinement and optional single-decision approval for resume."""
+    decision = packet.decision if isinstance(packet.decision, dict) else {}
+    policy_gated = decision.get("policy_gated") is True
+    raw_pinned = decision.get("pinned_workdir")
+    pinned_workdir = Path(raw_pinned) if isinstance(raw_pinned, str) and raw_pinned else None
+    raw_decision_id = decision.get("command_decision_id")
+    approved_decision_id = (
+        raw_decision_id
+        if policy_gated
+        and packet.response_shape == "allow_deny"
+        and reply.strip() == "allow"
+        and isinstance(raw_decision_id, str)
+        and raw_decision_id
+        else None
+    )
+    return ResumeConfinement(policy_gated, pinned_workdir, approved_decision_id)
+
+
+def format_resume_reply(packet: Any, reply: str) -> str:
+    """Validate and format an operator resume reply for a Layer-3 block packet."""
+    cleaned = reply.strip()
+    if not cleaned:
+        raise ValueError("resume reply must not be empty")
+    if packet.response_shape == "allow_deny":
+        if cleaned not in {"allow", "deny"}:
+            raise ValueError(f"block {packet.block_id} requires 'allow' or 'deny', got {cleaned!r}")
+        return decision_reply_bodies(packet.decision["command_decision_id"])[cleaned]
+    return cleaned

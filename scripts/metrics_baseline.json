@@ -199,7 +199,7 @@
     "src/toas/runtime/model_invocation_contracts.py:resolve_model_invocation:R0914": 17,
     "src/toas/runtime/model_observations.py:observe_endpoint_models:R0912": 14,
     "src/toas/runtime/model_observations.py:observe_endpoint_models:R1260": 16,
-    "src/toas/runtime/offline_runner.py:<module>:C0302": 725,
+    "src/toas/runtime/offline_runner.py:<module>:C0302": 715,
     "src/toas/runtime/operator_command_config_help.py:<module>:C0302": 1375,
     "src/toas/runtime/operator_command_config_help.py:_config_endpoint_bootstrap_result:R0912": 25,
     "src/toas/runtime/operator_command_config_help.py:_config_endpoint_bootstrap_result:R0914": 29,

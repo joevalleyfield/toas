@@ -193,7 +193,9 @@ bypassed:
   workspace policy, the run pauses (`status="blocked"`), emits a durable Layer-3
   block record observable via `toas_run_status` and `toas://board`, and leaves
   resolution to an explicit human `toas offline resume <block_id> ...` decision
-  on the CLI.
+  on the CLI. Resuming a policy-gated block preserves `policy_gated=True` and
+  `pinned_workdir` confinement across subsequent turns, authorizing only the
+  single explicitly approved command decision when `--reply allow` is used.
 - **Bounds and clean teardown**: `session_path`, when given, must name a clean,
   unblocked, non-symlink `.toas/<name>.md` file (otherwise a fresh
   `.toas/mcp-<run_id>.md` file is created). Closing stdin triggers server
