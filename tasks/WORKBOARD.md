@@ -7,24 +7,22 @@
 
 ### Current focus — 2026-12-30
 
-- **Bounded MCP dispatch.** [Policy-gated MCP dispatch](closed/261230-mcp-bounded-dispatch.md)
-  landed in `2f2646a4`, closing the [MCP server adapter](closed/261229-toas-mcp-server-adapter.md)
-  parent. `toas mcp serve` now exposes `toas_offline_run`, `toas_run_status`,
-  and `toas_cancel` with mandatory workspace `.toas/policy.py`, human-authority
-  bypass resistance, durable Layer-3 blocks for CLI `toas offline resume`, and
-  EOF process-group teardown.
+- **Patch tool burn-down.** [Decompose `apply_patch_ops.py`](closed/261230-decompose-apply-patch-ops.md)
+  landed in `22bfb4c6`, splitting `apply_patch_ops.py` (`795` -> `337` lines)
+  with `apply_patch_syntax.py` (`165` lines) and `apply_patch_matching.py`
+  (`283` lines), unifying `atomic=True`/`False` execution behind `_PatchStore`,
+  and eliminating all `14.64` normalized debt points from `apply_patch_ops.py`.
 - **Next.** Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
   needs an operator decision on whether model profile activation covers one
   reviewed definition or future edits to the same name. While awaiting that
-  decision, either schedule a bounded design-metric burn-down slice on top debt
-  files (`apply_patch_ops.py` 14.64, `tasks.py` 11.24,
-  `operator_command_config_help.py` 10.46) to clear the 3.4% release gate
-  (shed `6.24` more), or select a concrete external MCP server consumer for
-  [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
+  decision, either select a concrete external MCP server consumer for
+  [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md)
+  or continue design-metric burn-down on top debt files (`tasks.py` `11.24`,
+  `operator_command_config_help.py` `10.46`, `llm.py` `10.46`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`12` closed) or seven days with a feature or fix.
-  Debt target `<= 214.56` (currently `220.80`, shed `6.24` more).
+  Next review at 20 closures (`13` closed) or seven days with a feature or fix.
+  Debt gate READY: `206.16 <= 214.56` (`7.18%` reduction vs `0.0.16.0`).
 
 ### Queue reading
 
