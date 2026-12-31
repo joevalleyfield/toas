@@ -7,13 +7,14 @@
 
 ### Current focus — 2026-12-31
 
-- **Task-capture burn-down.** [Decompose `tasks.py`](closed/261231-decompose-tasks-capture.md)
-  landed in `1f228545`, splitting `tasks.py` (`844` -> `334` lines) with
-  `tasks_models.py` (`225` lines) and `tasks_markdown.py` (`353` lines),
-  unifying micro/inbox item formatting, decomposing `route_and_capture`, and
-  eliminating all `11.24` normalized debt points from `tasks.py`.
-- **Next.** Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
-  needs an operator decision on whether model profile activation covers one
+- **Environment inspection.** [Effective profile inspection](closed/261231-effective-env-inspection.md)
+  landed in `de83f2ef`. The read-only model tool `env` exposes profile names
+  and winning scopes without paths or values. `/env show` now reports ignored
+  session edits in replace mode and drops earlier PATH contributors after a
+  reset. Fresh CLI checks matched child output after continuation, unuse
+  and direct executable binding. The full macOS check passed.
+- **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
+  still needs an operator decision on whether model profile activation covers one
   reviewed definition or future edits to the same name. While awaiting that
   decision, either select a concrete external MCP server consumer for
   [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md)
@@ -21,8 +22,8 @@
   (`operator_command_config_help.py` `10.46`, `llm.py` `10.46`, `graph.py` `9.27`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`14` closed) or seven days with a feature or fix.
-  Debt gate READY: `194.92 <= 214.56` (`12.24%` reduction vs `0.0.16.0`).
+  Next review at 20 closures (`15` closed) or seven days with a feature or fix.
+  Debt gate READY: `194.66 <= 214.56` (`12.36%` reduction vs `0.0.16.0`).
 
 ### Queue reading
 
