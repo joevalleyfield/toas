@@ -120,6 +120,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
+- **[T261231-refresh-mcp-status-after-resume]** Refresh MCP run status and board after human resume
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
