@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..llm import BackendResponse
+from ..llm_call import CallKeywords
 from ..llm_request_controls import active_request_timeout
 from .async_activity_store_api import AsyncRun, clear_cancel_closer, register_cancel_closer
 from .policy_edges import load_operator_config_for_workdir
@@ -21,8 +22,7 @@ from .policy_loader import resolve_executable_grant_policy
 from .shell_time_limit import active_execution_limit
 
 CANCEL_POLL_SLICE_S = 0.05
-_TurnHooks = tuple[int | None, Callable[[Any], None], Callable[[Callable[[], None]], None]]
-TURN_CALL_HOOKS: ContextVar[_TurnHooks | None] = ContextVar(
+TURN_CALL_HOOKS: ContextVar[CallKeywords | None] = ContextVar(
     "toas_delegated_turn_hooks", default=None
 )
 
@@ -139,7 +139,11 @@ def _capture_turn_context(
             raise BrokenPipeError(f"delegated worker {state.aborted_reason}")
 
     with active_request_timeout(remaining_s):
-        hook_token = TURN_CALL_HOOKS.set((max_tokens, _check_abort, state.set_closer))
+        hook_token = TURN_CALL_HOOKS.set(
+            CallKeywords(
+                max_tokens=max_tokens, on_delta=_check_abort, on_stream_open=state.set_closer
+            )
+        )
         try:
             return contextvars.copy_context()
         finally:

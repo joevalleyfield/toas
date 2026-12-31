@@ -59,6 +59,15 @@ def _mock_responses_client(handler) -> OpenAI:
     )
 
 
+def test_direct_responses_driver_ignores_extra_keywords():
+    response = SimpleNamespace(
+        output=[{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]
+    )
+    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: response))
+    result = llm.OpenAIResponsesDriver().call([], settings=Settings(), client=client, unused=True)
+    assert result.content == "ok"
+
+
 def test_prepare_responses_request_maps_effort_tokens_include_and_strips_chat_flags() -> None:
     kwargs = prepare_responses_request(
         [

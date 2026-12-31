@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..config_overrides import deep_merge
 from ..graph import message_id_for
+from ..llm import Settings
 
 CONTINUATION_ID_STRATEGIES = ("off", "session", "branch")
 _LITERAL_PREFIX = "literal:"
@@ -263,7 +264,7 @@ def apply_continuation_affinity(
     return replace(policy, extra_body=extra_body, continuation=affinity)
 
 
-def prepare_model_wire_inputs(plan, generation) -> tuple[object, dict | None, str]:
+def prepare_model_wire_inputs(plan, generation) -> tuple[Settings, dict | None, str]:
     extra_body = getattr(generation, "extra_body", {})
     advertisement = getattr(plan, "native_tool_advertisement", None)
     continuation = getattr(generation, "continuation", None)

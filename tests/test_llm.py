@@ -10,19 +10,9 @@ from toas.llm import (
     Settings,
     TransientGenerationError,
     _apply_debug_request_shape_probe,
-    _chunk_prompt_progress_debug_summary,
-    _chunk_reasoning_debug_summary,
-    _coerce_int,
-    _extract_prompt_progress_from_chunk,
-    _extract_reasoning_deltas,
-    _extract_usage_dict,
-    _find_prompt_progress,
-    _process_stream_chunk,
     _raise_debug_forced_generation_error,
     _render_single_user_blob,
     _response_diagnostic_summary,
-    _StreamAccumulator,
-    _with_stream_request_flags,
     call_backend,
     classify_generation_error,
     complete_chat,
@@ -31,6 +21,16 @@ from toas.llm import (
     get_client,
     model_name,
 )
+from toas.llm_chat_deltas import (
+    _chunk_prompt_progress_debug_summary,
+    _chunk_reasoning_debug_summary,
+    _coerce_int,
+    _extract_prompt_progress_from_chunk,
+    _extract_reasoning_deltas,
+    _extract_usage_dict,
+    _find_prompt_progress,
+)
+from toas.llm_chat_stream import _with_stream_request_flags
 
 
 class _FakeCompletions:
@@ -1305,6 +1305,58 @@ def test_complete_chat_stream_mode_falls_back_when_reasoning_parse_fails():
     assert seen["calls"][1]["extra_body"] is None
 
 
+def test_retry_preserves_callbacks_and_closes_each_stream_on_broken_pipe():
+    calls, closed, opened, reasoning, progress = [], [], [], [], []
+
+    class Stream:
+        def __iter__(self):
+            if len(calls) == 1:
+                raise RuntimeError("Failed to parse input at pos 1")
+            yield types.SimpleNamespace(
+                prompt_progress={"total": 3, "processed": 2},
+                choices=[types.SimpleNamespace(delta=types.SimpleNamespace(reasoning="hidden"))],
+            )
+            yield types.SimpleNamespace(
+                choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content="answer"))]
+            )
+
+        def close(self):
+            closed.append(len(calls))
+            raise OSError("close failed")
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return Stream()
+
+    def cancel(_text):
+        raise BrokenPipeError("cancelled")
+
+    client = types.SimpleNamespace(
+        chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create))
+    )
+    extra = {"temperature": 0.2}
+    with pytest.raises(BrokenPipeError, match="cancelled"):
+        call_backend(
+            [],
+            settings=Settings(llm_stream_mode="enabled"),
+            client=client,
+            max_tokens=12,
+            extra_body=extra,
+            on_delta=cancel,
+            on_reasoning_delta=reasoning.append,
+            on_prompt_progress=progress.append,
+            on_stream_open=opened.append,
+        )
+    assert closed == [1, 2]
+    assert len(opened) == 2
+    assert reasoning == []
+    assert [p.processed for p in progress] == [2]
+    assert [call["max_tokens"] for call in calls] == [12, 12]
+    assert calls[0]["extra_body"] == {**extra, "return_progress": True, "reasoning_format": "auto"}
+    assert calls[1]["extra_body"] == {**extra, "return_progress": True}
+    assert extra == {"temperature": 0.2}
+
+
 def test_complete_chat_stream_mode_returns_partial_content_when_stream_errors_after_deltas():
     seen = {}
 
@@ -1384,21 +1436,22 @@ def test_extract_usage_dict_returns_none_when_no_int_fields():
     assert _extract_usage_dict(usage) is None
 
 
-def test_process_stream_chunk_ignores_missing_choices():
-    acc = _StreamAccumulator.create()
-    chunk = types.SimpleNamespace(
-        model="m", usage=types.SimpleNamespace(prompt_tokens=1), choices=[]
+@pytest.mark.parametrize("choices", [[], [types.SimpleNamespace(delta=None)]])
+def test_stream_keeps_metadata_without_a_text_delta(choices):
+    chunks = [
+        types.SimpleNamespace(
+            model="m", usage=types.SimpleNamespace(prompt_tokens=1), choices=choices
+        ),
+        types.SimpleNamespace(
+            choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content="ok"))]
+        ),
+    ]
+    response = complete_chat_response(
+        [], settings=Settings(llm_stream_mode="enabled"), client=_FakeClient(chunks, seen={})
     )
-    _process_stream_chunk(
-        chunk=chunk,
-        on_delta=None,
-        on_reasoning_delta=None,
-        on_prompt_progress=None,
-        acc=acc,
-    )
-    assert acc.model == "m"
-    assert acc.usage == {"prompt_tokens": 1}
-    assert acc.content_parts == []
+    assert response["model"] == "m"
+    assert response["usage"] == {"prompt_tokens": 1}
+    assert response["content"] == "ok"
 
 
 def test_coerce_int_handles_strings_and_rejects_non_digits():
@@ -1608,12 +1661,14 @@ def test_classify_generation_error_preserves_cause_and_context():
 
 # === llm.py additional branch coverage ===
 
-from toas.llm import (
+from toas.llm_chat_deltas import (
     _collect_reasoning_candidates,
-    _extract_salvageable_stream_content,
     _extract_text_fragments,
-    _is_stream_reasoning_parse_failure,
     _serialize_raw_stream_chunk,
+)
+from toas.llm_chat_stream import (
+    _extract_salvageable_stream_content,
+    _is_stream_reasoning_parse_failure,
 )
 
 # --- _coerce_int superscript digit edge case (lines 70-71) ---
@@ -1760,27 +1815,6 @@ def test_is_stream_reasoning_parse_failure_empty_message():
 
 def test_extract_salvageable_stream_content_empty_message():
     assert _extract_salvageable_stream_content(Exception("")) is None
-
-
-# --- _process_stream_chunk with delta=None (line 467) ---
-
-
-def test_process_stream_chunk_delta_is_none():
-    acc = _StreamAccumulator.create()
-    # choices has one item, but delta attribute is None
-    chunk = types.SimpleNamespace(
-        model="m",
-        usage=None,
-        choices=[types.SimpleNamespace(delta=None)],
-    )
-    _process_stream_chunk(
-        chunk=chunk,
-        on_delta=None,
-        on_reasoning_delta=None,
-        on_prompt_progress=None,
-        acc=acc,
-    )
-    assert acc.content_parts == []
 
 
 # --- Stream debug paths via stdlib logging ---
@@ -2027,7 +2061,7 @@ def test_serialize_raw_stream_chunk_both_dump_fail():
 
 
 def test_stream_warning_broken_stderr_is_suppressed(monkeypatch):
-    from toas.llm import _stream_warning
+    from toas.llm_chat_stream import _stream_warning
 
     class _BrokenStream:
         def write(self, s):
@@ -2096,11 +2130,44 @@ def test_call_backend_unknown_provider():
         call_backend([], settings=settings)
 
 
-def test_call_backend_delegates_to_registered_driver(monkeypatch):
-    from toas.llm import _DRIVER_REGISTRY, BackendResponse, call_backend
+@pytest.mark.parametrize(
+    "entry", [call_backend, complete_chat_response, complete_chat, generate_assistant_message]
+)
+def test_flat_public_calls_reject_unknown_keywords(entry):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+        entry([], bogus=True)
 
-    class _MockDriver:
-        def call(self, messages, *, settings, **kwargs):
+
+def test_call_backend_delegates_to_registered_driver(monkeypatch):
+    from toas.llm import _DRIVER_REGISTRY, BackendResponse, OpenAIDriver
+
+    seen = {}
+
+    class _MockDriver(OpenAIDriver):
+        def call(
+            self,
+            messages,
+            *,
+            settings,
+            extra_body,
+            max_tokens,
+            client,
+            on_delta,
+            on_reasoning_delta,
+            on_prompt_progress,
+            on_stream_open,
+        ):
+            seen.update(
+                messages=messages,
+                settings=settings,
+                extra_body=extra_body,
+                max_tokens=max_tokens,
+                client=client,
+                on_delta=on_delta,
+                on_reasoning_delta=on_reasoning_delta,
+                on_prompt_progress=on_prompt_progress,
+                on_stream_open=on_stream_open,
+            )
             return BackendResponse(
                 content="mocked-content",
                 reasoning_content=None,
@@ -2110,9 +2177,19 @@ def test_call_backend_delegates_to_registered_driver(monkeypatch):
             )
 
     monkeypatch.setitem(_DRIVER_REGISTRY, "mock-provider", _MockDriver)
-
     settings = Settings(llm_provider="mock-provider")
-    resp = call_backend([], settings=settings)
+    resp = call_backend([], settings=settings, max_tokens=23, on_delta=seen.update)
+    assert seen == {
+        "messages": [],
+        "settings": settings,
+        "extra_body": None,
+        "max_tokens": 23,
+        "client": None,
+        "on_delta": seen.update,
+        "on_reasoning_delta": None,
+        "on_prompt_progress": None,
+        "on_stream_open": None,
+    }
     assert resp.content == "mocked-content"
     assert resp.model == "mock-model"
     assert resp.duration_ms == 42

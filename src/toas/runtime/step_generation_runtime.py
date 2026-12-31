@@ -14,6 +14,7 @@ from ..cli_streaming import StreamPresenter as _StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
 from ..graph import project_llm_input_from_messages, write_llm_call_record
 from ..llm import (
+    CallOptions,
     PermanentGenerationError,
     Settings,
     TransientGenerationError,
@@ -144,6 +145,30 @@ def _default_invocation_port() -> ModelInvocationPort:
         stream_presenter=_StreamPresenter,
         write_audit=write_llm_call_record,
     )
+
+
+def _invoke_generator(
+    generate: Callable[..., dict], messages: list[dict], options: CallOptions
+) -> dict:
+    """Adapt the selected call to legacy generators that predate some options."""
+    kwargs = vars(options).copy()
+    kwargs.pop("client")
+    optional = ("max_tokens", "on_stream_open", "on_reasoning_delta", "on_prompt_progress")
+    while True:
+        try:
+            return generate(messages, **kwargs)
+        except TypeError as exc:
+            text = str(exc)
+            if "unexpected keyword argument" not in text:
+                raise
+            for key in optional:
+                if key in kwargs and f"'{key}'" in text:
+                    break
+            else:
+                if not (remaining := next((name for name in optional[2:] if name in kwargs), None)):
+                    raise
+                key = remaining
+            del kwargs[key]
 
 
 class GenerationRunner:
@@ -478,46 +503,15 @@ class GenerationRunner:
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
         self._notify_request_sending(plan, call_settings)
 
-        def _call_generate(
-            *, messages, settings, extra_body, on_delta, on_reasoning_delta, on_prompt_progress
-        ):
-            kwargs = {
-                "settings": settings,
-                "extra_body": extra_body,
-                "max_tokens": getattr(generation, "max_tokens", None),
-                "on_delta": on_delta,
-                "on_reasoning_delta": on_reasoning_delta,
-                "on_prompt_progress": on_prompt_progress,
-                "on_stream_open": self.on_llm_stream_open,
-            }
-            while True:
-                try:
-                    return self.invocation_port.generate(messages, **kwargs)
-                except TypeError as exc:
-                    text = str(exc)
-                    if "unexpected keyword argument" not in text:
-                        raise
-                    removed = False
-                    for key in (
-                        "max_tokens",
-                        "on_stream_open",
-                        "on_reasoning_delta",
-                        "on_prompt_progress",
-                    ):
-                        if key in kwargs and f"'{key}'" in text:
-                            kwargs.pop(key, None)
-                            removed = True
-                            break
-                    if not removed:
-                        for key in ("on_reasoning_delta", "on_prompt_progress"):
-                            if key in kwargs:
-                                kwargs.pop(key, None)
-                                removed = True
-                                break
-                    if removed:
-                        continue
-                    raise
-
+        options = CallOptions(
+            settings=call_settings,
+            extra_body=extra_body,
+            max_tokens=getattr(generation, "max_tokens", None),
+            on_delta=self.on_llm_answer_delta,
+            on_reasoning_delta=self.on_llm_reasoning_delta,
+            on_prompt_progress=self.on_llm_prompt_progress,
+            on_stream_open=self.on_llm_stream_open,
+        )
         stream_stdout = _env_flag_enabled("TOAS_STREAM_STDOUT", self.stream_stdout_enabled)
         if (
             not stream_stdout
@@ -525,14 +519,7 @@ class GenerationRunner:
             or not sys.stdout.isatty()
             or not getattr(plan, "tool_policy", ModelToolPolicy()).stream_raw_stdout
         ):
-            return _call_generate(
-                messages=plan.messages,
-                settings=call_settings,
-                extra_body=extra_body,
-                on_delta=self.on_llm_answer_delta,
-                on_reasoning_delta=self.on_llm_reasoning_delta,
-                on_prompt_progress=self.on_llm_prompt_progress,
-            )
+            return _invoke_generator(self.invocation_port.generate, plan.messages, options)
         stream_thinking = _env_flag_enabled("TOAS_STREAM_THINKING", self.stream_thinking_enabled)
         stream_prompt_progress = _env_flag_enabled(
             "TOAS_STREAM_PROMPT_PROGRESS", self.stream_prompt_progress_enabled
@@ -547,10 +534,8 @@ class GenerationRunner:
             stream_prompt_progress=stream_prompt_progress,
         )
 
-        node = _call_generate(
-            messages=plan.messages,
-            settings=call_settings,
-            extra_body=extra_body,
+        options = replace(
+            options,
             on_delta=presenter.on_delta,
             on_reasoning_delta=(
                 self.on_llm_reasoning_delta
@@ -561,6 +546,7 @@ class GenerationRunner:
                 or (presenter.on_prompt_progress if stream_prompt_progress else None)
             ),
         )
+        node = _invoke_generator(self.invocation_port.generate, plan.messages, options)
         presenter.finalize()
         if debug_prompt_progress:
             diag_line = presenter.prompt_progress_diag_line()

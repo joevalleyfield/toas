@@ -7,6 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .llm_call import CallOptions
+from .llm_stream import _buffer_stream_text_delta, _flush_pending_content, managed_stream
+
 _IGNORED_EXTRA_BODY_KEYS = frozenset(
     {"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"}
 )
@@ -269,14 +272,7 @@ def parse_responses_response(response: object) -> ResponsesOutcome:
     return finalize_responses_outcome(state)
 
 
-def _handle_output_item_done(
-    event: object,
-    state: ResponsesStreamState,
-    *,
-    on_delta: Callable[[str], None] | None,
-    on_reasoning_delta: Callable[[str], None] | None,
-    buffer_text_fn: Callable[[Any, str, Callable[[str], None] | None], bool] | None,
-) -> None:
+def _on_stream_item_done(event: object, state: ResponsesStreamState, options: CallOptions) -> bool:
     raw_item = getattr(event, "item", None)
     item = as_dict(raw_item)
     index = getattr(event, "output_index", len(state.tool_calls))
@@ -286,34 +282,23 @@ def _handle_output_item_done(
         state.reasoning_items[index] = normalized
         if not state.reasoning_parts and (text := extract_reasoning_item_text(normalized)):
             state.reasoning_parts.append(text)
-            if on_reasoning_delta is not None:
-                on_reasoning_delta(text)
+            if options.on_reasoning_delta is not None:
+                options.on_reasoning_delta(text)
     elif item_type == "function_call":
         state.tool_calls[index] = extract_responses_function_call(item)
     elif item_type == "message" and not state.content_parts and not state.pending_content:
-        if (text := _extract_message_text(item)) and buffer_text_fn is not None:
-            if buffer_text_fn(state, text, on_delta):
-                state.overrun_detected = True
+        if text := _extract_message_text(item):
+            return _buffer_stream_text_delta(state, text, options.on_delta)
+    return False
 
 
-@dataclass(frozen=True)
-class ResponsesStreamHooks:
-    """Callbacks and stream buffer controls for SSE event reduction."""
-
-    on_delta: Callable[[str], None] | None = None
-    on_reasoning_delta: Callable[[str], None] | None = None
-    buffer_text_fn: Callable[[Any, str, Callable[[str], None] | None], bool] | None = None
-
-
-def _on_stream_envelope(
-    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_envelope(event: object, state: ResponsesStreamState, _options: CallOptions) -> bool:
     _sync_response_envelope(getattr(event, "response", None), state)
     return False
 
 
 def _on_stream_item_added(
-    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+    event: object, state: ResponsesStreamState, _options: CallOptions
 ) -> bool:
     item = as_dict(getattr(event, "item", None))
     if item.get("type") == "function_call":
@@ -322,28 +307,26 @@ def _on_stream_item_added(
     return False
 
 
-def _on_stream_text_delta(
-    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_text_delta(event: object, state: ResponsesStreamState, options: CallOptions) -> bool:
     delta = getattr(event, "delta", "")
-    if isinstance(delta, str) and delta and hooks.buffer_text_fn is not None:
-        return hooks.buffer_text_fn(state, delta, hooks.on_delta)
+    if isinstance(delta, str) and delta:
+        return _buffer_stream_text_delta(state, delta, options.on_delta)
     return False
 
 
 def _on_stream_reasoning_delta(
-    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
+    event: object, state: ResponsesStreamState, options: CallOptions
 ) -> bool:
     delta = getattr(event, "delta", "")
     if isinstance(delta, str) and delta:
         state.reasoning_parts.append(delta)
-        if hooks.on_reasoning_delta is not None:
-            hooks.on_reasoning_delta(delta)
+        if options.on_reasoning_delta is not None:
+            options.on_reasoning_delta(delta)
     return False
 
 
 def _on_stream_args_delta(
-    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
+    event: object, state: ResponsesStreamState, _options: CallOptions
 ) -> bool:
     idx = getattr(event, "output_index", 0)
     delta = getattr(event, "delta", "")
@@ -355,9 +338,7 @@ def _on_stream_args_delta(
     return False
 
 
-def _on_stream_args_done(
-    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_args_done(event: object, state: ResponsesStreamState, _options: CallOptions) -> bool:
     idx = getattr(event, "output_index", 0)
     call = state.tool_calls.setdefault(
         idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
@@ -369,22 +350,7 @@ def _on_stream_args_done(
     return False
 
 
-def _on_stream_item_done(
-    event: object, state: ResponsesStreamState, hooks: ResponsesStreamHooks
-) -> bool:
-    _handle_output_item_done(
-        event,
-        state,
-        on_delta=hooks.on_delta,
-        on_reasoning_delta=hooks.on_reasoning_delta,
-        buffer_text_fn=hooks.buffer_text_fn,
-    )
-    return state.overrun_detected
-
-
-def _on_stream_completed(
-    event: object, state: ResponsesStreamState, _hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_completed(event: object, state: ResponsesStreamState, _options: CallOptions) -> bool:
     resp = getattr(event, "response", None)
     _sync_response_envelope(resp, state)
     allow_text = not state.content_parts and not state.pending_content
@@ -396,16 +362,12 @@ def _on_stream_completed(
     return False
 
 
-def _on_stream_failed(
-    event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_failed(event: object, _state: ResponsesStreamState, _options: CallOptions) -> bool:
     _raise_if_failed_response(getattr(event, "response", None))
     raise ResponsesWireError("OpenAI responses error: response.failed", transient=False)
 
 
-def _on_stream_error(
-    event: object, _state: ResponsesStreamState, _hooks: ResponsesStreamHooks
-) -> bool:
+def _on_stream_error(event: object, _state: ResponsesStreamState, _options: CallOptions) -> bool:
     code = str(getattr(event, "code", "") or "")
     msg = str(getattr(event, "message", "") or "OpenAI responses stream error")
     raise ResponsesWireError(
@@ -414,9 +376,7 @@ def _on_stream_error(
     )
 
 
-_STREAM_EVENT_HANDLERS: dict[
-    str, Callable[[object, ResponsesStreamState, ResponsesStreamHooks], bool]
-] = {
+_STREAM_EVENT_HANDLERS: dict[str, Callable[[object, ResponsesStreamState, CallOptions], bool]] = {
     "response.created": _on_stream_envelope,
     "response.in_progress": _on_stream_envelope,
     "response.output_item.added": _on_stream_item_added,
@@ -434,54 +394,20 @@ _STREAM_EVENT_HANDLERS: dict[
 }
 
 
-def apply_responses_stream_event(
-    event: object,
-    state: ResponsesStreamState,
-    *,
-    on_delta: Callable[[str], None] | None = None,
-    on_reasoning_delta: Callable[[str], None] | None = None,
-    buffer_text_fn: Callable[[Any, str, Callable[[str], None] | None], bool] | None = None,
-) -> bool:
-    """Apply one Responses SSE event to state; returns True on turn overrun."""
-    handler = _STREAM_EVENT_HANDLERS.get(getattr(event, "type", ""))
-    if handler is None:
-        return False
-    hooks = ResponsesStreamHooks(
-        on_delta=on_delta, on_reasoning_delta=on_reasoning_delta, buffer_text_fn=buffer_text_fn
-    )
-    return handler(event, state, hooks)
-
-
 def execute_responses_call(
-    client: Any,
-    request_kwargs: dict[str, Any],
-    *,
-    stream: bool,
-    **callbacks: Any,
+    client: Any, request_kwargs: dict[str, Any], *, options: CallOptions
 ) -> ResponsesOutcome:
     """Execute a non-streaming or streaming Responses API request via OpenAI client."""
-    if not stream:
-        return parse_responses_response(client.responses.create(**request_kwargs))
+    response = client.responses.create(**request_kwargs)
+    if not options.stream:
+        return parse_responses_response(response)
     state = ResponsesStreamState()
-    stream_resp = client.responses.create(**request_kwargs)
-    on_delta = callbacks.get("on_delta")
-    on_stream_open = callbacks.get("on_stream_open")
-    abort_fn = callbacks["abort_fn"]
-    try:
-        if on_stream_open is not None:
-            on_stream_open(lambda: abort_fn(stream_resp))
-        for event in stream_resp:
-            if apply_responses_stream_event(
-                event,
-                state,
-                on_delta=on_delta,
-                on_reasoning_delta=callbacks.get("on_reasoning_delta"),
-                buffer_text_fn=callbacks.get("buffer_text_fn"),
-            ):
+    with managed_stream(response, options.on_stream_open) as stream:
+        for event in stream:
+            handler = _STREAM_EVENT_HANDLERS.get(getattr(event, "type", ""))
+            if handler is not None and handler(event, state, options):
                 break
-    finally:
-        callbacks["close_fn"](stream_resp)
-    callbacks["flush_fn"](state, on_delta)
+    _flush_pending_content(state, options.on_delta)
     return finalize_responses_outcome(state)
 
 

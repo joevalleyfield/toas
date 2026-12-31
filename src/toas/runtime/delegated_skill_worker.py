@@ -163,14 +163,7 @@ class DelegatedWorkerResult:
 def _default_model_runner(
     messages: list[dict[str, str]], *, settings: Settings | None = None
 ) -> BackendResponse:
-    max_tokens, on_delta, on_stream_open = TURN_CALL_HOOKS.get() or (None, None, None)
-    return call_backend(
-        messages,
-        settings=settings,
-        max_tokens=max_tokens,
-        on_delta=on_delta,
-        on_stream_open=on_stream_open,
-    )
+    return call_backend(messages, settings=settings, **(TURN_CALL_HOOKS.get() or {}))
 
 
 def _resolve_worker_runner(workspace_root: Path, model_runner: ModelRunner | None) -> ModelRunner:
