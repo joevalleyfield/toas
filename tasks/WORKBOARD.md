@@ -5,24 +5,24 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-30
+### Current focus — 2026-12-31
 
-- **Patch tool burn-down.** [Decompose `apply_patch_ops.py`](closed/261230-decompose-apply-patch-ops.md)
-  landed in `22bfb4c6`, splitting `apply_patch_ops.py` (`795` -> `337` lines)
-  with `apply_patch_syntax.py` (`165` lines) and `apply_patch_matching.py`
-  (`283` lines), unifying `atomic=True`/`False` execution behind `_PatchStore`,
-  and eliminating all `14.64` normalized debt points from `apply_patch_ops.py`.
+- **Task-capture burn-down.** [Decompose `tasks.py`](closed/261231-decompose-tasks-capture.md)
+  landed in `1f228545`, splitting `tasks.py` (`844` -> `334` lines) with
+  `tasks_models.py` (`225` lines) and `tasks_markdown.py` (`353` lines),
+  unifying micro/inbox item formatting, decomposing `route_and_capture`, and
+  eliminating all `11.24` normalized debt points from `tasks.py`.
 - **Next.** Sequence 3 of [scoped named environments](open/261230-scoped-named-environments.md)
   needs an operator decision on whether model profile activation covers one
   reviewed definition or future edits to the same name. While awaiting that
   decision, either select a concrete external MCP server consumer for
   [inbound MCP client tools](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md)
-  or continue design-metric burn-down on top debt files (`tasks.py` `11.24`,
-  `operator_command_config_help.py` `10.46`, `llm.py` `10.46`).
+  or continue design-metric burn-down on top debt files
+  (`operator_command_config_help.py` `10.46`, `llm.py` `10.46`, `graph.py` `9.27`).
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  Next review at 20 closures (`13` closed) or seven days with a feature or fix.
-  Debt gate READY: `206.16 <= 214.56` (`7.18%` reduction vs `0.0.16.0`).
+  Next review at 20 closures (`14` closed) or seven days with a feature or fix.
+  Debt gate READY: `194.92 <= 214.56` (`12.24%` reduction vs `0.0.16.0`).
 
 ### Queue reading
 
