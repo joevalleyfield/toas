@@ -546,6 +546,8 @@ def test_capability_help_reports_effective_timeout_and_source():
 
 
 def test_capture_task_thread_tool_routes_args(tmp_path, monkeypatch):
+    from toas.tasks import TaskCapturePayload
+
     monkeypatch.chdir(tmp_path)
     captured: dict[str, object] = {}
 
@@ -573,12 +575,14 @@ def test_capture_task_thread_tool_routes_args(tmp_path, monkeypatch):
     assert result["ok"] is True
     assert captured == {
         "workspace_root": tmp_path.resolve(),
-        "title": "Need follow-up",
-        "kind": "todo",
-        "evidence": "line one",
-        "blocks_progress": True,
-        "active_task_id": "12",
-        "scope_hint": "micro",
+        "payload": TaskCapturePayload(
+            title="Need follow-up",
+            kind="todo",
+            evidence="line one",
+            blocks_progress=True,
+            active_task_id="12",
+            scope_hint="micro",
+        ),
         "capture_id": "cap-1",
     }
 

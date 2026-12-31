@@ -8,6 +8,8 @@ import pytest
 
 from toas.tasks import (
     LocalMarkdownAdapter,
+    TaskBlockRequest,
+    TaskCapturePayload,
     TaskTrackerAdapter,
     resolve_active_message_id,
     route_and_capture,
@@ -64,36 +66,29 @@ def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None
             task_id: int,
             title: str,
             kind: str,
-            evidence: str,
+            *,
+            evidence: str = "",
             active_task_id: str | None = None,
             active_message_id: str | None = None,
         ) -> str:
             return super().create_standalone_task(
-                task_id, title, kind, evidence, active_task_id, active_message_id
+                task_id,
+                title,
+                kind,
+                evidence=evidence,
+                active_task_id=active_task_id,
+                active_message_id=active_message_id,
             )
 
-        def mark_task_blocked(
-            self,
-            parent_task_file: str,
-            blocker_task_file: str,
-            why_blocked: str,
-            capture_id: str,
-            active_message_id: str | None = None,
-            resume_condition: str | None = None,
-            suggested_resume_action: str | None = None,
-        ) -> bool:
-            return super().mark_task_blocked(
-                parent_task_file,
-                blocker_task_file,
-                why_blocked,
-                capture_id,
-                active_message_id,
-                resume_condition,
-                suggested_resume_action,
-            )
+        def mark_task_blocked(self, request: TaskBlockRequest) -> bool:
+            return super().mark_task_blocked(request)
 
         def route_to_inbox(
-            self, title: str, kind: str, evidence: str, active_task_id: str | None = None
+            self,
+            title: str,
+            kind: str,
+            evidence: str = "",
+            active_task_id: str | None = None,
         ) -> str:
             return super().route_to_inbox(title, kind, evidence, active_task_id)
 
@@ -106,8 +101,8 @@ def test_task_tracker_adapter_abstract_methods_are_noop_when_delegated() -> None
     assert adapter.verify_physical_event(event) is None
     assert adapter.get_next_task_id() is None
     assert adapter.edit_task_section("task", "Section", "item") is None
-    assert adapter.create_standalone_task(1, "Title", "kind", "evidence") is None
-    assert adapter.mark_task_blocked("parent", "blocker", "why", "cap") is None
+    assert adapter.create_standalone_task(1, "Title", "kind", evidence="evidence") is None
+    assert adapter.mark_task_blocked(TaskBlockRequest("parent", "blocker", "why", "cap")) is None
     assert adapter.route_to_inbox("Title", "kind", "evidence") is None
 
 
@@ -225,13 +220,15 @@ def test_local_markdown_adapter_mark_task_blocked(tmp_path: Path) -> None:
     )
 
     success = adapter.mark_task_blocked(
-        parent_task_file="5",
-        blocker_task_file="tasks/open/6-blocker.md",
-        why_blocked="blocked by some issue",
-        capture_id="cap_12345",
-        active_message_id="m4",
-        resume_condition="Blocker is completed.",
-        suggested_resume_action="Continue working.",
+        TaskBlockRequest(
+            parent_task_file="5",
+            blocker_task_file="tasks/open/6-blocker.md",
+            why_blocked="blocked by some issue",
+            capture_id="cap_12345",
+            active_message_id="m4",
+            resume_condition="Blocker is completed.",
+            suggested_resume_action="Continue working.",
+        )
     )
 
     assert success
@@ -290,8 +287,7 @@ def test_resolve_active_message_id(tmp_path: Path) -> None:
 def test_route_and_capture_inbox_no_title(tmp_path: Path) -> None:
     res = route_and_capture(
         workspace_root=tmp_path,
-        title="",
-        kind="todo",
+        payload=TaskCapturePayload(title="", kind="todo"),
     )
 
     assert res["ok"]
@@ -303,9 +299,7 @@ def test_route_and_capture_inbox_no_title(tmp_path: Path) -> None:
 def test_route_and_capture_macro(tmp_path: Path) -> None:
     res = route_and_capture(
         workspace_root=tmp_path,
-        title="Standalone task",
-        kind="todo",
-        scope_hint="macro",
+        payload=TaskCapturePayload(title="Standalone task", kind="todo", scope_hint="macro"),
     )
 
     assert res["ok"]
@@ -323,10 +317,12 @@ def test_route_and_capture_micro(tmp_path: Path) -> None:
 
     res = route_and_capture(
         workspace_root=tmp_path,
-        title="Possible Risk",
-        kind="risk",
-        active_task_id="5",
-        scope_hint="micro",
+        payload=TaskCapturePayload(
+            title="Possible Risk",
+            kind="risk",
+            active_task_id="5",
+            scope_hint="micro",
+        ),
     )
 
     assert res["ok"]
@@ -339,7 +335,8 @@ def test_route_and_capture_micro(tmp_path: Path) -> None:
     event = json.loads(ledger.read_text(encoding="utf-8"))
     assert event["outcome"]["file_path"] == res["path"]
     repeated = route_and_capture(
-        tmp_path, "Possible Risk", "risk", active_task_id="5", scope_hint="micro"
+        tmp_path,
+        TaskCapturePayload("Possible Risk", "risk", active_task_id="5", scope_hint="micro"),
     )
     assert repeated["path"] == res["path"]
     assert parent_file.read_text(encoding="utf-8") == content
@@ -354,10 +351,12 @@ def test_route_and_capture_blocker(tmp_path: Path) -> None:
 
     res = route_and_capture(
         workspace_root=tmp_path,
-        title="Blocked on API key",
-        kind="blocker",
-        blocks_progress=True,
-        active_task_id="5",
+        payload=TaskCapturePayload(
+            title="Blocked on API key",
+            kind="blocker",
+            blocks_progress=True,
+            active_task_id="5",
+        ),
     )
 
     assert res["ok"]
@@ -374,10 +373,12 @@ def test_route_and_capture_blocker(tmp_path: Path) -> None:
 def test_route_and_capture_inbox_parent_missing(tmp_path: Path) -> None:
     res = route_and_capture(
         workspace_root=tmp_path,
-        title="Possible micro task but missing parent",
-        kind="todo",
-        active_task_id="999",
-        scope_hint="micro",
+        payload=TaskCapturePayload(
+            title="Possible micro task but missing parent",
+            kind="todo",
+            active_task_id="999",
+            scope_hint="micro",
+        ),
     )
 
     assert res["ok"]
@@ -445,14 +446,14 @@ def test_edit_task_section_edge_cases(tmp_path: Path) -> None:
 def test_mark_task_blocked_edge_cases(tmp_path: Path) -> None:
     adapter = LocalMarkdownAdapter(tmp_path)
     # Parent missing
-    assert not adapter.mark_task_blocked("5", "tasks/open/6.md", "why", "cap1")
+    assert not adapter.mark_task_blocked(TaskBlockRequest("5", "tasks/open/6.md", "why", "cap1"))
 
     # Parent has no H1 header
     open_dir = tmp_path / "tasks" / "open"
     open_dir.mkdir(parents=True, exist_ok=True)
     parent_file = open_dir / "5-parent.md"
     parent_file.write_text("## No H1\n\nJust goal", encoding="utf-8")
-    assert not adapter.mark_task_blocked("5", "tasks/open/6.md", "why", "cap1")
+    assert not adapter.mark_task_blocked(TaskBlockRequest("5", "tasks/open/6.md", "why", "cap1"))
 
 
 def test_route_to_inbox_edge_cases(tmp_path: Path) -> None:
@@ -484,7 +485,9 @@ def test_resolve_active_message_id_exception(
 
 def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # 1. Blocks progress but no active task id -> inbox
-    res = route_and_capture(tmp_path, "Blocked", "blocker", blocks_progress=True)
+    res = route_and_capture(
+        tmp_path, TaskCapturePayload("Blocked", "blocker", blocks_progress=True)
+    )
     assert res["target"] == "inbox"
 
     # Create parent task for subsequent tests
@@ -494,12 +497,15 @@ def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.Monkey
     parent_file.write_text("# 5 Parent\n\n## Unknowns\n\n", encoding="utf-8")
 
     # 2. active_task_id present, kind="feature", scope_hint="" -> target="macro"
-    res = route_and_capture(tmp_path, "New Feature", "feature", active_task_id="5")
+    res = route_and_capture(
+        tmp_path, TaskCapturePayload("New Feature", "feature", active_task_id="5")
+    )
     assert res["target"] == "macro"
 
     # 3. kind="unknown", micro -> insert under Unknowns
     res = route_and_capture(
-        tmp_path, "Unknown Item", "unknown", active_task_id="5", scope_hint="micro"
+        tmp_path,
+        TaskCapturePayload("Unknown Item", "unknown", active_task_id="5", scope_hint="micro"),
     )
     assert res["target"] == "micro"
     content = parent_file.read_text(encoding="utf-8")
@@ -509,11 +515,13 @@ def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.Monkey
     parent_file.write_text("# 5 Parent\n\n## Next Actions\n\n", encoding="utf-8")
     res = route_and_capture(
         tmp_path,
-        "Action Item",
-        "todo",
-        active_task_id="5",
-        scope_hint="micro",
-        evidence="first line\nsecond line",
+        TaskCapturePayload(
+            "Action Item",
+            "todo",
+            active_task_id="5",
+            scope_hint="micro",
+            evidence="first line\nsecond line",
+        ),
     )
     assert res["target"] == "micro"
     content = parent_file.read_text(encoding="utf-8")
@@ -523,18 +531,21 @@ def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.Monkey
     parent_file.write_text("# 5 Parent\n\n## Next Actions\n\n", encoding="utf-8")
     monkeypatch.setattr(LocalMarkdownAdapter, "edit_task_section", lambda *args, **kwargs: False)
     res = route_and_capture(
-        tmp_path, "Failing item", "todo", active_task_id="5", scope_hint="micro"
+        tmp_path,
+        TaskCapturePayload("Failing item", "todo", active_task_id="5", scope_hint="micro"),
     )
     assert res["target"] == "inbox"
 
     # 6. Blocker with evidence -> why_blocked has first line of evidence
     res = route_and_capture(
         tmp_path,
-        "Blocked on database",
-        "blocker",
-        blocks_progress=True,
-        active_task_id="5",
-        evidence="db credentials missing\ncheck config",
+        TaskCapturePayload(
+            "Blocked on database",
+            "blocker",
+            blocks_progress=True,
+            active_task_id="5",
+            evidence="db credentials missing\ncheck config",
+        ),
     )
     assert res["target"] == "blocker"
     content = parent_file.read_text(encoding="utf-8")
@@ -543,7 +554,8 @@ def test_route_and_capture_edge_cases(tmp_path: Path, monkeypatch: pytest.Monkey
     # 7. Blocker but parent marking fails (parent lacks H1)
     parent_file.write_text("## No H1", encoding="utf-8")
     res = route_and_capture(
-        tmp_path, "Blocked again", "blocker", blocks_progress=True, active_task_id="5"
+        tmp_path,
+        TaskCapturePayload("Blocked again", "blocker", blocks_progress=True, active_task_id="5"),
     )
     assert res["target"] == "inbox"
 
@@ -621,7 +633,8 @@ def test_task_capture_dataclasses_validation() -> None:
 
 def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     # 1. Macro capture idempotency (Standalone task)
-    res1 = route_and_capture(tmp_path, "Clean task", "cleanup", scope_hint="macro")
+    macro_payload = TaskCapturePayload("Clean task", "cleanup", scope_hint="macro")
+    res1 = route_and_capture(tmp_path, macro_payload)
     assert res1["ok"]
     assert res1["target"] == "macro"
     p1 = tmp_path / res1["path"]
@@ -634,7 +647,7 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     assert len(lines_before) == 1
 
     # Second call - completely identical (idempotency signature match)
-    res2 = route_and_capture(tmp_path, "Clean task", "cleanup", scope_hint="macro")
+    res2 = route_and_capture(tmp_path, macro_payload)
     assert res2["ok"]
     assert res2["capture_id"] == res1["capture_id"]
     assert res2["path"] == res1["path"]
@@ -646,7 +659,7 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     p1.unlink()
     assert not p1.exists()
 
-    res3 = route_and_capture(tmp_path, "Clean task", "cleanup", scope_hint="macro")
+    res3 = route_and_capture(tmp_path, macro_payload)
     assert res3["ok"]
     assert res3["capture_id"] == res1["capture_id"]
     assert p1.exists()  # Recreated!
@@ -661,9 +674,10 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     parent_file = open_dir / "10-parent.md"
     parent_file.write_text("# 10 Parent\n\n## Next Actions\n\n", encoding="utf-8")
 
-    res_micro1 = route_and_capture(
-        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
+    micro_payload = TaskCapturePayload(
+        "Sub action", "todo", active_task_id="10", scope_hint="micro"
     )
+    res_micro1 = route_and_capture(tmp_path, micro_payload)
     assert res_micro1["ok"]
     assert res_micro1["target"] == "micro"
 
@@ -671,9 +685,7 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     assert "## Next Actions\n\n- [ ] Sub action" in content
 
     # Second call micro
-    res_micro2 = route_and_capture(
-        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
-    )
+    res_micro2 = route_and_capture(tmp_path, micro_payload)
     assert res_micro2["ok"]
     assert res_micro2["capture_id"] == res_micro1["capture_id"]
     # Check it was not duplicated in file
@@ -682,16 +694,15 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
 
     # Micro task recovery (checklist item deleted from file)
     parent_file.write_text("# 10 Parent\n\n## Next Actions\n\n", encoding="utf-8")
-    res_micro3 = route_and_capture(
-        tmp_path, "Sub action", "todo", active_task_id="10", scope_hint="micro"
-    )
+    res_micro3 = route_and_capture(tmp_path, micro_payload)
     assert res_micro3["ok"]
     assert res_micro3["capture_id"] == res_micro1["capture_id"]
     content = parent_file.read_text(encoding="utf-8")
     assert "- [ ] Sub action" in content  # Recreated!
 
     # 4. Inbox idempotency and recovery
-    res_inb1 = route_and_capture(tmp_path, "", "todo")  # No title -> routes to inbox
+    inbox_payload = TaskCapturePayload("", "todo")  # No title -> routes to inbox
+    res_inb1 = route_and_capture(tmp_path, inbox_payload)
     assert res_inb1["ok"]
     assert res_inb1["target"] == "inbox"
 
@@ -699,13 +710,13 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
     assert inbox_file.exists()
 
     # Second call inbox
-    res_inb2 = route_and_capture(tmp_path, "", "todo")
+    res_inb2 = route_and_capture(tmp_path, inbox_payload)
     assert res_inb2["ok"]
     assert res_inb2["capture_id"] == res_inb1["capture_id"]
 
     # Inbox recovery
     inbox_file.unlink()
-    res_inb3 = route_and_capture(tmp_path, "", "todo")
+    res_inb3 = route_and_capture(tmp_path, inbox_payload)
     assert res_inb3["ok"]
     assert inbox_file.exists()
 
@@ -713,12 +724,13 @@ def test_route_and_capture_idempotency_and_recovery(tmp_path: Path) -> None:
 def test_route_and_capture_explicit_capture_id(tmp_path: Path) -> None:
     # Pass explicit capture_id
     my_id = "cap_custom123"
-    res1 = route_and_capture(tmp_path, "Explicit task", "cleanup", capture_id=my_id)
+    payload = TaskCapturePayload("Explicit task", "cleanup")
+    res1 = route_and_capture(tmp_path, payload, capture_id=my_id)
     assert res1["ok"]
     assert res1["capture_id"] == my_id
 
     # Idempotent match using capture_id
-    res2 = route_and_capture(tmp_path, "Explicit task", "cleanup", capture_id=my_id)
+    res2 = route_and_capture(tmp_path, payload, capture_id=my_id)
     assert res2["ok"]
     assert res2["capture_id"] == my_id
 
@@ -731,7 +743,7 @@ def test_permissive_ledger_parsing(tmp_path: Path) -> None:
     ledger_path.write_text("{invalid json}\n\n", encoding="utf-8")
 
     # Run capture - should not crash, should parse permissively
-    res = route_and_capture(tmp_path, "Robust task", "cleanup")
+    res = route_and_capture(tmp_path, TaskCapturePayload("Robust task", "cleanup"))
     assert res["ok"]
     assert ledger_path.exists()
 
@@ -835,7 +847,9 @@ def test_route_and_capture_syncs_workboard(tmp_path: Path, monkeypatch: pytest.M
     (scripts_dir / "sync_workboard.py").write_text(script_content, encoding="utf-8")
 
     # 2. Run route_and_capture for standalone task
-    res = route_and_capture(tmp_path, "Clean code", "cleanup", scope_hint="macro")
+    res = route_and_capture(
+        tmp_path, TaskCapturePayload("Clean code", "cleanup", scope_hint="macro")
+    )
     assert res["ok"]
 
     # Assert WORKBOARD.md has the standalone task synced under NOW
@@ -844,7 +858,7 @@ def test_route_and_capture_syncs_workboard(tmp_path: Path, monkeypatch: pytest.M
     assert "- 1-clean-code Clean code" in wb_content
 
     # 3. Run route_and_capture for inbox item
-    res_inb = route_and_capture(tmp_path, "", "todo")  # Empty title -> inbox
+    res_inb = route_and_capture(tmp_path, TaskCapturePayload("", "todo"))  # Empty title -> inbox
     assert res_inb["ok"]
 
     # Assert WORKBOARD.md has the inbox item synced under Task Inbox
@@ -858,7 +872,9 @@ def test_route_and_capture_syncs_workboard(tmp_path: Path, monkeypatch: pytest.M
         raise RuntimeError("simulated sync error")
 
     monkeypatch.setattr(subprocess, "run", mock_run)
-    res_err = route_and_capture(tmp_path, "Error task", "cleanup", scope_hint="macro")
+    res_err = route_and_capture(
+        tmp_path, TaskCapturePayload("Error task", "cleanup", scope_hint="macro")
+    )
     assert res_err["ok"]
 
 
@@ -1101,7 +1117,7 @@ def test_markdown_document_unit_and_blocker_idempotency(tmp_path: Path) -> None:
 
     # 4. mark_task_blocked idempotency / replacement
     task_file.write_text("# 1 test\n\n## Goal\nSome goal\n", encoding="utf-8")
-    assert adapter.mark_task_blocked("1", "tasks/open/2.md", "why 1", "cap1")
+    assert adapter.mark_task_blocked(TaskBlockRequest("1", "tasks/open/2.md", "why 1", "cap1"))
     content1 = task_file.read_text(encoding="utf-8")
     assert (
         "- **Status:** blocked\n- **Blocked By:** tasks/open/2.md\n- **Why Blocked:** why 1\n"
@@ -1109,7 +1125,7 @@ def test_markdown_document_unit_and_blocker_idempotency(tmp_path: Path) -> None:
     )
 
     # Call again with updated blocker - should replace old block instead of duplicating
-    assert adapter.mark_task_blocked("1", "tasks/open/3.md", "why 2", "cap2")
+    assert adapter.mark_task_blocked(TaskBlockRequest("1", "tasks/open/3.md", "why 2", "cap2"))
     content2 = task_file.read_text(encoding="utf-8")
     assert (
         "- **Status:** blocked\n- **Blocked By:** tasks/open/3.md\n- **Why Blocked:** why 2\n"

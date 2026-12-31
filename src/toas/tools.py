@@ -106,24 +106,22 @@ def _run_echo_block(args: dict) -> dict:
 
 
 def _run_capture_task_thread(args: dict) -> dict:
-    from .tasks import route_and_capture
+    from .tasks import TaskCapturePayload, route_and_capture
 
-    title = args.get("title", "")
-    kind = args.get("kind", "")
-    evidence = args.get("evidence", "")
-    blocks_progress = bool(args.get("blocks_progress", False))
     active_task_id = args.get("active_task_id")
-    scope_hint = args.get("scope_hint", "")
     capture_id = args.get("capture_id")
+    payload = TaskCapturePayload(
+        title=args.get("title", ""),
+        kind=args.get("kind", ""),
+        evidence=args.get("evidence", ""),
+        blocks_progress=bool(args.get("blocks_progress", False)),
+        active_task_id=str(active_task_id) if active_task_id is not None else None,
+        scope_hint=args.get("scope_hint", ""),
+    )
     workspace_root = Path.cwd().resolve()
     return route_and_capture(
         workspace_root=workspace_root,
-        title=title,
-        kind=kind,
-        evidence=evidence,
-        blocks_progress=blocks_progress,
-        active_task_id=str(active_task_id) if active_task_id is not None else None,
-        scope_hint=scope_hint,
+        payload=payload,
         capture_id=str(capture_id) if capture_id is not None else None,
     )
 
