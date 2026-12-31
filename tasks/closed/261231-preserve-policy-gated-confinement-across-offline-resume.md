@@ -36,3 +36,9 @@ Persist policy_gated and pinned_workdir on Layer-3 BlockPacket records and carry
 ## Resolution
 
 Completed in `src/toas/runtime/delegation_guard.py`, `src/toas/runtime/frontier_user_execution.py`, `src/toas/runtime/offline_replay_edges.py`, `src/toas/runtime/offline_runner.py`, `src/toas/runtime/mcp_dispatch_admission.py`, `src/toas/runtime/mcp_dispatch.py`, `docs/capabilities.md`, `tests/test_mcp_dispatch.py`, and `tests/test_mcp_dispatch_unit.py`.
+
+## Release Note
+
+After `toas offline resume` on an MCP run, subsequent turns still use the
+original workspace and policy. An `allow` reply approves only the reviewed
+command, so a later command can require a new decision.

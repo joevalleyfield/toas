@@ -7,21 +7,20 @@
 
 ### Current focus — 2026-12-31
 
-- **Graph & control state.** [Graph and control-state decomposition](closed/261231-decompose-graph-and-control-state.md)
-  landed in `4f794c1d`. `graph.py` (`1,597 -> 354` lines) and `graph_control_state_edges.py`
-  (`440 -> 193` lines) now split across acyclic `<= 500`-line modules with zero pass-through
-  wrappers, shared lineage filtering and policy-domain mapping, and `0` remaining metric
-  entries (`173.52 -> 155.00` total repo debt).
+- **Release deferred.** The [0.0.17.0 review](recurring/runs/2026-12-31-release-review-weekly-tagged-lane.md)
+  at `6269384c` verified that a resumed MCP run keeps its workspace and surfaces
+  a second decision on the original client. The ordinary macOS suite left
+  nine statements uncovered. Full candidate verification is required before tagging.
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
   awaits a decision on activation for one reviewed definition or future edits
   to that name. Select a concrete consumer before implementing
   [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
-  Otherwise, `cli_dispatch_ops.py` (`14` entries) and `experiments/state_execution.py`
-  (`11` entries) lead the remaining metric backlog after the upcoming release review.
+  [Restore Windows release parity](open/261231-restore-windows-release-parity.md)
+  before rechecking the release gates.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  At `20` closed tasks since `0.0.16.0`, the release-review volume tripwire is now due for
-  the next cycle. Debt gate READY: `155.00 <= 214.56`.
+  The volume tripwire remains due at 20 closures. Debt gate passed at
+  `155.00 <= 214.56` after [graph and control-state decomposition](closed/261231-decompose-graph-and-control-state.md).
 
 ### Queue reading
 
@@ -60,7 +59,7 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
-   native launch is outside scope. Linux parity remains unmeasured here.
+   native launch is outside scope. See the platform evidence below for Linux.
 4. **Keep larger capability research conditional.** Scripted cohorts,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before

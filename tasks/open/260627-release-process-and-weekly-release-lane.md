@@ -260,9 +260,17 @@ gate passed with 5,038 tests, 100.00% statement coverage, and 17 acceptance
 passes. See the [release notes](../../docs/releases/0.0.7.0.md) and
 [review record](../recurring/runs/2026-12-15-release-review-weekly-tagged-lane.md).
 
-## Latest release review — 2026-12-19
+## Release review — 2026-12-19
 
 The review for `0.0.9.0` follows the volume tripwire (20 closures). The local
 routine gate and release debt gate passed with a 12.25% reduction. See the
 [release notes](../../docs/releases/0.0.9.0.md) and
 [review record](../recurring/runs/2026-12-19-release-review-weekly-tagged-lane.md).
+
+## Current review
+
+The [December 31 review](../recurring/runs/2026-12-31-release-review-weekly-tagged-lane.md)
+deferred `0.0.17.0` at `6269384c`. The ordinary suite leaves nine statements
+uncovered. Obtain full candidate-specific gate evidence through an independently
+authorized release check before tagging. The latest release is
+[0.0.16.0](../../docs/releases/0.0.16.0.md).
