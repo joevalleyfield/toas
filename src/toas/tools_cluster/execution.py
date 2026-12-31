@@ -5,6 +5,7 @@ from pathlib import Path
 from time import monotonic
 
 from ..runtime.action_plan import attach_call_warnings
+from ..runtime.delegation_guard import check_delegated_write_path
 from ..runtime.environment_policy import (
     SessionOverrides,
     active_environment_overrides,
@@ -46,7 +47,7 @@ def _redirect_path(base: Path, target: str, protected_paths: tuple[Path, ...]) -
         and any(protected.exists() and path.samefile(protected) for protected in protected_paths)
     ):
         raise RuntimeError(f"output destination is a session or journal file: {target!r}")
-    return path
+    return check_delegated_write_path(path)
 
 
 def apply_io_redirection(

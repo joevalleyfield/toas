@@ -175,21 +175,27 @@ def _run_procedure(args: dict) -> dict:
     dry_run = bool(args.get("dry_run", False))
     if dry_run:
         plan_preview = "\n".join(f"- {step['tool_name']}" for step in procedure.plan)
+        body = f"procedure {procedure.name} (dry-run)\ndescription: {procedure.description}\nplan:\n{plan_preview}"
         return {
             "tool_name": "procedure",
             "ok": True,
             "summary": f"{procedure.name}: {len(procedure.plan)} steps (dry-run)",
             "procedure": procedure.name,
             "description": procedure.description,
-            "content": (
-                f"procedure {procedure.name} (dry-run)\n"
-                f"description: {procedure.description}\n"
-                f"plan:\n{plan_preview}"
-            ),
+            "content": body,
         }
 
+    cwd = str(_WORKSPACE_BASE) if _WORKSPACE_BASE is not None else None
+    roots = [str(r) for r in _WORKSPACE_ROOTS] if _WORKSPACE_ROOTS is not None else None
     results = execute_plan(
         procedure.plan,
+        default_shell_cwd=cwd,
+        workspace_roots=roots,
+        workspace_mode=_WORKSPACE_MODE,
+        shell_allowed_commands=_SHELL_ALLOWED_OVERRIDE,
+        executable_grant_policy=_EXECUTABLE_GRANT_POLICY,
+        session_context=_EXECUTION_SESSION_CONTEXT.get(),
+        authority=_EXECUTION_AUTHORITY,
         assistant_timeout_s=_ASSISTANT_TIMEOUT_S,
         assistant_timeout_source=_ASSISTANT_TIMEOUT_SOURCE,
     )
@@ -1004,26 +1010,20 @@ REGISTRY = {
         arg_enums={"action": CLAIM_TOOL_ACTIONS},
     ),
     "skill": Tool(
-        name="skill",
-        required_args=("name",),
-        runner=_run_skill,
+        "skill",
+        ("name",),
+        _run_skill,
         optional_args=("arguments",),
         default_args=('arguments=""',),
-        arg_types={
-            "name": "str",
-            "arguments": "str",
-        },
+        arg_types={"name": "str", "arguments": "str"},
     ),
     "activate_skill": Tool(
-        name="activate_skill",
-        required_args=("name",),
-        runner=_run_skill,
+        "activate_skill",
+        ("name",),
+        _run_skill,
         optional_args=("arguments",),
         default_args=('arguments=""',),
-        arg_types={
-            "name": "str",
-            "arguments": "str",
-        },
+        arg_types={"name": "str", "arguments": "str"},
     ),
     "delegate_skill": Tool(
         name="delegate_skill",

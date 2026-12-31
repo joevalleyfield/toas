@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ from .frontier_plan_execution import (
 from .model_targets import resolve_branch_native_lane
 from .operator_command_workspace import reduce_workspace_scope
 from .policy import session_shell_grant_edit
+from .result_nodes import make_result_node
 from .session_environment import (
     MissingEnvironment,
     active_session_environment,
@@ -160,6 +162,30 @@ def _resolve_branch_workspace(
     )
 
 
+def _resolve_policy_gated_branch_state(
+    *, handoff, opts: StepRuntimeOptions
+) -> tuple[CommandWorkspaceState, OperatorConfig, dict[str, str] | None]:
+    pinned_root = str(Path(opts.workspace.pinned_workdir or opts.workspace.command_cwd).resolve())
+    baseline_config = opts.config_state.file_config or config_from_discovered_paths(
+        workdir=Path(pinned_root)
+    )
+    workspace = CommandWorkspaceState(
+        command_cwd=pinned_root,
+        previous_command_cwd=None,
+        workspace_mode="strict",
+        workspace_roots=[pinned_root],
+        policy_gated=True,
+        pinned_workdir=pinned_root,
+    )
+    config, config_sources = resolve_branch_native_lane(
+        baseline_config,
+        working=handoff.working_for_frontier,
+        events=[],
+        settings_sources=opts.config_state.config_sources,
+    )
+    return workspace, config, config_sources
+
+
 def _resolve_branch_runtime_state(
     *,
     step_mod,
@@ -179,31 +205,36 @@ def _resolve_branch_runtime_state(
         if opts.session.session_path is not None
         else None
     )
-    is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
-    branch_config, branch_config_present = branch_config_from_direct_declarations(
-        step_mod=step_mod,
-        working=handoff.working_for_frontier,
-        baseline_config=baseline_config,
-        events=durable_events,
-    )
-    workspace = _resolve_branch_workspace(
-        working=handoff.working_for_frontier,
-        durable_events=durable_events,
-        ws_opts=opts.workspace,
-        is_rewrite=is_rewrite,
-    )
-    config, config_sources = resolve_branch_native_lane(
-        branch_config
-        if is_rewrite or branch_config_present
-        else (opts.config_state.config or OperatorConfig()),
-        working=handoff.working_for_frontier,
-        events=durable_events,
-        settings_sources=opts.config_state.config_sources,
-    )
-    # Keep command inspection and execution on the same reconstructed branch.
-    durable_events = _filter_rewrite_events(
-        durable_events, handoff.working_for_frontier, is_rewrite=is_rewrite
-    )
+    if opts.workspace.policy_gated:
+        workspace, config, config_sources = _resolve_policy_gated_branch_state(
+            handoff=handoff, opts=opts
+        )
+    else:
+        is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
+        branch_config, branch_config_present = branch_config_from_direct_declarations(
+            step_mod=step_mod,
+            working=handoff.working_for_frontier,
+            baseline_config=baseline_config,
+            events=durable_events,
+        )
+        workspace = _resolve_branch_workspace(
+            working=handoff.working_for_frontier,
+            durable_events=durable_events,
+            ws_opts=opts.workspace,
+            is_rewrite=is_rewrite,
+        )
+        config, config_sources = resolve_branch_native_lane(
+            branch_config
+            if is_rewrite or branch_config_present
+            else (opts.config_state.config or OperatorConfig()),
+            working=handoff.working_for_frontier,
+            events=durable_events,
+            settings_sources=opts.config_state.config_sources,
+        )
+        # Keep command inspection and execution on the same reconstructed branch.
+        durable_events = _filter_rewrite_events(
+            durable_events, handoff.working_for_frontier, is_rewrite=is_rewrite
+        )
     generate, execute = frontier_consequences.resolve_execution_dependencies(
         FrontierRunEnv(
             step_mod=step_mod,
@@ -271,6 +302,32 @@ def _effective_step_env_policy(
     )[0]
 
 
+def _policy_gated_unaligned_assistant_consequences(
+    handoff, *, policy_gated: bool
+) -> list[dict] | None:
+    if not (
+        policy_gated
+        and isinstance(handoff.frontier, dict)
+        and handoff.frontier.get("role") == "assistant"
+        and any(node is handoff.frontier for node in handoff.new_from_transcript)
+    ):
+        return None
+    msg = "policy-gated execution cannot run unaligned or edited assistant plans"
+    return [
+        make_result_node(
+            f"[ERROR] authorization: {msg}",
+            origin_role="assistant",
+            origin_kind="tool_call",
+            payload={
+                "ok": False,
+                "failure_kind": "authorization",
+                "outcome": "blocked",
+                "error": msg,
+            },
+        )
+    ]
+
+
 def run_step(
     transcript: str,
     log: list[dict],
@@ -298,8 +355,20 @@ def run_step(
         events=state.durable_events,
         config=state.config,
     )
+    if (
+        blocked := _policy_gated_unaligned_assistant_consequences(
+            handoff, policy_gated=opts.workspace.policy_gated
+        )
+    ) is not None:
+        return handoff_new + blocked, blocked
     _emit_marker_decorations(handoff_new, opts.on_marker_decorations)
-    with active_session_environment(state.durable_events, opts.session.session_path, handoff_new):
+    with (
+        nullcontext()
+        if opts.workspace.policy_gated
+        else active_session_environment(
+            state.durable_events, opts.session.session_path, handoff_new
+        )
+    ):
         try:
             analysis = analyze_frontier_intents(
                 step_mod=step_mod,
@@ -334,17 +403,18 @@ def run_step(
             )
             return handoff_new + consequences, consequences
 
-        persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
         with (
             active_provenance_env(
                 _provenance_env_for_working(
-                    persisted_prefix,
+                    log[handoff.bind_index : handoff.bind_index + handoff.lcp_index],
                     session_path=opts.session.session_path,
                     events_path=opts.session.events_path,
                 )
             ),
             active_environment_policy(
-                _effective_step_env_policy(handoff.working_for_frontier, state)
+                state.config.shell.environment
+                if opts.workspace.policy_gated
+                else _effective_step_env_policy(handoff.working_for_frontier, state)
             ),
             active_shell_sections_policy(
                 state.config.shell.user_sections,

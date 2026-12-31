@@ -6,11 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .cli_state_step import run_state_step
-from .graph import (
-    ensure_message_graph_integrity,
-    message_lineage,
-    read_log,
-)
+from .graph import ensure_message_graph_integrity, message_lineage, read_log
 from .graph_message_edges import closed_state_episode_ranges
 from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
 from .runtime.control_plane_journal import run_with_journal_record
@@ -33,7 +29,9 @@ from .runtime.step_context_runtime import (
 from .runtime.step_context_runtime import (
     resolve_runtime_generation_context as _resolve_runtime_generation_context,
 )
-from .runtime.step_context_runtime import select_best_prefix_head_id
+from .runtime.step_context_runtime import (
+    select_best_prefix_head_id,
+)
 from .runtime.step_generation_runtime import StepCliDeps, build_step_cli_deps
 from .runtime.step_options import (
     StateSessionFiles,
@@ -218,26 +216,31 @@ def _build_ordinary_step_outcome(
 
 
 def _prepare_conventional_env(
-    *,
     deps: StepCliDeps,
     files: StateSessionFiles,
     events: list[dict],
     turns: list[dict],
+    *,
     episode_closed: bool,
     opts: StepRunOptions,
 ) -> _ConventionalEnv:
+    workdir = (
+        Path(opts.target.pinned_workdir).resolve()
+        if opts.target.policy_gated and opts.target.pinned_workdir
+        else Path.cwd()
+    )
     runtime_ctx = _build_runtime_context(
         events=events,
         normalized_transcript=files.normalized_transcript,
         session_path=files.session_path,
-        workdir=Path.cwd(),
+        workdir=workdir,
         ordinary_turns=None if episode_closed else turns,
         selected_head=(
             _derive_best_prefix_head_id(
                 events=events,
                 normalized_transcript=files.normalized_transcript,
                 session_path=files.session_path,
-                workdir=Path.cwd(),
+                workdir=workdir,
             )
             if episode_closed
             else None
@@ -250,9 +253,13 @@ def _prepare_conventional_env(
             _resolve_runtime_generation_context(
                 deps=deps,
                 events_path=files.events_path,
-                events=events,
-                head_id=step_lineage[-1].get("id") if step_lineage else None,
-                lineage_ids={e.get("id") for e in step_lineage if e.get("id")},
+                events=[] if opts.target.policy_gated else events,
+                head_id=None
+                if opts.target.policy_gated
+                else (step_lineage[-1].get("id") if step_lineage else None),
+                lineage_ids=set()
+                if opts.target.policy_gated
+                else {e.get("id") for e in step_lineage if e.get("id")},
             )
         )
         opts.callbacks.apply_to_runner(generation_runner)
@@ -267,21 +274,16 @@ def _prepare_conventional_env(
 
 
 def _run_conventional_step(
-    *,
     deps: StepCliDeps,
     files: StateSessionFiles,
     events: list[dict],
     turns: list[dict],
+    *,
     episode_closed: bool,
     opts: StepRunOptions,
 ) -> StepOutcome:
     env = _prepare_conventional_env(
-        deps=deps,
-        files=files,
-        events=events,
-        turns=turns,
-        episode_closed=episode_closed,
-        opts=opts,
+        deps, files, events, turns, episode_closed=episode_closed, opts=opts
     )
     preview_state = {"captured": False}
     generation_fn = (
@@ -345,11 +347,11 @@ def _run_conventional_step(
 
 
 def _run_main_transcript_step(
-    *,
     deps: StepCliDeps,
     files: StateSessionFiles,
     events: list[dict],
     turns: list[dict],
+    *,
     opts: StepRunOptions,
 ) -> Any:
     state_turn_indices = [
@@ -361,6 +363,16 @@ def _run_main_transcript_step(
             state_turn_indices[-1] in episode for episode in closed_state_episode_ranges(turns)
         )
         if not episode_closed:
+            if opts.target.policy_gated:
+                from .operator_api import StepError, StepOutcome
+
+                msg = "policy-gated execution cannot run /state transcripts"
+                return StepOutcome(
+                    completed=False,
+                    quiescent=True,
+                    stop_reason="blocked",
+                    error=StepError(msg, kind="authorization"),
+                )
             if opts.preview.active:
                 deps.ensure_file(files.events_path)
             if opts.pause_on_grant_denial:
@@ -384,12 +396,7 @@ def _run_main_transcript_step(
     if opts.target.infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     return _run_conventional_step(
-        deps=deps,
-        files=files,
-        events=events,
-        turns=turns,
-        episode_closed=episode_closed,
-        opts=opts,
+        deps, files, events, turns, episode_closed=episode_closed, opts=opts
     )
 
 
@@ -426,7 +433,11 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
         opts.callbacks.on_submitted(
             SavedTranscript(str(resolved_session_path.resolve()), submitted)
         )
-    extracted_count, normalized_transcript = _extract_frontier_step_directive(normalized_transcript)
+    extracted_count, normalized_transcript = (
+        (None, normalized_transcript)
+        if opts.target.policy_gated
+        else _extract_frontier_step_directive(normalized_transcript)
+    )
     effective_max_turns = opts.max_turns if opts.max_turns is not None else (extracted_count or 1)
     if effective_max_turns > 1:
         from .operator_api import step_bounded
@@ -477,10 +488,4 @@ def run_step(*, options: StepRunOptions | None = None, **kwargs: Any):
             ),
             infer_from=opts.target.infer_from,
         )
-    return _run_main_transcript_step(
-        deps=deps,
-        files=files,
-        events=events,
-        turns=document.main_turns,
-        opts=opts,
-    )
+    return _run_main_transcript_step(deps, files, events, document.main_turns, opts=opts)

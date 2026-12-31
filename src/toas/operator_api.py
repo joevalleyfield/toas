@@ -139,6 +139,18 @@ def publish_command_decision(
     return message
 
 
+def mcp_tool_definitions() -> list[dict[str, Any]]:
+    from .runtime.mcp_dispatch import list_mcp_tools
+
+    return list_mcp_tools()
+
+
+def mcp_dispatch_manager(root: Path) -> Any:
+    from .runtime.mcp_dispatch import McpDispatchManager
+
+    return McpDispatchManager(root)
+
+
 def step_state_once(
     *,
     events_path: str | Path,
@@ -1188,14 +1200,8 @@ _PROV_SHORT = {
 
 
 def _prov_summary(counts: dict[str, int]) -> str:
-    parts = []
-    for source in ("llm_generated", "user_authored", "user_correction", "adopted"):
-        n = counts.get(source, 0)
-        if n:
-            parts.append(f"{_PROV_SHORT[source]}:{n}")
-    unknown = counts.get("?", 0)
-    if unknown:
-        parts.append(f"?:{unknown}")
+    keys = ("llm_generated", "user_authored", "user_correction", "adopted", "?")
+    parts = [f"{_PROV_SHORT[k]}:{counts[k]}" for k in keys if counts.get(k, 0)]
     return " ".join(parts) if parts else "?"
 
 
@@ -1204,18 +1210,10 @@ def _provenance_marker(event: dict) -> str:
     source_value = prov.get("source") if isinstance(prov, dict) else None
     source = source_value if isinstance(source_value, str) else "?"
     if source == "user_correction" and isinstance(prov, dict):
-        corrects = prov.get("corrects", "?")
-        return f"[C→{corrects}]"
-    return {
-        "llm_generated": "[G]",
-        "user_authored": "[U]",
-        "adopted": "[A]",
-    }.get(source, "[?]")
+        return f"[C→{prov.get('corrects', '?')}]"
+    return {"llm_generated": "[G]", "user_authored": "[U]", "adopted": "[A]"}.get(source, "[?]")
 
 
 def _format_content_preview(content: str, *, full: bool) -> str:
     text = content.strip()
-    if full:
-        return text
-    line = text.splitlines()[0] if text else ""
-    return line[:80]
+    return text if full else (text.splitlines()[0][:80] if text else "")

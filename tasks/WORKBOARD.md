@@ -118,7 +118,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261229-toas-mcp-server-adapter]** TOAS MCP server adapter
-- **[T261230-mcp-bounded-dispatch]** Dispatch bounded TOAS work over MCP
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
 <!-- WORKBOARD:NOW:END -->
 
@@ -188,7 +187,7 @@ should return only with a current timing reproduction.
 - **[T261230-standalone-async-run-ownership]** Keep a standalone async run observable after the CLI exits
 - **[T261230-scoped-env-profiles]** Composable and selectable named environment profiles
 - **[T261230-mcp-workspace-inspection]** Inspect a TOAS workspace over MCP
-- **[T261230-env-handoff]** Carry the operator's session environment through handoff
+- **[T261230-mcp-bounded-dispatch]** Dispatch bounded TOAS work over MCP
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

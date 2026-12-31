@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import inspect
 import sys
@@ -126,3 +127,42 @@ def resolve_executable_grant_policy(
         return None
 
     return load_executable_policy(policy_file, config=config)
+
+
+def resolve_strict_policy_path(workspace_root: Path | str, *, config: Any = None) -> Path:
+    """Resolve a workspace-confined, regular single-link policy file or raise."""
+    base = Path(workspace_root).resolve()
+    configured = (
+        getattr(config.runtime, "policy_module", None)
+        if config is not None and hasattr(config, "runtime")
+        else None
+    )
+    target_rel = configured or DEFAULT_POLICY_MODULE_PATH
+    candidate = Path(target_rel)
+    raw = candidate if candidate.is_absolute() else (base / candidate)
+    resolved = raw.resolve()
+    if not resolved.is_relative_to(base):
+        raise RuntimeError(f"policy module must stay inside pinned workspace: {target_rel}")
+    current = raw
+    while current != base and current != current.parent:
+        if current.is_symlink():
+            raise RuntimeError(f"policy module path cannot traverse symlinks: {target_rel}")
+        current = current.parent
+    if not resolved.exists():
+        raise FileNotFoundError(
+            f"executable policy module is required for policy-gated execution: {target_rel}"
+        )
+    if not resolved.is_file() or resolved.stat().st_nlink != 1:
+        raise RuntimeError(f"policy module must be a regular single-link file: {target_rel}")
+    return resolved
+
+
+def resolve_strict_executable_grant_policy(
+    workspace_root: Path | str,
+    *,
+    config: Any = None,
+) -> tuple[Path, ExecutableGrantPolicy]:
+    """Load a mandatory, workspace-confined ExecutableGrantPolicy or raise."""
+    importlib.invalidate_caches()
+    policy_path = resolve_strict_policy_path(workspace_root, config=config)
+    return policy_path, load_executable_policy(policy_path, config=config)

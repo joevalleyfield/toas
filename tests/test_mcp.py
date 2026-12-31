@@ -91,13 +91,15 @@ def test_stdio_lifecycle_and_errors(state):
         assert client.request("initialize")["error"]["code"] == -32602
         result = client.request("initialize", **{**_INIT, "protocolVersion": "future"})["result"]
         assert result["protocolVersion"] == "2025-11-25"
-        assert result["capabilities"] == {"resources": {}}
+        assert result["capabilities"] == {"resources": {}, "tools": {}}
         assert client.request("resources/list")["error"]["code"] == -32002
         client.send({"method": "notifications/initialized"})
         client.send({"method": "notifications/unknown"})
         assert client.request("resources/templates/list")["result"] == {"resourceTemplates": []}
         assert client.request("resources/list", cursor="next")["error"]["code"] == -32602
-        assert client.request("tools/call")["error"]["code"] == -32601
+        assert client.request("prompts/list")["error"]["code"] == -32601
+        assert client.request("tools/list", cursor="next")["error"]["code"] == -32602
+        assert client.request("tools/call")["error"]["code"] == -32602
         assert client.request("resources/read")["error"]["code"] == -32602
         assert client.request("resources/read", uri="toas://board")["result"]
         (state / "events.jsonl").write_text("malformed", encoding="utf-8")

@@ -307,6 +307,19 @@ def _run_materialized(env: FrontierRunEnv, frontier: dict, candidates: list[dict
         ]
 
 
+def _is_blocked_policy_gated_frontier(
+    env: FrontierRunEnv, frontier: dict, candidates: list[dict], intents: FrontierIntents
+) -> bool:
+    if not env.workspace.policy_gated:
+        return False
+    return bool(
+        frontier["role"] == "control"
+        or candidates
+        or intents.staged_plan
+        or (not intents.turn_inert and materialized_reference(frontier["content"]))
+    )
+
+
 def handle_user_or_control_frontier(
     env: FrontierRunEnv,
     *,
@@ -333,6 +346,22 @@ def handle_user_or_control_frontier(
         or not all(allows_generation_preview(candidate) for candidate in candidates)
     ):
         return False
+    if _is_blocked_policy_gated_frontier(env, frontier, candidates, intents):
+        msg = "policy-gated caller cannot execute human frontier commands or plans"
+        consequences.append(
+            make_result_node(
+                f"[ERROR] authorization: {msg}",
+                origin_role=frontier["role"],
+                origin_kind="slash_command",
+                payload={
+                    "ok": False,
+                    "failure_kind": "authorization",
+                    "outcome": "blocked",
+                    "error": msg,
+                },
+            )
+        )
+        return True
     if not intents.turn_inert and materialized_reference(frontier["content"]):
         consequences.extend(_run_materialized(env, frontier, candidates))
         return False

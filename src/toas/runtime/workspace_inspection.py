@@ -13,18 +13,19 @@ from .session_file_edges import SavedTranscript
 from .settled_claims import fold_settled_claims
 
 
-def _state_dir(root: Path) -> Path:
-    state = root / ".toas"
-    if state.is_symlink() or state.resolve() != state:
+def _ensure_confined(path: Path) -> Path:
+    if path.is_symlink() or path.resolve() != path:
         raise FileNotFoundError
-    return state
+    return path
+
+
+def _state_dir(root: Path) -> Path:
+    return _ensure_confined(root / ".toas")
 
 
 def inspection_journal(root: Path) -> Path:
     _state_dir(root)
-    journal = resolve_events_path(root)
-    if journal.is_symlink() or journal.resolve() != journal:
-        raise FileNotFoundError
+    journal = _ensure_confined(resolve_events_path(root))
     if journal.exists() and (not journal.is_file() or journal.stat().st_nlink != 1):
         raise FileNotFoundError
     return journal

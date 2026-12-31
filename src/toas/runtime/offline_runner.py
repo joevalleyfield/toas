@@ -26,7 +26,11 @@ from ..operator_api import StepError, StepOutcome, step_bounded
 from ..transcript import parse_transcript, render_transcript
 from .command_decision_evidence import decision_record, decision_reply_bodies, decision_review
 from .control_plane_journal import write_surface_run_record
-from .offline_replay_edges import reconstruct_paused_transcript
+from .offline_replay_edges import (
+    finish_cli_outcome,
+    load_or_replay_session,
+    validate_run_offline_opts,
+)
 from .request_ops import resolve_events_path, resolve_session_path
 from .session_file_edges import append_transcript, read_text_preserve_newlines
 from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
@@ -504,37 +508,60 @@ def _record_and_emit_block(
     )
 
 
+def _finish_non_block_run(
+    *, run_id: str, session: Path, events_file: Path, outcome: StepOutcome
+) -> OfflineRunOutcome:
+    status = _map_non_block_status(outcome)
+    write_surface_run_record(
+        events_file,
+        run_id=run_id,
+        status="succeeded" if status == "quiescent" else status,
+        session_path=session,
+        detail=str(outcome.error) if outcome.error is not None else status,
+    )
+    return OfflineRunOutcome(run_id, status, outcome.turns_executed, outcome)
+
+
 def run_offline(
-    *, session_path: Path, events_path: Path, options: OfflineRunOptions | None = None
+    *,
+    session_path: Path,
+    events_path: Path,
+    options: OfflineRunOptions | None = None,
+    policy_gated: bool = False,
+    pinned_workdir: Path | None = None,
+    callbacks: StreamCallbacks | None = None,
 ) -> OfflineRunOutcome:
     """Drive step_bounded in offline mode, persisting Layer-3 blocks to history and local sink."""
     opts = options or OfflineRunOptions()
-    if opts.max_turns < 1:
-        raise ValueError("max_turns must be a positive integer")
-    if opts.expire_after_s is not None and (
-        not math.isfinite(opts.expire_after_s) or opts.expire_after_s <= 0
-    ):
-        raise ValueError("expire_after_s must be a positive number")
+    validate_run_offline_opts(opts)
     session, events_file = session_path.resolve(), events_path.resolve()
     run_id = opts.run_id or f"offline_{uuid4().hex[:12]}"
     with journal_write_lock(session):
         _ensure_session_unblocked(events_file, session, now=(opts.clock or time.time)())
         before = read_text_preserve_newlines(session)
         write_surface_run_record(events_file, run_id=run_id, status="started", session_path=session)
-        step_opts = StepRunOptions(
-            target=StepTargetOptions(session_path=str(session), session_text=before),
-            callbacks=StreamCallbacks(on_projection_delta=lambda _delta: None),
-            stream=StreamOptions(stream_stdout_enabled=False),
-            generate=opts.generate,
-            offline=True,
-            max_turns=opts.max_turns,
-            pause_on_grant_denial=True,
+        outcome = step_bounded(
+            options=StepRunOptions(
+                target=StepTargetOptions(
+                    session_path=str(session),
+                    session_text=before,
+                    policy_gated=policy_gated,
+                    pinned_workdir=str(pinned_workdir.resolve()) if pinned_workdir else None,
+                ),
+                callbacks=replace(
+                    callbacks or StreamCallbacks(), on_projection_delta=lambda _d: None
+                ),
+                stream=StreamOptions(stream_stdout_enabled=False),
+                generate=opts.generate,
+                offline=True,
+                max_turns=opts.max_turns,
+                pause_on_grant_denial=True,
+            ),
+            is_cancelled=opts.is_cancelled,
         )
-        outcome = step_bounded(options=step_opts, is_cancelled=opts.is_cancelled)
         if outcome.rendered_text:
             append_transcript(session, before, outcome.rendered_text)
-        classification = classify_layer3_block(outcome)
-        if classification is not None:
+        if (classification := classify_layer3_block(outcome)) is not None:
             return _record_and_emit_block(
                 run_id=run_id,
                 session=session,
@@ -543,13 +570,9 @@ def run_offline(
                 opts=opts,
                 classification=classification,
             )
-        status = _map_non_block_status(outcome)
-        term_status = "succeeded" if status == "quiescent" else status
-        detail = str(outcome.error) if outcome.error is not None else status
-        write_surface_run_record(
-            events_file, run_id=run_id, status=term_status, session_path=session, detail=detail
+        return _finish_non_block_run(
+            run_id=run_id, session=session, events_file=events_file, outcome=outcome
         )
-        return OfflineRunOutcome(run_id, status, outcome.turns_executed, outcome)
 
 
 def _format_reply_body(packet: BlockPacket, reply: str) -> str:
@@ -561,29 +584,6 @@ def _format_reply_body(packet: BlockPacket, reply: str) -> str:
             raise ValueError(f"block {packet.block_id} requires 'allow' or 'deny', got {cleaned!r}")
         return decision_reply_bodies(packet.decision["command_decision_id"])[cleaned]
     return cleaned
-
-
-def _load_or_replay_session(
-    session: Path,
-    events: list[dict[str, Any]],
-    packet: BlockPacket,
-    *,
-    transcript_sha256: str | None,
-    force: bool,
-) -> tuple[str, bool]:
-    if session.exists():
-        before = read_text_preserve_newlines(session)
-        edited = transcript_sha256 is not None and _sha256_text(before) != transcript_sha256
-        if edited and not force:
-            raise ValueError(
-                f"paused transcript {session} was edited since block {packet.block_id}; pass --force to resume anyway"
-            )
-        return before, edited
-    session.parent.mkdir(parents=True, exist_ok=True)
-    session.write_text(
-        reconstruct_paused_transcript(events, packet), encoding="utf-8", newline="\n"
-    )
-    return read_text_preserve_newlines(session), False
 
 
 def resume_offline(
@@ -612,7 +612,7 @@ def resume_offline(
                 f"offline block {packet.block_id} has expired; pass --force to resume anyway"
             )
         reply_body = _format_reply_body(packet, reply)
-        before, edited = _load_or_replay_session(
+        before, edited = load_or_replay_session(
             session_path, events, packet, transcript_sha256=sha, force=force
         )
         append_transcript(
@@ -664,23 +664,10 @@ def _build_offline_parser() -> argparse.ArgumentParser:
         "block_id", nargs="?", help="block ID to resume (defaults to latest pending)"
     )
     res_p.add_argument("--reply", required=True, help="operator decision (allow/deny or free text)")
-    res_p.add_argument(
-        "--force",
-        action="store_true",
-        help="resume even if the block has expired or the paused transcript was edited",
-    )
+    res_p.add_argument("--force", action="store_true", help="resume even if expired or edited")
     _add_run_args(res_p)
     sub.add_parser("status", help="show pending and expired offline blocks from durable history")
     return parser
-
-
-def _finish_cli_outcome(outcome: OfflineRunOutcome, *, quiet: bool) -> None:
-    if outcome.status == "blocked":
-        raise SystemExit(2)
-    if outcome.status in {"error", "generation_error", "interrupted"}:
-        raise SystemExit(str(outcome.step_outcome.error or outcome.status))
-    if not quiet:
-        print(f"{outcome.run_id}: {outcome.status} ({outcome.turns_executed} turn(s))")
 
 
 def run_cli_offline(argv: list[str]) -> None:
@@ -718,12 +705,12 @@ def run_cli_offline(argv: list[str]) -> None:
         )
         if args.action == "run":
             session = args.session or resolve_session_path(read_log(str(events)))
-            _finish_cli_outcome(
+            finish_cli_outcome(
                 run_offline(session_path=session, events_path=events, options=opts),
                 quiet=args.quiet,
             )
             return
-        _finish_cli_outcome(
+        finish_cli_outcome(
             resume_offline(
                 events_path=events,
                 reply=args.reply,

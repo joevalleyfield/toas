@@ -25,6 +25,8 @@ class CommandWorkspaceState:
     previous_command_cwd: str | None = None
     workspace_mode: str = "strict"
     workspace_roots: list[str] = field(default_factory=lambda: ["."])
+    policy_gated: bool = False
+    pinned_workdir: str | None = None
 
     def with_updates(
         self,
@@ -32,6 +34,8 @@ class CommandWorkspaceState:
         context_update: dict[str, Any] | None = None,
         workspace_update: dict[str, Any] | None = None,
     ) -> CommandWorkspaceState:
+        if self.policy_gated:
+            return self
         return CommandWorkspaceState(
             command_cwd=context_update["cwd"] if context_update else self.command_cwd,
             previous_command_cwd=(
@@ -41,6 +45,8 @@ class CommandWorkspaceState:
             workspace_roots=(
                 workspace_update["roots"] if workspace_update else self.workspace_roots
             ),
+            policy_gated=self.policy_gated,
+            pinned_workdir=self.pinned_workdir,
         )
 
 

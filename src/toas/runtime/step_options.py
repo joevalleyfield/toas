@@ -163,6 +163,8 @@ class StepTargetOptions:
     session_text: str | None = None
     infer_from: str | None = None
     persist_session_update: bool | None = None
+    policy_gated: bool = False
+    pinned_workdir: str | None = None
 
 
 _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
@@ -172,6 +174,8 @@ _STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
     ("session_text", None, "target", "session_text", None),
     ("infer_from", None, "target", "infer_from", None),
     ("persist_session_update", None, "target", "persist_session_update", None),
+    ("policy_gated", None, "target", "policy_gated", False),
+    ("pinned_workdir", None, "target", "pinned_workdir", None),
     ("preview", None, "preview", "preview", False),
     ("preview_request_pretty", None, "preview", "preview_request_pretty", False),
     ("preview_response", None, "preview", "preview_response", False),
@@ -275,6 +279,8 @@ class StepWorkspaceOptions:
     previous_command_cwd: str | None = None
     workspace_mode: str = "strict"
     workspace_roots: list[str] | None = None
+    policy_gated: bool = False
+    pinned_workdir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -303,6 +309,8 @@ _STEP_RUNTIME_OPTION_MAP: dict[str, tuple[str | None, str]] = {
     "previous_command_cwd": ("workspace", "previous_command_cwd"),
     "workspace_mode": ("workspace", "workspace_mode"),
     "workspace_roots": ("workspace", "workspace_roots"),
+    "policy_gated": ("workspace", "policy_gated"),
+    "pinned_workdir": ("workspace", "pinned_workdir"),
     "config": ("config_state", "config"),
     "config_sources": ("config_state", "config_sources"),
     "file_config": ("config_state", "file_config"),
@@ -358,6 +366,8 @@ class StepRuntimeOptions:
                 previous_command_cwd=runtime_ctx.get("previous_command_cwd"),
                 workspace_mode=runtime_ctx.get("workspace_mode") or "strict",
                 workspace_roots=runtime_ctx.get("workspace_roots"),
+                policy_gated=opts.target.policy_gated,
+                pinned_workdir=opts.target.pinned_workdir,
             ),
             config_state=StepConfigOptions(
                 config=operator_config,

@@ -1,4 +1,4 @@
-"""Read-only MCP resources over newline-framed JSON-RPC on stdio."""
+"""MCP resources and policy-gated dispatch tools over newline-framed JSON-RPC on stdio."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .cli_control_plane import resolve_board_snapshot
+from .operator_api import mcp_dispatch_manager, mcp_tool_definitions
 from .runtime.intention_outline import build_transcript_outline
 from .runtime.request_ops import normalize_workdir
 from .runtime.session_file_edges import SavedTranscript
@@ -65,15 +66,33 @@ def _initialize(params: dict) -> dict:
     return {
         "result": {
             "protocolVersion": _VERSION,
-            "capabilities": {"resources": {}},
+            "capabilities": {"resources": {}, "tools": {}},
             "serverInfo": {"name": "toas", "version": "1"},
         }
     }
 
 
+def _tool_result(payload: dict[str, Any], *, is_error: bool = False) -> dict:
+    return {
+        "result": {
+            "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+            "structuredContent": payload,
+            "isError": is_error,
+        }
+    }
+
+
+_TOOL_KEYS: dict[str, tuple[set[str], set[str]]] = {
+    "toas_offline_run": ({"task"}, {"task", "session_path", "max_turns"}),
+    "toas_run_status": ({"run_id"}, {"run_id"}),
+    "toas_cancel": ({"run_id"}, {"run_id"}),
+}
+
+
 class _Server:
     def __init__(self, root: Path):
         self.root = root
+        self.manager = mcp_dispatch_manager(root)
         self.initialized = False
         self.ready = False
 
@@ -86,7 +105,40 @@ class _Server:
             return response
         if not self.ready:
             return _error(-32002, "Server not initialized")
+        if method.startswith("tools/"):
+            return self.tools(method, params)
         return self.resources(method, params)
+
+    def tools(self, method: str, params: dict) -> dict:
+        if method == "tools/list":
+            if "cursor" in params:
+                return _error(-32602, "No further pages")
+            return {"result": {"tools": mcp_tool_definitions()}}
+        if method != "tools/call":
+            return _error(-32601, "Method not found")
+        return self._call_tool(params)
+
+    def _call_tool(self, params: dict) -> dict:
+        name = params.get("name")
+        arguments = params.get("arguments", {})
+        if not isinstance(name, str) or not isinstance(arguments, dict):
+            return _error(-32602, "Expected tool name and object arguments")
+        spec = _TOOL_KEYS.get(name)
+        if spec is None:
+            return _error(-32602, f"Unknown tool: {name}")
+        required, allowed = spec
+        if not required.issubset(arguments) or not set(arguments).issubset(allowed):
+            return _error(-32602, f"Invalid arguments for tool: {name}")
+        try:
+            dispatch = {
+                "toas_offline_run": self.manager.submit_offline_run,
+                "toas_run_status": self.manager.run_status,
+                "toas_cancel": self.manager.cancel_run,
+            }
+            payload = dispatch[name](**arguments)
+        except (ValueError, RuntimeError, OSError) as exc:
+            return _tool_result({"ok": False, "error": str(exc)}, is_error=True)
+        return _tool_result(payload, is_error=not payload.get("ok", True))
 
     def resources(self, method: str, params: dict) -> dict:
         if method in {"resources/list", "resources/templates/list"}:
@@ -125,26 +177,29 @@ class _Server:
 
 def _serve(root: Path) -> None:
     server = _Server(root)
-    for line in sys.stdin.buffer:
-        request_id = None
-        response: dict | None
-        try:
-            message = json.loads(line.decode("utf-8"))
-        except ValueError:
-            response = _error(-32700, "Parse error")
-        else:
-            if isinstance(message, dict) and type(message.get("id")) in (int, str):
-                request_id = message["id"]
+    try:
+        for line in sys.stdin.buffer:
+            request_id = None
+            response: dict | None
             try:
-                response = server.dispatch(message)
-            except FileNotFoundError:
-                response = _error(-32002, "Resource not found")
-            except (OSError, ValueError, RuntimeError, TypeError, KeyError):
-                response = _error(-32603, "Resource unavailable")
-        if response is not None:
-            payload = {"jsonrpc": "2.0", "id": request_id, **response}
-            sys.stdout.buffer.write(json.dumps(payload).encode("utf-8") + b"\n")
-            sys.stdout.buffer.flush()
+                message = json.loads(line.decode("utf-8"))
+            except ValueError:
+                response = _error(-32700, "Parse error")
+            else:
+                if isinstance(message, dict) and type(message.get("id")) in (int, str):
+                    request_id = message["id"]
+                try:
+                    response = server.dispatch(message)
+                except FileNotFoundError:
+                    response = _error(-32002, "Resource not found")
+                except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+                    response = _error(-32603, "Resource unavailable")
+            if response is not None:
+                payload = {"jsonrpc": "2.0", "id": request_id, **response}
+                sys.stdout.buffer.write(json.dumps(payload).encode("utf-8") + b"\n")
+                sys.stdout.buffer.flush()
+    finally:
+        server.manager.shutdown()
 
 
 def run_mcp_cli(args: list[str]) -> None:

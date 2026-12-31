@@ -121,18 +121,20 @@ the server's starting directory.
 {"command":"toas","args":["mcp","serve","--workdir","/path/to/workspace"]}
 ```
 
-Launch grants the client access to the board and every eligible saved transcript,
-including their contents, paths, run details and recorded claims. Trust the
-workspace, its daemon and local writers. The server assumes the workspace layout
-stays stable during each read. It never runs a step, invokes a model or starts a
-host. Closing stdin ends the process.
+Launch grants the client access to the board, every eligible saved transcript,
+their contents, paths, run details, recorded claims, and bounded policy-gated
+tool dispatch in the pinned workspace. Trust the workspace, its daemon and local
+writers. The server assumes the workspace layout stays stable during each read.
+Closing stdin stops the server, cancels active server-owned runs, and terminates
+active child processes.
 
 The server uses [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
 with one UTF-8 JSON-RPC message per line. After `initialize` and
-`notifications/initialized`, call `resources/list` and pass a returned URI to
-`resources/read`. Each read returns one text item. Repeat the read after saving
-an edit, or list again to discover new files. There are no subscriptions, tools
-or resource templates. A missing or unadvertised URI returns `-32002`.
+`notifications/initialized`, clients can read resources (`resources/list` +
+`resources/read`) and call tools (`tools/list` + `tools/call`). Each resource
+read returns one text item. Repeat the read after saving an edit, or list again
+to discover new files. There are no subscriptions or resource templates. A
+missing or unadvertised URI returns `-32002`.
 
 | Example URI | Text content |
 | --- | --- |
@@ -159,9 +161,44 @@ agreed lineage, including inherited claims. An unstepped edit can shorten
 the prefix. A draft with no match has an empty map.
 
 Check `observer` on each board. A reachable daemon contributes its live runs.
-Local fallback sees journal runs and reports its visibility limits. All board
-observers and MCP claims read the published hot journal without repairing
+Local fallback sees journal runs and reports its visibility limits. All board observers and MCP claims read the published hot journal without repairing
 staged rollover files. A pending carryover remains invisible until recovery.
+
+### Dispatch bounded work over MCP
+
+`toas mcp serve` exposes three workspace-pinned, policy-gated tools alongside
+the read-only resources:
+
+| Tool | Role | Notes |
+| --- | --- | --- |
+| `toas_offline_run` | Submit one bounded local model run (`task`, optional `session_path`, optional `max_turns` in `1..8`, default `4`) | Requires valid `.toas/policy.py` (or workspace-confined `runtime.policy_module`) before execution |
+| `toas_run_status` | Poll live or durable journal state for a `run_id` | Returns run status, turn count, assistant summary, and any Layer-3 human-review `block` payload |
+| `toas_cancel` | Cancel an active run owned by the current `toas mcp serve` session | Refuses to cancel unowned runs started by CLI, daemon, or other processes |
+
+Admission and execution fail closed when human authority would otherwise be
+bypassed:
+
+- **Workspace policy is mandatory**: `.toas/policy.py` (or a regular,
+  non-symlink, single-link `runtime.policy_module` inside the pinned workspace)
+  must exist and load cleanly. Missing, unreadable, symlinked, or escaping
+  policies fail closed and write a durable `block` (`block_kind="authorization"`,
+  `decision.error_kind="policy_unavailable"`) to `events.jsonl` and `toas://board` without invoking the model.
+- **No implicit human authority**: MCP runs execute with `policy_gated=True` and
+  pinned workdir confinement. Explicit human mechanisms (`$ ...`, `USER /run`,
+  slash commands, `/approve`, `/decision allow`, `/shell allow`, `/env use|set`,
+  `/state`, `/step N`), session shell grants, transcript environment overrides,
+  writes to `.toas/` outside `.toas/scratch/`, `toas_offline_resume`, and
+  automatic continuation are disabled or rejected.
+- **Explicit human review on block**: When a model tool call is denied by
+  workspace policy, the run pauses (`status="blocked"`), emits a durable Layer-3
+  block record observable via `toas_run_status` and `toas://board`, and leaves
+  resolution to an explicit human `toas offline resume <block_id> ...` decision
+  on the CLI.
+- **Bounds and clean teardown**: `session_path`, when given, must name a clean,
+  unblocked, non-symlink `.toas/<name>.md` file (otherwise a fresh
+  `.toas/mcp-<run_id>.md` file is created). Closing stdin triggers server
+  shutdown, cancelling active server-owned runs and killing active child
+  process groups before recording `cancelled`.
 
 Session command surfaces include:
 - `/help`

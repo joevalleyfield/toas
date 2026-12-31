@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
+from pathlib import Path
 from typing import Any
 
 from ..graph import message_lineage, project_transcript
 from ..tools_cluster.rendering import shape_result_content
 from ..transcript import render_transcript
 from .result_nodes import projection_lane_for_result_origin
+from .session_file_edges import read_text_preserve_newlines
 
 _STEP_BOUNDARY_KINDS = frozenset({"run", "block", "block_resolution", "llm_call"})
 _VALID_ORIGIN_ROLES = frozenset({"user", "assistant", "control"})
@@ -143,3 +147,51 @@ def reconstruct_paused_transcript(events: list[dict[str, Any]], packet: Any) -> 
     prefix_text = project_transcript(events, head_id=source_id)
     suffix_text = render_transcript([*result_turns, *trailing_turns], spaced=True)
     return f"{prefix_text}\n{suffix_text}"
+
+
+def load_or_replay_session(
+    session: Path,
+    events: list[dict[str, Any]],
+    packet: Any,
+    *,
+    transcript_sha256: str | None,
+    force: bool,
+) -> tuple[str, bool]:
+    """Load paused transcript text or reconstruct it from durable history if missing."""
+    if session.exists():
+        before = read_text_preserve_newlines(session)
+        edited = (
+            transcript_sha256 is not None
+            and hashlib.sha256(before.encode("utf-8")).hexdigest() != transcript_sha256
+        )
+        if edited and not force:
+            raise ValueError(
+                f"paused transcript {session} was edited since block {packet.block_id}; "
+                "pass --force to resume anyway"
+            )
+        return before, edited
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text(
+        reconstruct_paused_transcript(events, packet), encoding="utf-8", newline="\n"
+    )
+    return read_text_preserve_newlines(session), False
+
+
+def validate_run_offline_opts(opts: Any) -> None:
+    """Validate bounded turn count and block expiry parameters before running."""
+    if opts.max_turns < 1:
+        raise ValueError("max_turns must be a positive integer")
+    if opts.expire_after_s is not None and (
+        not math.isfinite(opts.expire_after_s) or opts.expire_after_s <= 0
+    ):
+        raise ValueError("expire_after_s must be a positive number")
+
+
+def finish_cli_outcome(outcome: Any, *, quiet: bool) -> None:
+    """Map an offline run outcome to CLI stdout or SystemExit status."""
+    if outcome.status == "blocked":
+        raise SystemExit(2)
+    if outcome.status in {"error", "generation_error", "interrupted"}:
+        raise SystemExit(str(outcome.step_outcome.error or outcome.status))
+    if not quiet:
+        print(f"{outcome.run_id}: {outcome.status} ({outcome.turns_executed} turn(s))")

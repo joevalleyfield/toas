@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from ..shell_grants import normalize_shell_grants
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
 from .command_decision_evidence import active_command_decisions
 from .delegated_skill_worker import delegation_runtime_context
+from .delegation_guard import policy_gated_write_scope
 from .environment_policy import (
     EnvironmentPolicy,
     active_environment_policy,
@@ -30,7 +33,7 @@ from .frontier_plan_execution import (
     should_project_assistant_single_shell,
 )
 from .frontier_user_execution import handle_user_or_control_frontier
-from .policy_loader import resolve_executable_grant_policy
+from .policy_loader import resolve_executable_grant_policy, resolve_strict_executable_grant_policy
 from .result_nodes import make_result_node
 from .session_environment import resolve_effective_environment_policy
 from .settled_claims import active_claim_branch
@@ -51,44 +54,79 @@ def resolve_execution_dependencies(
     ws = env.workspace
 
     def execute_fn(_working, plan):
-        policy_root = (
-            ws.command_cwd
-            if (
-                not ws.workspace_roots
-                or any(
-                    Path(ws.command_cwd).resolve() == Path(r).resolve() for r in ws.workspace_roots
+        policy_path: Path | None = None
+        if ws.policy_gated:
+            pinned_root = Path(ws.pinned_workdir or ws.command_cwd).resolve()
+            try:
+                policy_path, executable_policy = resolve_strict_executable_grant_policy(
+                    pinned_root, config=env.config
                 )
+            except (FileNotFoundError, OSError, RuntimeError, TypeError) as exc:
+                msg = f"policy-gated execution requires a valid policy module: {exc}"
+                return [
+                    env.step_mod._render_executed_result(
+                        {
+                            "tool_name": "exec",
+                            "ok": False,
+                            "summary": msg,
+                            "error": msg,
+                            "failure_kind": "authorization",
+                            "outcome": "blocked",
+                        },
+                        origin_role="assistant",
+                    )
+                ]
+            shell_allowed = tuple(sorted(normalize_shell_grants(env.config.shell.allowed_commands)))
+            write_scope = policy_gated_write_scope(pinned_root, policy_path=policy_path)
+        else:
+            policy_root = (
+                ws.command_cwd
+                if (
+                    not ws.workspace_roots
+                    or any(
+                        Path(ws.command_cwd).resolve() == Path(r).resolve()
+                        for r in ws.workspace_roots
+                    )
+                )
+                else ws.workspace_roots[0]
             )
-            else ws.workspace_roots[0]
-        )
-        executable_policy = resolve_executable_grant_policy(
-            workspace_root=policy_root, config=env.config
-        )
-        return env.step_mod._execute_plan(
-            plan,
-            origin_role=_working[-1]["role"] if _working else "assistant",
-            command_cwd=ws.command_cwd,
-            workspace_mode=ws.workspace_mode,
-            workspace_roots=ws.workspace_roots,
-            env_modifiers=env.step_mod.resolve_effective_env_modifiers(_working),
-            shell_allowed_commands=env.step_mod.resolve_effective_shell_allowed(
+            executable_policy = resolve_executable_grant_policy(
+                workspace_root=policy_root, config=env.config
+            )
+            shell_allowed = env.step_mod.resolve_effective_shell_allowed(
                 _working, env.config, env.events
-            ),
-            executable_grant_policy=executable_policy,
-            session_context=session_context,
-            assistant_timeout_s=env.config.shell.assistant_timeout_s,
-            assistant_timeout_source=(env.config_sources or {}).get(
-                "shell.assistant_timeout_s", "default"
-            ),
-            stream_stdout_enabled=(
-                stream_stdout_enabled
-                if stream_stdout_enabled is not None
-                else env.step_mod.resolve_effective_shell_stream_stdout(
-                    env.config,
-                    env.step_mod.resolve_effective_env_modifiers(_working),
-                )
-            ),
-        )
+            )
+            write_scope = nullcontext()
+        with write_scope:
+            return env.step_mod._execute_plan(
+                plan,
+                origin_role=_working[-1]["role"] if _working else "assistant",
+                command_cwd=ws.command_cwd,
+                workspace_mode=ws.workspace_mode,
+                workspace_roots=ws.workspace_roots,
+                env_modifiers=(
+                    {}
+                    if ws.policy_gated
+                    else env.step_mod.resolve_effective_env_modifiers(_working)
+                ),
+                shell_allowed_commands=shell_allowed,
+                executable_grant_policy=executable_policy,
+                session_context=session_context,
+                assistant_timeout_s=env.config.shell.assistant_timeout_s,
+                assistant_timeout_source=(env.config_sources or {}).get(
+                    "shell.assistant_timeout_s", "default"
+                ),
+                stream_stdout_enabled=(
+                    stream_stdout_enabled
+                    if stream_stdout_enabled is not None
+                    else env.step_mod.resolve_effective_shell_stream_stdout(
+                        env.config,
+                        {}
+                        if ws.policy_gated
+                        else env.step_mod.resolve_effective_env_modifiers(_working),
+                    )
+                ),
+            )
 
     execute_fn.__dict__["_toas_default_executor"] = True
     return generate_fn, execute_fn
@@ -262,9 +300,13 @@ def execute_frontier_consequences(
     if env_policy is None and isinstance(
         getattr(getattr(env.config, "shell", None), "environment", None), EnvironmentPolicy
     ):
-        env_policy = resolve_effective_environment_policy(
-            env.working, env.config.shell.environment, config_sources=env.config_sources
-        )[0]
+        env_policy = (
+            env.config.shell.environment
+            if env.workspace.policy_gated
+            else resolve_effective_environment_policy(
+                env.working, env.config.shell.environment, config_sources=env.config_sources
+            )[0]
+        )
     with (
         active_command_decisions(),
         active_environment_policy(env_policy),
@@ -272,7 +314,9 @@ def execute_frontier_consequences(
         active_spill_policy(env.config.spill),
         active_tool_visibility(capability=env.config.capability_advertisement),
         delegation_runtime_context(
-            operator_config=env.config, working=env.working, events=env.events
+            operator_config=env.config,
+            working=() if env.workspace.policy_gated else env.working,
+            events=() if env.workspace.policy_gated else env.events,
         ),
         active_claim_branch(working=env.working, events=env.events),
     ):

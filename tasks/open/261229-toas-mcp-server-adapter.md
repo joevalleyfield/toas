@@ -66,11 +66,12 @@ already exist and require no prompt-budget or tool-rendering changes.
 
 - [x] Settle design decisions and split bounded follow-ons.
 - [x] [Workspace inspection](../closed/261230-mcp-workspace-inspection.md).
-- [ ] [Policy-gated dispatch](261230-mcp-bounded-dispatch.md).
+- [x] [Policy-gated dispatch](../closed/261230-mcp-bounded-dispatch.md).
 
-The [stdio resource contract](../../docs/capabilities.md#inspect-a-workspace-over-mcp)
-now covers board, saved transcripts, outline and agreed branch claims.
-Dispatch and its authority tests remain open.
+The [stdio resource and dispatch contract](../../docs/capabilities.md#inspect-a-workspace-over-mcp)
+now covers board, saved transcripts, outline, agreed branch claims, and
+bounded policy-gated `toas_offline_run` / `toas_run_status` / `toas_cancel`
+dispatch with explicit human-review blocks and fail-closed `.toas/policy.py` enforcement.
 
 ## Out of Scope
 
