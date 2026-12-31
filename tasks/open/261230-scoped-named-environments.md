@@ -34,6 +34,8 @@ execution authority.
    definitions or saves. Reserve user/global writes for the operator.
    Before enabling this, check actual profile contents, indirect PATH and
    variable effects, policy at launch and the exact payload on resume.
+   [Bind one-shot approval to the reviewed environment](261230-bind-approval-to-launch-env.md)
+   first. An unchanged executable can see changed settings between pause and allow.
 
 ## Exit
 
