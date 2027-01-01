@@ -7,19 +7,19 @@
 
 ### Current focus — 2026-12-31
 
-- **Windows parity restored.** [Restore Windows release parity](closed/261231-restore-windows-release-parity.md)
-  closed with serving-PID host identity, `cancel_closing` retry-race fix,
-  Windows `PATH` / Git Bash `&shell` escaping, and 100.00% coverage across
-  macOS, Linux, and Windows (native Vim 9.2 + Vader + MSYS Vim smoke).
+- **0.0.17.0 cut.** Cut [0.0.17.0](../docs/releases/0.0.17.0.md) after closing
+  [Windows release parity](closed/261231-restore-windows-release-parity.md) and
+  verifying `d1760cc2` across macOS, Linux, and Windows (full `100.00%` coverage
+  with zero exclusions, native Vim 9.2 + Vader, and MSYS Vim smoke). Debt gate
+  passed at `155.00 <= 214.56` (`30.22%` reduction vs `0.0.16.0`). See the
+  [cut review](recurring/runs/2026-12-31-0.0.17.0-release-review-weekly-tagged-lane.md).
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
-  awaits a decision on activation for one reviewed definition or future edits
-  to that name. Select a concrete consumer before implementing
-  [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
+  awaits an operator decision on whether approval covers one reviewed profile
+  definition or future edits to that name. Select a concrete consumer before
+  implementing [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
   Then `cli_dispatch_ops.py` (`14` entries) and `experiments/state_execution.py`
   (`11` entries) lead the remaining metric backlog.
-- **Cadence.** The 20-closure volume tripwire is due for `0.0.17.0` (following
-  [0.0.16.0](../docs/releases/0.0.16.0.md)); the 3.4% design-metric burn-down
-  gate passes at `155.00 <= 214.56`.
+- **Cadence.** Volume tripwire reset at `0.0.17.0`.
 
 ### Queue reading
 
@@ -157,17 +157,16 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** The [0.0.16.0 release review](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md)
-  records `6,054` passes, `9` skips, `100.00%` coverage (`41,353` statements),
-  `18` acceptance passes (`1` skipped), timing ratchet, Ruff, Mypy, workboard
-  invariants, metrics ratchet (`222.11`), and VS Code extension tests passing.
-- **Windows:** A Windows host check on `cc383f14` passed `6,036` tests
-  (`27` skipped, `100.00%` coverage), `19` acceptance scenarios, the MSYS Vim
-  acceptance smoke, Ruff, Mypy, workboard invariants, metrics (`222.11`), and
-  wheel build/install smoke.
-- **Linux:** A Linux host check on `cc383f14` passed `6,047` tests (`16`
+- **macOS:** The [0.0.17.0 release review](recurring/runs/2026-12-31-0.0.17.0-release-review-weekly-tagged-lane.md)
+  on `d1760cc2` records `6,150` passes, `9` skips, `100.00%` coverage (`43,025`
+  statements), `18` acceptance passes (`1` skipped), timing ratchet, Ruff, Mypy,
+  workboard invariants, metrics ratchet (`155.00`), and VS Code extension tests passing.
+- **Windows:** A Windows host check on `d1760cc2` passed `6,132` tests
+  (`27` skipped, `100.00%` coverage), `19` acceptance scenarios, native Windows
+  and MSYS Vim smokes, Ruff, Mypy, workboard invariants, and metrics (`155.00`).
+- **Linux:** A Linux host check on `d1760cc2` passed `6,143` tests (`16`
   skipped, `100.00%` coverage), `18` acceptance scenarios (`1` skipped), Ruff,
-  Mypy, workboard invariants, metrics (`222.11`), and wheel build/install smoke.
+  Mypy, workboard invariants, and metrics (`155.00`).
 - **Check policy:** `docs/checks.md` owns the gated local spine. Ruff and mypy
   are gates, not advisory. Hosted cross-platform CI is implemented; see
   `docs/checks.md` for its contract.
