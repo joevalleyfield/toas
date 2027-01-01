@@ -58,22 +58,41 @@ for existing status-only peers and terminate the launcher on startup failure.
 
 ## Progress and next action
 
-Two scratch patches against `6269384c` are ready for review. The identity
-patch uses the serving PID from the existing status response. The initial
-record, journal and board agreed on Windows after the change. Idle expiry
-cleared the record on both Windows and Linux. Watch and recovery showed the
-same result before and after stopping the host, with one effect. Targeted
-coverage reached 290/290 statements in both modules on all three platforms.
-The 203-test Windows host slice passed. Linux had one timing failure in the
-broader slice after the same test passed in the original suite.
+On main `f1a2d7b0` the scratch candidate fixes two distinct host failures.
+The readiness response now identifies the serving process. Older status-only
+peers retain the launcher fallback. Windows startup took 9.24, 11.16 and
+14.82 seconds against a five-second deadline. The SDK import alone took
+6.69 seconds. The candidate starts that import in the background on Windows
+and allows ten seconds for readiness. Explicit caller deadlines still apply.
 
-The portability patch uses native endpoints, PATH separators and the
-actual shell family for profile bindings. Eight focused cases passed on
-Windows and Linux. The macOS review passed 79 related tests. Apply the
-identity patch first, then the portability patch in a disposable checkout.
-The local cycle journal records both patch locations. Rerun the full
-Windows suite with native Vim selected, isolate remaining host, stdio
-and workspace failures, and verify all release gates before landing.
+On Windows, two fresh steps around idle expiry used different hosts. Status,
+record, board and journal agreed on the PID. Idle exit cleared the record.
+Recovery, explicit stop, watch and cancellation worked, with one effect per
+completed step, unchanged submissions and append-only journal prefixes.
+A cold model fixture completed in 8.23 seconds. Native Vim and MSYS Vim
+both displayed the assistant reply. Both async acceptance cases passed.
+
+The candidate also checks native endpoint and path separators, real shell
+bindings, and session PATH precedence through direct, bounded and continued
+execution. The three changed runtime modules reached 482/482 statements
+on all three platforms. The focused suite passed 65 tests on Windows and
+Linux and 77 on macOS, including additional profile and stdio cases.
+
+The wider Windows run passed 6,096 tests, skipped 26 and failed 14.
+Selecting Git's shell tools before System32 resolved nine failures in
+isolation. Cold cancellation passed alone. The archive lacked release
+history and used a setup-only version override. Two MCP lifecycle failures
+remain in the release review. The path continuation fixture timed out
+inside the execution loop. Both native and Git Bash cases passed alone
+with the original deadlines. The ordinary suite excluded 17 boundary fixtures
+and left 73 statements uncovered on Windows and 70 on Linux. These runs
+cannot qualify the candidate for integration.
+
+Before landing, compare the separate Windows work against this candidate.
+Reapply the host and portability diffs from the cycle journal to a clean
+copy with the original Git history. Use native Vim, Git Bash first on PATH
+and a separate MSYS Vim smoke. Obtain full verification of that revision
+including the two MCP lifecycle cases and all acceptance scenarios.
 
 ## Exit
 

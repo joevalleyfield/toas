@@ -7,16 +7,17 @@
 
 ### Current focus — 2026-12-31
 
-- **Release deferred.** The [0.0.17.0 review](recurring/runs/2026-12-31-release-review-weekly-tagged-lane.md)
-  at `6269384c` verified that a resumed MCP run keeps its workspace and surfaces
-  a second decision on the original client. The ordinary macOS suite left
-  nine statements uncovered. Full candidate verification is required before tagging.
+- **Release deferred.** The [Windows parity candidate](open/261231-restore-windows-release-parity.md)
+  passed fresh admission after idle expiry, recovery, cancellation and both Vim
+  smokes. The [0.0.17.0 review](recurring/runs/2026-12-31-release-review-weekly-tagged-lane.md)
+  still needs full coverage on the exact candidate. The Windows run failed
+  two MCP lifecycle cases involving a second review and cancellation ownership.
+  The next release check needs the original Git history and Git Bash first on PATH.
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
   awaits a decision on activation for one reviewed definition or future edits
   to that name. Select a concrete consumer before implementing
   [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
-  [Restore Windows release parity](open/261231-restore-windows-release-parity.md)
-  before rechecking the release gates.
+  Reconcile the Windows candidate with the parallel work before integration.
 - **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
   [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
   The volume tripwire remains due at 20 closures. Debt gate passed at
