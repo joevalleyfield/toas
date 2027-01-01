@@ -48,7 +48,7 @@ Vim-compatible separators; Python hosts that require this environment use
 The standalone `phase4` experiments remain POSIX terminal research probes; they
 are not the checked Windows restoration suite and still use pexpect directly.
 
-## Bounded Vader unit suite (POSIX)
+## Bounded Vader unit suite
 
 Fast pure-VimScript state-machine and syntax unit specs live in
 `tests/vim/*.vader` and run through `tests/vim/run_vader.py` (wired into
@@ -60,20 +60,20 @@ Boundary between the two suites:
 - **Bounded Vader unit runner (`tests/vim/run_vader.py`):** fast pure-VimScript
   unit specs (undo-join collapse, canonicalization/telemetry undo checkpoints,
   cancel state-machine edge cases, `ToasStep` count prefixes, session rotation,
-  and transcript syntax). One `vim -Nu NONE -n -i NONE -es` process runs
+  and transcript syntax). One `vim -Nu NONE -n -i NONE -es -S` process runs
   the batch in a temporary workspace with a copy of `vim/`, keeping mocked
-  steps away from the checkout journal. The runner resets editor state
-  between specs and exposes the checkout path as `g:toas_test_root`.
+  steps away from the checkout journal and collecting JSON results via
+  `writefile()`. The runner resets editor state between specs and exposes the
+  checkout path as `g:toas_test_root`.
 
 Platform and setup notes:
-- `vader.vim` writes Ex-mode test output to `/dev/stderr`, so
-  `tests/test_vim_vader_unit.py` is scoped to POSIX (`sys.platform != "win32"`).
-  Windows Vim contracts continue to run via the `vim_terminal.py` ConPTY drivers
-  and the MSYS real-host smoke.
+- `run_vader.py` avoids PTYs and `/dev/stderr`, so `tests/test_vim_vader_unit.py`
+  runs on both POSIX and native Windows (alongside the `vim_terminal.py` ConPTY
+  drivers and the MSYS real-host smoke).
 - Install `vader.vim` locally with `bash scripts/fetch_vader.sh` (or point
   `TOAS_VADER_DIR` at an existing checkout). If `vader.vim` is absent in a local
-  checkout, `test_vim_vader_unit_suite` skips with setup instructions; POSIX CI
-  jobs fetch it automatically.
+  checkout, `test_vim_vader_unit_spec` skips with setup instructions; CI
+  jobs fetch it automatically on all platforms.
 - Run the Vader suite directly with:
 
 ```bash

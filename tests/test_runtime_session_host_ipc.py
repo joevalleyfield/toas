@@ -86,13 +86,13 @@ def test_local_host_endpoint_and_parsing(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(ipc.tempfile, "gettempdir", lambda: "/tmp")
     kind, ep = ipc.local_host_endpoint(short_dir, os_name="posix")
     assert kind == "unix"
-    assert ep.startswith("/tmp/toas-host-")
+    assert ep.startswith(str(Path("/tmp/toas-host-")))
 
     monkeypatch.setattr(ipc, "_MAX_UNIX_SOCKET_BYTES", 60)
     monkeypatch.setattr(ipc.tempfile, "gettempdir", lambda: "/tmp")
     kind2, ep2 = ipc.local_host_endpoint(short_dir, os_name="posix")
     assert kind2 == "unix"
-    assert ep2.startswith("/tmp/toas-host-")
+    assert ep2.startswith(str(Path("/tmp/toas-host-")))
 
     rec_unix = SessionHostRecord("h1", 1, 1, 1.0, "unix", "/tmp/a.sock")
     rec_pipe = SessionHostRecord("h2", 1, 1, 1.0, "pipe", r"\\.\pipe\a")
@@ -220,7 +220,18 @@ def test_serve_session_host_ipc_idle_timeout_and_keyboard_interrupt(monkeypatch,
     )
 
 
-def test_spawn_detached_ipc_host_success_and_failures(monkeypatch, tmp_path: Path):
+@pytest.mark.parametrize(
+    ("status", "expected_pid"),
+    [
+        ({"status": "ok"}, 777),
+        ({"status": "ok", "host_pid": 778}, 778),
+        ({"status": "ok", "host_pid": 0}, 777),
+        ({"status": "ok", "host_pid": True}, 777),
+    ],
+)
+def test_spawn_detached_ipc_host_success_and_failures(
+    monkeypatch, tmp_path: Path, status, expected_pid
+):
     seen_cmd = []
 
     class _ProcOk:
@@ -235,13 +246,13 @@ def test_spawn_detached_ipc_host_success_and_failures(monkeypatch, tmp_path: Pat
         "Popen",
         lambda cmd, **_kw: seen_cmd.append(cmd) or _ProcOk(),
     )
-    probes = iter([False, True])
-    monkeypatch.setattr(ipc, "probe_host_endpoint", lambda *_a, **_k: next(probes))
+    probes = iter([{"ok": False}, {"ok": True, "payload": status}])
+    monkeypatch.setattr(ipc, "send_request", lambda *_a, **_k: next(probes))
     monkeypatch.setattr(ipc.time, "sleep", lambda _s: None)
     pid = ipc.spawn_detached_ipc_host(
         workdir=tmp_path, endpoint=str(tmp_path / "h.sock"), idle_timeout_s=3.0, timeout_s=1.0
     )
-    assert pid == 777
+    assert pid == expected_pid
     assert "--idle-timeout" in seen_cmd[0]
 
     # Early exit failure
@@ -279,7 +290,7 @@ def test_spawn_detached_ipc_host_success_and_failures(monkeypatch, tmp_path: Pat
 
     mono = iter([0.0, 0.1, 2.0])
     monkeypatch.setattr(ipc.subprocess, "Popen", lambda *_a, **_kw: _ProcHung())
-    monkeypatch.setattr(ipc, "probe_host_endpoint", lambda *_a, **_k: False)
+    monkeypatch.setattr(ipc, "send_request", lambda *_a, **_k: {"ok": False})
     monkeypatch.setattr(ipc.time, "monotonic", lambda: next(mono))
     with pytest.raises(RuntimeError, match="failed to start surviving local session host"):
         ipc.spawn_detached_ipc_host(
@@ -460,11 +471,31 @@ def test_fresh_cli_local_async_step_board_watch_recover_runs_once(tmp_path: Path
 
 
 @pytest.mark.slow
+def test_fresh_cli_local_async_idle_clears_host_record(tmp_path: Path):
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (state / "session.md").write_text("## TOAS:USER\n\n$ echo once\n", encoding="utf-8")
+    try:
+        step = _run_toas(tmp_path, "step", "--async", extra_env={"TOAS_HOST_IDLE_TIMEOUT_S": "2"})
+        assert step.returncode == 0, step.stderr
+        record = read_session_host_record(workdir=tmp_path)
+        assert record is not None
+        deadline = time.monotonic() + 10
+        while is_pid_running(record.pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not is_pid_running(record.pid)
+        assert read_session_host_record(workdir=tmp_path) is None
+    finally:
+        _stop_host_recorded_for_workdir(tmp_path)
+
+
+@pytest.mark.slow
 def test_fresh_cli_local_async_cancel_board_recover_and_refusals(tmp_path: Path):
     toas_dir = tmp_path / ".toas"
     toas_dir.mkdir()
+    py = Path(sys.executable).as_posix()
     (toas_dir / "session.md").write_text(
-        "## TOAS:USER\n\n$ python -c \"import time; print('tick', flush=True); time.sleep(30)\"\n",
+        f'## TOAS:USER\n\n$ "{py}" -c "import time; print(\'tick\', flush=True); time.sleep(30)"\n',
         encoding="utf-8",
     )
 

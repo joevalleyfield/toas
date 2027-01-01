@@ -2762,10 +2762,21 @@ def test_generation_runner_execute_with_retry_unwinds_cancelled_active_run(monke
         },
     )()
 
-    # 1) Pre-cancelled run exits immediately without auditing or calling the model.
-    pre_run = AsyncRun(run_id="r-pre", workdir=str(tmp_path), process=None, cancel_requested=True)
-    with active_shell_run(pre_run), pytest.raises(ShellRunCancelled, match="run cancelled by user"):
-        runner.execute_with_retry(plan)
+    # 1) Pre-cancelled run (including mid-close cancel_closing state) exits immediately without auditing or calling the model.
+    for pre_run in (
+        AsyncRun(run_id="r-pre", workdir=str(tmp_path), process=None, cancel_requested=True),
+        AsyncRun(
+            run_id="r-pre-closing",
+            workdir=str(tmp_path),
+            process=None,
+            meta={"cancel_closing": True},
+        ),
+    ):
+        with (
+            active_shell_run(pre_run),
+            pytest.raises(ShellRunCancelled, match="run cancelled by user"),
+        ):
+            runner.execute_with_retry(plan)
     assert audits == []
 
     # 2) Run cancelled mid-call (returning partial node) records cancelled audit & unwinds.

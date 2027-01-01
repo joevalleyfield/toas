@@ -26,7 +26,7 @@ def test_vim_abridge_recovery_and_divergence_refusal(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=20,
+        timeout=45 if sys.platform == "win32" else 20,
     )
     errors = tmp_path / "abridge-errors.txt"
     assert errors.exists(), proc.stderr + "\n" + proc.stdout

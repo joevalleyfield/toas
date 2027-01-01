@@ -275,6 +275,8 @@ def test_bundled_vim_dir_falls_back_to_wheel_data_files_and_none(tmp_path, monke
         ("nvim", True),
         ("vimr", True),
         (r"C:\Vim\vim.exe", True),
+        (r"C:\Windows\vim.bat", True),
+        (r"C:\Windows\vim.cmd", True),
         (r"C:\Neovim\bin\nvim.exe", True),
         ("/usr/local/bin/vim", True),
         ("/opt/homebrew/bin/nvim", True),
@@ -331,7 +333,12 @@ def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(
 def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(
     tmp_path, editor_name
 ):
-    editor_bin = shutil.which(f"{editor_name}.exe" if os.name == "nt" else editor_name)
+    override = os.environ.get("TOAS_TEST_VIM_BIN", "") if editor_name == "vim" else ""
+    editor_bin = (
+        (shutil.which(override) or override)
+        if override
+        else shutil.which(f"{editor_name}.exe" if os.name == "nt" else editor_name)
+    )
     if editor_bin is None:
         pytest.skip(f"{editor_name} not available")
 
@@ -378,7 +385,14 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
         f"], {sf._vim_quote(out_file.as_posix())}) | qa!"
     )
     argv = [*argv[:-1], "-c", probe_cmd, argv[-1]]
-    result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=10)
+    result = subprocess.run(
+        argv,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
     assert result.returncode == 0, result.stderr
 
     lines = out_file.read_text(encoding="utf-8").splitlines()

@@ -155,7 +155,11 @@ def _write_policy(root: Path, code: str) -> None:
 
 
 def _wait_for_status(
-    client: McpStdioClient, run_id: str, targets: set[str], *, timeout_s: float = 10.0
+    client: McpStdioClient,
+    run_id: str,
+    targets: set[str],
+    *,
+    timeout_s: float = 25.0 if sys.platform == "win32" else 10.0,
 ) -> dict:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -257,7 +261,7 @@ def test_mcp_denied_policy_fails_closed_for_human_review_and_cli_resume(tmp_path
             journal = root / ".toas/events.jsonl"
             before = journal.read_bytes()
             with _resume(block["block_id"], "allow", root) as resume:
-                assert resume.wait(timeout=10) == 0
+                assert resume.wait(timeout=25.0 if sys.platform == "win32" else 10.0) == 0
             assert (root / "blocked-dir").is_dir()
             assert len(calls) == 2
             assert journal.read_bytes().startswith(before)
@@ -327,7 +331,7 @@ def test_mcp_resume_while_connected_then_second_review(tmp_path):
             first = _wait_for_status(client, run_id, {"blocked"})["block"]["block_id"]
             with _resume(first, "allow", root) as resume:
                 try:
-                    assert entered.wait(timeout=5)
+                    assert entered.wait(timeout=25.0 if sys.platform == "win32" else 5.0)
                     with connect_mcp(root) as (fresh, _):
                         assert fresh.call_tool("toas_cancel", run_id=run_id)["result"]["isError"]
                         for observer in (client, fresh):
@@ -335,7 +339,7 @@ def test_mcp_resume_while_connected_then_second_review(tmp_path):
                             assert "assistant_summary" not in running
                 finally:
                     release.set()
-                assert resume.wait(timeout=10) == 2
+                assert resume.wait(timeout=25.0 if sys.platform == "win32" else 10.0) == 2
             with connect_mcp(root) as (fresh, _):
                 view = _observe_resume(client, run_id, "blocked", "attention")
                 second = view["block"]["block_id"]
@@ -343,7 +347,7 @@ def test_mcp_resume_while_connected_then_second_review(tmp_path):
                 assert "notes" in view["assistant_summary"]
                 assert view == _observe_resume(fresh, run_id, "blocked", "attention")
                 with _resume(second, "deny", root) as resume:
-                    assert resume.wait(timeout=10) == 0
+                    assert resume.wait(timeout=25.0 if sys.platform == "win32" else 10.0) == 0
                 for observer in (client, fresh):
                     done = _observe_resume(observer, run_id, "succeeded", "ready")
                     assert done["assistant_summary"] == "Reports ready. Notes skipped."
@@ -682,7 +686,7 @@ def test_mcp_resume_preserves_policy_gating_and_pinned_workdir(tmp_path):
             env={**os.environ, "TOAS_RPC_MODE": "off"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30 if sys.platform == "win32" else 15,
             check=False,
         )
         assert res.returncode == 2
@@ -712,7 +716,7 @@ def test_mcp_resume_preserves_policy_gating_and_pinned_workdir(tmp_path):
             env={**os.environ, "TOAS_RPC_MODE": "off"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30 if sys.platform == "win32" else 15,
             check=False,
         )
         assert res_deny.returncode == 0
@@ -755,7 +759,7 @@ def test_mcp_policy_unavailable_resume_stays_policy_gated(tmp_path):
             env={**os.environ, "TOAS_RPC_MODE": "off"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30 if sys.platform == "win32" else 15,
             check=False,
         )
         assert res.returncode == 2
@@ -781,7 +785,7 @@ def test_mcp_policy_unavailable_resume_stays_policy_gated(tmp_path):
             env={**os.environ, "TOAS_RPC_MODE": "off"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30 if sys.platform == "win32" else 15,
             check=False,
         )
         assert res2.returncode == 2

@@ -24,7 +24,7 @@ from check_metrics import (  # noqa: E402
     _load_baseline,
     evaluate_release_burndown,
 )
-from validate_release import list_release_tags  # noqa: E402
+from validate_release import git_command, list_release_tags  # noqa: E402
 
 REPO_ROOT = SCRIPT_DIR.parent
 DAYS_THRESHOLD = 7
@@ -33,7 +33,7 @@ CLOSED_TASKS_THRESHOLD = 20
 
 def _git(*args: str, repo_root: Path = REPO_ROOT) -> str:
     return subprocess.check_output(
-        ["git", *args],
+        git_command(repo_root, *args),
         cwd=repo_root,
         text=True,
     ).strip()

@@ -14,7 +14,7 @@ import vim_plugin_real_host_time_limit as _tl_driver  # noqa: E402
 
 @pytest.fixture(scope="module")
 def _time_limit_results() -> dict[str, dict[str, object]]:
-    payload = _tl_driver.run(vim_bin="vim", timeout_s=25.0)
+    payload = _tl_driver.run(vim_bin="vim", timeout_s=50.0 if sys.platform == "win32" else 25.0)
     assert payload.get("ok") is True, payload
     return {
         name: payload[name]["result"]

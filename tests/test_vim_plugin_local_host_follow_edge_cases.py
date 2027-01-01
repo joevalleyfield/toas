@@ -39,7 +39,12 @@ def follow_edge_results() -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="toas-vim-follow-edges-") as td:
         tdp = Path(td)
         cases = [mod.build_case(tdp) for mod in modules.values()]
-        batch = runner.run_vim_unit_cases(cases, vim_bin="vim", timeout_s=15.0, cwd=tdp)
+        batch = runner.run_vim_unit_cases(
+            cases,
+            vim_bin="vim",
+            timeout_s=45.0 if sys.platform == "win32" else 15.0,
+            cwd=tdp,
+        )
 
     assert batch.ok, {
         "returncode": batch.returncode,

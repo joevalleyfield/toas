@@ -17,8 +17,8 @@ def _host_env() -> dict[str, str]:
     env = dict(os.environ)
     project_root = Path(__file__).resolve().parents[1]
     existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = (
-        f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(project_root / "src"), existing) if part
     )
     return env
 
@@ -68,7 +68,7 @@ def _request(
     stderr_q: Queue[bytes],
     msg: dict,
     *,
-    timeout_s: float = 4.0,
+    timeout_s: float = 15.0 if sys.platform == "win32" else 4.0,
 ) -> dict:
     assert proc.stdin is not None
     proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))

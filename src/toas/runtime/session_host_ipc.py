@@ -34,6 +34,7 @@ from .session_host_state import (
 )
 
 _DEFAULT_IDLE_TIMEOUT_S = 60.0
+_DEFAULT_SPAWN_TIMEOUT_S = 15.0 if os.name == "nt" else 5.0
 _MAX_UNIX_SOCKET_BYTES = 96
 _ACTIVE_JOURNAL_STATUSES = frozenset({"started", "running", "cancelling"})
 
@@ -79,14 +80,20 @@ def endpoint_target(record: SessionHostRecord) -> str | Path | None:
     return None
 
 
-def probe_host_endpoint(endpoint: str | Path, *, timeout_s: float = 0.5) -> bool:
+def _probe_host_status(endpoint: str | Path, *, timeout_s: float) -> dict[str, Any] | None:
     request = make_request(f"probe-{uuid.uuid4().hex[:8]}", "status", {})
     try:
         response = send_request(endpoint, request, timeout_s=timeout_s)
     except (RpcTransportError, OSError, ValueError):
-        return False
+        return None
     payload = response.get("payload")
-    return bool(response.get("ok") and isinstance(payload, dict) and payload.get("status") == "ok")
+    if response.get("ok") and isinstance(payload, dict) and payload.get("status") == "ok":
+        return payload
+    return None
+
+
+def probe_host_endpoint(endpoint: str | Path, *, timeout_s: float = 0.5) -> bool:
+    return _probe_host_status(endpoint, timeout_s=timeout_s) is not None
 
 
 def _detached_popen_kwargs(
@@ -175,7 +182,7 @@ def spawn_detached_ipc_host(
     workdir: Path,
     endpoint: str,
     idle_timeout_s: float | None = None,
-    timeout_s: float = 5.0,
+    timeout_s: float = _DEFAULT_SPAWN_TIMEOUT_S,
 ) -> int:
     target = parse_host_endpoint(endpoint)
     cleanup_stale_endpoint(target, healthy=False)
@@ -190,7 +197,12 @@ def spawn_detached_ipc_host(
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             break
-        if probe_host_endpoint(target, timeout_s=0.25):
+        status = _probe_host_status(target, timeout_s=0.25)
+        if status is not None:
+            # A Windows virtual environment may launch the serving interpreter as a child.
+            host_pid = status.get("host_pid")
+            if type(host_pid) is int and host_pid > 0:
+                return host_pid
             return int(proc.pid)
         time.sleep(0.05)
     if proc.poll() is None:
@@ -215,7 +227,7 @@ def ensure_local_ipc_host_record(
     workdir: Path,
     owner_kind: str = "shell",
     owner_id: str = "",
-    timeout_s: float = 5.0,
+    timeout_s: float = _DEFAULT_SPAWN_TIMEOUT_S,
 ) -> SessionHostRecord:
     resolved = workdir.resolve()
     existing = read_session_host_record(workdir=resolved)

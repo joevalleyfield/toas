@@ -319,7 +319,9 @@ class _SharedHostSession:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        self.client = AsyncHostClient(self.proc, request_timeout_s=10.0)
+        self.client = AsyncHostClient(
+            self.proc, request_timeout_s=25.0 if sys.platform == "win32" else 10.0
+        )
 
     def write_workdir_config(
         self,
@@ -350,7 +352,7 @@ class _SharedHostSession:
     def run(self, coro):
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
         try:
-            return future.result(timeout=20.0)
+            return future.result(timeout=40.0 if sys.platform == "win32" else 20.0)
         except BaseException:
             future.cancel()
             raise
@@ -1180,12 +1182,14 @@ async def _run_user_lane_tool_pacing_scenario(
         "tool_delta_count": len(tool_delta_ts),
         "tool_bytes": tool_bytes,
         "duration_s": duration_s,
+        "saw_complete": saw_complete,
         "tool_deltas_per_s": len(tool_delta_ts) / duration_s,
         "tool_bytes_per_s": tool_bytes / duration_s,
         "tool_delta_gap_p95_ms": p95,
         "emit_events_count": summary["emit_events"]["count"],
         "emit_avg_batch_count": summary["emit_events"]["avg_batch_count"],
         "emit_gap_p95_ms": summary["inter_emit_ms"]["p95_ms"],
+        "debug_tail": debug_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:],
     }
 
 
@@ -1193,9 +1197,9 @@ def test_host_stdio_user_lane_tool_pacing_shape(
     shared_host: _SharedHostSession, tmp_path: Path
 ) -> None:
     out = shared_host.run(_run_user_lane_tool_pacing_scenario(shared_host, tmp_path))
-    assert out["tool_bytes"] >= 200
-    assert out["tool_delta_count"] >= 5
-    assert out["emit_events_count"] >= 5
+    assert out["tool_bytes"] >= 200, out
+    assert out["tool_delta_count"] >= 5, out
+    assert out["emit_events_count"] >= 5, out
 
 
 def test_host_stdio_openai_first_token_wait_single_cancel_sibling_and_retry(

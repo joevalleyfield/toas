@@ -117,7 +117,7 @@ Execute (delivery timeout keeps one outstanding subscription and coalesced text 
   Assert g:delivery_seen =~# 'render_pending=1 backlogged=1'
   for _ in range(200)
     let g:delivery_health = trim(execute('ToasWatchHealth'))
-    if g:delivery_health =~# 'timeout=1:subscribe_timeout'
+    if g:delivery_health =~# 'timeout=1:subscribe_timeout' && g:delivery_health =~# 'render_pending=0 backlogged=0'
       break
     endif
     sleep 5m

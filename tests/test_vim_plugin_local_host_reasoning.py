@@ -18,7 +18,7 @@ import vim_plugin_local_host_reasoning as _reasoning_driver  # noqa: E402
 
 
 def test_local_host_reasoning_renders_thinking_block_in_plugin_surface():
-    payload = _reasoning_driver.run("vim", 20.0)
+    payload = _reasoning_driver.run("vim", 45.0 if sys.platform == "win32" else 20.0)
     assert payload["ok"] is True, payload
     result = payload["result"]
     assert isinstance(result, dict)
@@ -100,7 +100,7 @@ for g:attempt in [1, 2]
   let g:toas_last_run_status = ''
   call ToasStep()
   let g:deadline = reltime()
-  while index(['succeeded', 'failed', 'cancelled'], g:toas_last_run_status) < 0 && reltimefloat(reltime(g:deadline)) < 8.0
+  while index(['succeeded', 'failed', 'cancelled'], g:toas_last_run_status) < 0 && reltimefloat(reltime(g:deadline)) < 15.0
     sleep 5m
   endwhile
   let g:capture = {{'status': g:toas_last_run_status, 'text': join(getline(1, '$'), "\n")}}
@@ -144,7 +144,7 @@ qa!
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=25,
+                timeout=45 if sys.platform == "win32" else 25,
             )
             assert result.returncode == 0, result.stderr
         finally:

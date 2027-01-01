@@ -247,7 +247,7 @@ def test_run_step_async_local_backend_ensures_host_when_missing(monkeypatch):
     monkeypatch.setattr("toas.cli_async_commands._host_rpc_request", _host_rpc)
     run_step_async(deps)
     assert seen["op"] == "step_async"
-    assert seen["endpoint"] == "/tmp/host.sock"
+    assert seen["endpoint"] == str(Path(host.endpoint))
     assert seen["payload"]["session_host_id"] == "ensured-1"
     assert out == ["run_id=r1 status=running backend=local host=ensured-1\n"]
 
@@ -682,7 +682,7 @@ def test_run_watch_local_backend_routes_to_active_host_and_falls_back_to_journal
         "toas.cli_async_commands._host_rpc_request",
         lambda ep, op, pl: (
             {"status": "running", "next_offset": 5, "next_seq": 0}
-            if str(ep) == "/tmp/watch.sock" and op == "watch"
+            if ep == Path(host.endpoint) and op == "watch"
             else {}
         ),
     )
@@ -862,7 +862,7 @@ def test_run_cancel_local_backend_routes_to_host_and_falls_back_to_journal(monke
     monkeypatch.setattr(
         "toas.cli_async_commands._host_rpc_request",
         lambda ep, op, _pl: (
-            {"status": "cancelling"} if str(ep) == "/tmp/cancel.sock" and op == "cancel" else {}
+            {"status": "cancelling"} if ep == Path(host.endpoint) and op == "cancel" else {}
         ),
     )
     deps = AsyncCommandDeps(

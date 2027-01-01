@@ -3232,6 +3232,8 @@ def test_session_continue_carries_active_profiles_and_unuse_across_modes_and_rec
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
 
+    boost_root = (tmp_path / "ws" / "boost").as_posix()
+    session_bin = (tmp_path / "sess" / "bin").as_posix()
     user_cfg = home / ".config" / "toas" / "config.toml"
     user_cfg.parent.mkdir(parents=True)
     user_cfg.write_text(
@@ -3248,22 +3250,22 @@ variables = { UV_CACHE_DIR = "/user/uv", USER_ONLY = "keep-user" }
     ws_cfg = workdir / ".toas" / "config.toml"
     ws_cfg.parent.mkdir(parents=True)
     ws_cfg.write_text(
-        """
+        f"""
 [[shell.environment.profiles]]
 name = "boost"
-variables = { BOOST_ROOT = "/ws/boost" }
-path_prepend = ["/ws/boost/bin"]
+variables = {{ BOOST_ROOT = "{boost_root}" }}
+path_prepend = ["{boost_root}/bin"]
 
 [[shell.environment.profiles]]
 name = "opt"
-variables = { OPT_VAR = "1" }
+variables = {{ OPT_VAR = "1" }}
 """,
         encoding="utf-8",
     )
 
     probe = python_command(
-        "import os; print(os.environ.get('USER_ONLY'), os.environ.get('BOOST_ROOT'), "
-        "len(os.environ.get('SECRET', '')), os.environ['PATH'].split(os.pathsep)[0])"
+        "import os; from pathlib import Path; print(os.environ.get('USER_ONLY'), Path(os.environ.get('BOOST_ROOT', 'None')).as_posix(), "
+        "len(os.environ.get('SECRET', '')), Path(os.environ['PATH'].split(os.pathsep)[0]).as_posix())"
     )
     handoff = _handoff(files="", commands=f"$ {probe}")
 
@@ -3282,7 +3284,7 @@ variables = { OPT_VAR = "1" }
     session.write_text("")
     adopt(
         session,
-        "/env use boost\n/env unuse uv-cache\n/env set SECRET canary\n/env path prepend /sess/bin",
+        f"/env use boost\n/env unuse uv-cache\n/env set SECRET canary\n/env path prepend {session_bin}",
     )
     adopt(session, "/compact")
     # Post-compaction tail edit that --exclude-tail must drop while keeping compacted state.
@@ -3304,7 +3306,7 @@ variables = { OPT_VAR = "1" }
     assert "canary" not in trimmed_text
     adopt(trimmed_path)
     trimmed_out = adopt(trimmed_path, f"$ {probe}")
-    assert "None /ws/boost 6 /sess/bin" in trimmed_out
+    assert f"None {boost_root} 6 {session_bin}" in trimmed_out
     shown_trimmed = adopt(trimmed_path, "/env show")
     assert "boost (scope: session" in shown_trimmed
     assert "uv-cache unuse" in shown_trimmed
@@ -3313,7 +3315,7 @@ variables = { OPT_VAR = "1" }
     # 2. Recorded --handoff continuation preserves restoration command & repeats cleanly without predecessor.
     rec = continue_session(workdir=workdir, accepted_name="rec", handoff_id=recorded)
     rec_path = workdir / rec["successor_path"]
-    assert "None /ws/boost 6 /sess/bin" in adopt(rec_path)
+    assert f"None {boost_root} 6 {session_bin}" in adopt(rec_path)
     session.unlink()
     adopt(rec_path, "/compact")
     rep = continue_session(
@@ -3324,7 +3326,7 @@ variables = { OPT_VAR = "1" }
     assert rep_text.count("/env use boost") == 1
     assert rep_text.count("/env unuse uv-cache") == 1
     adopt(rep_path)
-    assert "None /ws/boost 6 /sess/bin" in adopt(rep_path, f"$ {probe}")
+    assert f"None {boost_root} 6 {session_bin}" in adopt(rep_path, f"$ {probe}")
 
     # 3. Missing profile recovery: removing boost from config produces clean error; fixing recovers.
     ws_cfg.write_text("", encoding="utf-8")
@@ -3337,4 +3339,4 @@ variables = { OPT_VAR = "1" }
         generate_override=lambda _messages: {"role": "assistant", "content": handoff},
     )
     capsys.readouterr()
-    assert "None None 6 /sess/bin" in (recovered.rendered_text or "")
+    assert f"None None 6 {session_bin}" in (recovered.rendered_text or "")

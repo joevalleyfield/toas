@@ -11,7 +11,7 @@ import vim_plugin_local_host_prompt_progress as _progress_driver  # noqa: E402
 
 
 def test_local_host_prompt_progress_renders_in_plugin_surface():
-    payload = _progress_driver.run("vim", 20.0)
+    payload = _progress_driver.run("vim", 45.0 if sys.platform == "win32" else 20.0)
     assert payload["ok"] is True, payload
     result = payload["result"]
     assert isinstance(result, dict)

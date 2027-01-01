@@ -16,6 +16,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from validate_release import git_command  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "metrics_baseline.json"
 BASELINE_REL = "scripts/metrics_baseline.json"
@@ -151,7 +157,7 @@ def top_debt_files(
 
 def latest_release_tag() -> str | None:
     proc = subprocess.run(
-        ["git", "tag", "--sort=creatordate"],
+        git_command(REPO_ROOT, "tag", "--sort=creatordate"),
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -169,7 +175,7 @@ def latest_release_tag() -> str | None:
 
 def load_baseline_at_tag(tag: str) -> dict[str, int] | None:
     proc = subprocess.run(
-        ["git", "show", f"{tag}:{BASELINE_REL}"],
+        git_command(REPO_ROOT, "show", f"{tag}:{BASELINE_REL}"),
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

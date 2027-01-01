@@ -49,7 +49,7 @@ def test_host_snapshot_executes_supplied_text_without_changing_saved_session(
             + "\n"
         )
         process.stdin.flush()
-        result = json.loads(responses.get(timeout=10))
+        result = json.loads(responses.get(timeout=25 if sys.platform == "win32" else 10))
         assert result["request_id"] == op
         assert result["ok"], result
         return result["payload"]

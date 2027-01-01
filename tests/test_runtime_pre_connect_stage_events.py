@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import queue
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -251,6 +252,7 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
 ) -> None:
     state, base_url = slow_header_server
     request_received, allow_headers = state.reset(answer_text="hello frontier", stream_mode=True)
+    run_id: str | None = None
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
         _isolate_env(monkeypatch, tmp_path)
@@ -266,10 +268,10 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
             write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
-        assert request_received.wait(timeout=10.0)
+        assert request_received.wait(timeout=20.0 if sys.platform == "win32" else 10.0)
 
         # Wait briefly for llm_request_sending to be recorded before HTTP headers arrive.
-        deadline = time.time() + 2.0
+        deadline = time.time() + (5.0 if sys.platform == "win32" else 2.0)
         pre_connect_events: list[dict] = []
         while time.time() < deadline:
             snapshot = store.watch_async_step(
@@ -295,7 +297,7 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         allow_headers.set()
         run = store._RUNS[run_id]
         assert run.reader_thread is not None
-        run.reader_thread.join(timeout=4.0)
+        run.reader_thread.join(timeout=8.0 if sys.platform == "win32" else 4.0)
 
         final_snapshot = store.watch_async_step(
             {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}
@@ -309,6 +311,10 @@ def test_start_async_step_slow_to_header_server_emits_pre_connect_stages_before_
         assert seqs == list(range(1, len(seqs) + 1))
     finally:
         allow_headers.set()
+        if run_id is not None:
+            run = store._RUNS.get(run_id)
+            if run is not None and run.reader_thread is not None:
+                run.reader_thread.join(timeout=5.0)
 
 
 class _InProcessHostStdin:
@@ -394,9 +400,11 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
 
             pre_connect: list[dict] = []
             seen_ack = False
-            deadline = time.monotonic() + 5.0
+            deadline = time.monotonic() + (10.0 if sys.platform == "win32" else 5.0)
             while time.monotonic() < deadline:
-                frame = await asyncio.wait_for(q.get(), timeout=3.0)
+                frame = await asyncio.wait_for(
+                    q.get(), timeout=6.0 if sys.platform == "win32" else 3.0
+                )
                 pl = frame["payload"]
                 if pl["kind"] == "push_ack":
                     seen_ack = True
@@ -408,13 +416,17 @@ def test_host_stdio_stream_subscribe_slow_to_header_delivers_pre_connect_stages(
             assert seen_ack is True
             assert [e["type"] for e in pre_connect] == ["syncing", "llm_request_sending"]
             assert pre_connect[1]["payload"]["model"] == "frontier-test-model"
-            assert await asyncio.to_thread(request_received.wait, 2.0)
+            assert await asyncio.to_thread(
+                request_received.wait, 5.0 if sys.platform == "win32" else 2.0
+            )
 
             allow_headers.set()
             post_connect: list[dict] = []
             complete_payload: dict | None = None
             while True:
-                frame = await asyncio.wait_for(q.get(), timeout=5.0)
+                frame = await asyncio.wait_for(
+                    q.get(), timeout=10.0 if sys.platform == "win32" else 5.0
+                )
                 pl = frame["payload"]
                 if pl["kind"] == "push_event":
                     post_connect.append(pl["event"])
@@ -442,6 +454,7 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
 ) -> None:
     state, base_url = slow_header_server
     request_received, allow_headers = state.reset(answer_text="frontier-ok", stream_mode=True)
+    run_id: str | None = None
     try:
         session_path = _prepare_workspace(tmp_path, base_url)
         _isolate_env(monkeypatch, tmp_path)
@@ -458,10 +471,10 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
             write_run_event_fn=write_run_event,
         )
         run_id = accepted["run_id"]
-        assert request_received.wait(timeout=10.0)
+        assert request_received.wait(timeout=20.0 if sys.platform == "win32" else 10.0)
 
         store.cancel_async_step({"run_id": run_id})
-        deadline = time.monotonic() + 2.0
+        deadline = time.monotonic() + (5.0 if sys.platform == "win32" else 2.0)
         cancelled_view: dict[str, Any] = {}
         while time.monotonic() < deadline:
             cancelled_view = store.watch_async_step(
@@ -478,6 +491,10 @@ def test_start_async_step_cancel_before_headers_terminates_without_llm_done(
         assert types[-1] == "run_done"
     finally:
         allow_headers.set()
+        if run_id is not None:
+            run = store._RUNS.get(run_id)
+            if run is not None and run.reader_thread is not None:
+                run.reader_thread.join(timeout=5.0)
 
 
 def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_start(
@@ -510,7 +527,7 @@ def test_start_async_step_non_streaming_emits_pre_connect_stages_without_llm_sta
     run_id = accepted["run_id"]
     run = store._RUNS[run_id]
     assert run.reader_thread is not None
-    run.reader_thread.join(timeout=4.0)
+    run.reader_thread.join(timeout=8.0 if sys.platform == "win32" else 4.0)
 
     snapshot = store.watch_async_step(
         {"run_id": run_id, "mode": "poll", "offset": 0, "since_seq": 0}

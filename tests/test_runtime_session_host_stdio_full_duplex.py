@@ -15,8 +15,8 @@ def _host_env() -> dict[str, str]:
     env = dict(os.environ)
     project_root = Path(__file__).resolve().parents[1]
     existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = (
-        f"{project_root / 'src'}:{existing}" if existing else str(project_root / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(project_root / "src"), existing) if part
     )
     return env
 
@@ -60,7 +60,9 @@ def _start_pump(stream: subprocess.PIPE | None) -> tuple[Queue[bytes], Thread]:
     return q, t
 
 
-def _recv_frame_bytes(stdout_q: Queue[bytes], *, timeout_s: float = 4.0) -> bytes:
+def _recv_frame_bytes(
+    stdout_q: Queue[bytes], *, timeout_s: float = 15.0 if sys.platform == "win32" else 4.0
+) -> bytes:
     deadline = time.time() + timeout_s
     raw = b""
     while time.time() < deadline:

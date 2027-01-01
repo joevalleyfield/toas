@@ -538,11 +538,12 @@ def test_run_host_serve_ipc_options_and_validation(monkeypatch, tmp_path):
     monkeypatch.setenv("TOAS_RPC_MODE", "auto")
     monkeypatch.setenv("TOAS_HOST_STDIO_JSON", "1")
     monkeypatch.setattr(chc, "serve_session_host_ipc", _fake_serve_ipc)
+    endpoint = r"\\.\pipe\toas-host-test" if chc.os.name == "nt" else tmp_path / "h.sock"
     chc.run_host(
         [
             "serve",
             "--endpoint",
-            str(tmp_path / "h.sock"),
+            str(endpoint),
             "--detached",
             "--idle-timeout",
             "1.5",
@@ -550,7 +551,7 @@ def test_run_host_serve_ipc_options_and_validation(monkeypatch, tmp_path):
             ".toas/other.md",
         ]
     )
-    assert seen["endpoint"] == tmp_path / "h.sock"
+    assert seen["endpoint"] == endpoint
     assert seen["owner_pid"] is None
     assert seen["idle_timeout_s"] == 1.5
     assert seen["rpc_mode_during_serve"] == "off"

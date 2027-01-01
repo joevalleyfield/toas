@@ -95,7 +95,7 @@ def _default_exec(prog: str, args: list[str]) -> None:
 
 
 def _editor_name(prog: str) -> str:
-    return Path(prog.replace("\\", "/")).name.lower().removesuffix(".exe")
+    return re.sub(r"\.(exe|bat|cmd)$", "", Path(prog.replace("\\", "/")).name.lower())
 
 
 def _is_vim_editor(prog: str) -> bool:

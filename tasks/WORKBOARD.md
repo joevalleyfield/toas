@@ -7,21 +7,19 @@
 
 ### Current focus — 2026-12-31
 
-- **Release deferred.** The [Windows parity candidate](open/261231-restore-windows-release-parity.md)
-  passed fresh admission after idle expiry, recovery, cancellation and both Vim
-  smokes. The [0.0.17.0 review](recurring/runs/2026-12-31-release-review-weekly-tagged-lane.md)
-  still needs full coverage on the exact candidate. The Windows run failed
-  two MCP lifecycle cases involving a second review and cancellation ownership.
-  The next release check needs the original Git history and Git Bash first on PATH.
+- **Windows parity restored.** [Restore Windows release parity](closed/261231-restore-windows-release-parity.md)
+  closed with serving-PID host identity, `cancel_closing` retry-race fix,
+  Windows `PATH` / Git Bash `&shell` escaping, and 100.00% coverage across
+  macOS, Linux, and Windows (native Vim 9.2 + Vader + MSYS Vim smoke).
 - **Next.** [Scoped named environments](open/261230-scoped-named-environments.md)
   awaits a decision on activation for one reviewed definition or future edits
   to that name. Select a concrete consumer before implementing
   [inbound MCP](open/261229-toas-mcp-client-adapter-for-inbound-external-tools.md).
-  Reconcile the Windows candidate with the parallel work before integration.
-- **Cadence.** [0.0.16.0](../docs/releases/0.0.16.0.md) shipped with
-  [cross-platform verification](recurring/runs/2026-12-29-release-review-weekly-tagged-lane.md).
-  The volume tripwire remains due at 20 closures. Debt gate passed at
-  `155.00 <= 214.56` after [graph and control-state decomposition](closed/261231-decompose-graph-and-control-state.md).
+  Then `cli_dispatch_ops.py` (`14` entries) and `experiments/state_execution.py`
+  (`11` entries) lead the remaining metric backlog.
+- **Cadence.** The 20-closure volume tripwire is due for `0.0.17.0` (following
+  [0.0.16.0](../docs/releases/0.0.16.0.md)); the 3.4% design-metric burn-down
+  gate passes at `155.00 <= 214.56`.
 
 ### Queue reading
 
@@ -118,7 +116,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261229-toas-mcp-client-adapter-for-inbound-external-tools]** TOAS MCP client adapter for inbound external tools
 - **[T261230-scoped-named-environments]** Preserve executable environments across sessions
-- **[T261231-restore-windows-release-parity]** Restore Windows release parity
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -184,10 +181,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261231-unify-model-call-and-stream-options]** Unify model call options and streaming recovery
+- **[T261231-restore-windows-release-parity]** Restore Windows release parity
 - **[T261231-refresh-mcp-status-after-resume]** Refresh MCP run status and board after human resume
 - **[T261231-preserve-policy-gated-confinement-across-offline-resume]** Preserve policy-gated confinement across offline resume
 - **[T261231-effective-env-inspection]** Inspect the effective environment before launching a command
-- **[T261231-decompose-tasks-capture]** Decompose tasks.py and eliminate task-capture duplication
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -76,9 +76,24 @@ def is_non_release_tag(tag: str) -> bool:
     return tag.startswith(NON_RELEASE_TAG_PREFIXES)
 
 
+def git_command(repo_root: Path, *args: str) -> list[str]:
+    """Return a git command targeting ``repo_root`` or its backing ``jj git root``."""
+    if not (repo_root / ".git").exists() and (repo_root / ".jj").is_dir():
+        proc = subprocess.run(
+            ["jj", "git", "root"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return ["git", "--git-dir", proc.stdout.strip(), *args]
+    return ["git", *args]
+
+
 def _git_tags(repo_root: Path) -> list[str]:
     output = subprocess.check_output(
-        ["git", "tag", "--sort=creatordate"],
+        git_command(repo_root, "tag", "--sort=creatordate"),
         cwd=repo_root,
         text=True,
     )

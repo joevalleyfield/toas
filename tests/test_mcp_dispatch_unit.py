@@ -47,7 +47,7 @@ from toas.runtime.shell_time_limit import ShellRunCancelled
 from toas.runtime.workspace_inspection import inspection_journal, saved_sessions
 
 
-def test_policy_loader_strict_confinement_and_delegation_guard(tmp_path):
+def test_policy_loader_strict_confinement_and_delegation_guard(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     (root / ".toas" / "scratch").mkdir(parents=True)
     outside = tmp_path / "outside.py"
@@ -66,13 +66,17 @@ def test_policy_loader_strict_confinement_and_delegation_guard(tmp_path):
         resolve_strict_policy_path(root)
     policy_file.unlink()
 
-    if os.name != "nt":
-        inside_target = root / ".toas" / "real_policy.py"
-        inside_target.write_text("policy = None\n", encoding="utf-8")
-        policy_file.symlink_to(inside_target)
+    inside_target = root / ".toas" / "real_policy.py"
+    inside_target.write_text("policy = None\n", encoding="utf-8")
+    with monkeypatch.context() as mp:
+        try:
+            policy_file.symlink_to(inside_target)
+        except OSError:
+            policy_file.write_text("policy = None\n", encoding="utf-8")
+            mp.setattr(Path, "is_symlink", lambda self: self == policy_file)
         with pytest.raises(RuntimeError, match="symlinks"):
             resolve_strict_policy_path(root)
-        policy_file.unlink()
+    policy_file.unlink()
 
     policy_file.write_text(
         "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
@@ -102,7 +106,7 @@ def test_policy_loader_strict_confinement_and_delegation_guard(tmp_path):
     )
 
 
-def test_mcp_admission_and_helper_edges(tmp_path):
+def test_mcp_admission_and_helper_edges(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     state = root / ".toas"
     state.mkdir(parents=True)
@@ -145,9 +149,13 @@ def test_mcp_admission_and_helper_edges(tmp_path):
     with pytest.raises(ValueError, match="regular single-link"):
         resolve_session_target(root, ".toas/hard.md", run_id="r1", events_path=events)
 
-    if os.name != "nt":
-        sym = state / "sym.md"
-        sym.symlink_to(outside)
+    sym = state / "sym.md"
+    with monkeypatch.context() as mp:
+        try:
+            sym.symlink_to(outside)
+        except OSError:
+            sym.write_text("## TOAS:USER\nhi\n", encoding="utf-8")
+            mp.setattr(Path, "is_symlink", lambda self: self == sym)
         with pytest.raises(ValueError, match="symlink"):
             resolve_session_target(root, ".toas/sym.md", run_id="r1", events_path=events)
 
@@ -425,6 +433,7 @@ def test_mcp_dispatch_manager_status_cancel_and_server_in_process(tmp_path, monk
     assert err_res[1]["error"]["code"] == -32603
 
 
+@pytest.mark.slow
 def test_mcp_in_process_worker_execution_and_error_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -482,7 +491,8 @@ def test_mcp_in_process_worker_execution_and_error_paths(tmp_path, monkeypatch):
         mgr = mcp_dispatch_manager(root)
         submitted = mgr.submit_offline_run(task="Hello in-process")
         run_id = submitted["run_id"]
-        deadline = time.monotonic() + 5.0
+        wait_s = 20.0 if sys.platform == "win32" else 5.0
+        deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             status = mgr.run_status(run_id=run_id)
             if status["status"] == "succeeded":
@@ -498,7 +508,7 @@ def test_mcp_in_process_worker_execution_and_error_paths(tmp_path, monkeypatch):
             lambda **_kw: (_ for _ in ()).throw(ShellRunCancelled("boom")),
         )
         sub2 = mgr.submit_offline_run(task="Cancel worker branch")
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             s2 = mgr.run_status(run_id=sub2["run_id"])
             if s2["status"] == "cancelled":
@@ -511,7 +521,7 @@ def test_mcp_in_process_worker_execution_and_error_paths(tmp_path, monkeypatch):
             lambda **_kw: (_ for _ in ()).throw(RuntimeError("worker failure")),
         )
         sub3 = mgr.submit_offline_run(task="Fail worker branch")
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             s3 = mgr.run_status(run_id=sub3["run_id"])
             if s3["status"] == "failed":

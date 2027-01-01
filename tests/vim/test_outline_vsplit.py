@@ -16,7 +16,7 @@ def test_vim_toas_outline_vsplit_jump_depth_and_toggle(tmp_path: Path) -> None:
         "vim",
         args,
         cwd=str(tmp_path),
-        timeout=30,
+        timeout=45 if sys.platform == "win32" else 30,
         env=fast_toas_env(
             {
                 **os.environ,

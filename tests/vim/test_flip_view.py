@@ -73,7 +73,7 @@ def test_vim_toas_flip_view_cycle_diff_original_and_undo(tmp_path: Path) -> None
         capture_output=True,
         text=True,
         check=False,
-        timeout=20,
+        timeout=45 if sys.platform == "win32" else 20,
     )
     errors = tmp_path / "flip-view-errors.txt"
     assert errors.exists(), proc.stderr + "\n" + proc.stdout

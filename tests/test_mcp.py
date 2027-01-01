@@ -170,7 +170,7 @@ def test_confinement_and_discovery(state):
     root = state.parent
     outside = root.parent / "outside.md"
     outside.write_text(_CLAIM.format("private"), encoding="utf-8")
-    (state / "東京 notes.md").write_text(_CLAIM.format("draft"), encoding="utf-8")
+    (state / "東京 notes.md").write_text(_CLAIM.format("draft"), encoding="utf-8", newline="\n")
     (state / "notes.md").write_text("# plain Markdown", encoding="utf-8")
     (state / "bad.md").write_bytes(b"\xff")
     (state / "directory.md").mkdir()
@@ -250,6 +250,6 @@ def test_cli_rejects_invalid_launch(state, args):
         [sys.executable, "-m", "toas", "mcp", *args],
         cwd=state.parent,
         capture_output=True,
-        timeout=5,
+        timeout=20 if sys.platform == "win32" else 5,
     )
     assert result.returncode == 2 and not result.stdout

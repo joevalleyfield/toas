@@ -92,7 +92,7 @@ def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]
 
     if name == "double":
         # Scenario 1: <leader>t doubles time remaining on a shell run sleeping past timeout -> survives!
-        tl_s, sleep_s = (3, 2.8) if sys.platform == "win32" else (1, 1.05)
+        tl_s, sleep_s = (5, 3.5) if sys.platform == "win32" else (1, 1.05)
         res = _run_vim_script(
             prefix="toas-vim-tl-double-",
             sessions={

@@ -1807,7 +1807,7 @@ def test_detached_serve_session_host_retains_owner_until_owner_exits(tmp_path: P
 
         owner.terminate()
         owner.wait(timeout=3.0)
-        assert host.wait(timeout=3.0) == 0
+        assert host.wait(timeout=25.0 if sys.platform == "win32" else 3.0) == 0
     finally:
         for proc in (host, owner):
             if proc.poll() is None:

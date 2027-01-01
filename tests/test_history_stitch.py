@@ -207,7 +207,15 @@ def test_stitch_clean_journal_and_malformed_passthrough_failure():
         stitch_duplicate_siblings(broken)
 
 
-def test_stitch_events_file_modes_backup_and_index_rebuild(tmp_path: Path):
+def test_stitch_events_file_modes_backup_and_index_rebuild(tmp_path: Path, monkeypatch):
+    from datetime import datetime as real_datetime
+
+    class _FixedDatetime:
+        @staticmethod
+        def now():
+            return real_datetime(2026, 12, 31, 12, 0, 0)
+
+    monkeypatch.setattr("toas.history_stitch.datetime", _FixedDatetime)
     events_path = tmp_path / "events.jsonl"
     events = [
         {"id": "n1", "parent": "n0", "role": "system", "content": "sys", "metadata": {}},
@@ -259,6 +267,7 @@ def test_stitch_events_file_modes_backup_and_index_rebuild(tmp_path: Path):
     Path(f"{index_path_for(str(events_path))}.meta").unlink(missing_ok=True)
     applied_no_idx = stitch_events_file(events_path, in_place=True, backup=True)
     assert applied_no_idx.backup_path is not None and applied_no_idx.backup_path.exists()
+    assert applied_no_idx.backup_path.name == "events.jsonl.bak.20261231-120000.1"
     assert applied_no_idx.index_rebuilt is False
 
     write_jsonl_events_atomic(events_path, events)

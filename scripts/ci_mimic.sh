@@ -140,14 +140,11 @@ fi
 echo "[ci-mimic] uv sync --locked"
 uv sync --locked
 
-UNAME_S="$(uname -s)"
-if [[ "$UNAME_S" != MINGW* && "$UNAME_S" != MSYS* && "$UNAME_S" != CYGWIN* ]]; then
-    echo "[ci-mimic] fetch vader.vim"
-    if [[ -d "$REPO_ROOT/tests/vendor/vader.vim/.git" ]]; then
-        VADER_REPO_URL="file://$REPO_ROOT/tests/vendor/vader.vim" bash scripts/fetch_vader.sh
-    else
-        bash scripts/fetch_vader.sh
-    fi
+echo "[ci-mimic] fetch vader.vim"
+if [[ -d "$REPO_ROOT/tests/vendor/vader.vim/.git" ]]; then
+    VADER_REPO_URL="file://$REPO_ROOT/tests/vendor/vader.vim" bash scripts/fetch_vader.sh
+else
+    bash scripts/fetch_vader.sh
 fi
 
 if [[ "$SKIP_PYTEST" == "0" ]]; then

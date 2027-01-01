@@ -1,3 +1,4 @@
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,7 +13,9 @@ from .staged_call_views import flip_view_document
 
 def handle_status(payload: dict) -> dict:
     _ = payload
-    return add_status_envelope({"status": "ok", "capabilities": ["step_async.session_text"]})
+    return add_status_envelope(
+        {"status": "ok", "host_pid": os.getpid(), "capabilities": ["step_async.session_text"]}
+    )
 
 
 def handle_control_plane_snapshot(payload: dict) -> dict:

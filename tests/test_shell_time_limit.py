@@ -253,6 +253,20 @@ def test_captured_subprocess_with_time_limit_and_stdin(tmp_path):
     try:
         with active_shell_run(run):
             assert has_active_shell_run() is True
+            closing_run = create_and_register_run(
+                run_id="tl-closing-1",
+                workdir=str(tmp_path),
+                stream_thinking_enabled=False,
+                stream_prompt_progress_enabled=False,
+                run_mode="cold",
+            )
+            try:
+                closing_run.meta["cancel_closing"] = True
+                with active_shell_run(closing_run):
+                    closing_ctl = register_live_shell_time_limit(5)
+                    assert closing_ctl is not None and closing_ctl.is_cancelled() is True
+            finally:
+                _RUNS.pop(closing_run.run_id, None)
             completed = run_captured_subprocess_with_time_limit(
                 argv=[sys.executable, "-c", "import sys; print(sys.stdin.read().upper())"],
                 cwd=tmp_path,
@@ -370,8 +384,8 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch
 
     orig_cls = shell_time_limit.LiveShellTimeLimit
 
-    clock_scale = 1.0 if sys.platform == "win32" else 5.0
-    sleep_s = 1.2 if sys.platform == "win32" else 0.25
+    clock_scale = 1.0 if sys.platform == "win32" else 2.0
+    tl_s, sleep_s = (3, 3.2) if sys.platform == "win32" else (2, 1.1)
 
     class _FastClockLimit(orig_cls):
         def __init__(self, *, timeout_s, is_cancelled_fn=None, clock=None):
@@ -388,9 +402,9 @@ def test_user_lane_async_step_double_survives_past_timeout(tmp_path, monkeypatch
     session = tmp_path / "session.md"
     py = sys.executable.replace("\\", "/")
 
-    # 1) USER fenced shell block with timeout_s=1 sleeping past 1s on accelerated clock -> doubled via RPC survives!
+    # 1) USER fenced shell block sleeping past timeout_s -> doubled via RPC survives!
     session.write_text(
-        f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep({sleep_s}); print(\'user-doubled-ok\')"\n```\n',
+        f'## TOAS:USER\n\n```sh exec timeout_s={tl_s}\n"{py}" -c "import time; time.sleep({sleep_s}); print(\'user-doubled-ok\')"\n```\n',
         encoding="utf-8",
     )
     started = runtime.handle_request(

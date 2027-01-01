@@ -5564,6 +5564,13 @@ def test_session_environment_windows_paths_and_inert_turns(monkeypatch):
     )
     assert resolve_effective_env_modifiers(working)["PATH"] == r"C:\bin"
 
+    from toas.runtime import session_environment
+
+    monkeypatch.setattr(session_environment.sys, "platform", "linux")
+    assert session_environment.parse_edit(["set", "foo", "bar"]).key == "foo"
+    monkeypatch.setattr(session_environment.sys, "platform", "win32")
+    assert session_environment.parse_edit(["set", "foo", "bar"]).key == "FOO"
+
 
 def test_session_environment_rejects_unsupported_commands():
     _, output = step("## TOAS:CONTROL\n/env set X sample", [])
@@ -5620,6 +5627,8 @@ def test_multi_layer_env_profiles_across_direct_and_bounded_execution(
     # Ensure automatic launcher selection exercises policy_changes_path -> -c mode.
     monkeypatch.setattr(shell_runtime, "configured_shell_runtime", lambda _workdir: ())
 
+    boost_root = (tmp_path / "ws" / "boost").as_posix()
+    session_bin = (tmp_path / "sess" / "bin").as_posix()
     user_cfg = home / ".config" / "toas" / "config.toml"
     user_cfg.parent.mkdir(parents=True)
     user_cfg.write_text(
@@ -5629,7 +5638,7 @@ active = ["uv-cache"]
 
 [[shell.environment.profiles]]
 name = "uv-cache"
-variables = { UV_CACHE_DIR = "/user/uv-secret", LAYER = "user" }
+variables = { UV_CACHE_DIR = "cache-fixture", LAYER = "user" }
 path_append = ["/user/uv/bin"]
 """,
         encoding="utf-8",
@@ -5640,25 +5649,29 @@ path_append = ["/user/uv/bin"]
         """
 [shell]
 allowed = ["echo", "python", "python3", """
-        + repr(sys.executable)
-        + """]
+        + repr(Path(sys.executable).as_posix())
+        + f"""]
 
 [[shell.environment.profiles]]
 name = "boost"
-variables = { BOOST_ROOT = "/ws/boost", LAYER = "boost" }
-path_prepend = ["/ws/boost/bin"]
+variables = {{ BOOST_ROOT = "{boost_root}", LAYER = "boost" }}
+path_prepend = ["{boost_root}/bin"]
 
 [[shell.environment.profiles]]
 name = "py-bind"
-variables = { PY_BIND = "yes" }
+variables = {{ PY_BIND = "yes" }}
 
 [[shell.environment.bindings]]
 selector = "family:sh"
 profile = "py-bind"
 
 [[shell.environment.bindings]]
+selector = "family:bash"
+profile = "py-bind"
+
+[[shell.environment.bindings]]
 selector = "exact:"""
-        + sys.executable
+        + Path(sys.executable).as_posix()
         + """"
 profile = "py-bind"
 """,
@@ -5667,8 +5680,8 @@ profile = "py-bind"
 
     session = workdir / ".toas/session.md"
     probe = python_command(
-        "import os; print(os.environ.get('UV_CACHE_DIR'), os.environ.get('BOOST_ROOT'), "
-        "os.environ.get('PY_BIND'), os.environ.get('SESS'), os.environ['PATH'].split(os.pathsep)[0])"
+        "import os; from pathlib import Path; print(os.environ.get('UV_CACHE_DIR'), Path(os.environ.get('BOOST_ROOT', 'None')).as_posix(), "
+        "os.environ.get('PY_BIND'), os.environ.get('SESS'), Path(os.environ['PATH'].split(os.pathsep)[0]).as_posix())"
     )
     session.write_text(
         f"""## TOAS:USER
@@ -5677,7 +5690,7 @@ profile = "py-bind"
 /env use boost
 /env use boost --scope workspace
 /env set SESS hello
-/env path prepend /sess/bin
+/env path prepend {session_bin}
 /env list
 /env show
 $ {probe}
@@ -5686,8 +5699,8 @@ $ {probe}
     )
     cli.run_step(session_path=str(session))
     out = capsys.readouterr().out
-    assert "/user/uv-secret /ws/boost yes hello /sess/bin" in out
-    assert "/user/uv-secret" not in out.split("Winning scopes:")[1].split("Executable bindings:")[0]
+    assert f"cache-fixture {boost_root} yes hello {session_bin}" in out
+    assert "cache-fixture" not in out.split("Winning scopes:")[1].split("Executable bindings:")[0]
     assert "uv-cache [active: user]" in out
     assert "boost [inactive]" in out
     assert "boost [active: session]" in out
@@ -5703,14 +5716,15 @@ $ {probe}
         "  argv:\n"
         f"    - {sys.executable}\n"
         "    - -c\n"
-        "    - \"import os; print(os.environ.get('BOOST_ROOT'), os.environ.get('PY_BIND'), os.environ.get('SESS'))\"\n"
+        "    - \"import os; from pathlib import Path; print(Path(os.environ.get('BOOST_ROOT', 'None')).as_posix(), os.environ.get('PY_BIND'), os.environ.get('SESS'))\"\n"
         "```\n\n"
         "```yaml\n"
         "operation: python_script\n"
         "arguments:\n"
         "  script: |\n"
         "    import os\n"
-        "    print(os.environ.get('UV_CACHE_DIR'), os.environ['PATH'].split(os.pathsep)[0])\n"
+        "    from pathlib import Path\n"
+        "    print(os.environ.get('UV_CACHE_DIR'), Path(os.environ['PATH'].split(os.pathsep)[0]).as_posix())\n"
         "```"
     )
     calls = {"n": 0}
@@ -5734,8 +5748,8 @@ $ {probe}
         or ""
     )
     capsys.readouterr()
-    assert "/ws/boost yes hello" in bounded
-    assert "/user/uv-secret /sess/bin" in bounded
+    assert f"{boost_root} yes hello" in bounded
+    assert f"cache-fixture {session_bin}" in bounded
 
     # Mixed interrupted retry drops unexecuted /env use from replay until reached.
     ws_cfg.write_text(

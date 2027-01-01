@@ -5314,8 +5314,15 @@ function! s:toas_cmd() abort
   return executable('toas') ? ['toas'] : [exepath('python3'), '-m', 'toas.cli']
 endfunction
 
+function! s:toas_shell_escape(value) abort
+  if has('win32') && !has('win32unix') && &shell =~? '\v<(ba|z|da|a|k)?sh(\.exe)?["'']?$'
+    return "'" . substitute(a:value, "'", "'\\\\''", 'g') . "'"
+  endif
+  return shellescape(a:value)
+endfunction
+
 function! s:toas_shell_cmd(args) abort
-  return join(map(s:toas_cmd() + a:args, 'shellescape(v:val)'), ' ')
+  return join(map(s:toas_cmd() + a:args, 's:toas_shell_escape(v:val)'), ' ')
 endfunction
 
 function! s:toas_system_in_workdir(cmd) abort
@@ -5931,7 +5938,7 @@ endfunction
 function! s:toas_editor_read(op, payload, args, required) abort
   let l:mode = s:toas_transport_mode()
   try
-    let l:resp = s:toas_request(a:op, a:payload, 5.0)
+    let l:resp = s:toas_request(a:op, a:payload, 15.0)
     let l:result = get(l:resp, 'payload', {})
     if type(l:result) == type({}) && has_key(l:result, a:required)
       return {'ok': 1, 'payload': l:result, 'transport': l:mode}

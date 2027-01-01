@@ -22,7 +22,7 @@ import validate_release  # noqa: E402
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.check_output(
-        ["git", *args],
+        validate_release.git_command(repo, *args),
         cwd=repo,
         text=True,
     ).strip()

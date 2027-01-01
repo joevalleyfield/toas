@@ -136,7 +136,7 @@ def current_active_run() -> AsyncRun | None:
 
 def is_active_run_cancelled() -> bool:
     run = _ACTIVE_SHELL_RUN.get()
-    return bool(run is not None and run.cancel_requested)
+    return bool(run is not None and run.is_cancel_requested())
 
 
 def has_active_shell_run() -> bool:
@@ -151,7 +151,7 @@ def register_live_shell_time_limit(timeout_s: int | float | None) -> LiveShellTi
     effective_timeout: int | float | None = timeout_s
     cancel_fns: list[Callable[[], bool]] = []
     if run is not None:
-        cancel_fns.append(lambda: run.cancel_requested)
+        cancel_fns.append(run.is_cancel_requested)
     if limit is not None:
         remaining_fn, limit_cancelled = limit
         if (rem := remaining_fn()) is not None:

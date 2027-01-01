@@ -16,7 +16,7 @@ from fast_toas_cmd import get_fast_toas_cmd  # noqa: E402
 
 
 def test_real_host_plugin_surface_smoke():
-    payload = _smoke_driver.run("vim", 20.0)
+    payload = _smoke_driver.run("vim", 45.0 if sys.platform == "win32" else 20.0)
     assert payload["ok"] is True, payload
     result = payload["result"]
     assert isinstance(result, dict)
@@ -101,7 +101,7 @@ qa!
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=45 if sys.platform == "win32" else 20,
     )
     assert result.returncode == 0, result.stderr
 

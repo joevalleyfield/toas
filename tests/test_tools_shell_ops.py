@@ -16,6 +16,7 @@ from toas.runtime.environment_policy import (
     active_environment_policy,
     apply_environment_policy,
     current_environment_policy,
+    get_env_value,
     resolve_executable,
 )
 from toas.tools_cluster.shell_ops import (
@@ -1320,7 +1321,7 @@ def test_apply_environment_policy_layers_active_profiles_session_overrides_and_b
     assert env["EX"] == "1"
     # Family binding overrides active profile & session for ORDER; session sits above active p1.
     assert env["ORDER"] == "family"
-    assert env["PATH"] == "/sess/bin:/p1:/host:/ex"
+    assert env["PATH"] == os.pathsep.join(("/sess/bin", "/p1", "/host", "/ex"))
     assert env["TOAS_DELEGATED_WORKER"] == "1"
 
     # Binding replace clears prior variables while preserving delegated worker marker.
@@ -1354,7 +1355,7 @@ def test_apply_environment_policy_layers_active_profiles_session_overrides_and_b
         )
     finally:
         _ACTIVE_WORKER.reset(tok)
-    assert none_env["PATH"] == "/sess/bin:/host"
+    assert none_env["PATH"] == os.pathsep.join(("/sess/bin", "/host"))
     assert none_env["TOAS_DELEGATED_WORKER"] == "1"
 
     # Error branches: unknown active profile & invalid binding mode.
@@ -1388,13 +1389,12 @@ def test_apply_environment_policy_layers_active_profiles_session_overrides_and_b
         )
     )
 
+    monkeypatch.setattr("toas.runtime.shell_runtime.shutil.which", lambda name: name)
     with active_environment_policy(policy):
         launcher = shell_launcher_argv("echo hi", runtime=None)
         assert "-c" in launcher
 
     # Windows MSYS normalization in compose_path, binding_selector_key, and _selector_matches.
-    import os
-
     monkeypatch.setattr("toas.runtime.environment_policy.os.name", "nt")
     monkeypatch.setattr("toas.runtime.environment_policy.sys.platform", "win32")
     monkeypatch.setattr("toas.runtime.environment_policy.os.pathsep", ";")
@@ -1419,3 +1419,5 @@ def test_apply_environment_policy_layers_active_profiles_session_overrides_and_b
     assert "Path" not in win_env
     _, empty_win_env = apply_environment_policy({"OTHER": "1"}, ["python"], policy=win_policy)
     assert empty_win_env["PATH"] == r"C:\Tools\bin;D:\More"
+    assert get_env_value({"Path": "a"}, "PATH", windows=False) is None
+    assert get_env_value({"PATH": "a"}, "PATH", windows=False) == "a"
